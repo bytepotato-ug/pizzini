@@ -22,7 +22,7 @@
 #                        the filename "AuthKey_XXXXXXXXXX.p8")
 #
 # Optional env vars:
-#   APNS_ENDPOINT        "production" or "sandbox" (default: sandbox).
+#   APNS_ENDPOINT        "auto", "production" or "sandbox" (default: auto; auto serves App Store and Xcode builds).
 #                        Sandbox is correct for Debug Xcode builds on a
 #                        personal-device install; Production for
 #                        TestFlight / App Store.
@@ -73,7 +73,7 @@ mkdir -p "$(dirname "$LOG_PATH")"
 
 # Sandbox is the right default for Debug Xcode builds installed on a
 # personal device. TestFlight / App Store builds use production.
-APNS_ENDPOINT="${APNS_ENDPOINT:-sandbox}"
+APNS_ENDPOINT="${APNS_ENDPOINT:-auto}"
 
 # ── render plist ──────────────────────────────────────────────────────
 # Generated, not authored — re-running this script with different env

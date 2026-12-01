@@ -34,6 +34,7 @@
 //! for 50 minutes — Apple permits up to 60 — and re-signed lazily when
 //! it expires.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -56,20 +57,53 @@ pub struct ApnsConfig {
     pub endpoint: ApnsEndpoint,
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ApnsEndpoint {
     Sandbox,
     Production,
+    /// Try the environment that last worked for this device token, else
+    /// Production first; on `400 BadDeviceToken` retry the other one.
+    /// One relay then serves App Store/TestFlight builds (production
+    /// tokens) and Xcode development builds (sandbox tokens) alike. A
+    /// device token is bound to exactly one environment, so the wrong one
+    /// fails cleanly with BadDeviceToken and nothing is delivered twice.
+    Auto,
 }
 
 impl ApnsEndpoint {
     fn host(self) -> &'static str {
         match self {
             ApnsEndpoint::Sandbox => "https://api.sandbox.push.apple.com",
-            ApnsEndpoint::Production => "https://api.push.apple.com",
+            ApnsEndpoint::Production | ApnsEndpoint::Auto => "https://api.push.apple.com",
         }
     }
 }
+
+/// Order in which to try the APNs environments for one device token.
+/// Fixed modes try exactly their own environment. `Auto` tries the
+/// environment remembered for this token first, then the other one.
+fn try_order(mode: ApnsEndpoint, remembered: Option<ApnsEndpoint>) -> Vec<ApnsEndpoint> {
+    match mode {
+        ApnsEndpoint::Production => vec![ApnsEndpoint::Production],
+        ApnsEndpoint::Sandbox => vec![ApnsEndpoint::Sandbox],
+        ApnsEndpoint::Auto => match remembered {
+            Some(ApnsEndpoint::Sandbox) => vec![ApnsEndpoint::Sandbox, ApnsEndpoint::Production],
+            _ => vec![ApnsEndpoint::Production, ApnsEndpoint::Sandbox],
+        },
+    }
+}
+
+/// APNs answers a token from the other environment with
+/// `400 {"reason":"BadDeviceToken"}`. Only that answer justifies trying
+/// the other environment; every other rejection is final.
+fn is_wrong_environment(status: u16, body: &str) -> bool {
+    status == 400 && body.contains("BadDeviceToken")
+}
+
+/// Upper bound for the per-token environment memory in `Auto` mode. The
+/// map is in memory only and simply starts over when full; a forgotten
+/// token costs one extra request on its next wake-up.
+const ENV_MEMORY_CAP: usize = 10_000;
 
 /// F-PUSH-02: how long (seconds) APNs may hold an undelivered wake-up before
 /// discarding it. Sent as the `apns-expiration` header (an absolute UNIX
@@ -169,10 +203,11 @@ impl ApnsConfig {
         let endpoint = match std::env::var("APNS_ENDPOINT").as_deref() {
             Ok("production") | Ok("prod") => ApnsEndpoint::Production,
             Ok("sandbox") | Ok("dev") => ApnsEndpoint::Sandbox,
+            Ok("auto") => ApnsEndpoint::Auto,
             Ok(other) => {
                 return Err(format!(
                     "APNS_ENDPOINT={other:?} is not recognised. Set it to \
-                     'production' or 'sandbox' explicitly."
+                     'production', 'sandbox' or 'auto' explicitly."
                 ));
             }
             Err(_) => {
@@ -204,6 +239,8 @@ pub struct ApnsClient {
     encoding_key: EncodingKey,
     http: reqwest::Client,
     cached_jwt: Arc<Mutex<Option<CachedJwt>>>,
+    /// `Auto` mode: which environment last accepted a given device token.
+    env_memory: Arc<Mutex<HashMap<Vec<u8>, ApnsEndpoint>>>,
 }
 
 #[derive(Clone)]
@@ -234,6 +271,7 @@ impl ApnsClient {
             encoding_key,
             http,
             cached_jwt: Arc::new(Mutex::new(None)),
+            env_memory: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -242,11 +280,41 @@ impl ApnsClient {
     }
 
     /// Sends the canonical "New message" wake-up push. Payload contains
-    /// no peer data — see the module docs for why.
+    /// no peer data — see the module docs for why. In `Auto` mode a
+    /// `BadDeviceToken` answer from one environment is retried once in
+    /// the other, and the environment that worked is remembered.
     pub async fn send_wakeup(&self, device_token: &[u8]) -> Result<(), String> {
-        let jwt = self.current_jwt().await?;
+        let remembered = self.env_memory.lock().await.get(device_token).copied();
+        let mut last_err = String::new();
+        for env in try_order(self.cfg.endpoint, remembered) {
+            match self.send_wakeup_to(env, device_token).await {
+                Ok(()) => {
+                    if self.cfg.endpoint == ApnsEndpoint::Auto && remembered != Some(env) {
+                        let mut mem = self.env_memory.lock().await;
+                        if mem.len() >= ENV_MEMORY_CAP {
+                            mem.clear();
+                        }
+                        mem.insert(device_token.to_vec(), env);
+                    }
+                    return Ok(());
+                }
+                Err((status, reason)) => {
+                    last_err = format!("apns rejected ({status}) by {env:?}: {reason}");
+                    if !is_wrong_environment(status, &reason) {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    /// One wake-up request to one environment. `Err((status, body))`;
+    /// status 0 stands for a transport failure.
+    async fn send_wakeup_to(&self, env: ApnsEndpoint, device_token: &[u8]) -> Result<(), (u16, String)> {
+        let jwt = self.current_jwt().await.map_err(|e| (0, e))?;
         let token_hex = hex_encode(device_token);
-        let url = format!("{}/3/device/{token_hex}", self.cfg.endpoint.host());
+        let url = format!("{}/3/device/{token_hex}", env.host());
         let body = wakeup_body();
         let mut req = self
             .http
@@ -263,13 +331,13 @@ impl ApnsClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("apns post: {e}"))?;
+            .map_err(|e| (0, format!("apns post: {e}")))?;
         let status = resp.status();
         if status.is_success() {
             return Ok(());
         }
         let reason = resp.text().await.unwrap_or_default();
-        Err(format!("apns rejected ({status}): {reason}"))
+        Err((status.as_u16(), reason))
     }
 
     async fn current_jwt(&self) -> Result<String, String> {
@@ -321,6 +389,31 @@ fn hex_encode(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_mode_tries_production_first_then_sandbox() {
+        use ApnsEndpoint::*;
+        assert_eq!(try_order(Auto, None), vec![Production, Sandbox]);
+        assert_eq!(try_order(Auto, Some(Production)), vec![Production, Sandbox]);
+        assert_eq!(try_order(Auto, Some(Sandbox)), vec![Sandbox, Production]);
+        // Fixed modes never fall back: an explicit choice stays explicit.
+        assert_eq!(try_order(Production, Some(Sandbox)), vec![Production]);
+        assert_eq!(try_order(Sandbox, None), vec![Sandbox]);
+    }
+
+    #[test]
+    fn only_bad_device_token_switches_environment() {
+        assert!(is_wrong_environment(400, r#"{"reason":"BadDeviceToken"}"#));
+        assert!(!is_wrong_environment(410, r#"{"reason":"Unregistered"}"#));
+        assert!(!is_wrong_environment(400, r#"{"reason":"BadCollapseId"}"#));
+        assert!(!is_wrong_environment(403, r#"{"reason":"InvalidProviderToken"}"#));
+        assert!(!is_wrong_environment(0, "apns post: timeout"));
+    }
+
+    #[test]
+    fn auto_mode_uses_production_host_by_default() {
+        assert_eq!(ApnsEndpoint::Auto.host(), ApnsEndpoint::Production.host());
+    }
 
     #[test]
     fn push_expiration_is_finite_and_bounded() {
