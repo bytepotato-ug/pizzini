@@ -182,6 +182,27 @@ enum AttachmentSandbox {
         try? fm.removeItem(at: dir)
     }
 
+    /// Erase the stored bytes of one attachment (both the incoming and
+    /// the outgoing per-attachment directory). Used by "delete for
+    /// everyone". Returns whether anything was removed. Never creates
+    /// directories.
+    @discardableResult
+    static func erase(attachmentId id: Data) -> Bool {
+        let fm = FileManager.default
+        guard id.count == 16, let rootURL = try? root() else { return false }
+        let hex = id.map { String(format: "%02x", $0) }.joined()
+        var removed = false
+        for parent in [inboundName, outboundName] {
+            let dir = rootURL
+                .appending(path: parent, directoryHint: .isDirectory)
+                .appending(path: hex, directoryHint: .isDirectory)
+            if fm.fileExists(atPath: dir.path), (try? fm.removeItem(at: dir)) != nil {
+                removed = true
+            }
+        }
+        return removed
+    }
+
     /// Delete every per-attachment directory whose mtime is older than
     /// `cutoff`. Called by ChatStore on a timer (cheap — typically a
     /// dozen folders for an active user). Survives an absent root

@@ -1907,7 +1907,7 @@ final class ChatStore: NSObject {
         state.contacts.first { $0.identityPub == peerId }
     }
 
-    private func contactIndex(forIdentity peerId: Data) -> Int? {
+    func contactIndex(forIdentity peerId: Data) -> Int? {
         state.contacts.firstIndex { $0.identityPub == peerId }
     }
 
@@ -2775,6 +2775,12 @@ final class ChatStore: NSObject {
     /// growing unbounded if the peer never responds.
     @MainActor
     private var pendingV2Sends: [UUID: [String]] = [:]
+    /// Outbox ids of not-yet-acknowledged message actions, keyed by
+    /// `ChatStore.actionKey`. A newer edit, delete or reaction for the
+    /// same target withdraws the older one so a delayed retry can never
+    /// arrive after, and undo, its successor.
+    @MainActor
+    var pendingActionEntries: [String: Data] = [:]
     private static let maxPendingV2SendsPerContact = 16
 
     /// Audit M1: sender-side debounce for proactive chain rotation.
@@ -2917,7 +2923,7 @@ final class ChatStore: NSObject {
     /// no other mint advanced the cursor in between) — a defensive
     /// no-op otherwise.
     @MainActor
-    private func rollbackV2DeliveryToken(forContactAt idx: Int, mintedIndex: Int) {
+    func rollbackV2DeliveryToken(forContactAt idx: Int, mintedIndex: Int) {
         guard idx >= 0, idx < state.contacts.count,
               var chain = state.contacts[idx].outboundTokenChain,
               chain.nextIndex == mintedIndex + 1 else {
@@ -3219,7 +3225,7 @@ final class ChatStore: NSObject {
 
     /// 16 random bytes — Phase 4 plumbs this into the outbox so the
     /// sender can match acks against in-flight entries.
-    private static func makeMessageId() -> Data {
+    static func makeMessageId() -> Data {
         var bytes = [UInt8](repeating: 0, count: 16)
         let rc = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         precondition(rc == errSecSuccess, "SecRandom must succeed")
@@ -3867,7 +3873,7 @@ final class ChatStore: NSObject {
     /// hot path. Writes the new message row, the contact row (which
     /// the caller typically bumped — lastMessageAt, sessionEstablished,
     /// etc.), the libsignal blob, and the badge.
-    private func persistContactSliceAndAppended(_ msg: PersistedMessage, at idx: Int) {
+    func persistContactSliceAndAppended(_ msg: PersistedMessage, at idx: Int) {
         Storage.appendContactMessage(contactId: state.contacts[idx].id, msg)
         Storage.upsertContact(state.contacts[idx])
         persistSession()
@@ -4005,7 +4011,7 @@ final class ChatStore: NSObject {
         }
     }
 
-    private func appendSystem(_ text: String, to idx: Int) {
+    func appendSystem(_ text: String, to idx: Int) {
         let row = PersistedMessage(side: .me, text: text, kind: .system, bytes: 0)
         state.contacts[idx].log.append(row)
         Storage.appendContactMessage(contactId: state.contacts[idx].id, row)
@@ -4444,6 +4450,18 @@ extension ChatStore: RelayClientDelegate {
                 ackId: received.messageId,
                 via: client,
             )
+        case .reply, .edit, .deleteForEveryone, .reaction:
+            self.handleMessageAction(
+                kind: kind,
+                payload: Data(payload),
+                contactIdx: idx,
+                fromPeer: received.peer,
+                ackId: received.messageId,
+                sealedSize: sealedCiphertext.count,
+                via: client,
+            )
+        case .groupAction:
+            self.handleGroupAction(payload: Data(payload), fromPeer: received.peer, pairwiseMessageId: received.messageId)
         case .groupChat:
             self.handleGroupChat(
                 payload: Data(payload),
@@ -4482,7 +4500,7 @@ extension ChatStore: RelayClientDelegate {
     }
 
     @MainActor
-    private func handleChatPayload(_ payload: Data, sealedSize: Int, contactIdx idx: Int, ackId: Data, via client: RelayClient) {
+    func handleChatPayload(_ payload: Data, sealedSize: Int, contactIdx idx: Int, ackId: Data, via client: RelayClient, replyTo: Data? = nil) {
         let text = String(data: payload, encoding: .utf8) ?? "<\(payload.count) non-utf8 bytes>"
         // Stamp `messageId` on the inbound row so a later
         // `emitReadReceiptIfEnabled` can find the highest-read-msg
@@ -4504,6 +4522,7 @@ extension ChatStore: RelayClientDelegate {
             kind: .whisper,
             bytes: sealedSize,
             messageId: ackId,
+            replyTo: replyTo,
         )
         self.state.contacts[idx].log.append(entry)
         self.state.contacts[idx].lastMessageAt = entry.timestamp
@@ -4834,7 +4853,7 @@ extension ChatStore: RelayClientDelegate {
     }
 
     @MainActor
-    private func emitAck(for messageId: Data, toPeer: Data, via client: RelayClient) {
+    func emitAck(for messageId: Data, toPeer: Data, via client: RelayClient) {
         guard let session = self.session,
               let idx = contactIndex(forIdentity: toPeer)
         else { return }
@@ -4909,7 +4928,7 @@ extension ChatStore: RelayClientDelegate {
     /// already in flight from the proactive 80%-threshold path,
     /// the cooldown short-circuits us.
     @MainActor
-    private func recoverChainAfterExhaustion(forContactAt idx: Int) {
+    func recoverChainAfterExhaustion(forContactAt idx: Int) {
         let contact = state.contacts[idx]
         let now = Date()
         if let last = chainRotationLastRequestedAt[contact.id],

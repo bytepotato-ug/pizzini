@@ -655,29 +655,25 @@ final class SQLiteStorage {
     // MARK: - Messages (1:1 + group, polymorphic owner)
 
     private func loadMessages(contactId: Data) throws -> [PersistedMessage] {
-        try loadMessagesWhere(
-            sql: "WHERE contact_id = ? ORDER BY timestamp ASC, id ASC",
-            bind: contactId,
-        )
+        try loadMessagesWhere(filter: "contact_id = ?", arg: contactId)
     }
 
     private func loadMessages(groupId: Data) throws -> [PersistedMessage] {
-        try loadMessagesWhere(
-            sql: "WHERE group_id = ? ORDER BY timestamp ASC, id ASC",
-            bind: groupId,
-        )
+        try loadMessagesWhere(filter: "group_id = ?", arg: groupId)
     }
 
-    private func loadMessagesWhere(sql whereClause: String, bind: Data) throws -> [PersistedMessage] {
+    private func loadMessagesWhere(filter: String, arg: Data) throws -> [PersistedMessage] {
+        let reactionsByMessage = try loadReactions(filter: filter, arg: arg)
         let stmt = try db.prepare("""
             SELECT id, side, text, kind, bytes, timestamp, message_id, read_at,
                    sender_peer_id, group_message_id,
                    attachment_id, attachment_filename, attachment_byte_size,
                    attachment_mime, attachment_tier, attachment_sandbox_path,
-                   attachment_is_inbound
-            FROM messages \(whereClause);
+                   attachment_is_inbound,
+                   reply_to, edited_at, deleted_at, ref_id
+            FROM messages WHERE \(filter) ORDER BY timestamp ASC, id ASC;
         """)
-        try stmt.bindAll(bind)
+        try stmt.bindAll(arg)
         var out: [PersistedMessage] = []
         while try stmt.step() {
             let idData = stmt.columnBlob(0) ?? Data()
@@ -709,7 +705,7 @@ final class SQLiteStorage {
                     isInbound: stmt.columnBool(16),
                 )
             }
-            out.append(PersistedMessage(
+            var row = PersistedMessage(
                 id: uuid,
                 side: side,
                 text: stmt.columnText(2) ?? "",
@@ -721,9 +717,61 @@ final class SQLiteStorage {
                 attachment: attachment,
                 senderPeerId: stmt.columnBlob(8),
                 groupMessageId: stmt.columnBlob(9),
+                replyTo: stmt.columnBlob(17),
+                refId: stmt.columnBlob(20),
+            )
+            row.editedAt = stmt.columnOptionalInt64(18).map { $0.dateFromEpochMs }
+            row.deletedAt = stmt.columnOptionalInt64(19).map { $0.dateFromEpochMs }
+            row.reactions = reactionsByMessage[uuid] ?? []
+            out.append(row)
+        }
+        return out
+    }
+
+    private func loadReactions(filter: String, arg: Data) throws -> [UUID: [MessageReaction]] {
+        let stmt = try db.prepare("""
+            SELECT r.message_id, r.reactor, r.emoji, r.reacted_at
+            FROM message_reactions r JOIN messages m ON m.id = r.message_id
+            WHERE m.\(filter) ORDER BY r.reacted_at ASC;
+        """)
+        try stmt.bindAll(arg)
+        var out: [UUID: [MessageReaction]] = [:]
+        while try stmt.step() {
+            guard let uuid = stmt.columnBlob(0)?.asUUID() else { continue }
+            out[uuid, default: []].append(MessageReaction(
+                reactor: stmt.columnBlob(1) ?? Data(),
+                emoji: stmt.columnText(2) ?? "",
+                at: stmt.columnInt64(3).dateFromEpochMs,
             ))
         }
         return out
+    }
+
+    /// Replace every stored reaction of one message row.
+    func setReactions(messageRowId: UUID, _ reactions: [MessageReaction]) throws {
+        try db.transaction { tx in
+            try tx.prepare("DELETE FROM message_reactions WHERE message_id = ?;")
+                .bindAll(messageRowId.data).run()
+            for r in reactions {
+                try tx.prepare("""
+                    INSERT OR REPLACE INTO message_reactions (message_id, reactor, emoji, reacted_at)
+                    VALUES (?, ?, ?, ?);
+                """)
+                .bind(messageRowId.data, at: 1)
+                .bind(r.reactor, at: 2)
+                .bind(r.emoji, at: 3)
+                .bind(r.at, at: 4)
+                .run()
+            }
+        }
+    }
+
+    /// Delete one message row and its reactions.
+    func deleteMessage(id: UUID) throws {
+        try db.prepare("DELETE FROM message_reactions WHERE message_id = ?;")
+            .bindAll(id.data).run()
+        try db.prepare("DELETE FROM messages WHERE id = ?;")
+            .bindAll(id.data).run()
     }
 
     private enum MessageOwner {
@@ -738,8 +786,8 @@ final class SQLiteStorage {
                 message_id, read_at, sender_peer_id, group_message_id,
                 attachment_id, attachment_filename, attachment_byte_size,
                 attachment_mime, attachment_tier, attachment_sandbox_path,
-                attachment_is_inbound
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                attachment_is_inbound, reply_to, edited_at, deleted_at, ref_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 side = excluded.side,
                 text = excluded.text,
@@ -756,7 +804,11 @@ final class SQLiteStorage {
                 attachment_mime = excluded.attachment_mime,
                 attachment_tier = excluded.attachment_tier,
                 attachment_sandbox_path = excluded.attachment_sandbox_path,
-                attachment_is_inbound = excluded.attachment_is_inbound;
+                attachment_is_inbound = excluded.attachment_is_inbound,
+                reply_to = excluded.reply_to,
+                edited_at = excluded.edited_at,
+                deleted_at = excluded.deleted_at,
+                ref_id = excluded.ref_id;
         """)
         let (contactId, groupId): (Data?, Data?) = {
             switch owner {
@@ -784,6 +836,10 @@ final class SQLiteStorage {
             .bind(m.attachment?.tier.rawValue, at: 17)
             .bind(m.attachment?.sandboxRelativePath, at: 18)
             .bind(m.attachment?.isInbound, at: 19)
+            .bind(m.replyTo, at: 20)
+            .bind(m.editedAt, at: 21)
+            .bind(m.deletedAt, at: 22)
+            .bind(m.refId, at: 23)
             .run()
     }
 

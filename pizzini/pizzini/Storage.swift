@@ -344,6 +344,20 @@ enum Storage {
         catch { pzLog("[pizzini.storage] updateContactMessage failed: \(error)") }
     }
 
+    /// Replace the stored reactions of one message row (1:1 or group).
+    static func setReactions(messageRowId: UUID, _ reactions: [MessageReaction]) {
+        guard let store = SQLiteStorage.shared else { return }
+        do { try store.setReactions(messageRowId: messageRowId, reactions) }
+        catch { pzLog("[pizzini.storage] setReactions failed: \(error)") }
+    }
+
+    /// Remove one message row for good (local "Delete for me").
+    static func deleteMessage(id: UUID) {
+        guard let store = SQLiteStorage.shared else { return }
+        do { try store.deleteMessage(id: id) }
+        catch { pzLog("[pizzini.storage] deleteMessage failed: \(error)") }
+    }
+
     static func deleteAllContactMessages(contactId: UUID) {
         guard let store = SQLiteStorage.shared else { return }
         do { try store.deleteAllContactMessages(contactId: contactId) }

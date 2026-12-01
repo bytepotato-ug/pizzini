@@ -576,9 +576,54 @@ extension ChatStore {
     /// Refuses to send if the local user is no longer an active
     /// member of the group (audit fix HIGH-3).
     @discardableResult
-    func sendGroupMessage(groupId: Data, text: String) -> Bool {
+    func sendGroupMessage(groupId: Data, text: String, replyTo: Data? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        let plaintext: Data
+        let kind: RelayClient.InnerEnvelopeKind
+        if let replyTo {
+            // A reply rides the versioned action tag (`groupAction`,
+            // 0x11): `groupChat` plaintext has no type byte.
+            guard let tagged = try? MessageActionCodec.encodeGroupPlaintext(.reply(target: replyTo, text: trimmed)) else {
+                return false
+            }
+            plaintext = tagged
+            kind = .groupAction
+        } else {
+            plaintext = Data(trimmed.utf8)
+            kind = .groupChat
+        }
+        return fanOutGroupPayload(groupId: groupId, kind: kind, plaintext: plaintext) { ciphertext, groupMessageId, myPeerId in
+            PersistedMessage(
+                side: .me,
+                text: trimmed,
+                kind: .whisper,
+                bytes: ciphertext.count,
+                groupMessageId: groupMessageId,
+                replyTo: replyTo,
+                refId: MessageActionCodec.groupReferenceId(
+                    groupId: groupId, senderIdentity: myPeerId, senderKeyMessage: ciphertext,
+                ),
+            )
+        }
+    }
+
+    /// Send an edit, delete for everyone or reaction to the group. The
+    /// caller applies the local effect after this returns `true`.
+    @discardableResult
+    func sendGroupAction(groupId: Data, action: MessageAction) -> Bool {
+        guard let plaintext = try? MessageActionCodec.encodeGroupPlaintext(action) else { return false }
+        return fanOutGroupPayload(groupId: groupId, kind: .groupAction, plaintext: plaintext, makeRow: nil)
+    }
+
+    /// Shared gate + encrypt + fan-out for group sends. `makeRow` builds
+    /// the local log row (nil for actions, which add no row).
+    private func fanOutGroupPayload(
+        groupId: Data,
+        kind: RelayClient.InnerEnvelopeKind,
+        plaintext: Data,
+        makeRow: ((_ ciphertext: Data, _ groupMessageId: Data, _ myPeerId: Data) -> PersistedMessage)?,
+    ) -> Bool {
         guard let session, let myCard,
               let gIdx = groupIndex(forId: groupId)
         else { return false }
@@ -609,7 +654,6 @@ extension ChatStore {
             Storage.upsertGroup(state.groups[gIdx])
             return false
         }
-        let plaintext = Data(trimmed.utf8)
         guard let ciphertext = try? session.groupEncrypt(distributionId: myDist, plaintext: plaintext) else {
             appendGroupSystem(groupAt: gIdx, String(localized: "Couldn't encrypt this message. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a group message failed"))
             Storage.upsertGroup(state.groups[gIdx])
@@ -617,7 +661,7 @@ extension ChatStore {
         }
         persistSession()
         let body = GroupEnvelope.encodeGroupChat(groupId: groupId, senderKeyMessage: ciphertext)
-        var inner = Data([RelayClient.InnerEnvelopeKind.groupChat.rawValue])
+        var inner = Data([kind.rawValue])
         inner.append(body)
         let recipients = state.groups[gIdx].activeMembers
             .map(\.peerId)
@@ -733,17 +777,13 @@ extension ChatStore {
         // without the "Name: " prefix in the chat view. The
         // `groupMessageId` stamp lets the bubble render-time lookup
         // fan in the per-recipient outbox status to a single icon.
-        let myRow = PersistedMessage(
-            side: .me,
-            text: trimmed,
-            kind: .whisper,
-            bytes: ciphertext.count,
-            groupMessageId: groupMessageId,
-        )
-        state.groups[gIdx].log.append(myRow)
-        state.groups[gIdx].lastMessageAt = Date()
+        if let makeRow {
+            let myRow = makeRow(ciphertext, groupMessageId, myCard.peerId)
+            state.groups[gIdx].log.append(myRow)
+            state.groups[gIdx].lastMessageAt = Date()
+            Storage.appendGroupMessage(groupId: state.groups[gIdx].id, myRow)
+        }
         state.groups[gIdx].sentSinceRotation &+= 1
-        Storage.appendGroupMessage(groupId: state.groups[gIdx].id, myRow)
         if !skipped.isEmpty {
             appendGroupSystem(
                 groupAt: gIdx,
@@ -1786,28 +1826,67 @@ extension ChatStore {
     /// peer who has previously installed a chain with us could
     /// inject content into any group log they know the ID of.
     func handleGroupChat(payload: Data, fromPeer sender: Data, pairwiseMessageId: Data) {
-        guard let session else { return }
-        guard let parsed = GroupEnvelope.decodeGroupChat(payload) else {
-            pzLog("[pizzini.group] groupChat ← \(short(sender)): malformed body")
+        guard let received = receiveGroupSenderKeyPayload(payload: payload, fromPeer: sender, label: "groupChat") else { return }
+        let (gIdx, groupId, ciphertext, plaintext) = (received.gIdx, received.groupId, received.ciphertext, received.plaintext)
+        let text = String(data: plaintext, encoding: .utf8)
+            ?? "<\(plaintext.count) non-utf8 bytes>"
+        appendReceivedGroupText(
+            groupAt: gIdx, groupId: groupId, sender: sender, text: text,
+            ciphertext: ciphertext, pairwiseMessageId: pairwiseMessageId, replyTo: nil,
+        )
+    }
+
+    /// Decrypt a `groupAction` (0x11) envelope and apply it. Same trust
+    /// ladder as `groupChat` (membership, distribution-id binding,
+    /// pending invitation); authorship of every action is the
+    /// sender-key sender, which libsignal binds to the pairwise
+    /// authenticated peer.
+    func handleGroupAction(payload: Data, fromPeer sender: Data, pairwiseMessageId: Data) {
+        guard let received = receiveGroupSenderKeyPayload(payload: payload, fromPeer: sender, label: "groupAction") else { return }
+        let action: MessageAction
+        do {
+            action = try MessageActionCodec.decodeGroupPlaintext(received.plaintext)
+        } catch {
+            pzLog("[pizzini.group] groupAction ← \(short(sender)): undecodable (\(error)), ignored")
             return
+        }
+        applyGroupAction(
+            action, groupAt: received.gIdx, sender: sender,
+            ciphertext: received.ciphertext, pairwiseMessageId: pairwiseMessageId,
+        )
+    }
+
+    /// Shared receive ladder for `groupChat` and `groupAction`: parse,
+    /// membership gate, cross-group binding gate, pending-invitation
+    /// gate, decrypt, persist the advanced chain. Returns nil when the
+    /// message must not be rendered.
+    private func receiveGroupSenderKeyPayload(
+        payload: Data,
+        fromPeer sender: Data,
+        label: String,
+    ) -> (gIdx: Int, groupId: Data, ciphertext: Data, plaintext: Data)? {
+        guard let session else { return nil }
+        guard let parsed = GroupEnvelope.decodeGroupChat(payload) else {
+            pzLog("[pizzini.group] \(label) ← \(short(sender)): malformed body")
+            return nil
         }
         let (groupId, ciphertext) = parsed
         guard let gIdx = groupIndex(forId: groupId) else {
             pzLog(
-                "[pizzini.group] groupChat ← \(short(sender)):"
+                "[pizzini.group] \(label) ← \(short(sender)):"
                     + " unknown group \(short(groupId)), dropping",
             )
-            return
+            return nil
         }
         // CRITICAL-2 membership gate.
         guard state.groups[gIdx].members.contains(where: {
             $0.peerId == sender && $0.status != .removed
         }) else {
             pzLog(
-                "[pizzini.group] groupChat ← \(short(sender)) for \(short(groupId)):"
+                "[pizzini.group] \(label) ← \(short(sender)) for \(short(groupId)):"
                     + " DROPPED — sender is not an active member",
             )
-            return
+            return nil
         }
         // Cross-group binding gate. `groupId` above is only a routing
         // hint — `groupDecrypt` resolves the chain by the
@@ -1830,11 +1909,11 @@ extension ChatStore {
                   state.groups, targetGroupId: groupId, sender: sender, dist: ctDistId,
               ) else {
             pzLog(
-                "[pizzini.group] groupChat ← \(short(sender)) for \(short(groupId)):"
+                "[pizzini.group] \(label) ← \(short(sender)) for \(short(groupId)):"
                     + " DROPPED — sender-key distribution-id does not match this group"
                     + " (cross-group splice attempt or no SKDM for this group)",
             )
-            return
+            return nil
         }
         // Don't render messages while the user hasn't accepted the
         // invitation. We still consume the ratchet step on
@@ -1844,7 +1923,7 @@ extension ChatStore {
         // messages from before the user joined.
         if state.groups[gIdx].pendingInvitation {
             pzLog(
-                "[pizzini.group] groupChat ← \(short(sender)) for \(short(groupId)):"
+                "[pizzini.group] \(label) ← \(short(sender)) for \(short(groupId)):"
                     + " group is pendingInvitation — message dropped without rendering",
             )
             // Still call decrypt to keep our chain state in sync
@@ -1852,24 +1931,35 @@ extension ChatStore {
             // be able to decrypt subsequent messages.
             _ = try? session.groupDecrypt(senderIdentity: sender, ciphertext: ciphertext)
             persistSession()
-            return
+            return nil
         }
         let plaintext: Data
         do {
             plaintext = try session.groupDecrypt(senderIdentity: sender, ciphertext: ciphertext)
         } catch {
-            diagLog("group", "groupChat ← \(short(sender)) for \(short(groupId)):"
+            diagLog("group", "\(label) ← \(short(sender)) for \(short(groupId)):"
                 + " DECRYPT FAILED — \(error). Likely cause: SKDM never arrived from this sender.")
             surfaceUndecryptable(groupAt: gIdx, sender: sender, error: error)
-            return
+            return nil
         }
         pzLog(
-            "[pizzini.group] groupChat ← \(short(sender)) for \(short(groupId)):"
+            "[pizzini.group] \(label) ← \(short(sender)) for \(short(groupId)):"
                 + " decrypted \(plaintext.count) B",
         )
         persistSession()
-        let text = String(data: plaintext, encoding: .utf8)
-            ?? "<\(plaintext.count) non-utf8 bytes>"
+        return (gIdx, groupId, ciphertext, plaintext)
+    }
+
+    /// Append a received group text (plain or reply) to the log.
+    func appendReceivedGroupText(
+        groupAt gIdx: Int,
+        groupId: Data,
+        sender: Data,
+        text: String,
+        ciphertext: Data,
+        pairwiseMessageId: Data,
+        replyTo: Data?,
+    ) {
         // Render-time member-name resolution (audit MEDIUM-7): store
         // the sender's peerId on the row so `GroupChatView` resolves
         // the display name dynamically (rename of a 1:1 contact
@@ -1885,6 +1975,10 @@ extension ChatStore {
             bytes: ciphertext.count,
             messageId: pairwiseMessageId,
             senderPeerId: sender,
+            replyTo: replyTo,
+            refId: MessageActionCodec.groupReferenceId(
+                groupId: groupId, senderIdentity: sender, senderKeyMessage: ciphertext,
+            ),
         )
         state.groups[gIdx].log.append(row)
         state.groups[gIdx].lastMessageAt = Date()
