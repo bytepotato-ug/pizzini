@@ -77,7 +77,7 @@ Acceptable scope prefixes seen in the repo today:
 ## Security-sensitive changes
 
 - `crypto-core/` — touch with extreme care. Libsignal is pinned at
-  v0.93.2. Don't introduce custom crypto, ever.
+  v0.108.7. Don't introduce custom crypto, ever.
 - Anything that affects the threat model — make sure you understand
   the threat model before touching it; ask a maintainer if you're
   unsure.

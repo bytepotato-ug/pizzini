@@ -130,3 +130,6 @@ qa.log.*
 *.log
 xcode logs.rtfd/
 *.rtfd/
+
+# Xcode DerivedData for local test runs (Spotlight skips *.noindex)
+build.noindex/
