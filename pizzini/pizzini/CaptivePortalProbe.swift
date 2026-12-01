@@ -22,12 +22,17 @@ public enum CaptivePortalVerdict: Equatable, Sendable {
 /// Apple's captive-portal endpoint so it can be exercised in unit
 /// tests without round-tripping a real request.
 ///
-/// The endpoint contract (documented by Apple in the Captive Network
-/// Assistant flow): a network with no portal returns the exact body
-/// `"Success"`; anything else — non-200, redirect, mangled body — is
-/// a portal injecting its own response. We treat a nil response as a
-/// network-down signal (the call site only passes nil when the
-/// `URLSessionDataTask` itself errored).
+/// The endpoint contract (Apple's Captive Network Assistant flow): a
+/// network with no portal returns exactly Apple's success document.
+/// Measured on 2026-12-01 for `/` and `/hotspot-detect.html`, over
+/// HTTP and HTTPS alike: `<HTML><HEAD><TITLE>Success</TITLE></HEAD>`
+/// `<BODY>Success</BODY></HTML>` plus a newline. The bare word
+/// `Success` (older endpoint form) is accepted too. Anything else
+/// (non-200, redirect, a different body) is a portal injecting its
+/// own response. The match is exact after trimming whitespace, never
+/// a substring, so a login page that happens to contain the word
+/// "Success" stays a portal. A nil response means the request itself
+/// failed; see `CaptivePortalProbe.verdict(for:)` for how errors map.
 public func captivePortalVerdict(
     response: HTTPURLResponse?,
     body: Data?,
@@ -37,8 +42,15 @@ public func captivePortalVerdict(
     guard let body, let text = String(data: body, encoding: .utf8) else {
         return .portal
     }
-    return text == "Success" ? .none : .portal
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return captivePortalSuccessBodies.contains(trimmed) ? .none : .portal
 }
+
+/// The exact bodies Apple's endpoint serves on an open network.
+let captivePortalSuccessBodies: Set<String> = [
+    "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>",
+    "Success",
+]
 
 /// Networking helper that runs the probe. Kept thin — the
 /// load-bearing logic lives in `captivePortalVerdict`. The probe URL
@@ -52,9 +64,13 @@ public func captivePortalVerdict(
 /// test for whether the network is intercepting clearnet; if it could
 /// ride Tor we wouldn't be probing).
 enum CaptivePortalProbe {
-    /// Apple's HTTP captive-portal detection endpoint. Stable since
-    /// the early-2010s iOS Captive Network Assistant launch.
-    static let probeURL = URL(string: "http://captive.apple.com/")!
+    /// Apple's captive-portal detection endpoint, over HTTPS. The
+    /// plain-HTTP form never left the device: App Transport Security
+    /// blocks cleartext loads and the app grants no exception (strict
+    /// ATS, ROADMAP Phase 1), so every probe ended as `.networkDown`.
+    /// Over HTTPS a portal cannot answer for Apple's host; it shows up
+    /// as a TLS failure or a redirect, both mapped to `.portal`.
+    static let probeURL = URL(string: "https://captive.apple.com/hotspot-detect.html")!
 
     /// Returns the verdict for a single probe round-trip. `timeout`
     /// is short on purpose — a stalled tor bootstrap has been
@@ -74,6 +90,28 @@ enum CaptivePortalProbe {
                 body: data,
             )
         } catch {
+            return verdict(for: error)
+        }
+    }
+
+    /// Maps a failed probe request to a verdict. A portal that
+    /// intercepts HTTPS presents its own certificate (or breaks the
+    /// handshake), which surfaces as a TLS error: that is `.portal`.
+    /// Everything else (timeout, no route, DNS failure, offline) is
+    /// `.networkDown`.
+    static func verdict(for error: Error) -> CaptivePortalVerdict {
+        guard let urlError = error as? URLError else { return .networkDown }
+        switch urlError.code {
+        case .serverCertificateUntrusted,
+             .serverCertificateHasBadDate,
+             .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid,
+             .clientCertificateRejected,
+             .clientCertificateRequired,
+             .secureConnectionFailed,
+             .appTransportSecurityRequiresSecureConnection:
+            return .portal
+        default:
             return .networkDown
         }
     }

@@ -322,6 +322,50 @@ public final class Session: @unchecked Sendable {
         }
     }
 
+    /// Verify a FIPS 205 SLH-DSA-SHA2-128s signature (pure SLH-DSA)
+    /// over `message` under the FIPS 205 context string `context`.
+    /// Returns `true` for a valid signature and `false` if it does not
+    /// verify. Throws `CryptoCoreError.invalidArgument` for a wrong key
+    /// or signature size or a context that is empty or longer than 255
+    /// bytes. Hash-based, so it stays sound if elliptic-curve or lattice
+    /// signatures are broken. Used for the second signature on
+    /// transparency-log entries.
+    public static func verifySlhDsaSha2_128s(
+        publicKey: Data,
+        context: Data,
+        message: Data,
+        signature: Data,
+    ) throws -> Bool {
+        let rc = publicKey.withUnsafeBytes { pkPtr -> Int32 in
+            context.withUnsafeBytes { ctxPtr -> Int32 in
+                message.withUnsafeBytes { msgPtr -> Int32 in
+                    signature.withUnsafeBytes { sigPtr -> Int32 in
+                        pizzini_slh_dsa_sha2_128s_verify(
+                            pkPtr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                            UInt(publicKey.count),
+                            ctxPtr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                            UInt(context.count),
+                            msgPtr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                            UInt(message.count),
+                            sigPtr.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                            UInt(signature.count),
+                        )
+                    }
+                }
+            }
+        }
+        switch rc {
+        case PIZZINI_OK:
+            return true
+        case PIZZINI_ERR_BAD_SIGNATURE:
+            return false
+        case PIZZINI_ERR_INVALID_ARG:
+            throw CryptoCoreError.invalidArgument
+        default:
+            throw CryptoCoreError.internalError
+        }
+    }
+
     /// Canonical domain-separation tags. Adding a new use-site MUST
     /// add a new tag here rather than reusing an existing one — that
     /// is the entire point of the fix.

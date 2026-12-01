@@ -218,7 +218,7 @@ struct RelayAttestationView: View {
                 return Text("No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.")
             }
         case .notEvaluated:
-            return Text("Verification runs automatically on every reconnect. Each log entry's signature is checked against the operator's pinned public key.")
+            return Text("Verification runs automatically on every reconnect. Both signatures of each log entry (Ed25519 and SLH-DSA) are checked against the operator's pinned public keys.")
         }
     }
 

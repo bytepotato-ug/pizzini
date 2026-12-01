@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PizziniCryptoCore
 import PizziniTor
 
 /// Client-side parser + verifier for the
@@ -10,15 +11,17 @@ import PizziniTor
 ///   1. Pizzini is open source (AGPL).
 ///   2. `scripts/build-relay-release.sh` produces a deterministic
 ///      binary and prints `{git_sha, binary_sha256, binary_size}`.
-///   3. The operator signs that JSON with their offline Ed25519
-///      key via `scripts/sign-transparency-entry.sh` and appends
-///      the signed entry to a public log file (NDJSON).
+///   3. The operator signs that JSON twice, with an offline Ed25519
+///      key and an offline SLH-DSA-SHA2-128s key, via
+///      `scripts/sign-transparency-entry.sh` and appends the signed
+///      entry to a public log file (NDJSON).
 ///   4. The relay's `STATUS_RESPONSE` frame reports the SHA-256 of
 ///      `/proc/self/exe` at runtime (already
 ///      shipped).
-///   5. This module fetches/loads the log, verifies every entry's
-///      Ed25519 signature against the operator's pinned public key
-///      (`TransparencyLogConfig.operatorVerifyKey`), and exposes a
+///   5. This module fetches/loads the log, verifies both signatures
+///      of every entry against the operator's pinned public keys
+///      (`TransparencyLogConfig.operatorVerifyKey` and
+///      `operatorPQVerifyKey`), and exposes a
 ///      `contains(binarySha256:)` predicate the
 ///      `RelayAttestationView` uses to colour the UI green/red.
 ///
@@ -62,6 +65,12 @@ enum TransparencyLog {
         let entry: Entry
         let signedAt: String
         let signatureBase64: String
+        /// SLH-DSA-SHA2-128s signature over the same bytes as the
+        /// Ed25519 one (`sig_slh_dsa_b64`), FIPS 205 context
+        /// `TransparencyLogConfig.pqSignatureContext`. Required since
+        /// 2026-12-01; nil only in logs from before then, and such an
+        /// entry does not verify.
+        var pqSignatureBase64: String? = nil
     }
 
     /// Verification outcomes. Cases ordered by severity for tests
@@ -71,8 +80,13 @@ enum TransparencyLog {
         case valid
         /// Entry's JSON was malformed (missing fields, wrong shape).
         case malformedEntry(String)
-        /// Signature failed cryptographic verification.
+        /// Signature failed cryptographic verification (either of the
+        /// two).
         case badSignature
+        /// The entry has no SLH-DSA signature. Both signatures are
+        /// required, so this is a verification failure, kept apart from
+        /// `badSignature` so the UI can name it.
+        case pqSignatureMissing
         /// `TransparencyLogConfig.operatorVerifyKey` is unset.
         /// Treated as a verification failure so an unconfigured
         /// app doesn't accidentally show "verified" for entries
@@ -91,7 +105,12 @@ enum TransparencyLog {
               let sig = raw["sig_b64"] as? String
         else { return nil }
         guard let entry = decodeEntry(entryDict) else { return nil }
-        return SignedEntry(entry: entry, signedAt: signedAt, signatureBase64: sig)
+        return SignedEntry(
+            entry: entry,
+            signedAt: signedAt,
+            signatureBase64: sig,
+            pqSignatureBase64: raw["sig_slh_dsa_b64"] as? String,
+        )
     }
 
     /// Parse an NDJSON-style log (one signed entry per line,
@@ -124,22 +143,40 @@ enum TransparencyLog {
         return entries
     }
 
-    /// Verify one signed entry against the pinned operator
-    /// verify key. The signature covers
-    /// `canonicalJSON || "\n" || signedAt` — the exact byte
-    /// pattern the signer assembled in
-    /// `sign-transparency-entry.sh`.
+    /// Verify one signed entry against both pinned operator keys.
+    /// Both signatures cover `canonicalJSON || "\n" || signedAt`, the
+    /// exact byte pattern the signer assembled in
+    /// `sign-transparency-entry.sh`. `.valid` needs the Ed25519
+    /// signature AND the SLH-DSA-SHA2-128s signature to verify: a
+    /// forger would have to break elliptic curves and SHA-256 at once
+    /// (ROADMAP Phase 1, item 2).
     static func verify(_ signed: SignedEntry) -> VerificationResult {
-        guard let publicKey = TransparencyLogConfig.operatorVerifyKey else {
+        guard let publicKey = TransparencyLogConfig.operatorVerifyKey,
+              let pqPublicKey = TransparencyLogConfig.operatorPQVerifyKey
+        else {
             return .operatorKeyMissing
         }
         guard let sig = Data(base64Encoded: signed.signatureBase64) else {
             return .badSignature
         }
         var input = signed.entry.canonicalJSON
-        input.append(0x0A) // newline separator — see signer script
+        input.append(0x0A) // newline separator, see signer script
         input.append(contentsOf: signed.signedAt.utf8)
-        return publicKey.isValidSignature(sig, for: input) ? .valid : .badSignature
+        guard publicKey.isValidSignature(sig, for: input) else { return .badSignature }
+
+        guard let pqB64 = signed.pqSignatureBase64, !pqB64.isEmpty else {
+            return .pqSignatureMissing
+        }
+        guard let pqSig = Data(base64Encoded: pqB64),
+              let ok = try? Session.verifySlhDsaSha2_128s(
+                  publicKey: pqPublicKey,
+                  context: TransparencyLogConfig.pqSignatureContext,
+                  message: input,
+                  signature: pqSig,
+              ),
+              ok
+        else { return .badSignature }
+        return .valid
     }
 
     /// Convenience: does `log` contain any verified entry whose
@@ -207,6 +244,24 @@ enum TransparencyLogConfig {
     /// Ed25519 public key (base64)"). Empty default = no log
     /// verification (UI renders "not configured").
     nonisolated static let operatorVerifyKeyBase64: String = "QlHwZ2S6RoU2B4J7ucPYAZueCIbiJaFZsyVawnhylpg="
+
+    /// Operator's SLH-DSA-SHA2-128s public key (FIPS 205), base64 of
+    /// the raw 32 bytes (PK.seed || PK.root), the last 32 bytes of the
+    /// DER in `operator-key-slh-dsa.pub.pem`. Second, hash-based trust
+    /// root next to the Ed25519 key since 2026-12-01; every entry must
+    /// carry a valid signature from both.
+    nonisolated static let operatorPQVerifyKeyBase64: String = "NH/CXOKZsf1k2y7IAeyKmk5u/Q67J+UefjwqIqLzj1k="
+
+    /// FIPS 205 context string of the SLH-DSA signature. Must match
+    /// `SLH_CONTEXT` in `scripts/sign-transparency-entry.sh`.
+    nonisolated static let pqSignatureContext = Data("pizzini-transparency-log-v1".utf8)
+
+    /// Decoded SLH-DSA key, nil when unset or not 32 bytes.
+    nonisolated static var operatorPQVerifyKey: Data? {
+        let trimmed = operatorPQVerifyKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let raw = Data(base64Encoded: trimmed), raw.count == 32 else { return nil }
+        return raw
+    }
 
     /// Public URL of the operator's NDJSON transparency log file.
     /// MUST be hosted on infrastructure **independent of the

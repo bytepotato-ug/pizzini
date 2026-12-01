@@ -60,6 +60,13 @@ jobs:
       - name: PQXDH roundtrip example
         run: cargo run --example pqxdh_roundtrip -p pizzini-crypto-core
 
+      - name: Transparency log carries two valid signatures (Ed25519 + SLH-DSA)
+        # Same rule the app applies (TransparencyLog.verify). SLH-DSA needs
+        # OpenSSL 3.5 or later; the runner's Homebrew openssl@3 has it.
+        run: |
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" openssl version
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/verify-transparency-log.sh
+
   cargo-audit:
     # Scan the dep graph against RUSTSEC every PR.
     name: cargo audit (RUSTSEC)
@@ -165,3 +172,41 @@ jobs:
         # the Swift import without changing the C header doesn't slip
         # through.
         run: swift test --package-path . 2>&1 | tee /tmp/swift-test.log || true
+
+  source-manifest-selftest:
+    name: Source manifest self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pinned by full SHA (actions/checkout v4.2.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -S style scripts/source-manifest.sh scripts/source-manifest.test.sh
+      - name: Self-test
+        run: scripts/source-manifest.test.sh
+
+  release-policy:
+    name: Release policy (strict ATS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Pinned by full SHA (actions/checkout v4.2.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: No App Transport Security exception anywhere
+        # ROADMAP Phase 1, item 3. ATSPolicyTests checks the built app
+        # locally; this catches an exception in the project files on
+        # every push, without a macOS runner.
+        run: |
+          if grep -rn --include='*.pbxproj' --include='*.plist' --include='*.xcconfig' \
+              -e 'NSAppTransportSecurity' -e 'NSAllowsArbitraryLoads' -e 'NSExceptionDomains' \
+              -e 'NSAllowsLocalNetworking' pizzini; then
+            echo "::error::ATS exception found; the app must ship with strict ATS"
+            exit 1
+          fi
+          echo "no ATS exception"
+      - name: security.txt is complete and not about to expire
+        run: scripts/check-security-txt.sh

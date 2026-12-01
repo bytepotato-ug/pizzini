@@ -1000,6 +1000,82 @@ pub unsafe extern "C" fn pizzini_verify_identity_signature_v2(
     }
 }
 
+/// SLH-DSA-SHA2-128s public key size in bytes (FIPS 205, table 2).
+pub const PIZZINI_SLH_DSA_SHA2_128S_PUBLIC_KEY_LEN: usize = 32;
+/// SLH-DSA-SHA2-128s signature size in bytes (FIPS 205, table 2).
+pub const PIZZINI_SLH_DSA_SHA2_128S_SIGNATURE_LEN: usize = 7856;
+
+/// Verify a FIPS 205 SLH-DSA-SHA2-128s signature (pure SLH-DSA, not the
+/// pre-hash variant) over `message` under the FIPS 205 context string
+/// `context`. Returns `PIZZINI_OK` for a valid signature,
+/// `PIZZINI_ERR_BAD_SIGNATURE` if it does not verify, and
+/// `PIZZINI_ERR_INVALID_ARG` for null pointers, wrong key or signature
+/// sizes, or a context that is empty or longer than 255 bytes.
+///
+/// Used for the second, hash-based signature on transparency-log
+/// entries. Its security rests on SHA-256 alone, so it stays sound if
+/// Ed25519 (elliptic curves) or the lattice schemes are broken. The
+/// operator signs with OpenSSL 3.5 or later:
+/// `openssl pkeyutl -sign -rawin -pkeyopt context-string:<context>`.
+/// An empty context is refused so no caller can fall back to a
+/// signature that is valid in every protocol at once.
+///
+/// # Safety
+/// `public_key`, `context`, `message` and `signature` must point at
+/// readable buffers of the stated lengths (`message` may be null only
+/// when `message_len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_slh_dsa_sha2_128s_verify(
+    public_key: *const u8,
+    public_key_len: usize,
+    context: *const u8,
+    context_len: usize,
+    message: *const u8,
+    message_len: usize,
+    signature: *const u8,
+    signature_len: usize,
+) -> i32 {
+    if public_key.is_null() || context.is_null() || signature.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    if message.is_null() && message_len != 0 {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    if public_key_len != PIZZINI_SLH_DSA_SHA2_128S_PUBLIC_KEY_LEN
+        || signature_len != PIZZINI_SLH_DSA_SHA2_128S_SIGNATURE_LEN
+        || context_len == 0
+        || context_len > 255
+    {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: caller asserted slice validity above.
+    let pk = unsafe { std::slice::from_raw_parts(public_key, public_key_len) };
+    let ctx = unsafe { std::slice::from_raw_parts(context, context_len) };
+    let msg = if message_len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(message, message_len) }
+    };
+    let sig = unsafe { std::slice::from_raw_parts(signature, signature_len) };
+    slh_dsa_sha2_128s_verify(pk, ctx, msg, sig)
+}
+
+/// Safe core of `pizzini_slh_dsa_sha2_128s_verify`, shared with the
+/// unit tests.
+fn slh_dsa_sha2_128s_verify(pk: &[u8], ctx: &[u8], msg: &[u8], sig: &[u8]) -> i32 {
+    use slh_dsa::{Sha2_128s, Signature, VerifyingKey};
+    let Ok(key) = VerifyingKey::<Sha2_128s>::try_from(pk) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    let Ok(signature) = Signature::<Sha2_128s>::try_from(sig) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    match key.try_verify_with_context(msg, ctx, &signature) {
+        Ok(()) => PIZZINI_OK,
+        Err(_) => PIZZINI_ERR_BAD_SIGNATURE,
+    }
+}
+
 /// Sign `payload` with the local IdentityKey's private half. F-203:
 /// used by the iOS client to attach a possession proof to its HELLO
 /// frame so a network-positioned attacker can't squat someone else's
@@ -2408,6 +2484,95 @@ mod tests {
                 SAFETY_NUMBER_IDENTITY_LEN,
                 out.as_mut_ptr(),
                 out.len(),
+            )
+        };
+        assert_eq!(rc, PIZZINI_ERR_INVALID_ARG);
+    }
+
+    fn slh_vector() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        fn hex(s: &str) -> Vec<u8> {
+            let s: String = s.split_whitespace().collect();
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect()
+        }
+        (
+            hex(include_str!("../tests/vectors/slh-dsa-sha2-128s/public-key.hex")),
+            hex(include_str!("../tests/vectors/slh-dsa-sha2-128s/message.hex")),
+            hex(include_str!("../tests/vectors/slh-dsa-sha2-128s/signature.hex")),
+        )
+    }
+
+    const SLH_CTX: &[u8] = b"pizzini-transparency-log-v1";
+
+    #[test]
+    fn slh_dsa_accepts_openssl_vector() {
+        let (pk, msg, sig) = slh_vector();
+        assert_eq!(pk.len(), PIZZINI_SLH_DSA_SHA2_128S_PUBLIC_KEY_LEN);
+        assert_eq!(sig.len(), PIZZINI_SLH_DSA_SHA2_128S_SIGNATURE_LEN);
+        let rc = unsafe {
+            pizzini_slh_dsa_sha2_128s_verify(
+                pk.as_ptr(), pk.len(), SLH_CTX.as_ptr(), SLH_CTX.len(),
+                msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len(),
+            )
+        };
+        assert_eq!(rc, PIZZINI_OK);
+    }
+
+    #[test]
+    fn slh_dsa_rejects_tampering_and_wrong_context() {
+        let (pk, msg, sig) = slh_vector();
+        assert_eq!(slh_dsa_sha2_128s_verify(&pk, b"pizzini-transparency-log-v2", &msg, &sig), PIZZINI_ERR_BAD_SIGNATURE);
+        assert_eq!(slh_dsa_sha2_128s_verify(&pk, b"", &msg, &sig), PIZZINI_ERR_BAD_SIGNATURE);
+        let mut m = msg.clone();
+        m[0] ^= 1;
+        assert_eq!(slh_dsa_sha2_128s_verify(&pk, SLH_CTX, &m, &sig), PIZZINI_ERR_BAD_SIGNATURE);
+        let mut s = sig.clone();
+        s[4000] ^= 1;
+        assert_eq!(slh_dsa_sha2_128s_verify(&pk, SLH_CTX, &msg, &s), PIZZINI_ERR_BAD_SIGNATURE);
+        let mut k = pk.clone();
+        k[31] ^= 1;
+        assert_eq!(slh_dsa_sha2_128s_verify(&k, SLH_CTX, &msg, &sig), PIZZINI_ERR_BAD_SIGNATURE);
+    }
+
+    #[test]
+    fn slh_dsa_ffi_rejects_bad_arguments() {
+        let (pk, msg, sig) = slh_vector();
+        // Empty context is refused at the FFI boundary, not just failed.
+        let rc = unsafe {
+            pizzini_slh_dsa_sha2_128s_verify(
+                pk.as_ptr(), pk.len(), SLH_CTX.as_ptr(), 0,
+                msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len(),
+            )
+        };
+        assert_eq!(rc, PIZZINI_ERR_INVALID_ARG);
+        let long = [b'x'; 256];
+        let rc = unsafe {
+            pizzini_slh_dsa_sha2_128s_verify(
+                pk.as_ptr(), pk.len(), long.as_ptr(), long.len(),
+                msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len(),
+            )
+        };
+        assert_eq!(rc, PIZZINI_ERR_INVALID_ARG);
+        let rc = unsafe {
+            pizzini_slh_dsa_sha2_128s_verify(
+                pk.as_ptr(), 31, SLH_CTX.as_ptr(), SLH_CTX.len(),
+                msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len(),
+            )
+        };
+        assert_eq!(rc, PIZZINI_ERR_INVALID_ARG);
+        let rc = unsafe {
+            pizzini_slh_dsa_sha2_128s_verify(
+                pk.as_ptr(), pk.len(), SLH_CTX.as_ptr(), SLH_CTX.len(),
+                msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len() - 1,
+            )
+        };
+        assert_eq!(rc, PIZZINI_ERR_INVALID_ARG);
+        let rc = unsafe {
+            pizzini_slh_dsa_sha2_128s_verify(
+                std::ptr::null(), pk.len(), SLH_CTX.as_ptr(), SLH_CTX.len(),
+                msg.as_ptr(), msg.len(), sig.as_ptr(), sig.len(),
             )
         };
         assert_eq!(rc, PIZZINI_ERR_INVALID_ARG);

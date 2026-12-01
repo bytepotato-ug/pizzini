@@ -34,8 +34,8 @@ Missing for a flagship:
 | Calls | None. |
 | Offline | No transport without internet. |
 | Metadata | Relays see recipient address, timing, size. One operator runs all relays. |
-| Authentication | Signatures are classical only (Ed25519/XEd25519). |
-| Trust | No external audit yet. App Attest and strict ATS pending. |
+| Authentication | Identity signatures are classical only (XEd25519). The transparency log is signed with Ed25519 and SLH-DSA since 2026-12-01. |
+| Trust | No external audit yet. |
 | Languages | English only. |
 | Operations | Relays deleted on 2026-10-23 (onion keys backed up, see "Phase 0"). |
 
@@ -75,11 +75,17 @@ changelog that names what was adopted from whom.
 
 ### Phase 1: trust
 
+Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
+`docs/APP-ATTEST.md`). Item 5: applications drafted, not yet sent.
+
 1. Per-release `SOURCE-MANIFEST.txt` (tag, commit, tree hash, SHA-256 per file)
    from CI, plus `docs/VERIFYING.md`.
 2. Transparency log and operator key on SLH-DSA (hash-based, independent of
    lattices) alongside Ed25519, both verified.
 3. App Attest and strict ATS (release gates already listed in the README).
+   Strict ATS is in place. App Attest is declined as a relay gate
+   (`docs/APP-ATTEST.md`): it would shut out source builds and Android,
+   talk to Apple outside Tor and give relays a stable ID.
 4. `SECURITY.md`, `/.well-known/security.txt` on pizzini.app, public hall of
    fame for reports.
 5. External audit. Apply to the Open Technology Fund Red Team Lab and to

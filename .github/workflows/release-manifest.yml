@@ -1,0 +1,84 @@
+name: release-manifest
+
+# Attaches SOURCE-MANIFEST.txt (SHA-256 of every tracked file at the tag)
+# to the GitHub release. How to verify: docs/VERIFYING.md.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag (or other ref) to build the manifest for"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-manifest-${{ github.event.inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manifest:
+    name: Source manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # Pinned by full SHA (actions/checkout v4.2.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build SOURCE-MANIFEST.txt
+        env:
+          INPUT_REF: ${{ github.event.inputs.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          REF="${INPUT_REF#refs/tags/}"
+          if git rev-parse --verify --quiet "refs/tags/${REF}" >/dev/null; then
+            echo "TAG=${REF}" >> "$GITHUB_ENV"
+            scripts/source-manifest.sh "refs/tags/${REF}" > SOURCE-MANIFEST.txt
+          else
+            echo "TAG=" >> "$GITHUB_ENV"
+            scripts/source-manifest.sh HEAD > SOURCE-MANIFEST.txt
+          fi
+          sha256sum SOURCE-MANIFEST.txt | cut -d ' ' -f 1 > MANIFEST.sha256
+          # Self-check on the runner before publishing.
+          grep -v '^#' SOURCE-MANIFEST.txt | sha256sum -c --quiet
+      - name: Job summary
+        run: |
+          {
+            echo "## SOURCE-MANIFEST.txt"
+            echo
+            echo "SHA-256 of the manifest: \`$(cat MANIFEST.sha256)\`"
+            echo
+            echo '```'
+            sed -n '/^#/p' SOURCE-MANIFEST.txt
+            echo '```'
+            echo
+            echo "<details><summary>All file hashes</summary>"
+            echo
+            echo '```'
+            grep -v '^#' SOURCE-MANIFEST.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Attach to the GitHub release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          printf '%s  SOURCE-MANIFEST.txt\n' "$(cat MANIFEST.sha256)" > SOURCE-MANIFEST.txt.sha256
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag \
+              --title "$TAG" \
+              --notes "Draft created by the release-manifest workflow. See docs/VERIFYING.md."
+          fi
+          gh release upload "$TAG" SOURCE-MANIFEST.txt SOURCE-MANIFEST.txt.sha256 --clobber

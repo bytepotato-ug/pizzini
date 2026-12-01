@@ -21,7 +21,7 @@ import Testing
 @Suite("captivePortalVerdict")
 struct CaptivePortalVerdictTests {
 
-    private static let okURL = URL(string: "http://captive.apple.com/")!
+    private static let okURL = CaptivePortalProbe.probeURL
 
     private static func make(status: Int) -> HTTPURLResponse {
         HTTPURLResponse(
@@ -33,16 +33,48 @@ struct CaptivePortalVerdictTests {
     }
 
     /// Apple's open-network response: 200 with the literal body
-    /// "Success". No portal — Tor is just slow on this network; no
-    /// banner change. The strict match (not "Success" as a
-    /// substring, not "<HTML>…Success…</HTML>") is the contract;
-    /// loosening it would silently classify a portal that *also*
-    /// emits the word "Success" somewhere in its login page as a
-    /// clean network.
+    /// "Success". No portal, Tor is just slow on this network; no
+    /// banner change.
     @Test func successBodyReturnsNone() {
         let response = Self.make(status: 200)
         let body = Data("Success".utf8)
         #expect(captivePortalVerdict(response: response, body: body) == .none)
+    }
+
+    /// What Apple's endpoint really serves (measured 2026-12-01, with a
+    /// trailing newline). The first version of this check accepted only
+    /// the bare word and so reported every open network as a portal.
+    @Test func appleSuccessDocumentReturnsNone() {
+        let response = Self.make(status: 200)
+        let body = Data("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>\n".utf8)
+        #expect(captivePortalVerdict(response: response, body: body) == .none)
+    }
+
+    /// The match stays exact: "Success" inside a login page is a portal.
+    @Test func successAsSubstringIsPortal() {
+        let response = Self.make(status: 200)
+        let body = Data("<html><body>Success! Please log in</body></html>".utf8)
+        #expect(captivePortalVerdict(response: response, body: body) == .portal)
+        let wrapped = Data("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML><a href=login>".utf8)
+        #expect(captivePortalVerdict(response: response, body: wrapped) == .portal)
+    }
+
+    /// The probe goes over HTTPS: strict ATS would block plain HTTP.
+    @Test func probeUsesHTTPS() {
+        #expect(CaptivePortalProbe.probeURL.scheme == "https")
+        #expect(CaptivePortalProbe.probeURL.host == "captive.apple.com")
+    }
+
+    /// A portal answering for Apple's host breaks TLS: portal. Timeouts
+    /// and offline stay network-down.
+    @Test func errorMapping() {
+        #expect(CaptivePortalProbe.verdict(for: URLError(.serverCertificateUntrusted)) == .portal)
+        #expect(CaptivePortalProbe.verdict(for: URLError(.serverCertificateHasUnknownRoot)) == .portal)
+        #expect(CaptivePortalProbe.verdict(for: URLError(.secureConnectionFailed)) == .portal)
+        #expect(CaptivePortalProbe.verdict(for: URLError(.timedOut)) == .networkDown)
+        #expect(CaptivePortalProbe.verdict(for: URLError(.notConnectedToInternet)) == .networkDown)
+        #expect(CaptivePortalProbe.verdict(for: URLError(.cannotFindHost)) == .networkDown)
+        #expect(CaptivePortalProbe.verdict(for: CocoaError(.fileNoSuchFile)) == .networkDown)
     }
 
     /// 200 but the body isn't "Success" — a captive portal that

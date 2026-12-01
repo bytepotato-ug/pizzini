@@ -1,0 +1,18 @@
+# pizzini.app: serves only /.well-known/security.txt, every other path redirects
+# to the GitHub repository (since 2026-12-01). Source: repo bytepotato-ug/pizzini,
+# folder web/, deployed with scripts/deploy/deploy-pizzini-app.sh.
+# Certificate: Cloudflare origin certificate for pizzini.app and www.pizzini.app
+# (until 2041), key generated on this server (/etc/ssl/pizzini.app.key).
+# No log block: no access logs.
+pizzini.app, www.pizzini.app {
+	tls /etc/ssl/pizzini.app.pem /etc/ssl/pizzini.app.key
+	handle /.well-known/security.txt {
+		root * /var/www/pizzini.app
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "max-age=3600"
+		file_server
+	}
+	handle {
+		redir https://github.com/bytepotato-ug/pizzini 302
+	}
+}

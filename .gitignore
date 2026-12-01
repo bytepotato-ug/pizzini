@@ -100,6 +100,7 @@ operator-keys/
 operator-key.pem
 operator-key*.pem
 !operator-key.pub.pem
+!operator-key-slh-dsa.pub.pem
 
 # Per-deploy throwaway helper at the repo root (a copy of the
 # /tmp/sign-this-deploy.sh template with paths/SHAs filled in for

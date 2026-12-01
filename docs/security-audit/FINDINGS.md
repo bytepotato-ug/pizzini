@@ -35,7 +35,7 @@ Documentation corrections made with the findings:
 | --- | --- | --- | --- |
 | Design risk | Low | Hash-chain token steps are bare `BLAKE3(value)` without chain-ID domain separation or chain versioning. | Current random 32-byte seeds make an attacker-useful cross-chain overlap or accidental collision implausible in this source pass, so no practical forgery/suppression path was confirmed from the missing tag alone. The construction still lacks structural domain separation and the current chain/token/store wires have no version field. A vNext needs a coordinated app/relay chain version plus a domain-separated step before changing the hash primitive input. |
 | Operational risk requiring acceptance | Operational | `scripts/deploy/bootstrap.sh` deliberately gives `pizzini-admin` `NOPASSWD: ALL`, and relay disks still have a documented full-disk-encryption TODO. | The script records the operator tradeoff. It should be accepted explicitly or tightened before treating host compromise resistance as a release claim. |
-| Release gate | Release gate | App Attest and strict ATS remain pending. | README already marks them pending. The static package review found no app ATS relaxation, but the stated strict-enforcement work is still not closed. |
+| Release gate | Release gate | App Attest and strict ATS remain pending. | Closed 2026-12-01: strict ATS is enforced (no exception in the build, TLS 1.3 for the two clearnet calls, `ATSPolicyTests`, CI job `release-policy`); App Attest is declined as a relay gate with reasons in `docs/APP-ATTEST.md`. |
 
 ## Continued-audit review notes
 

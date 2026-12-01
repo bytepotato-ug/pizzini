@@ -444,7 +444,9 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .transparencyLog:
             return String(localized: """
             Pizzini publishes a signed log of every relay binary the \
-            operator deploys, signed with the operator's Ed25519 key. \
+            operator deploys. Each entry is signed twice: with an \
+            Ed25519 key and with a post-quantum SLH-DSA key, and your \
+            phone accepts an entry only if both signatures are valid. \
             On reconnect your phone checks the binary hash each relay \
             REPORTS about itself against that log. This detects a relay \
             running an unsigned or unannounced build — it does NOT prove \
@@ -667,8 +669,6 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             • First paid external security audit. The protocol has \
             had an internal 32-finding remediation pass; an \
             independent firm hasn't reviewed it yet.
-            • App Attest. Binds a device to its app instance so a \
-            forged client can't talk to the relay. Roadmap.
             • Multi-maintainer signing on the transparency log. Today \
             one operator signs every relay release; co-signing is \
             the right shape but not built.
@@ -711,7 +711,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             sealed-sender envelope: the relay can route to the \
             recipient without learning who sent it.
 
-            libsignal is pinned at v0.93.2. See the cryptography \
+            libsignal is pinned at v0.108.7. See the cryptography \
             primitives section below for the full list of algorithms \
             in use.
             """, comment: "Answer text of the FAQ section titled How Pizzini encrypts your messages in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
@@ -992,8 +992,11 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Ratchet, October 2025).
             • Signature — XEd25519 and Ed25519 (identity keys, \
             delivery-token verify keys, group-op signatures, \
-            transparency-log operator key). Post-quantum identity \
-            signature (ML-DSA-65 or SLH-DSA-SHA2-128s) is roadmap.
+            transparency-log operator key), plus SLH-DSA-SHA2-128s \
+            (FIPS 205, hash-based) as the second, post-quantum \
+            signature on every transparency-log entry. Post-quantum \
+            identity signature (ML-DSA-65 or SLH-DSA-SHA2-128s) is \
+            roadmap.
             • AEAD — ChaCha20-Poly1305 for relay state files. \
             libsignal uses AES-256-GCM internally for sealed-sender \
             envelopes.
@@ -1008,7 +1011,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Two call sites: SQLCipher key derivation and \
             passcode-verification.
 
-            libsignal is pinned at v0.93.2. No custom crypto, ever.
+            libsignal is pinned at v0.108.7. No custom crypto, ever.
             """, comment: "Answer text of the FAQ section titled Cryptography primitives in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .tokenChains:
@@ -1047,7 +1050,8 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Anyone with the source can rebuild the exact same bytes \
             and verify the SHA-256 published in \
             `transparency-log.ndjson`. Each transparency-log entry \
-            is signed by the operator's Ed25519 key.
+            is signed by the operator twice, with Ed25519 and with \
+            SLH-DSA-SHA2-128s.
 
             What this gets you: a relay-binary swap can't be silently \
             slipped past auditors. What it doesn't get you: \

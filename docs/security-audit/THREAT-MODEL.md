@@ -46,7 +46,8 @@ Current repo claims include:
   checks.
 
 Claims that are intentionally pending must stay explicit. The README
-currently calls out App Attest and strict ATS enforcement.
+currently calls out the first external audit. Strict ATS is enforced
+since 2026-12-01; App Attest is declined (`docs/APP-ATTEST.md`).
 
 ## Assets
 

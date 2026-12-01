@@ -72,8 +72,8 @@ Fill these fields before the audit target is handed to reviewers.
 - [ ] Snapshot the relay allowlist, BYO relay behavior, Tor
       configuration, APNs configuration shape, and transparency-log
       verification flow.
-- [ ] Declare known exceptions before review begins. The README
-      currently lists App Attest and strict ATS enforcement as pending.
+- [ ] Declare known exceptions before review begins. App Attest is
+      declined by design (`docs/APP-ATTEST.md`); strict ATS is enforced.
 - [ ] Decide whether the reviewer may test production relays. Default
       to an isolated audit relay fleet unless the operator approves a
       production test window.

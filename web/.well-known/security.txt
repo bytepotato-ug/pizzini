@@ -1,0 +1,8 @@
+# Security contact for Pizzini, the end-to-end encrypted messenger.
+# Source: https://github.com/bytepotato-ug/pizzini (web/.well-known/security.txt)
+Contact: https://github.com/bytepotato-ug/pizzini/security/advisories/new
+Expires: 2027-11-30T23:00:00.000Z
+Preferred-Languages: en, de
+Canonical: https://pizzini.app/.well-known/security.txt
+Policy: https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md
+Acknowledgments: https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md#hall-of-fame

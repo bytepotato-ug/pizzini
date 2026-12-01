@@ -111,11 +111,12 @@ the QR-camera + Tor-circuit handshake faithfully.
 ## 7. Pre-tag
 
 - [ ] All the above ticked.
-- [ ] `xcodebuild ... -only-testing:pizziniTests test` passes on the target simulator.
+- [ ] `xcodebuild ... -only-testing:pizziniTests test` passes on the target simulator (CI does not run the app tests; `ATSPolicyTests` and `TransparencyLogPQTests` only run here).
 - [ ] `cargo test --workspace` passes.
 - [ ] Reproducible relay build matches the operator co-signer's hash.
 - [ ] Tag the release. `git tag v1.x.y && git push --tags`.
-- [ ] Sign the new relay binary's SHA-256 with the operator key, append the transparency-log line, commit.
+- [ ] Sign the new relay binary's SHA-256 with BOTH operator keys (`scripts/sign-transparency-entry.sh operator-key.pem operator-key-slh-dsa.pem`, OpenSSL 3.5 or later), append the line, run `scripts/verify-transparency-log.sh` (must end with `OK`), commit. The app rejects an entry without a valid SLH-DSA signature.
+- [ ] Check that CI attached `SOURCE-MANIFEST.txt` to the GitHub release of the tag (workflow `release-manifest`), then publish the draft release.
 - [ ] Roll out to seed nodes per the operator deployment notes.
 - [ ] Tag a fresh QA log post-deploy as a 5-min smoke (paired devices send a message through the live fleet).
 

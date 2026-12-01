@@ -18,6 +18,12 @@ enum ClearnetSession {
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.timeoutIntervalForRequest = timeout
+        // Strict transport (ROADMAP Phase 1): both clearnet endpoints
+        // (captive.apple.com, raw.githubusercontent.com) speak TLS 1.3,
+        // measured 2026-12-01, so nothing older is offered. ATS already
+        // refuses cleartext and TLS below 1.2 app-wide; the app has no
+        // ATS exception, which `ATSPolicyTests` pins.
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
         return config
     }
 

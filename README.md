@@ -101,7 +101,7 @@ Regenerate the XCFramework whenever the Rust FFI changes; Xcode will pick up the
 
 ## Status
 
-Pizzini is in pre-audit private beta. The protocol surface, storage layer, and relay fleet are feature-complete. Remaining work is the first external audit and App Attest plus ATS strict enforcement.
+Pizzini is in pre-audit private beta. The protocol surface, storage layer, and relay fleet are feature-complete. The remaining release gate is the first external audit. Report vulnerabilities as described in [SECURITY.md](SECURITY.md); how to verify a release is in [docs/VERIFYING.md](docs/VERIFYING.md).
 
 Shipping today:
 
@@ -115,11 +115,15 @@ Shipping today:
 - App-level biometric lock (Face ID and passcode), duress passcode with cryptographic-erasure wipe to a fresh-install state. Every chat / contact / key / outbox row is gone, and every setting — including the relay host and the screenshot-self-test cache — is reset to its fresh-install default, so a device imaged after the wipe is byte-for-byte indistinguishable from a clean install where Pizzini was never configured. (The non-duress "Reset everything" path deliberately keeps the relay host + UX prefs so an accidental tap doesn't strand the user re-onboarding.)
 - Device-integrity warnings: jailbreak indicators, debugger attach in release builds, hook-framework dylib scan via `_dyld_image_*`. Detection only, never refuses to run, no telemetry.
 - Reproducible relay builds via `scripts/build-relay-release.sh` (Docker-pinned `rust:1.95.0-bookworm`, offline `cargo vendor`, `--remap-path-prefix`, `SOURCE_DATE_EPOCH` pinned to the commit timestamp).
+- Transparency log signed twice: Ed25519 and SLH-DSA-SHA2-128s (FIPS 205, hash-based). The app accepts an entry only if both signatures verify, so forging one needs a break of elliptic curves and of SHA-256.
+- A `SOURCE-MANIFEST.txt` (SHA-256 of every source file) attached to every tagged release by CI.
+- Strict App Transport Security: no ATS exception, and the two documented clearnet calls require TLS 1.3. Checked by `ATSPolicyTests` and in CI.
 
 Pending:
 
-- App Attest and ATS strict.
-- First paid external audit.
+- First external audit (applications for a funded audit are in preparation).
+
+Deliberately not adopted: App Attest as a relay gate. It would lock out builds from source and a future Android client, contact Apple outside Tor, and give relays a stable per-installation ID; reasons in [docs/APP-ATTEST.md](docs/APP-ATTEST.md).
 
 ## License
 

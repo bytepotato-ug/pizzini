@@ -54,6 +54,14 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 # memory. Already in libsignal's transitive tree (1.8.x) — no supply-chain
 # delta.
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
+# FIPS 205 SLH-DSA (RustCrypto, MIT/Apache-2.0), verify only. The
+# transparency log carries a second, hash-based signature next to the
+# Ed25519 one, so a break of elliptic curves or of lattices alone does not
+# let anyone forge a relay release (ROADMAP Phase 1, item 2). CryptoKit has
+# no SLH-DSA. New supply-chain delta: slh-dsa and its RustCrypto helpers
+# (hybrid-array, signature pre-release). Cargo.lock pins signature
+# 2.3.0-pre.4 because later pre-releases break slh-dsa 0.1.0.
+slh-dsa = { version = "=0.1.0", default-features = false }
 
 [build-dependencies]
 cbindgen = "0.29"

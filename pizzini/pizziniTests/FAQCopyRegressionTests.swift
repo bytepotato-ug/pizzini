@@ -60,11 +60,14 @@ struct FAQCopyRegressionTests {
         #expect(!combined.contains("Production Tor onion service"))
         #expect(!combined.contains("Reproducible build script"))
         #expect(!combined.contains("Multi-relay client fanout"))
+        // App Attest is declined by design since 2026-12-01
+        // (docs/APP-ATTEST.md), so it must not be listed as a pending item.
+        #expect(!combined.contains("App Attest"))
         // Items that genuinely remain pending per the README's
         // status section. These are the ones an honest threat-model
         // read still needs surfaced.
-        #expect(combined.contains("App Attest"))
         #expect(combined.localizedCaseInsensitiveContains("audit"))
+        #expect(combined.contains("Post-quantum identity signature"))
     }
 
     /// Belt-and-braces: no FAQ section should ship with an empty

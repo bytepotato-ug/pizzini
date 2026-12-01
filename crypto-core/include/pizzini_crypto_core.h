@@ -92,6 +92,16 @@
 #define PIZZINI_ARGON2ID_MAX_PARALLELISM 16
 
 /**
+ * SLH-DSA-SHA2-128s public key size in bytes (FIPS 205, table 2).
+ */
+#define PIZZINI_SLH_DSA_SHA2_128S_PUBLIC_KEY_LEN 32
+
+/**
+ * SLH-DSA-SHA2-128s signature size in bytes (FIPS 205, table 2).
+ */
+#define PIZZINI_SLH_DSA_SHA2_128S_SIGNATURE_LEN 7856
+
+/**
  * Wire size of a `distribution_id`: a 16-byte raw UUID. The Swift
  * caller derives this per-chain (e.g. from a random-UUID generator)
  * and persists the mapping `(group_id, member_peer_id) → distribution_id`
@@ -527,6 +537,36 @@ int32_t pizzini_verify_identity_signature_v2(const uint8_t *identity_pub,
                                              uintptr_t message_len,
                                              const uint8_t *signature,
                                              uintptr_t signature_len);
+
+/**
+ * Verify a FIPS 205 SLH-DSA-SHA2-128s signature (pure SLH-DSA, not the
+ * pre-hash variant) over `message` under the FIPS 205 context string
+ * `context`. Returns `PIZZINI_OK` for a valid signature,
+ * `PIZZINI_ERR_BAD_SIGNATURE` if it does not verify, and
+ * `PIZZINI_ERR_INVALID_ARG` for null pointers, wrong key or signature
+ * sizes, or a context that is empty or longer than 255 bytes.
+ *
+ * Used for the second, hash-based signature on transparency-log
+ * entries. Its security rests on SHA-256 alone, so it stays sound if
+ * Ed25519 (elliptic curves) or the lattice schemes are broken. The
+ * operator signs with OpenSSL 3.5 or later:
+ * `openssl pkeyutl -sign -rawin -pkeyopt context-string:<context>`.
+ * An empty context is refused so no caller can fall back to a
+ * signature that is valid in every protocol at once.
+ *
+ * # Safety
+ * `public_key`, `context`, `message` and `signature` must point at
+ * readable buffers of the stated lengths (`message` may be null only
+ * when `message_len` is 0).
+ */
+int32_t pizzini_slh_dsa_sha2_128s_verify(const uint8_t *public_key,
+                                         uintptr_t public_key_len,
+                                         const uint8_t *context,
+                                         uintptr_t context_len,
+                                         const uint8_t *message,
+                                         uintptr_t message_len,
+                                         const uint8_t *signature,
+                                         uintptr_t signature_len);
 
 /**
  * Sign `payload` with the local IdentityKey's private half. F-203:
