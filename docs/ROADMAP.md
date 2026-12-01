@@ -1,0 +1,127 @@
+# Pizzini roadmap: from private beta to flagship
+
+Status: draft, 2026-12-01. Nothing here is committed work until a phase is started.
+
+## Goal
+
+A messenger that a security researcher, a journalist and a normal person can all
+recommend without footnotes. Fully open source (AGPL-3.0-or-later, already the
+case), verifiable, and pleasant enough for daily use.
+
+The method: take what the strongest projects do best, adopt it where it fits
+Pizzini's hard rules (README, "Hard rules"), and say so openly where we decline.
+
+## Where Pizzini stands (measured 2026-12-01)
+
+Ahead of most:
+
+- Hybrid post-quantum key agreement (X25519 + ML-KEM-1024, PQXDH) and the
+  SPQR triple ratchet via libsignal. bitchat has no post-quantum cryptography
+  at all (`BRING_THE_NOISE.md` lists "Kyber integration plans").
+- No phone number, pairwise IDs, Tor-only transport, sealed sender, stateless
+  relays, hashcash on first contact, signed transparency log, reproducible
+  relay builds.
+- Device hardening: SQLCipher with Secure-Enclave-derived key, duress wipe to a
+  fresh-install state, screenshot and capture shields, no automatic media.
+
+Missing for a flagship:
+
+| Area | Gap |
+| --- | --- |
+| Platforms | iOS only. No Android, no Mac. |
+| Everyday features | No voice notes, replies, edits, delete for everyone. Reactions only partly. |
+| Devices | No linked devices, no encrypted backup or device transfer. |
+| Calls | None. |
+| Offline | No transport without internet. |
+| Metadata | Relays see recipient address, timing, size. One operator runs all relays. |
+| Authentication | Signatures are classical only (Ed25519/XEd25519). |
+| Trust | No external audit yet. App Attest and strict ATS pending. |
+| Languages | English only. |
+| Operations | Relays deleted on 2026-10-23 (onion keys backed up, see "Phase 0"). |
+
+## What we take from whom
+
+| Source | Adopt | Decline |
+| --- | --- | --- |
+| Signal | libsignal (done), linked devices (Sesame), RingRTC for calls (AGPL, compatible), encrypted backups, reproducible Android builds, published protocol specs | Phone numbers, central account server |
+| bitchat (iOS code is public domain) | Arti in process instead of C tor, Bluetooth mesh as an offline transport, per-release source manifest (`docs/VERIFYING-A-BUILD.md` there), fail-closed Tor with stall detection, rotating on-air IDs | Nostr as message transport (public relays, secp256k1, no PQ), Cashu wallet, public channels and feeds. bitchat Android is GPL-3: ideas only, no code |
+| SimpleX | Recipient-chosen, rotating delivery queues so no long-lived ID exists on any relay; anyone can run a relay and pick it | |
+| Briar | Store-and-forward sync over Bluetooth and local Wi-Fi when the internet is down | |
+| Threema | Paid app without phone number, published audits, open source client | |
+| Molly | Passphrase-locked database and RAM wipe (largely done already) | |
+| Session | | Dropped forward secrecy. Counter-example, cited in the FAQ |
+
+## Phases
+
+Order matters more than dates. Each phase ends with a public release and a
+changelog that names what was adopted from whom.
+
+### Phase 0: foundation
+
+1. Clean up branches: `fix/logic-review-findings` is 12 commits ahead of and
+   13 behind `main`; merge or close it. Review `wip/*` and
+   `claude/cve-2026-28950-privacy-*`, then delete what has landed.
+2. Update libsignal from v0.93.2 to the current release; re-run the full test
+   suite and the PQXDH roundtrip example.
+3. Bring the relays back from the backup taken on 2026-10-23 so the onion
+   addresses stay the same (`pizzini2/3/4…onion`). Three small servers.
+4. Evaluate Arti in process (bitchat's `localPackages/Arti` and
+   `docs/ARTI-BINARY-PROVENANCE.md` as reference). Client side only; relays
+   can stay on C tor. Decide on measured bootstrap time, binary size and
+   onion-client stability, not on taste.
+5. Localization infrastructure (string catalog), then the 24 house languages.
+6. Write the protocol specification (`docs/PROTOCOL.md`) with test vectors, so
+   a second client can be built from the document alone.
+
+### Phase 1: trust
+
+1. Per-release `SOURCE-MANIFEST.txt` (tag, commit, tree hash, SHA-256 per file)
+   from CI, plus `docs/VERIFYING.md`.
+2. Transparency log and operator key on SLH-DSA (hash-based, independent of
+   lattices) alongside Ed25519, both verified.
+3. App Attest and strict ATS (release gates already listed in the README).
+4. `SECURITY.md`, `/.well-known/security.txt` on pizzini.app, public hall of
+   fame for reports.
+5. External audit. Apply to the Open Technology Fund Red Team Lab and to
+   NLnet/NGI first; both fund audits of open source privacy tools. Paid audit
+   only if both decline, and only after Daniel's yes.
+
+### Phase 2: everyday messenger
+
+1. Voice notes (Opus), replies, edits, delete for everyone, reactions complete.
+2. Encrypted backup and device transfer (QR-initiated, local network or Tor).
+3. Linked devices (iPhone + iPad + Mac), following Signal's Sesame model.
+
+### Phase 3: platforms
+
+1. Mac app from the same SwiftUI code base.
+2. Android app in Kotlin/Compose on the same Rust core (UniFFI instead of the
+   hand-written C ABI, shared with iOS). Reproducible build, F-Droid and Google
+   Play.
+3. No web client, deliberately: a browser cannot hold keys the way the Secure
+   Enclave or StrongBox do. Stated in the FAQ.
+
+### Phase 4: metadata and offline
+
+1. Recipient-chosen, rotating delivery queues (SimpleX model) so relays never
+   see a stable recipient ID.
+2. Size padding to fixed buckets for every frame type.
+3. Independent relay operators: relay operator guide, Docker image, signed
+   relay directory, user-selectable custom relays.
+4. Bluetooth mesh transport (bitchat model) carrying the same sealed-sender
+   envelopes, with rotating on-air IDs from day one.
+
+### Phase 5: calls
+
+1. Voice calls over Tor (Opus at low bitrate, RingRTC as the base).
+2. Video only as an explicit opt-in with a direct connection, after a clear
+   warning that it reveals the IP address to the peer.
+
+## Open decisions for Daniel
+
+1. Business model: keep the existing subscription (monthly, lifetime) in the
+   App Store and offer free builds via F-Droid, or make the app free with
+   donations.
+2. Name: "pizzini" are the coded notes of a Mafia boss. Memorable, but a press
+   and app-review risk for a messenger that wants to be taken seriously.
+3. Restart of operations at all (Phase 0, step 3 costs three small servers).
