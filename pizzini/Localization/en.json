@@ -1,0 +1,9 @@
+{
+  "%lld days": { "one": "%lld day", "other": "%lld days" },
+  "%lld hours": { "one": "%lld hour", "other": "%lld hours" },
+  "%lld members": { "one": "%lld member", "other": "%lld members" },
+  "%lld members — no messages yet": { "one": "%lld member — no messages yet", "other": "%lld members — no messages yet" },
+  "%lld new messages, jump to bottom": { "one": "%lld new message, jump to bottom", "other": "%lld new messages, jump to bottom" },
+  "%lld relays": { "one": "%lld relay", "other": "%lld relays" },
+  "Trusted fleet (%lld onions)": { "one": "Trusted fleet (%lld onion)", "other": "Trusted fleet (%lld onions)" }
+}

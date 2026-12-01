@@ -162,7 +162,7 @@ struct OnboardingView: View {
     /// pixel-for-pixel what they'll see in the chat row later.
     /// 36 × 24 frame so every icon column lines up regardless of
     /// glyph width.
-    private func legendRow(_ kind: ChatStatusGlyph.Kind, _ label: String) -> some View {
+    private func legendRow(_ kind: ChatStatusGlyph.Kind, _ label: LocalizedStringKey) -> some View {
         HStack(alignment: .center, spacing: 16) {
             ChatStatusGlyph(kind: kind)
                 .font(.title3)
@@ -350,7 +350,7 @@ struct OnboardingView: View {
             // we know the user can actually unlock the app — no risk of
             // shipping them out of onboarding into a locked-out state.
             do {
-                try await LockManager.shared.authenticate(reason: "Confirm Face ID for Pizzini")
+                try await LockManager.shared.authenticate(reason: String(localized: "Confirm Face ID for Pizzini", comment: "Reason line in the system Face ID prompt during onboarding"))
                 onComplete(true)
             } catch LockManager.AuthError.cancelled {
                 // User dismissed the system prompt — stay on this step
@@ -365,7 +365,7 @@ struct OnboardingView: View {
         }
     }
 
-    private func bullet(_ text: String) -> some View {
+    private func bullet(_ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
@@ -385,13 +385,15 @@ struct OnboardingView: View {
 /// label is used unchanged, so the function is forgiving — but the
 /// expected shape is documented in `RelayRegistry.swift`.
 func currentTrustedJurisdictions() -> [String] {
-    RelayRegistry.trusted.map { descriptor in
-        let prefix = "Relay "
-        if descriptor.label.hasPrefix(prefix) {
-            return String(descriptor.label.dropFirst(prefix.count))
-        }
-        return descriptor.label
+    // Several relays may share a country ("Relay Germany 1", "... 2"):
+    // name each country once, in registry order.
+    var seen = Set<String>()
+    var result: [String] = []
+    for descriptor in RelayRegistry.trusted {
+        let name = relayLabelParts(descriptor.label).map { localizedJurisdictionName($0.country) } ?? descriptor.displayLabel
+        if seen.insert(name).inserted { result.append(name) }
     }
+    return result
 }
 
 /// Generate the onboarding explainer copy from the live list of
@@ -416,10 +418,13 @@ func currentTrustedJurisdictions() -> [String] {
 /// feel betrayed in either direction.
 func onboardingExplainerText(jurisdictions: [String]) -> String {
     if jurisdictions.isEmpty {
-        return "Setting up a private network connection. About 30 seconds."
+        return String(localized: "Setting up a private network connection. About 30 seconds.", comment: "Explanation on the onboarding network setup screen, used when no country is known")
     }
     let formatter = ListFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
+    // English keeps the pinned Oxford-comma form; other languages use
+    // their own list conventions.
+    let language = Bundle.main.preferredLocalizations.first ?? "en"
+    formatter.locale = language == "en" ? Locale(identifier: "en_US_POSIX") : Locale(identifier: language)
     let list = formatter.string(from: jurisdictions) ?? jurisdictions.joined(separator: ", ")
-    return "Setting up a private network connection through \(list). About 30 seconds."
+    return String(localized: "Setting up a private network connection through \(list). About 30 seconds.", comment: "Explanation on the onboarding network setup screen. The placeholder is a list of countries such as Germany, Norway, and USA")
 }

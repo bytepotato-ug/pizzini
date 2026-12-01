@@ -70,25 +70,25 @@ struct SafetyNumberView: View {
         let (icon, title, subtitle, tint): (String, String, String, Color) = {
             switch contact.verificationState {
             case .verified:
-                let when = contact.verifiedAt.map { Self.dateFormatter.string(from: $0) } ?? "earlier"
+                let when = contact.verifiedAt.map { Self.dateFormatter.string(from: $0) } ?? String(localized: "earlier", comment: "Fallback inside the sentence You confirmed this safety number with a contact on a date, when the date is unknown")
                 return (
                     "checkmark.seal.fill",
-                    "Verified",
-                    "You confirmed this safety number with \(contact.displayName) on \(when).",
+                    String(localized: "Verified", comment: "Title of the status banner at the top of the Safety number screen"),
+                    String(localized: "You confirmed this safety number with \(contact.displayName) on \(when).", comment: "Subtitle of the status banner on the Safety number screen. Placeholders: contact name, date"),
                     .green
                 )
             case .scannedUnverified:
                 return (
                     "qrcode.viewfinder",
-                    "Scanned in person",
-                    "You scanned \(contact.displayName)'s QR code on this device. Compare the safety number to upgrade to full trust.",
+                    String(localized: "Scanned in person", comment: "Title of the status banner at the top of the Safety number screen"),
+                    String(localized: "You scanned \(contact.displayName)'s QR code on this device. Compare the safety number to upgrade to full trust.", comment: "Subtitle of the status banner on the Safety number screen. The placeholder is the contact name"),
                     .orange
                 )
             case .pastedUnverified:
                 return (
                     "exclamationmark.triangle.fill",
-                    "Pasted — not yet verified",
-                    "This identity was pasted from another app. Anything could have edited the bytes in transit. Compare the safety number with \(contact.displayName) before sharing anything sensitive.",
+                    String(localized: "Pasted — not yet verified", comment: "Title of the status banner at the top of the Safety number screen"),
+                    String(localized: "This identity was pasted from another app. Anything could have edited the bytes in transit. Compare the safety number with \(contact.displayName) before sharing anything sensitive.", comment: "Subtitle of the status banner on the Safety number screen. The placeholder is the contact name"),
                     .red
                 )
             }
@@ -251,9 +251,9 @@ struct VerificationBanner: View {
             case .verified:
                 return ("checkmark.seal.fill", "", .clear) // hidden
             case .scannedUnverified:
-                return ("qrcode.viewfinder", "Compare safety number to fully verify", .orange)
+                return ("qrcode.viewfinder", String(localized: "Compare safety number to fully verify", comment: "Headline of the orange strip above the message box for a contact who was scanned but not verified"), .orange)
             case .pastedUnverified:
-                return ("exclamationmark.triangle.fill", "Identity was pasted — verify safety number before sharing", .red)
+                return ("exclamationmark.triangle.fill", String(localized: "Identity was pasted — verify safety number before sharing", comment: "Headline of the red strip above the message box for a contact whose identity was pasted"), .red)
             }
         }()
         if contact.verificationState != .verified {

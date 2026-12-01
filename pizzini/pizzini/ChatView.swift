@@ -357,9 +357,9 @@ struct ChatView: View {
                                     store.setContactTTL(contact, seconds: opt.seconds)
                                 } label: {
                                     if contact.ttlSeconds == opt.seconds {
-                                        Label(LocalizedStringKey(opt.label), systemImage: "checkmark")
+                                        Label(opt.label, systemImage: "checkmark")
                                     } else {
-                                        Text(LocalizedStringKey(opt.label))
+                                        Text(opt.label)
                                     }
                                 }
                             }
@@ -581,8 +581,7 @@ struct ChatView: View {
     /// suffix so a German build can render "12h" → "12 Std".
     private func currentTTLText(_ seconds: UInt32) -> Text {
         if let match = Contact.ttlOptions.first(where: { $0.seconds == seconds }) {
-            let stripped = match.label.replacingOccurrences(of: " (recommended)", with: "")
-            return Text(LocalizedStringKey(stripped))
+            return Text(match.shortLabel)
         }
         let hours = Int(seconds) / 3600
         if hours >= 24 {
@@ -884,11 +883,11 @@ struct ChatView: View {
 
     private func tierLabel(_ tier: AttachmentTier) -> String {
         switch tier {
-        case .textFamily: return "text"
-        case .archive: return "archive"
-        case .mediaStripAndWarn: return "media"
-        case .authorLeakingDoc: return "document"
-        case .codeOnTap: return "executable"
+        case .textFamily: return String(localized: "text", comment: "Attachment kind shown after the file size in the attachment preview above the message box, for example 12 KB bullet text")
+        case .archive: return String(localized: "archive", comment: "Attachment kind shown after the file size in the attachment preview, for archives such as ZIP files")
+        case .mediaStripAndWarn: return String(localized: "media", comment: "Attachment kind shown after the file size in the attachment preview, for photos and videos")
+        case .authorLeakingDoc: return String(localized: "document", comment: "Attachment kind shown after the file size in the attachment preview, for office documents")
+        case .codeOnTap: return String(localized: "executable", comment: "Attachment kind shown after the file size in the attachment preview, for executable files")
         }
     }
 
@@ -1453,11 +1452,11 @@ struct ChatStatusGlyph: View {
         /// invisible to a VoiceOver user.
         var accessibilityLabel: String {
             switch self {
-            case .pending:   return "Queued, waiting for the connection"
-            case .sent:      return "Sent"
-            case .delivered: return "Delivered to their phone"
-            case .read:      return "Read"
-            case .failed:    return "Expired before reaching them"
+            case .pending:   return String(localized: "Queued, waiting for the connection", comment: "VoiceOver label of the status icon next to a message that has not been sent yet")
+            case .sent:      return String(localized: "Sent", comment: "VoiceOver label of the status icon next to a sent message")
+            case .delivered: return String(localized: "Delivered to their phone", comment: "VoiceOver label of the status icon next to a delivered message")
+            case .read:      return String(localized: "Read", comment: "VoiceOver label of the status icon next to a message the contact has read")
+            case .failed:    return String(localized: "Expired before reaching them", comment: "VoiceOver label of the status icon next to a message that expired without being delivered")
             }
         }
     }

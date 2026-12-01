@@ -142,37 +142,39 @@ public enum OnionHost {
 /// signs the list.
 public enum RelayRegistry {
     /// Production-trusted relays. Ordered for human readability — the
-    /// fanout code treats the set as unordered. Today's fleet is
-    /// three onions in DE / NO / US (per the README); CH/IS/PA is
-    /// the longer-term jurisdictional-diversity target. Adding more
+    /// fanout code treats the set as unordered. Since 2026-12-01 all
+    /// three onions run on ONE host (Hetzner FSN1, restored from the
+    /// 2026-10-23 backups, scripts/deploy/restore-single-host.sh), so
+    /// the labels name one country with a number. Spreading them over
+    /// jurisdictions and independent operators is roadmap. Adding more
     /// relays is a one-line edit per entry — the multi-relay fanout
     /// code path is in place from day one.
     public static let trusted: [RelayDescriptor] = [
-        // pizzini-relay-de01 — Hetzner FSN1, operator: bytepotato-ceo.
+        // Instance "de" on the shared host (was pizzini-relay-de01).
         // Onion key fingerprinted in the transparency log; the live
         // binary's SHA-256 should match the latest signed entry in
         // `transparency-log.ndjson`.
         RelayDescriptor(
-            label: "Relay Germany",
+            label: "Relay Germany 1",
             host: "pizzini2rblrswjmq7axintrq55lhnqwudf7vawckrt3toqps26vxxyd.onion",
             port: 7777
         ),
-        // pizzini-relay-no01 — Hetzner-hosted, operator: bytepotato-ceo.
+        // Instance "no" on the shared host (was pizzini-relay-no01).
         // Onion key fingerprinted in the transparency log; binary
         // SHA-256 matches the DE relay byte-for-byte (deployed from
         // a mirrored copy of /usr/local/bin/pizzini-relay rather than
         // a fresh build, so the same transparency-log entry vouches
         // for both).
         RelayDescriptor(
-            label: "Relay Norway",
+            label: "Relay Germany 2",
             host: "pizzini3gqotemflwi3i5sq73bqntk4thllpmfu6fmnbezlprsy5wmid.onion",
             port: 7777
         ),
-        // pizzini-relay-us01 — Hetzner-hosted, operator: bytepotato-ceo.
+        // Instance "us" on the shared host (was pizzini-relay-us01).
         // Same binary SHA-256 as DE + NO (mirror-deployed; one
         // transparency-log entry covers all three).
         RelayDescriptor(
-            label: "Relay USA",
+            label: "Relay Germany 3",
             host: "pizzini4cape4upnom4xbaugbyewdlcey5wnczcnxwuwibd3butsuyad.onion",
             port: 7777
         ),

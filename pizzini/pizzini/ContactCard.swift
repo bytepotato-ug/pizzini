@@ -84,26 +84,26 @@ struct ContactCard: Equatable, Identifiable {
         // 1. Bounded input.
         guard raw.utf8.count <= 4096 else {
             throw ContactCardDecodeError(
-                reason: "The pasted text is too long for a contact card. A real card is short and starts with pizzini1://."
+                reason: String(localized: "The pasted text is too long for a contact card. A real card is short and starts with pizzini1://.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid")
             )
         }
         // 2. Trim.
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw ContactCardDecodeError(reason: "Your clipboard is empty.")
+            throw ContactCardDecodeError(reason: String(localized: "Your clipboard is empty.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         // 3. NFKC + printable-ASCII gate.
         let nfkc = trimmed.precomposedStringWithCompatibilityMapping
         guard nfkc == trimmed else {
             throw ContactCardDecodeError(
-                reason: "The pasted text contains non-standard characters (possibly a look-alike). It is not a Pizzini contact card."
+                reason: String(localized: "The pasted text contains non-standard characters (possibly a look-alike). It is not a Pizzini contact card.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid")
             )
         }
         for scalar in trimmed.unicodeScalars {
             let v = scalar.value
             if v < 0x20 || v > 0x7E {
                 throw ContactCardDecodeError(
-                    reason: "The pasted text contains characters that don't belong in a contact card."
+                    reason: String(localized: "The pasted text contains characters that don't belong in a contact card.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid")
                 )
             }
         }
@@ -111,53 +111,53 @@ struct ContactCard: Equatable, Identifiable {
         let prefix = "pizzini1://"
         guard trimmed.hasPrefix(prefix) else {
             throw ContactCardDecodeError(
-                reason: "This is not a Pizzini contact card. Cards start with pizzini1://."
+                reason: String(localized: "This is not a Pizzini contact card. Cards start with pizzini1://.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid")
             )
         }
         let body = trimmed.dropFirst(prefix.count)
         // 5. Body shape: exactly one `@`, exactly one `:` in host:port.
         guard let at = body.firstIndex(of: "@") else {
-            throw ContactCardDecodeError(reason: "The contact card is malformed (missing @ separator).")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card is malformed (missing @ separator).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         guard body[body.index(after: at)...].firstIndex(of: "@") == nil else {
-            throw ContactCardDecodeError(reason: "The contact card has too many @ separators.")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card has too many @ separators.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         let hex = String(body[body.startIndex..<at])
         let hostPort = body[body.index(after: at)...]
         guard let colon = hostPort.lastIndex(of: ":") else {
-            throw ContactCardDecodeError(reason: "The contact card is missing the :port suffix.")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card is missing the :port suffix.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         let host = String(hostPort[hostPort.startIndex..<colon])
         let portStr = String(hostPort[hostPort.index(after: colon)...])
         guard !host.contains(":") else {
-            throw ContactCardDecodeError(reason: "The contact card has too many : separators.")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card has too many : separators.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         // 6. peerId: exactly 66 lowercase hex chars.
         let hexLower = hex.lowercased()
         guard hexLower.count == 66 else {
             throw ContactCardDecodeError(
-                reason: "The contact card's identity is the wrong length (expected 66 hex characters, got \(hex.count))."
+                reason: String(localized: "The contact card's identity is the wrong length (expected 66 hex characters, got \(hex.count)).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid")
             )
         }
         guard hexLower == hex || hex.allSatisfy({ "0123456789abcdefABCDEF".contains($0) }) else {
-            throw ContactCardDecodeError(reason: "The contact card's identity contains non-hex characters.")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card's identity contains non-hex characters.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         var bytes = Data(capacity: 33)
         var idx = hexLower.startIndex
         while idx < hexLower.endIndex {
             let next = hexLower.index(idx, offsetBy: 2)
             guard let byte = UInt8(hexLower[idx..<next], radix: 16) else {
-                throw ContactCardDecodeError(reason: "The contact card's identity contains non-hex characters.")
+                throw ContactCardDecodeError(reason: String(localized: "The contact card's identity contains non-hex characters.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
             }
             bytes.append(byte)
             idx = next
         }
         // 7. peerId entropy floor.
         if bytes.allSatisfy({ $0 == 0 }) {
-            throw ContactCardDecodeError(reason: "The contact card's identity is all zeros — not a real identity.")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card's identity is all zeros — not a real identity.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         if let first = bytes.first, bytes.allSatisfy({ $0 == first }) {
-            throw ContactCardDecodeError(reason: "The contact card's identity has no entropy — likely a test or corrupted card.")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card's identity has no entropy — likely a test or corrupted card.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         // 7b. IdentityKey type byte (F-PAIR-02). A libsignal IdentityKey is
         // 33 bytes: a 1-byte DJB type prefix (0x05) + a 32-byte Curve25519
@@ -166,12 +166,15 @@ struct ContactCard: Equatable, Identifiable {
         // silently-added contact that later fails every send at
         // `IdentityKey::decode` (a permanently dead, unexplained contact row).
         guard bytes.first == 0x05 else {
-            throw ContactCardDecodeError(reason: "The contact card's identity is not a valid key (unexpected key type).")
+            throw ContactCardDecodeError(reason: String(localized: "The contact card's identity is not a valid key (unexpected key type).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         // 8. Port.
         guard let port = UInt16(portStr), port > 0 else {
+            let shownPort = portStr.isEmpty
+                ? String(localized: "missing", comment: "Placeholder inside an error about an invalid port number, shown when the contact card has no port at all")
+                : portStr
             throw ContactCardDecodeError(
-                reason: "The contact card has an invalid port (\(portStr.isEmpty ? "missing" : portStr))."
+                reason: String(localized: "The contact card has an invalid port (\(shownPort)).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid. The placeholder is the offending port text or the word missing")
             )
         }
         return ContactCard(peerId: bytes, host: host, port: port)
@@ -247,12 +250,12 @@ struct ContactCardDetails: View {
         .font(.caption.monospaced())
     }
 
-    private func row(label: String, value: String) -> some View {
+    private func row(label: LocalizedStringKey, value: String) -> some View {
         HStack {
             Text(label)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text(value)
+            Text(verbatim: value)
                 .foregroundStyle(.primary)
         }
     }

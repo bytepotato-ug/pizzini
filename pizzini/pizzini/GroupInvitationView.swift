@@ -126,7 +126,7 @@ struct GroupInvitationView: View {
         if let contact = store.state.contacts.first(where: { $0.identityPub == addedBy }) {
             return contact.displayName
         }
-        return "another admin"
+        return String(localized: "another admin", comment: "Name used for the person who invited the user when that person is unknown. Shown after Invited by on the group invitation screen")
     }
 
     @ViewBuilder
@@ -196,16 +196,16 @@ struct GroupInvitationView: View {
     ) -> String? {
         switch state {
         case .verified:
-            return "verified 1:1"
+            return String(localized: "verified 1:1", comment: "Caption under a member name on the group invitation screen when the user verified this person directly")
         case .scannedUnverified:
-            return "in your contacts — scanned, not verified"
+            return String(localized: "in your contacts — scanned, not verified", comment: "Caption under a member name on the group invitation screen")
         case .pastedUnverified:
-            return "in your contacts — pasted, not verified"
+            return String(localized: "in your contacts — pasted, not verified", comment: "Caption under a member name on the group invitation screen")
         case nil:
             if let inserterName {
-                return "added by \(inserterName) — not verified in person"
+                return String(localized: "added by \(inserterName) — not verified in person", comment: "Caption under a member name on the group invitation screen. The placeholder is the name of the person who added the member")
             }
-            return "not verified in person"
+            return String(localized: "not verified in person", comment: "Caption under a member name on the group invitation screen")
         }
     }
 }

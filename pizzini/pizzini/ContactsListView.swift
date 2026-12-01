@@ -224,8 +224,8 @@ struct ContactsListView: View {
         // it. Title + message come straight from the outcome.
         .alert(item: $pasteAlert) { alert in
             Alert(
-                title: Text(alert.title),
-                message: Text(alert.message),
+                title: Text(verbatim: alert.title),
+                message: Text(verbatim: alert.message),
                 dismissButton: .default(Text("OK")),
             )
         }
@@ -713,28 +713,28 @@ struct ContactsListView: View {
             onPasteContact(card)
         case .empty:
             pasteAlert = PasteAlertContent(
-                title: "Nothing to paste",
+                title: String(localized: "Nothing to paste", comment: "Title of an alert shown after pasting from the clipboard failed because the clipboard is empty"),
                 message: Self.emptyClipboardMessage,
             )
         case .malformed(let reason):
             pasteAlert = PasteAlertContent(
-                title: "Not a contact card",
+                title: String(localized: "Not a contact card", comment: "Title of an alert shown after pasting from the clipboard failed because the text is not a valid contact card"),
                 message: reason,
             )
         case .selfPaste:
             pasteAlert = PasteAlertContent(
-                title: "That's your own card",
-                message: "You can't add yourself as a contact. Share your QR (Profil tab) with someone else, and have THEM scan or paste it.",
+                title: String(localized: "That's your own card", comment: "Title of an alert shown after pasting from the clipboard failed because the pasted card belongs to the user"),
+                message: String(localized: "You can't add yourself as a contact. Share your QR (Profil tab) with someone else, and have THEM scan or paste it.", comment: "Message of an alert shown after pasting from the clipboard failed because the pasted card belongs to the user"),
             )
         case .blocked:
             pasteAlert = PasteAlertContent(
-                title: "You blocked this contact",
-                message: "Unblock them from Settings → Blocked contacts before adding them again.",
+                title: String(localized: "You blocked this contact", comment: "Title of an alert shown after pasting from the clipboard failed because the contact is on the block list"),
+                message: String(localized: "Unblock them from Settings → Blocked contacts before adding them again.", comment: "Message of an alert shown after pasting from the clipboard failed because the contact is on the block list"),
             )
         case .alreadyPaired(let name):
             pasteAlert = PasteAlertContent(
-                title: "Already paired",
-                message: "You're already paired with \(name). Pizzini re-sent your bundle in case it didn't arrive the first time.",
+                title: String(localized: "Already paired", comment: "Title of an alert shown after pasting from the clipboard failed because the contact already exists"),
+                message: String(localized: "You're already paired with \(name). Pizzini re-sent your bundle in case it didn't arrive the first time.", comment: "Message of an alert shown after pasting from the clipboard failed because the contact already exists. The placeholder is the contact name"),
             )
         }
     }
@@ -750,7 +750,7 @@ struct ContactsListView: View {
     /// pasteboard for our code to read). Real-device users never
     /// see the simulator hint.
     private static var emptyClipboardMessage: String {
-        let base = "Your clipboard is empty. Copy your contact's pizzini1:// card first, then try again."
+        let base = String(localized: "Your clipboard is empty. Copy your contact's pizzini1:// card first, then try again.", comment: "Message of an alert shown after pasting from the clipboard failed because the clipboard is empty")
         #if targetEnvironment(simulator)
         return base + "\n\nRunning in the iOS Simulator? Check Simulator → Edit → Automatically Sync Pasteboard — that toggle resets on state changes and silently breaks Mac→sim clipboard sync."
         #else
@@ -975,19 +975,21 @@ private struct ContactRow: View {
         switch msg.kind {
         case .system: return msg.text
         case .preKey, .whisper:
-            let prefix = msg.side == .me ? "you: " : ""
-            return prefix + msg.text
+            if msg.side == .me {
+                return String(localized: "you: \(msg.text)", comment: "Chat list preview of the last message when the user sent it. The placeholder is the message text")
+            }
+            return msg.text
         case .attachment:
-            let prefix = msg.side == .me ? "you: " : ""
-            let name = msg.attachment?.filename ?? "file"
+            let name = msg.attachment?.filename ?? String(localized: "file", comment: "Fallback file name in the chat list preview when an attachment has no name")
             // The contacts list preview doesn't show the caption in
             // its own line, but the line below is dense enough — name
             // first wins because that's what the user is looking for
             // when scanning the list.
-            if msg.text.isEmpty {
-                return "\(prefix)📎 \(name)"
+            let body = msg.text.isEmpty ? "📎 \(name)" : "📎 \(name) — \(msg.text)"
+            if msg.side == .me {
+                return String(localized: "you: \(body)", comment: "Chat list preview of the last message when the user sent an attachment. The placeholder is a paperclip symbol, the file name and an optional caption")
             }
-            return "\(prefix)📎 \(name) — \(msg.text)"
+            return body
         }
     }
 }
@@ -1048,7 +1050,7 @@ private struct GroupRow: View {
         case .preKey, .whisper, .attachment:
             switch msg.side {
             case .me:
-                return "you: \(msg.text)"
+                return String(localized: "you: \(msg.text)", comment: "Chat list preview of the last message in a group when the user sent it. The placeholder is the message text")
             case .peer:
                 if let peerId = msg.senderPeerId {
                     return "\(store.memberDisplayName(peerId, in: group)): \(msg.text)"
@@ -1121,13 +1123,13 @@ private struct InvitationRow: View {
 
     private var subtitle: String {
         let memberCount = group.activeMembers.count
-        let memberSuffix = "\(memberCount) member\(memberCount == 1 ? "" : "s")"
+        let memberSuffix = String(localized: "\(memberCount) members", comment: "Subtitle under a group name in the chat list. The placeholder is the number of members. Needs singular and plural forms")
         guard let myCard = store.myCard,
               let myRow = group.members.first(where: { $0.peerId == myCard.peerId }),
               let addedBy = myRow.addedBy
         else { return memberSuffix }
         if let contact = store.state.contacts.first(where: { $0.identityPub == addedBy }) {
-            return "invited by \(contact.displayName) — \(memberSuffix)"
+            return String(localized: "invited by \(contact.displayName) — \(memberSuffix)", comment: "Subtitle under a group name in the chat list for a group the user was invited to. Placeholders: name of the contact who invited, then a text such as 5 members")
         }
         return memberSuffix
     }

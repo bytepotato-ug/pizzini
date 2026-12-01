@@ -536,12 +536,12 @@ final class ChatStore: NSObject {
         // reaches here.
         if Storage.unrecoverableKeyMaterialFailure {
             self.unrecoverableStorageState = true
-            self.initError = "Pizzini can't unlock its database on this device."
+            self.initError = String(localized: "Pizzini can't unlock its database on this device.", comment: "Error message on the startup failure screen when the encrypted local database cannot be opened on this device")
             return
         }
         if let coldLoadError = Storage.lastColdLoadError {
             self.unrecoverableStorageState = true
-            self.initError = "Pizzini couldn't read its saved data: \(coldLoadError)"
+            self.initError = String(localized: "Pizzini couldn't read its saved data: \(coldLoadError)", comment: "Error message on the startup failure screen. The placeholder is a technical error description")
             return
         }
         // Migration: pre-fleet installs persisted dev hosts like
@@ -1000,7 +1000,7 @@ final class ChatStore: NSObject {
             pzLog("[pizzini] BYO relayHost (len=\(trimmed.count)) failed onion validation; using fleet")
             return RelayRegistry.trusted
         }
-        return [RelayDescriptor(label: "Custom relay", host: canonical, port: Self.relayPort)]
+        return [RelayDescriptor(label: String(localized: "Custom relay", comment: "Name of a user-entered relay server shown in Settings and Diagnostics"), host: canonical, port: Self.relayPort)]
     }
 
     private func connectRelay() {
@@ -1338,7 +1338,9 @@ final class ChatStore: NSObject {
         public var label: String {
             switch self {
             case .bootstrappingTor(let p):
-                return p > 0 ? "Connecting to Tor \(p)%" : "Connecting to Tor"
+                return p > 0
+                    ? String(localized: "Connecting to Tor \(p)%", comment: "Connection status pill at the top of the chat list. The placeholder is the bootstrap progress percentage")
+                    : String(localized: "Connecting to Tor", comment: "Connection status pill at the top of the chat list while Tor is starting")
             case .connectingRelays(_, let total):
                 // Mid-dial: `connected` is always 0 here (the
                 // derivation guarantees it — once any relay is
@@ -1346,15 +1348,15 @@ final class ChatStore: NSObject {
                 // `.partial`, never `.connectingRelays`). Parens
                 // disambiguate the count from a generic mid-loading
                 // "0 of N" string.
-                return "Connecting to relays (0/\(total))"
+                return String(localized: "Connecting to relays (0/\(total))", comment: "Connection status pill at the top of the chat list. The placeholder is the number of relay servers being contacted")
             case .connected:
-                return "Connected"
+                return String(localized: "Connected", comment: "Connection status pill at the top of the chat list when all relays are reachable")
             case .partial(let connected, let total):
-                return "\(connected)/\(total) relays online"
+                return String(localized: "\(connected)/\(total) relays online", comment: "Connection status pill at the top of the chat list. First placeholder is the number of reachable relays, second the total number of relays")
             case .failed:
-                return "Couldn't connect — tap to retry"
+                return String(localized: "Couldn't connect — tap to retry", comment: "Connection status pill at the top of the chat list after the connection failed. Tapping it retries")
             case .idle:
-                return "Starting"
+                return String(localized: "Starting", comment: "Connection status pill at the top of the chat list before any connection attempt has begun")
             }
         }
 
@@ -2274,7 +2276,10 @@ final class ChatStore: NSObject {
               let idx = contactIndex(forIdentity: contact.identityPub)
         else { return }
         guard contact.sessionEstablished else {
-            appendSystem("Session not established yet — waiting for the other side to scan you.", to: idx)
+            appendSystem(
+                String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
+                to: idx,
+            )
             return
         }
         // v2 hash-chained tokens: derive one from the outbound chain,
@@ -2327,7 +2332,7 @@ final class ChatStore: NSObject {
             // doesn't permanently burn a chain index and pull
             // rotation / exhaustion forward.
             rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2Token.index)
-            appendSystem("Encrypt failed: \(error)", to: idx)
+            appendSystem(String(localized: "Encrypt failed: \(String(describing: error))", comment: "System line shown inside a one-to-one chat conversation when encrypting an outgoing message failed. The placeholder is a technical error description"), to: idx)
             return
         }
         let ttl = state.contacts[idx].ttlSeconds
@@ -2362,7 +2367,7 @@ final class ChatStore: NSObject {
             outbox.entries[messageId] = entry
             Storage.upsertOutboxEntry(entry)
             appendSystem(
-                "Couldn't save secure state — message not sent. Send it again.",
+                String(localized: "Couldn't save secure state — message not sent. Send it again.", comment: "System line shown inside a one-to-one chat conversation when the encrypted session state could not be saved and the message was not sent"),
                 to: idx,
             )
             diagLog(
@@ -2446,7 +2451,10 @@ final class ChatStore: NSObject {
               let idx = contactIndex(forIdentity: contact.identityPub)
         else { return }
         guard contact.sessionEstablished else {
-            appendSystem("Session not established yet — waiting for the other side to scan you.", to: idx)
+            appendSystem(
+                String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
+                to: idx,
+            )
             return
         }
 
@@ -2458,7 +2466,7 @@ final class ChatStore: NSObject {
         let safeName = FilenameSanitizer.sanitize(rawFilename)
         if AttachmentTierClassifier.isBlockedAtSend(filename: safeName) {
             appendSystem(
-                "Can't send \(safeName): files of this type can run when tapped on iOS. Pizzini blocks them at send.",
+                String(localized: "Can't send \(safeName): files of this type can run when tapped on iOS. Pizzini blocks them at send.", comment: "System line shown inside a one-to-one chat conversation when an attachment of a blocked type was refused. The placeholder is the file name"),
                 to: idx,
             )
             return
@@ -2481,7 +2489,7 @@ final class ChatStore: NSObject {
                 raw = try Data(contentsOf: url, options: [.mappedIfSafe])
             } catch {
                 Task { @MainActor [weak self] in
-                    self?.appendSystem("Couldn't read \(safeName). Try sending it again.", to: idx)
+                    self?.appendSystem(String(localized: "Couldn't read \(safeName). Try sending it again.", comment: "System line shown inside a one-to-one chat conversation when an attachment file could not be read. The placeholder is the file name"), to: idx)
                 }
                 return
             }
@@ -2492,7 +2500,7 @@ final class ChatStore: NSObject {
                 )
             } catch {
                 Task { @MainActor [weak self] in
-                    self?.appendSystem("Couldn't process \(safeName) before sending. Try a different file.", to: idx)
+                    self?.appendSystem(String(localized: "Couldn't process \(safeName) before sending. Try a different file.", comment: "System line shown inside a one-to-one chat conversation when removing metadata from an attachment failed. The placeholder is the file name"), to: idx)
                 }
                 return
             }
@@ -2512,7 +2520,7 @@ final class ChatStore: NSObject {
             if UInt32(chunkCount) > FileChunkEnvelope.maxChunkCount {
                 Task { @MainActor [weak self] in
                     self?.appendSystem(
-                        "\(safeName) is too large (\(totalSize) bytes; max \(FileChunkEnvelope.maxChunkPlaintextBytes * Int(FileChunkEnvelope.maxChunkCount)).",
+                        String(localized: "\(safeName) is too large (\(totalSize) bytes; max \(FileChunkEnvelope.maxChunkPlaintextBytes * Int(FileChunkEnvelope.maxChunkCount)).", comment: "System line shown inside a one-to-one chat conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes"),
                         to: idx,
                     )
                 }
@@ -2609,8 +2617,8 @@ final class ChatStore: NSObject {
         } ?? 0
         if remaining < chunks.count {
             let msg = remaining == 0
-                ? "Refreshing connection — re-attach this file once it's back online."
-                : "Chain almost spent — \(remaining) tokens left, need \(chunks.count). Refreshing."
+                ? String(localized: "Refreshing connection — re-attach this file once it's back online.", comment: "System line shown inside a one-to-one chat conversation when an attachment cannot be sent right now because the delivery keys are being refreshed")
+                : String(localized: "Chain almost spent — \(remaining) tokens left, need \(chunks.count). Refreshing.", comment: "System line shown inside a one-to-one chat conversation when the supply of delivery tokens is too low for an attachment. Placeholders: tokens left, tokens needed")
             appendSystem(msg, to: idx)
             requestBundleWithHashcash(fromPeer: state.contacts[idx].identityPub)
             return
@@ -2650,7 +2658,7 @@ final class ChatStore: NSObject {
                 // the peer for a fresh chain.
                 guard let v2 = mintV2DeliveryToken(forContactAt: idx) else {
                     appendSystem(
-                        "Chain exhausted mid-attachment after \(i)/\(chunks.count) chunks. Re-send to refresh.",
+                        String(localized: "Chain exhausted mid-attachment after \(i)/\(chunks.count) chunks. Re-send to refresh.", comment: "System line shown inside a one-to-one chat conversation when delivery tokens ran out while sending an attachment. Placeholders: chunks sent, total chunks"),
                         to: idx,
                     )
                     requestBundleWithHashcash(fromPeer: contactId)
@@ -2688,8 +2696,7 @@ final class ChatStore: NSObject {
                     outbox.entries[messageId] = entry
                     Storage.upsertOutboxEntry(entry)
                     appendSystem(
-                        "Couldn't save secure state at chunk \(i)/\(chunks.count) — "
-                        + "attachment not sent. Send it again.",
+                        String(localized: "Couldn't save secure state at chunk \(i)/\(chunks.count) — attachment not sent. Send it again.", comment: "System line shown inside a one-to-one chat conversation when the encrypted session state could not be saved during an attachment upload. Placeholders: chunk number, total chunks"),
                         to: idx,
                     )
                     return
@@ -2714,7 +2721,7 @@ final class ChatStore: NSObject {
                 outbox.entries[messageId] = entry
                 Storage.upsertOutboxEntry(entry)
             } catch {
-                appendSystem("Encrypt failed at chunk \(i)/\(chunks.count): \(error)", to: idx)
+                appendSystem(String(localized: "Encrypt failed at chunk \(i)/\(chunks.count): \(String(describing: error))", comment: "System line shown inside a one-to-one chat conversation when encrypting an attachment chunk failed. Placeholders: chunk number, total chunks, technical error description"), to: idx)
                 return
             }
         }
@@ -2831,7 +2838,7 @@ final class ChatStore: NSObject {
                 + "(queue=\(queue.count)/\(Self.maxPendingV2SendsPerContact))"
             )
             appendSystem(
-                "Too many messages queued while reconnecting. Try again later.",
+                String(localized: "Too many messages queued while reconnecting. Try again later.", comment: "System line shown inside a one-to-one chat conversation when too many outgoing messages are waiting for a connection refresh"),
                 to: idx,
             )
             return
@@ -2842,7 +2849,7 @@ final class ChatStore: NSObject {
             "send for \(short(contact.identityPub)) queued behind chain refresh "
             + "(queue depth now \(queue.count + 1)); firing BUNDLE_REQUEST"
         )
-        appendSystem("Refreshing connection — your message will go out shortly.", to: idx)
+        appendSystem(String(localized: "Refreshing connection — your message will go out shortly.", comment: "System line shown inside a one-to-one chat conversation while delivery keys are being refreshed before a queued message is sent"), to: idx)
         requestBundleWithHashcash(fromPeer: contact.identityPub)
     }
 
@@ -4416,7 +4423,7 @@ extension ChatStore: RelayClientDelegate {
             // (e.g. re-pair) even though we couldn't decode the envelope.
             let kindHex = received.plaintext.first.map { String(format: "0x%02x", $0) } ?? "(empty)"
             self.appendSystem(
-                "Received an unknown envelope (\(kindHex)) — possible client mismatch.",
+                String(localized: "Received an unknown envelope (\(kindHex)) — possible client mismatch.", comment: "System line shown inside a one-to-one chat conversation when a message of an unknown type arrived. The placeholder is a hexadecimal type code"),
                 to: idx,
             )
             return
@@ -4544,7 +4551,7 @@ extension ChatStore: RelayClientDelegate {
             // tried but couldn't be parsed; the ratchet step has
             // already happened upstream so drop further work.
             appendSystem(
-                "Got a malformed file chunk from \(state.contacts[idx].displayName). Dropped.",
+                String(localized: "Got a malformed file chunk from \(state.contacts[idx].displayName). Dropped.", comment: "System line shown inside a one-to-one chat conversation when a damaged piece of an incoming attachment was discarded. The placeholder is the contact name"),
                 to: idx,
             )
             // Still ACK so the sender's outbox doesn't retry forever.

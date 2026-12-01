@@ -110,19 +110,17 @@ struct PasscodeSetupView: View {
     }
 
     private var title: String {
-        mode == .real ? "Set app passcode" : "Set duress passcode"
+        mode == .real
+            ? String(localized: "Set app passcode", comment: "Navigation title of the screen where the user sets the app passcode")
+            : String(localized: "Set duress passcode", comment: "Navigation title of the screen where the user sets the duress passcode")
     }
 
     private var footerText: String {
         switch mode {
         case .real:
-            return "At least \(AppPasscode.minLength) characters. "
-                + "You'll be asked for this passcode whenever Face ID isn't used to unlock Pizzini."
+            return String(localized: "At least \(AppPasscode.minLength) characters. You'll be asked for this passcode whenever Face ID isn't used to unlock Pizzini.", comment: "Footer on the screen where the user sets the app passcode. The placeholder is the minimum length")
         case .duress:
-            return "At least \(AppPasscode.minLength) characters. "
-                + "If you ever enter this passcode at the lock screen, Pizzini wipes every "
-                + "message, contact, and key, and re-opens to an empty state. "
-                + "Choose something memorable but distinct from your real passcode."
+            return String(localized: "At least \(AppPasscode.minLength) characters. If you ever enter this passcode at the lock screen, Pizzini wipes every message, contact, and key, and re-opens to an empty state. Choose something memorable but distinct from your real passcode.", comment: "Footer on the screen where the user sets the duress passcode. The placeholder is the minimum length")
         }
     }
 
@@ -155,18 +153,17 @@ struct PasscodeSetupView: View {
                 currentReal = ""
                 onSaved()
             } catch AppPasscode.PasscodeError.tooShort(let min) {
-                errorMessage = "Passcode must be at least \(min) characters."
+                errorMessage = String(localized: "Passcode must be at least \(min) characters.", comment: "Error on the passcode setup screen. The placeholder is the minimum length")
             } catch AppPasscode.PasscodeError.realPasscodeIncorrect {
-                errorMessage = "That isn't your current passcode."
+                errorMessage = String(localized: "That isn't your current passcode.", comment: "Error on the duress passcode setup screen when the real passcode was entered wrong")
             } catch AppPasscode.PasscodeError.tooSimilarToReal {
-                errorMessage = "Too close to your real passcode — a single typo could wipe by accident. "
-                    + "Choose something more clearly different."
+                errorMessage = String(localized: "Too close to your real passcode — a single typo could wipe by accident. Choose something more clearly different.", comment: "Error on the duress passcode setup screen")
             } catch AppPasscode.PasscodeError.sameAsExisting {
-                errorMessage = "Duress passcode can't match your real passcode."
+                errorMessage = String(localized: "Duress passcode can't match your real passcode.", comment: "Error on the duress passcode setup screen")
             } catch AppPasscode.PasscodeError.keychainWriteFailed {
-                errorMessage = "Couldn't save to Keychain — try again."
+                errorMessage = String(localized: "Couldn't save to Keychain — try again.", comment: "Error on the passcode setup screen when the Keychain write failed")
             } catch {
-                errorMessage = "Couldn't save the passcode. Try again."
+                errorMessage = String(localized: "Couldn't save the passcode. Try again.", comment: "Generic error on the passcode setup screen")
             }
         }
     }

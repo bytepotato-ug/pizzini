@@ -153,12 +153,12 @@ enum FAQCategory: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .gettingStarted: return "Getting started"
-        case .privacyBasics:  return "Privacy basics"
-        case .relayFleet:     return "The relay fleet"
-        case .filesAndMedia:  return "Files and media"
-        case .safetyFeatures: return "Safety features"
-        case .knownLimits:    return "Known limits"
+        case .gettingStarted: return String(localized: "Getting started", comment: "FAQ category heading")
+        case .privacyBasics:  return String(localized: "Privacy basics", comment: "FAQ category heading")
+        case .relayFleet:     return String(localized: "The relay fleet", comment: "FAQ category heading")
+        case .filesAndMedia:  return String(localized: "Files and media", comment: "FAQ category heading")
+        case .safetyFeatures: return String(localized: "Safety features", comment: "FAQ category heading")
+        case .knownLimits:    return String(localized: "Known limits", comment: "FAQ category heading")
         }
     }
 
@@ -239,29 +239,29 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .encryption:        return "How Pizzini encrypts your messages"
-        case .noPhoneNumbers:    return "Why no phone numbers"
-        case .qrCode:            return "What's in your QR code"
-        case .pushNotifications: return "What notifications leak"
-        case .screenCapture:     return "Screenshots, recording, and AirPlay"
-        case .wipingData:        return "Deleting your data"
-        case .relayVisibility:   return "What the relay can see"
-        case .runYourOwnRelay:   return "Running your own relay"
-        case .transparencyLog:   return "The transparency log"
-        case .noPreview:         return "Why attachment preview defaults off"
-        case .mediaStripping:    return "What's stripped from images and videos"
-        case .prnu:              return "The sensor-fingerprint warning"
-        case .documentMetadata:  return "Why documents can still identify you"
-        case .blockedTypes:      return "File types Pizzini won't let you send"
-        case .executableWarning: return "Files marked \u{201C}executable on desktop\u{201D}"
-        case .panicMode:         return "Panic mode (triple-tap to wipe a chat)"
-        case .duressPasscode:    return "The duress passcode (silent wipe)"
-        case .deviceIntegrity:   return "Device-integrity warnings"
-        case .notYetShipped:     return "What Pizzini doesn't do yet"
-        case .cryptoPrimitives:  return "Cryptography primitives"
-        case .tokenChains:       return "Hash-chain delivery tokens"
-        case .reproducibleBuilds:return "Reproducible relay builds"
-        case .threatModelLimits: return "What Pizzini doesn't defend against"
+        case .encryption:        return String(localized: "How Pizzini encrypts your messages", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .noPhoneNumbers:    return String(localized: "Why no phone numbers", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .qrCode:            return String(localized: "What's in your QR code", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .pushNotifications: return String(localized: "What notifications leak", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .screenCapture:     return String(localized: "Screenshots, recording, and AirPlay", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .wipingData:        return String(localized: "Deleting your data", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .relayVisibility:   return String(localized: "What the relay can see", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .runYourOwnRelay:   return String(localized: "Running your own relay", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .transparencyLog:   return String(localized: "The transparency log", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .noPreview:         return String(localized: "Why attachment preview defaults off", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .mediaStripping:    return String(localized: "What's stripped from images and videos", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .prnu:              return String(localized: "The sensor-fingerprint warning", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .documentMetadata:  return String(localized: "Why documents can still identify you", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .blockedTypes:      return String(localized: "File types Pizzini won't let you send", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .executableWarning: return String(localized: "Files marked \u{201C}executable on desktop\u{201D}", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .panicMode:         return String(localized: "Panic mode (triple-tap to wipe a chat)", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .duressPasscode:    return String(localized: "The duress passcode (silent wipe)", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .deviceIntegrity:   return String(localized: "Device-integrity warnings", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .notYetShipped:     return String(localized: "What Pizzini doesn't do yet", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .cryptoPrimitives:  return String(localized: "Cryptography primitives", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .tokenChains:       return String(localized: "Hash-chain delivery tokens", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .reproducibleBuilds:return String(localized: "Reproducible relay builds", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .threatModelLimits: return String(localized: "What Pizzini doesn't defend against", comment: "Title of an FAQ section in Settings, Help, FAQ")
         }
     }
 
@@ -270,7 +270,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     var body: String {
         switch self {
         case .encryption:
-            return """
+            return String(localized: """
             Every message is end-to-end encrypted. Only you and the \
             person you're talking to can read what you say — not the \
             relay, not us, not anyone in between.
@@ -284,10 +284,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Pizzini uses Signal's libsignal library — the same protocol \
             Signal Messenger uses, with the post-quantum upgrades \
             Signal shipped in 2025. We don't write our own cryptography.
-            """
+            """, comment: "Answer text of the FAQ section titled How Pizzini encrypts your messages in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .noPhoneNumbers:
-            return """
+            return String(localized: """
             Pizzini doesn't ask for a phone number. There's no signup, \
             no account, no central directory.
 
@@ -304,10 +304,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             Both sides must scan each other for a chat to unlock. A \
             one-way scan does not establish a session.
-            """
+            """, comment: "Answer text of the FAQ section titled Why no phone numbers in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .qrCode:
-            return """
+            return String(localized: """
             Your QR code encodes two things: your random ID and the \
             relay address your phone uses. That's it. No name, no \
             contact list, no history.
@@ -320,10 +320,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Even a photograph of the QR — from across a room, a \
             security camera, or a window reflection — links a face to \
             that ID.
-            """
+            """, comment: "Answer text of the FAQ section titled What's in your QR code in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .pushNotifications:
-            return """
+            return String(localized: """
             When a message arrives while Pizzini is closed, you get a \
             push notification that just says "New message". No sender \
             name, no preview, no chat ID.
@@ -348,10 +348,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             some versions kept notifications around even after they \
             were deleted (Apple fixed this in 2026). Keep iOS updated; \
             Pizzini shows a warning banner if your version is affected.
-            """
+            """, comment: "Answer text of the FAQ section titled What notifications leak in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .screenCapture:
-            return """
+            return String(localized: """
             Pizzini blocks screenshots of itself. iOS's screenshot \
             pipeline captures a solid black frame instead of your \
             chats, contacts, or QR.
@@ -371,10 +371,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             your iOS version. Encryption is unaffected; treat the \
             screen as visible until the next iOS update restores the \
             protection.
-            """
+            """, comment: "Answer text of the FAQ section titled Screenshots, recording, and AirPlay in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .wipingData:
-            return """
+            return String(localized: """
             Pizzini offers four levels of delete:
 
             • Delete chat (per-contact \u{22EF} menu) — wipes that \
@@ -393,10 +393,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
               identity-derived.
 
             None of these are recoverable. There is no "undelete".
-            """
+            """, comment: "Answer text of the FAQ section titled Deleting your data in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .relayVisibility:
-            return """
+            return String(localized: """
             The relay shuttles encrypted bytes from your phone to your \
             contact's phone. It can see:
 
@@ -412,13 +412,15 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             • Your contacts list
             • Any account history (there's no account)
 
-            Today the fleet is three independent Tor onion services in \
-            Germany, Norway, and the USA. Your phone connects to all \
-            three at once; whichever delivers first wins.
-            """
+            Today the fleet is three Tor onion services, all running \
+            on one server in Germany. Your phone connects to all \
+            three at once; whichever delivers first wins. Spreading \
+            them across countries and independent operators is on \
+            the roadmap.
+            """, comment: "Answer text of the FAQ section titled What the relay can see in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .runYourOwnRelay:
-            return """
+            return String(localized: """
             The relay's source code is in this repo under AGPL-3.0. \
             Anyone can run one — no fee, no token, no vendor.
 
@@ -428,18 +430,19 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Relay host.
 
             You don't have to. Pizzini ships with three relays already \
-            set up (Germany, Norway, USA). On a fresh install the \
+            set up, currently all on one server in Germany. On a \
+            fresh install the \
             relay-host field is empty, which means "use the bundled \
             fleet" — no setup, no address to type.
 
-            One operator currently runs all three bundled relays. The \
-            "multiple jurisdictions" framing is about resilience to a \
-            single relay going offline, not yet about independent \
-            operators — see "What Pizzini doesn't do yet" below.
-            """
+            One operator currently runs all three bundled relays on a \
+            single server. Three relays protect against one relay \
+            process going offline, not against that server or its \
+            operator; see "What Pizzini doesn't do yet" below.
+            """, comment: "Answer text of the FAQ section titled Running your own relay in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .transparencyLog:
-            return """
+            return String(localized: """
             Pizzini publishes a signed log of every relay binary the \
             operator deploys, signed with the operator's Ed25519 key. \
             On reconnect your phone checks the binary hash each relay \
@@ -466,10 +469,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Tor. This is one of two documented clearnet exceptions in \
             the app. See the Advanced view for what that leaks and \
             why we accept it today.
-            """
+            """, comment: "Answer text of the FAQ section titled The transparency log in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .noPreview:
-            return """
+            return String(localized: """
             Attachment preview defaults off. In that strict mode \
             Pizzini renders no received file bytes inside the app — \
             you see the filename, the size, and a Save button.
@@ -487,10 +490,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             inline thumbnails render supported images in Pizzini only \
             after a tap. Those modes trade parser hardening for \
             convenience.
-            """
+            """, comment: "Answer text of the FAQ section titled Why attachment preview defaults off in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .mediaStripping:
-            return """
+            return String(localized: """
             Before any image or video leaves your phone, Pizzini \
             removes its embedded metadata — GPS coordinates, capture \
             timestamp, camera make / model / serial number, software \
@@ -501,10 +504,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             What Pizzini does NOT do is alter the actual pixels. The \
             image looks the same on the other side as it did on yours.
-            """
+            """, comment: "Answer text of the FAQ section titled What's stripped from images and videos in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .prnu:
-            return """
+            return String(localized: """
             Every camera sensor has tiny manufacturing variations that \
             imprint a faint, unique noise pattern into every photo. \
             It's invisible to the eye but identical across every \
@@ -524,10 +527,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             the photo on a device that isn't linked to you (a \
             borrowed phone, a disposable camera) rather than scrub \
             the photo afterwards.
-            """
+            """, comment: "Answer text of the FAQ section titled The sensor-fingerprint warning in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .documentMetadata:
-            return """
+            return String(localized: """
             PDFs, Word docs, Excel sheets, PowerPoint slides, and \
             ePub files can carry information that isn't visible when \
             you open them: author name, originating computer or \
@@ -543,10 +546,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             (metadata-anonymisation toolkit) strip most of these \
             traces. Apple Preview's "print to PDF" also removes most \
             embedded metadata.
-            """
+            """, comment: "Answer text of the FAQ section titled Why documents can still identify you in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .blockedTypes:
-            return """
+            return String(localized: """
             Three file types — `.mobileconfig`, `.shortcut`, `.svg` — \
             actually run code when tapped on iOS. A configuration \
             profile can change network and security settings; a \
@@ -559,10 +562,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             If you genuinely need to share one with a colleague, \
             AirDrop or email it with explicit context.
-            """
+            """, comment: "Answer text of the FAQ section titled File types Pizzini won't let you send in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .executableWarning:
-            return """
+            return String(localized: """
             Files like `.exe`, `.dll`, `.bat`, or `.command` won't \
             run on iOS — they're built for Windows or macOS. But \
             people often forward attachments to colleagues on those \
@@ -573,10 +576,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             desktop runs whatever the file says. Treat it like an \
             email attachment from an unknown sender — assume \
             malicious until verified.
-            """
+            """, comment: "Answer text of the FAQ section titled Files marked executable on desktop in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .panicMode:
-            return """
+            return String(localized: """
             Panic mode is OFF by default. Turn it on in Settings → \
             Panic mode. Once on, three fast taps anywhere on the chat \
             content inside an open chat instantly delete that chat. \
@@ -596,10 +599,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Why off by default: an accidental triple-tap on a chat \
             you wanted to keep would silently destroy it. The only \
             way to arm it is to read this paragraph and decide.
-            """
+            """, comment: "Answer text of the FAQ section titled Panic mode (triple-tap to wipe a chat) in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .duressPasscode:
-            return """
+            return String(localized: """
             The duress passcode is a SECOND passcode you can set in \
             Settings → Security → Set duress passcode. If someone \
             forces you to unlock Pizzini, you can enter the duress \
@@ -626,10 +629,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             The duress feature defeats a real-time coercer who hands \
             you back your phone and demands an unlock. It is not \
             retroactive cover for prior leaks.
-            """
+            """, comment: "Answer text of the FAQ section titled The duress passcode (silent wipe) in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .deviceIntegrity:
-            return """
+            return String(localized: """
             Pizzini runs three lightweight checks on launch to spot \
             an obviously-compromised iOS:
 
@@ -653,10 +656,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             What the warning does NOT mean: Pizzini does not refuse \
             to run, does not phone home, and does not log who you \
             are. The detection is local-only.
-            """
+            """, comment: "Answer text of the FAQ section titled Device-integrity warnings in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .notYetShipped:
-            return """
+            return String(localized: """
             Pizzini is in pre-audit private beta. The protocol \
             surface, storage layer, and relay fleet are \
             feature-complete. Honest open items:
@@ -670,8 +673,8 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
               one operator signs every relay release; co-signing is \
               the right shape but not built.
             • Independent relay operators. All three onions today run \
-              on one provider. The multi-jurisdiction property only \
-              holds with N \u{2265} 3 independent operators.
+              on one server of one provider. Spreading them across \
+              jurisdictions needs N \u{2265} 3 independent operators.
             • Post-quantum identity signature. The handshake and \
               ratchet are already PQ via libsignal; identity keys are \
               still XEd25519. A post-quantum signature scheme \
@@ -679,7 +682,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             If any of these matter to your threat model, hold off — \
             the README on GitHub is the authoritative status source.
-            """
+            """, comment: "Answer text of the FAQ section titled What Pizzini doesn't do yet in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .cryptoPrimitives,
              .tokenChains,
@@ -694,7 +697,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     var advancedBody: String? {
         switch self {
         case .encryption:
-            return """
+            return String(localized: """
             Key exchange uses PQXDH, combining classical X25519 with \
             NIST-standardized ML-KEM-1024 (FIPS 203), the post-quantum \
             key-encapsulation standard. Ongoing \
@@ -711,10 +714,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             libsignal is pinned at v0.93.2. See the cryptography \
             primitives section below for the full list of algorithms \
             in use.
-            """
+            """, comment: "Answer text of the FAQ section titled How Pizzini encrypts your messages in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .qrCode:
-            return """
+            return String(localized: """
             The URL scheme is `pizzini1://` and carries two fields: a \
             33-byte IdentityKey in hex and a `host:port` for the \
             relay endpoint. When the QR encodes the bundled fleet \
@@ -725,10 +728,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             would pin them to your relay and narrow their anonymity \
             set, so the QR always emits the bundled-fleet sentinel \
             even when you're on a BYO relay yourself.
-            """
+            """, comment: "Answer text of the FAQ section titled What's in your QR code in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .pushNotifications:
-            return """
+            return String(localized: """
             The actual encrypted message stays in the relay's offline \
             queue and only reaches your device when the app \
             reconnects to fetch it.
@@ -757,10 +760,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             already failed to delete — on versions below 18.7.8 or \
             26.4.2 an update advisory appears at the top of the chat \
             list.
-            """
+            """, comment: "Answer text of the FAQ section titled What notifications leak in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .screenCapture:
-            return """
+            return String(localized: """
             Two pipelines, two threats.
 
             The screenshot mask is a Core Animation reparent of the \
@@ -789,10 +792,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             A jailbroken iOS with a kernel-level screen-recording \
             tweak bypasses both pipelines entirely.
-            """
+            """, comment: "Answer text of the FAQ section titled Screenshots, recording, and AirPlay in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .relayVisibility:
-            return """
+            return String(localized: """
             Most relay state is in memory only and is wiped on \
             restart: live route table, verify-key cache, HELLO replay \
             set, hashcash buckets. Other bounded state persists across \
@@ -814,10 +817,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             it's not a defense against someone who physically seizes \
             the machine. Message content is libsignal end-to-end and \
             the relay can't read it regardless of disk-level seizure.
-            """
+            """, comment: "Answer text of the FAQ section titled What the relay can see in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .runYourOwnRelay:
-            return """
+            return String(localized: """
             Access control is layered. Relay-address secrecy is a \
             bonus, not the lock:
 
@@ -843,10 +846,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             for everyone on a default install. If your group moves \
             to a BYO relay, everyone updates Settings → Relay host \
             on the same day.
-            """
+            """, comment: "Answer text of the FAQ section titled Running your own relay in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .transparencyLog:
-            return """
+            return String(localized: """
             Three attestation states surfaced in Settings → Relay \
             attestation:
 
@@ -888,10 +891,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             the log. When that ships, your phone fetches it through \
             Tor automatically — the code already detects .onion \
             hosts and routes them through the relay's Tor circuit.
-            """
+            """, comment: "Answer text of the FAQ section titled The transparency log in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .noPreview:
-            return """
+            return String(localized: """
             Attachment bytes never live in `PHPhotoLibrary` or the \
             iOS `Documents` folder. They land in \
             `Application Support/attachments/` with \
@@ -905,10 +908,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             QuickLook service is invoked from inside Pizzini's \
             process — still sandboxed, slightly more convenient, \
             slightly less paranoid. The default is off.
-            """
+            """, comment: "Answer text of the FAQ section titled Why attachment preview defaults off in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .deviceIntegrity:
-            return """
+            return String(localized: """
             All three checks are bypassable. A determined attacker \
             with a tweak that hides their dylib name and spoofs \
             `sysctl` will not trigger any of them. We treat the \
@@ -925,10 +928,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             use them (research, accessibility, privacy tooling iOS \
             won't allow). A "blocked" splash would be theatre — \
             anyone who can jailbreak can patch it out.
-            """
+            """, comment: "Answer text of the FAQ section titled Device-integrity warnings in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .duressPasscode:
-            return """
+            return String(localized: """
             What the duress wipe touches:
 
             • Every chat log (1:1 and group).
@@ -964,10 +967,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             • A forensic image taken before the wipe.
             • Messages already in flight at other relays.
             • Copies of your QR photographed or sent via another app.
-            """
+            """, comment: "Answer text of the FAQ section titled The duress passcode (silent wipe) in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .panicMode:
-            return """
+            return String(localized: """
             The gesture only works inside an open chat. The contacts \
             list, settings, the QR sheet, and onboarding all ignore \
             it. Composer text-input also ignores it — typing \
@@ -976,10 +979,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             Modelled on the triple-tap panic gesture in Bitchat, \
             scoped per-chat rather than wiping the whole app.
-            """
+            """, comment: "Answer text of the FAQ section titled Panic mode (triple-tap to wipe a chat) in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .cryptoPrimitives:
-            return """
+            return String(localized: """
             The full list of primitives in use:
 
             • KEM — X25519 + ML-KEM-1024 (FIPS 203), a hybrid key \
@@ -1005,10 +1008,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
               passcode-verification.
 
             libsignal is pinned at v0.93.2. No custom crypto, ever.
-            """
+            """, comment: "Answer text of the FAQ section titled Cryptography primitives in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .tokenChains:
-            return """
+            return String(localized: """
             After pairing, you mint a 32-byte chain seed for each \
             contact and register the root with each relay in the \
             fleet under a relay-specific chain ID. Every outgoing \
@@ -1026,10 +1029,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             per-recipient hourly cap is what actually bounds \
             incoming-bundle pressure; hashcash is a small speed \
             bump.
-            """
+            """, comment: "Answer text of the FAQ section titled Hash-chain delivery tokens in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .reproducibleBuilds:
-            return """
+            return String(localized: """
             The relay binary is reproducible under a pinned Docker \
             toolchain (`scripts/build-relay-release.sh`):
 
@@ -1052,10 +1055,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             is what the operator declared they deployed", not "what \
             the operator deployed is the open-source code". Diffing \
             the source is the user's responsibility.
-            """
+            """, comment: "Answer text of the FAQ section titled reproducibleBuilds in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .threatModelLimits:
-            return """
+            return String(localized: """
             The threat model assumes a healthy iOS underneath. \
             Specifically:
 
@@ -1075,10 +1078,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             • Operator compromise of the relay. A malicious \
               operator sees the metadata listed in "What the relay \
               can see" — recipient IDs, timing, sizes. Content is \
-              libsignal end-to-end and they can't read it. The \
-              multi-jurisdiction story defends against ONE \
-              compromise; not against all three operators colluding \
-              (and today they're not even three operators).
+              libsignal end-to-end and they can't read it. Today \
+              all three relays run on one server of one operator, \
+              so a compromise of that server or operator exposes \
+              the metadata of all three.
             • The transparency-log fetch (one of two documented \
               clearnet exceptions). Your IP leaks to GitHub / \
               Cloudflare on every reconnect. The captive-portal \
@@ -1095,7 +1098,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Nothing on this list is an unsolved problem in messenger \
             design generally — they are the structural limits of \
             running on someone else's phone.
-            """
+            """, comment: "Answer text of the FAQ section titled What Pizzini doesn't defend against in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         // Sections with no advanced-only detail.
         case .noPhoneNumbers,

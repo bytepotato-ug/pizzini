@@ -381,15 +381,15 @@ struct ContentView: View {
     /// indicators at all.
     private var integrityHeadline: String {
         if integrity.isJailbroken {
-            return "Possible jailbreak indicators detected"
+            return String(localized: "Possible jailbreak indicators detected", comment: "Headline of the red warning banner when jailbreak indicators were found")
         }
         if integrity.hasSuspiciousDylib {
-            return "A debugging or hook framework may be loaded"
+            return String(localized: "A debugging or hook framework may be loaded", comment: "Headline of the red warning banner when a hooking framework was found")
         }
         if integrity.isDebuggerAttached {
-            return "A debugger appears to be attached to Pizzini"
+            return String(localized: "A debugger appears to be attached to Pizzini", comment: "Headline of the red warning banner when a debugger is attached")
         }
-        return "Device integrity warning"
+        return String(localized: "Device integrity warning", comment: "Generic headline of the red device integrity warning banner")
     }
 
     /// Persistent banner shown when the screenshot-mask self-test
@@ -527,9 +527,9 @@ struct ContentView: View {
     private func captivePortalCopy(for verdict: CaptivePortalVerdict) -> String? {
         switch verdict {
         case .portal:
-            return "It looks like this WiFi requires a sign-in page — try opening Safari first."
+            return String(localized: "It looks like this WiFi requires a sign-in page — try opening Safari first.", comment: "Text of the red banner at the top of the app when the network seems to be a captive portal")
         case .networkDown:
-            return "No internet connection."
+            return String(localized: "No internet connection.", comment: "Text of the red banner at the top of the app when the device is offline")
         case .none:
             return nil
         }

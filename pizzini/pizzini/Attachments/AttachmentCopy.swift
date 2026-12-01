@@ -16,11 +16,11 @@ enum AttachmentCopy {
         case .textFamily, .archive:
             return nil
         case .mediaStripAndWarn:
-            return "Pizzini will remove location, camera, and edit-history info before sending."
+            return String(localized: "Pizzini will remove location, camera, and edit-history info before sending.", comment: "Warning above the message box after the user picked a photo or video")
         case .authorLeakingDoc:
-            return "This file may contain hidden author info. Sanitize on a desktop first if it matters."
+            return String(localized: "This file may contain hidden author info. Sanitize on a desktop first if it matters.", comment: "Warning above the message box after the user picked an office document")
         case .codeOnTap:
-            return "This file is executable on macOS / Windows. Don’t send it to anyone you haven’t briefed."
+            return String(localized: "This file is executable on macOS / Windows. Don’t send it to anyone you haven’t briefed.", comment: "Warning above the message box after the user picked an executable file")
         }
     }
 
@@ -43,7 +43,7 @@ enum AttachmentCopy {
         if isDesktopExecutable {
             return ReceiveBanner(
                 tone: .danger,
-                text: "This file is executable on macOS / Windows. Do not open.",
+                text: String(localized: "This file is executable on macOS / Windows. Do not open.", comment: "Red warning banner on a received attachment that is an executable file"),
                 faqSection: .executableWarning,
             )
         }
@@ -57,19 +57,19 @@ enum AttachmentCopy {
                 // the recipient can be sure their app did this; they
                 // can't be sure what tooling the sender used. Shorter
                 // wording with the technical detail moved to FAQ.
-                text: "Pizzini removed location and camera info before sending. The pixels may still carry a unique sensor signature.",
+                text: String(localized: "Pizzini removed location and camera info before sending. The pixels may still carry a unique sensor signature.", comment: "Warning banner on a received photo or video attachment"),
                 faqSection: .prnu,
             )
         case .authorLeakingDoc:
             return ReceiveBanner(
                 tone: .warning,
-                text: "This file may contain hidden author info.",
+                text: String(localized: "This file may contain hidden author info.", comment: "Warning banner on a received office document attachment"),
                 faqSection: .documentMetadata,
             )
         case .codeOnTap:
             return ReceiveBanner(
                 tone: .danger,
-                text: "This file is executable. Do not open.",
+                text: String(localized: "This file is executable. Do not open.", comment: "Red warning banner on a received attachment of an executable type"),
                 faqSection: .executableWarning,
             )
         }

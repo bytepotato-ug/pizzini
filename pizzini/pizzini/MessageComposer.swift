@@ -37,7 +37,7 @@ import SwiftUI
 struct MessageComposer<AttachContent: View>: View {
     @Binding var draft: String
     @Binding var showAttachSheet: Bool
-    let placeholder: String
+    let placeholder: LocalizedStringKey
     /// Disables the whole composer (e.g. 1:1 chat with an unestablished
     /// session, or a group the user is no longer a member of).
     /// Distinct from `sendDisabled` so the user can still TYPE a draft

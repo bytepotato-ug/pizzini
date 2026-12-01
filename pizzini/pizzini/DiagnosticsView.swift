@@ -47,7 +47,7 @@ struct DiagnosticsView: View {
                 if let myCard = store.myCard {
                     LabeledContent("Peer ID", value: short(myCard.peerId))
                 } else {
-                    LabeledContent("Peer ID", value: "(no card)")
+                    LabeledContent("Peer ID", value: String(localized: "(no card)", comment: "Value of the Peer ID row in Diagnostics when the identity card is not available yet"))
                 }
                 LabeledContent("Connection", value: connectionLabel)
             }
@@ -62,7 +62,7 @@ struct DiagnosticsView: View {
                     // empty space.
                     ForEach(RelayRegistry.trusted, id: \.host) { descriptor in
                         HStack(alignment: .firstTextBaseline) {
-                            Text(descriptor.label)
+                            Text(descriptor.displayLabel)
                                 .font(.body)
                             Spacer()
                             Text(perRelayStateLabel(for: descriptor.host))
@@ -243,9 +243,9 @@ struct DiagnosticsView: View {
     private var relayModeLabel: String {
         if store.state.relayHost.isEmpty {
             let n = RelayRegistry.trusted.count
-            return "Trusted fleet (\(n) onion\(n == 1 ? "" : "s"))"
+            return String(localized: "Trusted fleet (\(n) onions)", comment: "Value of the Mode row in Diagnostics. The placeholder is the number of bundled onion relays. Needs singular and plural forms")
         }
-        return "Custom"
+        return String(localized: "Custom", comment: "Value of the Mode row in Diagnostics when a custom relay is used")
     }
 
     /// Short label for a single relay's current `RelayClient.State`.
@@ -256,11 +256,11 @@ struct DiagnosticsView: View {
     private func perRelayStateLabel(for host: String) -> String {
         guard let s = store.perRelayState[host] else { return "—" }
         switch s {
-        case .idle: return "idle"
-        case let .connectingToTor(progress): return "Tor \(progress)%"
-        case .connecting: return "connecting"
-        case .connected: return "connected"
-        case .failed: return "failed"
+        case .idle: return String(localized: "idle", comment: "Per-relay state in Diagnostics")
+        case let .connectingToTor(progress): return String(localized: "Tor \(progress)%", comment: "Per-relay state in Diagnostics while Tor starts. The placeholder is the progress percentage")
+        case .connecting: return String(localized: "connecting", comment: "Per-relay state in Diagnostics")
+        case .connected: return String(localized: "connected", comment: "Per-relay state in Diagnostics")
+        case .failed: return String(localized: "failed", comment: "Per-relay state in Diagnostics")
         }
     }
 
@@ -278,11 +278,11 @@ struct DiagnosticsView: View {
 
     private var connectionLabel: String {
         switch store.relayState {
-        case .idle: return "idle"
-        case let .connectingToTor(progress): return "connecting to Tor… \(progress)%"
-        case .connecting: return "connecting…"
-        case .connected: return "connected"
-        case let .failed(msg): return "failed: \(msg)"
+        case .idle: return String(localized: "idle", comment: "Per-relay state in Diagnostics")
+        case let .connectingToTor(progress): return String(localized: "connecting to Tor… \(progress)%", comment: "Value of the Connection row in Diagnostics while Tor starts. The placeholder is the progress percentage")
+        case .connecting: return String(localized: "connecting…", comment: "Value of the Connection row in Diagnostics")
+        case .connected: return String(localized: "connected", comment: "Per-relay state in Diagnostics")
+        case let .failed(msg): return String(localized: "failed: \(msg)", comment: "Value of the Connection row in Diagnostics after a failure. The placeholder is a technical error description")
         }
     }
 

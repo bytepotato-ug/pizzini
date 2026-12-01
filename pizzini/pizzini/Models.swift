@@ -322,11 +322,29 @@ struct Contact: Codable, Identifiable, Sendable {
 
     /// Default per-message TTL: 1 day. Picker offers 1h / 1 day / 3d / 7d.
     static let defaultTTLSeconds: UInt32 = 24 * 60 * 60
-    static let ttlOptions: [(label: String, seconds: UInt32)] = [
-        ("1 hour",  60 * 60),
-        ("1 day (recommended)", 24 * 60 * 60),
-        ("3 days",  3 * 24 * 60 * 60),
-        ("7 days",  7 * 24 * 60 * 60),
+    /// `label` is the menu row text, `shortLabel` the compact form shown
+    /// inside the "Expires after" menu title (no "(recommended)").
+    static let ttlOptions: [(label: LocalizedStringResource, shortLabel: LocalizedStringResource, seconds: UInt32)] = [
+        (
+            LocalizedStringResource("1 hour", comment: "Message expiry choice in the chat menu"),
+            LocalizedStringResource("1 hour", comment: "Message expiry choice in the chat menu"),
+            60 * 60
+        ),
+        (
+            LocalizedStringResource("1 day (recommended)", comment: "Message expiry choice in the chat menu. The default option"),
+            LocalizedStringResource("1 day", comment: "Current message expiry shown in the chat menu title"),
+            24 * 60 * 60
+        ),
+        (
+            LocalizedStringResource("3 days", comment: "Message expiry choice in the chat menu"),
+            LocalizedStringResource("3 days", comment: "Message expiry choice in the chat menu"),
+            3 * 24 * 60 * 60
+        ),
+        (
+            LocalizedStringResource("7 days", comment: "Message expiry choice in the chat menu"),
+            LocalizedStringResource("7 days", comment: "Message expiry choice in the chat menu"),
+            7 * 24 * 60 * 60
+        ),
     ]
 
     /// Minimum time between chain mint+ship operations to one peer.
@@ -476,9 +494,9 @@ enum AppearanceMode: String, Codable, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
+        case .system: return String(localized: "System", comment: "Appearance setting option in Settings: follow the system light or dark mode")
+        case .light: return String(localized: "Light", comment: "Appearance setting option in Settings")
+        case .dark: return String(localized: "Dark", comment: "Appearance setting option in Settings")
         }
     }
 }
@@ -500,10 +518,10 @@ enum AutoLockTimeout: String, Codable, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .immediately: return "Immediately"
-        case .oneMinute: return "After 1 minute"
-        case .fiveMinutes: return "After 5 minutes"
-        case .fifteenMinutes: return "After 15 minutes"
+        case .immediately: return String(localized: "Immediately", comment: "Auto-lock timeout option in Security settings: lock as soon as the app is left")
+        case .oneMinute: return String(localized: "After 1 minute", comment: "Auto-lock timeout option in Security settings")
+        case .fiveMinutes: return String(localized: "After 5 minutes", comment: "Auto-lock timeout option in Security settings")
+        case .fifteenMinutes: return String(localized: "After 15 minutes", comment: "Auto-lock timeout option in Security settings")
         }
     }
 }

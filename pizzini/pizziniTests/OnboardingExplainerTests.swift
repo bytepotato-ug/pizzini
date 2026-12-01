@@ -70,6 +70,36 @@ struct OnboardingExplainerTests {
     /// first launch after a TestFlight rollout.
     @Test func currentRegistryYieldsExpectedFleet() {
         let jurisdictions = currentTrustedJurisdictions()
-        #expect(jurisdictions == ["Germany", "Norway", "USA"])
+        // Since 2026-12-01 all three relays run on one host in Germany.
+        #expect(jurisdictions == ["Germany"])
+    }
+}
+
+/// Since 2026-12-01 all bundled relays run on one host and share a
+/// country ("Relay Germany 1" ... "3"). The onboarding sentence must
+/// name the country once, and labels must still parse.
+@Suite("relay labels on a shared host")
+struct RelayLabelPartsTests {
+    @Test func numberedLabelSplits() {
+        let p = relayLabelParts("Relay Germany 2")
+        #expect(p?.country == "Germany")
+        #expect(p?.number == 2)
+    }
+
+    @Test func plainLabelHasNoNumber() {
+        let p = relayLabelParts("Relay Norway")
+        #expect(p?.country == "Norway")
+        #expect(p?.number == nil)
+    }
+
+    @Test func foreignLabelIsRejected() {
+        #expect(relayLabelParts("My relay") == nil)
+        #expect(relayLabelParts("Relay ") == nil)
+    }
+
+    @Test func bundledFleetNamesEachCountryOnce() {
+        let list = currentTrustedJurisdictions()
+        #expect(list.count == Set(list).count)
+        #expect(!list.isEmpty)
     }
 }

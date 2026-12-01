@@ -231,7 +231,7 @@ final class LockManager {
     func authenticate(reason: String) async throws {
         guard !authInFlight else { throw AuthError.cancelled }
         let context = LAContext()
-        context.localizedFallbackTitle = "Use Passcode"
+        context.localizedFallbackTitle = String(localized: "Use Passcode", comment: "Label of the fallback button in the system Face ID prompt that switches to the device passcode")
         var policyError: NSError?
         // `.deviceOwnerAuthentication` = biometrics with passcode
         // fallback. If biometrics are unenrolled / disabled / locked
@@ -240,7 +240,7 @@ final class LockManager {
         // shouldn't be unrecoverable on a lockout.
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
             let msg = policyError?.localizedDescription
-                ?? "Biometric authentication unavailable on this device."
+                ?? String(localized: "Biometric authentication unavailable on this device.", comment: "Error shown on the lock screen when neither Face ID nor a device passcode can be used")
             lastError = msg
             throw AuthError.unavailable(msg)
         }
@@ -265,7 +265,7 @@ final class LockManager {
     func attemptUnlock() {
         Task { @MainActor in
             do {
-                try await authenticate(reason: "Unlock Pizzini")
+                try await authenticate(reason: String(localized: "Unlock Pizzini", comment: "Reason line in the system Face ID prompt on the lock screen"))
                 isLocked = false
             } catch {
                 // `lastError` already populated on non-cancel failures.
@@ -369,10 +369,10 @@ final class LockManager {
             now: now
         ) {
         case .permanentlyLocked:
-            lastError = "Passcode permanently locked after too many failed attempts. Reinstall the app to recover."
+            lastError = String(localized: "Passcode permanently locked after too many failed attempts. Reinstall the app to recover.", comment: "Error on the passcode entry screen after too many wrong attempts")
             return .permanentlyLocked
         case .blocked(let retryAt):
-            lastError = "Too many failed attempts. Try again at \(Self.formatRetry(retryAt))."
+            lastError = String(localized: "Too many failed attempts. Try again at \(Self.formatRetry(retryAt)).", comment: "Error on the passcode entry screen after too many wrong attempts. The placeholder is a time of day such as 3:45 PM")
             return .lockedOut(retryAt: retryAt)
         case .allow:
             break

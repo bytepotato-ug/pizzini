@@ -164,7 +164,7 @@ struct GroupChatView: View {
         // inline bar is mounted only when `searchActive == true` and
         // explicitly cleared on Cancel. Matches the 1:1 `ChatView`
         // pattern from commit 52ac407.
-        .navigationTitle(group?.displayName ?? "Group")
+        .navigationTitle(group?.displayName ?? String(localized: "Group", comment: "Fallback navigation title of a group chat when the group is unknown"))
         .navigationBarTitleDisplayMode(.inline)
         // Hide the floating tab pill while a group chat is on screen.
         // Same reasoning as 1:1 ChatView — the composer owns the
@@ -847,11 +847,11 @@ struct GroupChatView: View {
 
     private func tierLabel(_ tier: AttachmentTier) -> String {
         switch tier {
-        case .textFamily: return "text"
-        case .archive: return "archive"
-        case .mediaStripAndWarn: return "media"
-        case .authorLeakingDoc: return "document"
-        case .codeOnTap: return "executable"
+        case .textFamily: return String(localized: "text", comment: "Attachment kind shown after the file size in the attachment preview above the message box, for example 12 KB bullet text")
+        case .archive: return String(localized: "archive", comment: "Attachment kind shown after the file size in the attachment preview, for archives such as ZIP files")
+        case .mediaStripAndWarn: return String(localized: "media", comment: "Attachment kind shown after the file size in the attachment preview, for photos and videos")
+        case .authorLeakingDoc: return String(localized: "document", comment: "Attachment kind shown after the file size in the attachment preview, for office documents")
+        case .codeOnTap: return String(localized: "executable", comment: "Attachment kind shown after the file size in the attachment preview, for executable files")
         }
     }
 

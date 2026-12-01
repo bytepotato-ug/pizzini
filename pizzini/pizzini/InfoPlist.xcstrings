@@ -1,0 +1,28 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Info.plist: NSCameraUsageDescription. Shown in the system permission dialog",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a contact's QR code"
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription" : {
+      "comment" : "Info.plist: NSFaceIDUsageDescription. Shown in the system permission dialog",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini uses Face ID to keep your messages private. You can change this in Security settings."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -73,7 +73,9 @@ struct SettingsView: View {
                     SettingsRow(
                         icon: "faceid",
                         title: "App lock",
-                        value: store.state.biometricLockEnabled ? "Face ID" : "Off",
+                        value: store.state.biometricLockEnabled
+                            ? String(localized: "Face ID", comment: "Trailing value of the App lock row in Settings when Face ID unlock is enabled")
+                            : String(localized: "Off", comment: "Trailing value of the App lock row in Settings when no lock is enabled"),
                     )
                 }
             }
@@ -111,7 +113,7 @@ struct SettingsView: View {
                         icon: "hand.raised.slash",
                         title: "Blocked contacts",
                         value: store.state.blockedIdentities.isEmpty
-                            ? "None"
+                            ? String(localized: "None", comment: "Trailing value of the Blocked contacts row in Settings when no contact is blocked")
                             : "\(store.state.blockedIdentities.count)",
                     )
                 }
@@ -264,12 +266,12 @@ struct SettingsView: View {
     ///     value scales without overflowing the row.
     private func relaySummary() -> String {
         if !store.state.relayHost.isEmpty {
-            return "Custom: \(store.state.relayHost)"
+            return String(localized: "Custom: \(store.state.relayHost)", comment: "Trailing value of the Relays row in Settings when a custom relay address is set. The placeholder is the onion address")
         }
         let trusted = RelayRegistry.trusted
         switch trusted.count {
-        case 0:  return String(localized: "No relays configured")
-        case 1:  return trusted[0].label
+        case 0:  return String(localized: "No relays configured", comment: "Trailing value of the Relays row in Settings when no relay is available")
+        case 1:  return trusted[0].displayLabel
         default:
             // Properly pluralised + localised. The format string
             // `%lld relay(s)` is interpreted as a stringsdict key
@@ -280,10 +282,7 @@ struct SettingsView: View {
             // de_DE rather than `1,000 relays`). Hand-formatting
             // `"\(count) relays"` produced "1 relays" and skipped
             // both pluralisation and locale digit separators.
-            return String.localizedStringWithFormat(
-                NSLocalizedString("%lld relays", comment: "Settings row trailing label: number of bundled trusted relays in fleet mode."),
-                trusted.count
-            )
+            return String(localized: "\(trusted.count) relays", comment: "Trailing value of the Relays row in Settings. The placeholder is the number of bundled relays. Needs singular and plural forms")
         }
     }
 }
@@ -294,7 +293,7 @@ struct SettingsView: View {
 /// IP doesn't push the chevron off-screen.
 private struct SettingsRow: View {
     let icon: String
-    let title: String
+    let title: LocalizedStringKey
     var value: String? = nil
 
     var body: some View {
@@ -390,7 +389,7 @@ private struct RelayHostScreen: View {
                     if store.setRelayHost(draft) {
                         dismiss()
                     } else {
-                        saveError = "This isn’t a valid Tor v3 onion address. Pizzini routes all relay traffic through Tor, so the custom host must be a 56-character v3 onion ending in `.onion`. Clearnet hosts, IP addresses, and i2p addresses are rejected to keep the Tor-only posture intact."
+                        saveError = String(localized: "This isn’t a valid Tor v3 onion address. Pizzini routes all relay traffic through Tor, so the custom host must be a 56-character v3 onion ending in `.onion`. Clearnet hosts, IP addresses, and i2p addresses are rejected to keep the Tor-only posture intact.", comment: "Message of an alert in Settings, Relays, when the entered custom relay address is rejected")
                     }
                 }
                 .disabled(draft == store.state.relayHost)
@@ -416,7 +415,7 @@ private struct RelayHostScreen: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(descriptor.label)
+                    Text(descriptor.displayLabel)
                     Text(shortOnion(descriptor.host))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
@@ -440,7 +439,7 @@ private struct RelayHostScreen: View {
                     // de_DE renders 7777 as "7.777"). `verbatim`
                     // forces literal string interpolation, no
                     // localization.
-                    Text(verbatim: "Port \(descriptor.port)")
+                    Text(verbatim: String(localized: "Port \(String(descriptor.port))", comment: "Detail line of an expanded relay row in Settings. The placeholder is the network port number, written without digit grouping"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text(stateDetail(state))
@@ -468,12 +467,12 @@ private struct RelayHostScreen: View {
     private func statusBadge(_ state: RelayClient.State?) -> some View {
         let (color, label): (Color, String) = {
             switch state {
-            case .connected:                  return (.green, "connected")
-            case .connecting:                 return (.orange, "connecting…")
-            case let .connectingToTor(p):     return (.orange, "Tor \(p)%")
-            case .idle:                       return (.gray, "idle")
-            case .failed:                     return (.red, "failed")
-            case .none:                       return (.gray, "offline")
+            case .connected:                  return (.green, String(localized: "connected", comment: "Short status next to a relay in Settings, Relays"))
+            case .connecting:                 return (.orange, String(localized: "connecting…", comment: "Short status next to a relay in Settings, Relays"))
+            case let .connectingToTor(p):     return (.orange, String(localized: "Tor \(p)%", comment: "Short status next to a relay in Settings, Relays, while Tor starts. The placeholder is the progress percentage"))
+            case .idle:                       return (.gray, String(localized: "idle", comment: "Short status next to a relay in Settings, Relays"))
+            case .failed:                     return (.red, String(localized: "failed", comment: "Short status next to a relay in Settings, Relays"))
+            case .none:                       return (.gray, String(localized: "offline", comment: "Short status next to a relay in Settings, Relays when the relay is not being contacted"))
             }
         }()
         HStack(spacing: 6) {
@@ -490,19 +489,19 @@ private struct RelayHostScreen: View {
     private func stateDetail(_ state: RelayClient.State?) -> String {
         switch state {
         case .connected:
-            return "Connected. Outbound messages are being broadcast through this relay."
+            return String(localized: "Connected. Outbound messages are being broadcast through this relay.", comment: "Detail text of an expanded relay row in Settings, Relays")
         case .connecting:
-            return "Connecting to this relay through Tor."
+            return String(localized: "Connecting to this relay through Tor.", comment: "Detail text of an expanded relay row in Settings, Relays")
         case let .connectingToTor(p):
-            return "Connecting to Tor — \(p)%. First launch can take 5-30 seconds on a healthy network."
+            return String(localized: "Connecting to Tor — \(p)%. First launch can take 5-30 seconds on a healthy network.", comment: "Detail text of an expanded relay row in Settings, Relays. The placeholder is the progress percentage")
         case .idle:
-            return "Not connected yet. Tap \"Reconnect now\" below to retry."
+            return String(localized: "Not connected yet. Tap \"Reconnect now\" below to retry.", comment: "Detail text of an expanded relay row in Settings, Relays. The quoted button name must match the Reconnect now button")
         case let .failed(msg):
-            return "Couldn't connect: \(msg)"
+            return String(localized: "Couldn't connect: \(msg)", comment: "Detail text of an expanded relay row in Settings, Relays after a failure. The placeholder is a technical error description")
         case .none:
             return store.state.relayHost.isEmpty
-                ? "This relay isn't being contacted. Tap \"Reconnect now\" below to retry."
-                : "Bundled fleet disabled: a Custom relay is set below. Clear it to re-enable the fleet."
+                ? String(localized: "This relay isn't being contacted. Tap \"Reconnect now\" below to retry.", comment: "Detail text of an expanded relay row in Settings, Relays. The quoted button name must match the Reconnect now button")
+                : String(localized: "Bundled fleet disabled: a Custom relay is set below. Clear it to re-enable the fleet.", comment: "Detail text of an expanded relay row in Settings, Relays when a custom relay replaces the bundled relays")
         }
     }
 
@@ -685,12 +684,12 @@ private struct ReconnectButton: View {
     }
 
     private var title: String {
-        if showingSuccess { return "Connected" }
+        if showingSuccess { return String(localized: "Connected", comment: "Title of the reconnect row in Settings, Relays right after a successful reconnect") }
         switch store.relayState {
-        case .connected: return "Reconnect now"
-        case .idle, .connecting: return "Reconnecting…"
-        case .connectingToTor: return "Connecting via Tor…"
-        case .failed: return "Try reconnect"
+        case .connected: return String(localized: "Reconnect now", comment: "Title of the reconnect button in Settings, Relays")
+        case .idle, .connecting: return String(localized: "Reconnecting…", comment: "Title of the reconnect row in Settings, Relays while reconnecting")
+        case .connectingToTor: return String(localized: "Connecting via Tor…", comment: "Title of the reconnect row in Settings, Relays while Tor starts")
+        case .failed: return String(localized: "Try reconnect", comment: "Title of the reconnect button in Settings, Relays after a failure")
         }
     }
 
@@ -703,16 +702,16 @@ private struct ReconnectButton: View {
     }
 
     private var subtitle: String? {
-        if showingSuccess { return "All relays online." }
+        if showingSuccess { return String(localized: "All relays online.", comment: "Subtitle of the reconnect row in Settings, Relays after success") }
         switch store.relayState {
         case .connectingToTor(let progress):
             return progress > 0
-                ? "Tor \(progress)%"
-                : "Starting Tor…"
+                ? String(localized: "Tor \(progress)%", comment: "Subtitle of the reconnect row in Settings, Relays while Tor starts. The placeholder is the progress percentage")
+                : String(localized: "Starting Tor…", comment: "Subtitle of the reconnect row in Settings, Relays before Tor reports progress")
         case .connecting, .idle:
-            return "Connecting through Tor…"
+            return String(localized: "Connecting through Tor…", comment: "Subtitle of the reconnect row in Settings, Relays while connecting")
         case .failed(let reason):
-            return reason.isEmpty ? "Couldn't reach any relay." : reason
+            return reason.isEmpty ? String(localized: "Couldn't reach any relay.", comment: "Subtitle of the reconnect row in Settings, Relays after a failure without details") : reason
         case .connected:
             return nil
         }

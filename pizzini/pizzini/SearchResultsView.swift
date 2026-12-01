@@ -219,7 +219,9 @@ private struct MessageResultLabel: View {
     /// previews in `ContactsListView`'s row + the `last-row preview` line
     /// in iMessage / WhatsApp.
     private var prefixedSnippet: String {
-        result.side == .me ? "you: \(result.snippet)" : result.snippet
+        result.side == .me
+            ? String(localized: "you: \(result.snippet)", comment: "Search result preview line when the user sent the message. The placeholder is the message snippet")
+            : result.snippet
     }
 
     private var timestampText: String {

@@ -41,13 +41,14 @@ struct FAQCopyRegressionTests {
         #expect(!combined.localizedCaseInsensitiveContains("keeps everything in RAM only"))
         #expect(!combined.localizedCaseInsensitiveContains("a relay restart wipes the queue"))
         // Facts that MUST be reflected in the current copy. If the
-        // fleet grows beyond DE/NO/US these assertions update in
-        // the same change as the FAQ body.
+        // fleet moves off the single server in Germany (since
+        // 2026-12-01) these assertions update in the same change as
+        // the FAQ body.
         #expect(combined.contains("Tor"))
         #expect(combined.contains("ChaCha20-Poly1305"))
-        #expect(combined.contains("Germany"))
-        #expect(combined.contains("Norway"))
-        #expect(combined.contains("USA"))
+        #expect(combined.contains("one server in Germany"))
+        #expect(!combined.contains("Norway"))
+        #expect(!combined.contains("USA"))
     }
 
     /// `notYetShipped` must not list features as pending after they

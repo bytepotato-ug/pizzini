@@ -28,6 +28,13 @@ final class NotificationService: UNNotificationServiceExtension {
             contentHandler(request.content)
             return
         }
+        // The relay sends a fixed English alert body
+        // ("New message", see relay/src/apns.rs) because it must not
+        // know anything about the recipient. Show it in the language of
+        // this device. Any other body (a future relay text) is left alone.
+        if bestAttemptContent.body == "New message" {
+            bestAttemptContent.body = String(localized: "New message", comment: "Body of the push notification that tells the user a message arrived. It never contains sender or content")
+        }
         // Rate-limit the bump so a coercer who can see the locked
         // home-screen can't read the badge as an authoritative
         // "messages keep coming" oracle for the user. Cap the

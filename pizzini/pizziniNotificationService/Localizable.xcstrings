@@ -1,0 +1,17 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "New message" : {
+      "comment" : "Body of the push notification that tells the user a message arrived. It never contains sender or content",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New message"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

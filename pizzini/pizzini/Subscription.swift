@@ -33,9 +33,9 @@ enum SubscriptionTier: String, Sendable, Equatable, CaseIterable {
 
     var label: String {
         switch self {
-        case .free: return "Free"
-        case .monthly: return "Monthly supporter"
-        case .lifetime: return "Lifetime supporter"
+        case .free: return String(localized: "Free", comment: "Name of the support tier when the user has not bought anything")
+        case .monthly: return String(localized: "Monthly supporter", comment: "Name of the monthly support tier shown in Settings")
+        case .lifetime: return String(localized: "Lifetime supporter", comment: "Name of the one-time lifetime support tier shown in Settings")
         }
     }
 }
@@ -177,7 +177,7 @@ final class SubscriptionService {
             }
             self.lastError = nil
         } catch {
-            self.lastError = "Couldn't reach the App Store. Try again."
+            self.lastError = String(localized: "Couldn't reach the App Store. Try again.", comment: "Error under the Support Pizzini section in Settings when the product list could not be loaded")
         }
     }
 
@@ -212,7 +212,7 @@ final class SubscriptionService {
                     // Apple returned a transaction the signed-receipt
                     // check rejected. Treat as a failure — never grant
                     // entitlement without verification.
-                    lastError = "Purchase couldn't be verified."
+                    lastError = String(localized: "Purchase couldn't be verified.", comment: "Error under the Support Pizzini section in Settings when a purchase failed verification")
                 }
             case .userCancelled:
                 // Not an error. The user backed out of the sheet.
@@ -220,12 +220,12 @@ final class SubscriptionService {
             case .pending:
                 // Ask-to-buy / SCA approval pending. The eventual
                 // resolution arrives via Transaction.updates.
-                lastError = "Purchase pending approval."
+                lastError = String(localized: "Purchase pending approval.", comment: "Message under the Support Pizzini section in Settings when a purchase waits for parental approval")
             @unknown default:
-                lastError = "Purchase couldn't complete."
+                lastError = String(localized: "Purchase couldn't complete.", comment: "Error under the Support Pizzini section in Settings when a purchase did not complete")
             }
         } catch {
-            lastError = "Couldn't complete the purchase."
+            lastError = String(localized: "Couldn't complete the purchase.", comment: "Error under the Support Pizzini section in Settings when a purchase threw an error")
         }
     }
 
@@ -238,7 +238,7 @@ final class SubscriptionService {
             await refreshEntitlements()
             lastError = nil
         } catch {
-            lastError = "Couldn't refresh from the App Store."
+            lastError = String(localized: "Couldn't refresh from the App Store.", comment: "Error under the Support Pizzini section in Settings when restoring purchases failed")
         }
     }
 

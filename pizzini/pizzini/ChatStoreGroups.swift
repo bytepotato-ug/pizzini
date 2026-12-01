@@ -308,7 +308,7 @@ extension ChatStore {
             // Last-admin protection (or any other reject) surfaces
             // here; tell the user instead of silently failing
             // (audit MEDIUM-4).
-            appendGroupSystem(groupAt: gIdx, "Couldn't remove this member: \(reason).")
+            appendGroupSystem(groupAt: gIdx, String(localized: "Couldn't remove this member: \(Self.localizedGroupRejection(reason)).", comment: "System line shown inside a group conversation when removing a member failed. The placeholder is the reason, for example that the last admin cannot be removed"))
             Storage.upsertGroup(state.groups[gIdx])
             return false
         }
@@ -414,7 +414,7 @@ extension ChatStore {
         case .applied:
             break
         case let .rejectedMalformed(reason):
-            appendGroupSystem(groupAt: gIdx, "Couldn't change this member's role: \(reason).")
+            appendGroupSystem(groupAt: gIdx, String(localized: "Couldn't change this member's role: \(Self.localizedGroupRejection(reason)).", comment: "System line shown inside a group conversation when changing a member role failed. The placeholder is the reason, for example that the last admin cannot be demoted"))
             Storage.upsertGroup(state.groups[gIdx])
             return false
         default:
@@ -587,7 +587,7 @@ extension ChatStore {
         // The chain may still be installed in libsignal's store but a
         // removed member must not be able to keep posting.
         guard state.groups[gIdx].activeMembers.contains(where: { $0.peerId == myCard.peerId }) else {
-            appendGroupSystem(groupAt: gIdx, "You are no longer a member of this group.")
+            appendGroupSystem(groupAt: gIdx, String(localized: "You are no longer a member of this group.", comment: "System line shown inside a group conversation when the local user tries to post after having been removed from the group"))
             Storage.upsertGroup(state.groups[gIdx])
             return false
         }
@@ -605,13 +605,13 @@ extension ChatStore {
             rotateMyGroupChain(groupId: groupId)
         }
         guard let myDist = state.groups[gIdx].myCurrentDistributionId else {
-            appendGroupSystem(groupAt: gIdx, "Group encryption isn't ready yet — waiting for keys to arrive from other members.")
+            appendGroupSystem(groupAt: gIdx, String(localized: "Group encryption isn't ready yet — waiting for keys to arrive from other members.", comment: "System line shown inside a group conversation when the group encryption keys of the other members have not arrived yet"))
             Storage.upsertGroup(state.groups[gIdx])
             return false
         }
         let plaintext = Data(trimmed.utf8)
         guard let ciphertext = try? session.groupEncrypt(distributionId: myDist, plaintext: plaintext) else {
-            appendGroupSystem(groupAt: gIdx, "Couldn't encrypt this message. Try sending it again.")
+            appendGroupSystem(groupAt: gIdx, String(localized: "Couldn't encrypt this message. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a group message failed"))
             Storage.upsertGroup(state.groups[gIdx])
             return false
         }
@@ -747,8 +747,7 @@ extension ChatStore {
         if !skipped.isEmpty {
             appendGroupSystem(
                 groupAt: gIdx,
-                "Sent to \(recipients.count - skipped.count)/\(recipients.count) members. "
-                    + "These members haven't sent their keys yet: \(skipped.joined(separator: ", ")).",
+                String(localized: "Sent to \(recipients.count - skipped.count)/\(recipients.count) members. These members haven't sent their keys yet: \(skipped.joined(separator: ", ")).", comment: "System line shown inside a group conversation after sending a message that could not be delivered to every member. Placeholders: number of members reached, total members, comma separated list of member names"),
             )
         }
         Storage.upsertGroup(state.groups[gIdx])
@@ -789,7 +788,7 @@ extension ChatStore {
         else { return }
         // HIGH-3: refuse if we're no longer an active member.
         guard state.groups[gIdx].activeMembers.contains(where: { $0.peerId == myCard.peerId }) else {
-            appendGroupSystem(groupAt: gIdx, "You are no longer a member of this group.")
+            appendGroupSystem(groupAt: gIdx, String(localized: "You are no longer a member of this group.", comment: "System line shown inside a group conversation when the local user tries to post after having been removed from the group"))
             Storage.upsertGroup(state.groups[gIdx])
             return
         }
@@ -806,7 +805,7 @@ extension ChatStore {
         if AttachmentTierClassifier.isBlockedAtSend(filename: safeName) {
             appendGroupSystem(
                 groupAt: gIdx,
-                "Can't send \(safeName): files of this type can run when tapped on iOS. Pizzini blocks them at send.",
+                String(localized: "Can't send \(safeName): files of this type can run when tapped on iOS. Pizzini blocks them at send.", comment: "System line shown inside a group conversation when an attachment of a blocked type was refused. The placeholder is the file name"),
             )
             Storage.upsertGroup(state.groups[gIdx])
             return
@@ -831,7 +830,7 @@ extension ChatStore {
                 raw = try Data(contentsOf: attachmentURL, options: [.mappedIfSafe])
             } catch {
                 Task { @MainActor [weak self] in
-                    self?.appendGroupSystem(groupId: groupId, text: "Couldn't read \(safeName). Try sending it again.")
+                    self?.appendGroupSystem(groupId: groupId, text: String(localized: "Couldn't read \(safeName). Try sending it again.", comment: "System line shown inside a group conversation when an attachment file could not be read. The placeholder is the file name"))
                 }
                 return
             }
@@ -842,7 +841,7 @@ extension ChatStore {
                 )
             } catch {
                 Task { @MainActor [weak self] in
-                    self?.appendGroupSystem(groupId: groupId, text: "Couldn't process \(safeName) before sending. Try a different file.")
+                    self?.appendGroupSystem(groupId: groupId, text: String(localized: "Couldn't process \(safeName) before sending. Try a different file.", comment: "System line shown inside a group conversation when removing metadata from an attachment failed. The placeholder is the file name"))
                 }
                 return
             }
@@ -858,7 +857,7 @@ extension ChatStore {
                 Task { @MainActor [weak self] in
                     self?.appendGroupSystem(
                         groupId: groupId,
-                        text: "\(safeName) is too large (\(totalSize) bytes; max \(FileChunkEnvelope.maxChunkPlaintextBytes * Int(FileChunkEnvelope.maxChunkCount))).",
+                        text: String(localized: "\(safeName) is too large (\(totalSize) bytes; max \(FileChunkEnvelope.maxChunkPlaintextBytes * Int(FileChunkEnvelope.maxChunkCount))).", comment: "System line shown inside a group conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes"),
                     )
                 }
                 return
@@ -933,13 +932,13 @@ extension ChatStore {
         // mutated (e.g. a RemoveMember-self landed while we were
         // stripping). HIGH-3 still applies.
         guard state.groups[gIdx].activeMembers.contains(where: { $0.peerId == myCard.peerId }) else {
-            appendGroupSystem(groupAt: gIdx, "You are no longer a member of this group.")
+            appendGroupSystem(groupAt: gIdx, String(localized: "You are no longer a member of this group.", comment: "System line shown inside a group conversation when the local user tries to post after having been removed from the group"))
             Storage.upsertGroup(state.groups[gIdx])
             return
         }
         guard !state.groups[gIdx].pendingInvitation else { return }
         guard let myDist = state.groups[gIdx].myCurrentDistributionId else {
-            appendGroupSystem(groupAt: gIdx, "Group encryption isn't ready yet — waiting for keys to arrive from other members.")
+            appendGroupSystem(groupAt: gIdx, String(localized: "Group encryption isn't ready yet — waiting for keys to arrive from other members.", comment: "System line shown inside a group conversation when the group encryption keys of the other members have not arrived yet"))
             Storage.upsertGroup(state.groups[gIdx])
             return
         }
@@ -975,7 +974,7 @@ extension ChatStore {
             do {
                 ciphertext = try session.groupEncrypt(distributionId: myDist, plaintext: plaintext)
             } catch {
-                appendGroupSystem(groupAt: gIdx, "Couldn't encrypt chunk \(i)/\(chunks.count) of this attachment. Try sending it again.")
+                appendGroupSystem(groupAt: gIdx, String(localized: "Couldn't encrypt chunk \(i)/\(chunks.count) of this attachment. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a piece of an attachment failed. Placeholders: chunk number, total chunks"))
                 Storage.upsertGroup(state.groups[gIdx])
                 return
             }
@@ -1501,7 +1500,7 @@ extension ChatStore {
             )
             appendGroupSystem(
                 groupAt: gIdx,
-                "Group integrity warning: someone signed two different versions of the same group action.",
+                String(localized: "Group integrity warning: someone signed two different versions of the same group action.", comment: "System line shown inside a group conversation as a security warning when a member signed conflicting versions of one group action"),
             )
         case .rejectedSignature:
             pzLog("[pizzini.group] groupOp ← \(short(sender)): signature rejected")
@@ -1524,7 +1523,7 @@ extension ChatStore {
             )
             appendGroupSystem(
                 groupAt: gIdx,
-                "Group integrity warning: a group action's member list didn't match what this device has. The action was rejected.",
+                String(localized: "Group integrity warning: a group action's member list didn't match what this device has. The action was rejected.", comment: "System line shown inside a group conversation as a security warning when a group action did not match the local member list"),
             )
         case let .rejectedPreJoinHistory(epoch):
             // The op is for an epoch before the local user joined this
@@ -1541,7 +1540,7 @@ extension ChatStore {
             )
             appendGroupSystem(
                 groupAt: gIdx,
-                "Couldn't verify group history from before you joined this group. The action was ignored.",
+                String(localized: "Couldn't verify group history from before you joined this group. The action was ignored.", comment: "System line shown inside a group conversation when an action from before the local user joined could not be verified"),
             )
         }
         Storage.upsertGroup(state.groups[gIdx])
@@ -2048,7 +2047,7 @@ extension ChatStore {
             let isOneOnOneContact = state.contacts.contains { $0.identityPub == peer }
             guard !isOneOnOneContact else { continue }
             let name = memberDisplayName(peer, in: state.groups[gIdx])
-            let body = "\(name) was added to this group. You have not personally verified their identity yet — only the admin who added them has."
+            let body = String(localized: "\(name) was added to this group. You have not personally verified their identity yet — only the admin who added them has.", comment: "System line shown inside a group conversation as a warning when an admin added a person the local user has not verified. The placeholder is the member name")
             // Dedup: don't repaint the same warning if the previous
             // log row is already this exact message.
             if let last = state.groups[gIdx].log.last,
@@ -2309,6 +2308,26 @@ extension ChatStore {
         }
     }
 
+    /// Maps the technical rejection reasons of `ChatGroup.apply` that a
+    /// user can realistically hit to localized sentences. Unknown reasons
+    /// are shown as they are (they are diagnostic text).
+    static func localizedGroupRejection(_ reason: String) -> String {
+        switch reason {
+        case "cannot remove the last admin":
+            return String(localized: "cannot remove the last admin", comment: "Reason fragment inside a group system line. Appears after a colon, for example Couldn't remove this member: the last admin cannot be removed.")
+        case "cannot demote the last admin":
+            return String(localized: "cannot demote the last admin", comment: "Reason fragment inside a group system line. Appears after a colon, for example Couldn't change this member's role: the last admin cannot be demoted.")
+        case "group at member cap":
+            return String(localized: "group at member cap", comment: "Reason fragment inside a group system line. Appears after a colon")
+        case "member already active in group":
+            return String(localized: "member already active in group", comment: "Reason fragment inside a group system line. Appears after a colon")
+        case "member not in group", "target not in group":
+            return String(localized: "member not in group", comment: "Reason fragment inside a group system line. Appears after a colon")
+        default:
+            return reason
+        }
+    }
+
     private func appendGroupSystem(groupAt gIdx: Int, _ text: String) {
         let row = PersistedMessage(side: .me, text: text, kind: .system, bytes: 0)
         state.groups[gIdx].log.append(row)
@@ -2345,8 +2364,7 @@ extension ChatStore {
     /// apply system row — the next failure surfaces a fresh banner.
     private func surfaceUndecryptable(groupAt gIdx: Int, sender: Data, error: Error) {
         let name = memberDisplayName(sender, in: state.groups[gIdx])
-        let body = "Couldn't decrypt a message from \(name)."
-            + " They may need to tap 'Resend my keys' in Group Settings."
+        let body = String(localized: "Couldn't decrypt a message from \(name). They may need to tap 'Resend my keys' in Group Settings.", comment: "System line shown inside a group conversation when a message from a member could not be decrypted. The placeholder is the member name. The quoted button name must match the Resend my keys button in Group Settings")
         if let last = state.groups[gIdx].log.last,
            last.kind == .system,
            last.text == body {

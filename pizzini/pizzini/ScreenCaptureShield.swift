@@ -33,17 +33,17 @@ struct ScreenCaptureShield: View {
 
         var headline: String {
             switch self {
-            case .recording: return "Recording detected"
-            case .externalDisplay: return "External display detected"
+            case .recording: return String(localized: "Recording detected", comment: "Headline of the cover shown over the chats while the screen is being recorded")
+            case .externalDisplay: return String(localized: "External display detected", comment: "Headline of the cover shown over the chats while another display is connected")
             }
         }
 
         var detail: String {
             switch self {
             case .recording:
-                return "Your chats are hidden while screen recording or screen mirroring is active."
+                return String(localized: "Your chats are hidden while screen recording or screen mirroring is active.", comment: "Explanation under the headline of the screen recording cover")
             case .externalDisplay:
-                return "Your chats are hidden while another display is connected. AirPlay mirroring counts."
+                return String(localized: "Your chats are hidden while another display is connected. AirPlay mirroring counts.", comment: "Explanation under the headline of the external display cover")
             }
         }
     }

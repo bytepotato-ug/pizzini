@@ -224,7 +224,7 @@ struct InlineThumbnailView: View {
         }
     }
 
-    private func placeholder(text: String) -> some View {
+    private func placeholder(text: LocalizedStringKey) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "photo")
                 .foregroundStyle(.secondary)

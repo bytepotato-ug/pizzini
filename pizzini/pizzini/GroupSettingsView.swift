@@ -72,7 +72,7 @@ struct GroupSettingsView: View {
                     if anyMemberPendingSKDM {
                         Button {
                             if !store.resendMyKeys(groupId: groupID) {
-                                errorMessage = "Couldn't resend keys. Try again."
+                                errorMessage = String(localized: "Couldn't resend keys. Try again.", comment: "Error shown in Group Settings when resending encryption keys failed")
                             } else {
                                 errorMessage = nil
                             }
@@ -129,7 +129,7 @@ struct GroupSettingsView: View {
                 onSave: { newName in
                     showRenameSheet = false
                     if !store.renameGroup(groupId: groupID, newName: newName) {
-                        errorMessage = "Couldn't rename the group. Try again."
+                        errorMessage = String(localized: "Couldn't rename the group. Try again.", comment: "Error shown in Group Settings when renaming the group failed")
                     } else {
                         errorMessage = nil
                     }
@@ -263,19 +263,19 @@ struct GroupSettingsView: View {
         // as nonsense — return nil for self.
         if member.peerId == myCard.peerId { return nil }
         let inserterName = member.addedBy.flatMap { addedBy -> String? in
-            if addedBy == myCard.peerId { return "you" }
+            if addedBy == myCard.peerId { return String(localized: "you", comment: "Used inside the sentence added by you, not verified in person, in the member list of Group Settings") }
             if let contact = store.state.contacts.first(where: { $0.identityPub == addedBy }) {
                 return contact.displayName
             }
             return nil
         }
         if store.state.contacts.contains(where: { $0.identityPub == member.peerId }) {
-            return "verified 1:1"
+            return String(localized: "verified 1:1", comment: "Caption under a member name in Group Settings when the user verified this person directly")
         }
         if let inserterName {
-            return "added by \(inserterName) — not verified in person"
+            return String(localized: "added by \(inserterName) — not verified in person", comment: "Caption under a member name in Group Settings. The placeholder is the name of the person who added the member")
         }
-        return "added by another admin — not verified in person"
+        return String(localized: "added by another admin — not verified in person", comment: "Caption under a member name in Group Settings")
     }
 
     @ViewBuilder
@@ -288,7 +288,7 @@ struct GroupSettingsView: View {
             if !isOnlyAdmin {
                 Button(role: .destructive) {
                     if !store.removeFromGroup(groupId: groupID, peerIdentity: member.peerId) {
-                        errorMessage = "Couldn't remove this member. Try again."
+                        errorMessage = String(localized: "Couldn't remove this member. Try again.", comment: "Error shown in Group Settings when removing a member failed")
                     } else {
                         errorMessage = nil
                     }
@@ -306,7 +306,7 @@ struct GroupSettingsView: View {
             case .member:
                 Button {
                     if !store.promoteToAdmin(groupId: groupID, peerIdentity: member.peerId) {
-                        errorMessage = "Couldn't promote this member. Try again."
+                        errorMessage = String(localized: "Couldn't promote this member. Try again.", comment: "Error shown in Group Settings when making a member an admin failed")
                     } else {
                         errorMessage = nil
                     }
@@ -317,7 +317,7 @@ struct GroupSettingsView: View {
                 if hasMultipleAdmins {
                     Button {
                         if !store.demoteFromAdmin(groupId: groupID, peerIdentity: member.peerId) {
-                            errorMessage = "Couldn't demote this admin. Try again."
+                            errorMessage = String(localized: "Couldn't demote this admin. Try again.", comment: "Error shown in Group Settings when removing admin rights failed")
                         } else {
                             errorMessage = nil
                         }

@@ -127,16 +127,18 @@ struct LockOverlayView: View {
 
     private var subtitleText: String {
         if faceIDOn {
-            return "Authenticate to read your messages."
+            return String(localized: "Authenticate to read your messages.", comment: "Subtitle on the lock screen")
         }
         if passcodeOnly {
-            return "Enter your passcode to read your messages."
+            return String(localized: "Enter your passcode to read your messages.", comment: "Subtitle on the lock screen when only a passcode can unlock the app")
         }
-        return "Authenticate to read your messages."
+        return String(localized: "Authenticate to read your messages.", comment: "Subtitle on the lock screen")
     }
 
     private var primaryButtonTitle: String {
-        passcodeOnly ? "Enter passcode" : "Unlock"
+        passcodeOnly
+            ? String(localized: "Enter passcode", comment: "Button title on the lock screen when only a passcode can unlock the app")
+            : String(localized: "Unlock", comment: "Button title on the lock screen")
     }
 
     private var primaryButtonSymbol: String {

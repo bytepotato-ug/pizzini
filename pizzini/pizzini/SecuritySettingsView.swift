@@ -175,28 +175,22 @@ struct SecuritySettingsView: View {
 
     private var passcodeFooter: String {
         if hasPasscode {
-            return "Required to unlock Pizzini when Face ID is unavailable. "
-                + "Long-press anywhere on the lock screen to enter it."
+            return String(localized: "Required to unlock Pizzini when Face ID is unavailable. Long-press anywhere on the lock screen to enter it.", comment: "Footer text under the App passcode section in Security settings when a passcode is set")
         }
         if store.state.biometricLockEnabled {
-            return "Optional. When set, you can long-press anywhere on the lock screen to enter your passcode "
-                + "instead of using Face ID."
+            return String(localized: "Optional. When set, you can long-press anywhere on the lock screen to enter your passcode instead of using Face ID.", comment: "Footer text under the App passcode section in Security settings when no passcode is set and Face ID is on")
         }
-        return "Required if Face ID is off. Without one, Pizzini opens without authentication."
+        return String(localized: "Required if Face ID is off. Without one, Pizzini opens without authentication.", comment: "Footer text under the App passcode section in Security settings when no passcode is set and Face ID is off")
     }
 
     private var duressFooter: String {
         if !hasPasscode {
-            return "Set an app passcode first. The duress passcode is checked alongside it — without a real "
-                + "passcode there's no path to enter either one."
+            return String(localized: "Set an app passcode first. The duress passcode is checked alongside it — without a real passcode there's no path to enter either one.", comment: "Footer text under the Duress passcode section in Security settings when no app passcode exists yet")
         }
         if hasDuressPasscode {
-            return "Entering this passcode at the lock screen wipes every message, contact, and key, and "
-                + "re-opens Pizzini to an empty state. The wipe is silent — there's no warning prompt."
+            return String(localized: "Entering this passcode at the lock screen wipes every message, contact, and key, and re-opens Pizzini to an empty state. The wipe is silent — there's no warning prompt.", comment: "Footer text under the Duress passcode section in Security settings when a duress passcode is set")
         }
-        return "Optional. If you ever enter this passcode at the lock screen, Pizzini wipes every message, "
-            + "contact, and key, and re-opens to an empty state. Use it if you're ever forced to unlock the "
-            + "app against your will."
+        return String(localized: "Optional. If you ever enter this passcode at the lock screen, Pizzini wipes every message, contact, and key, and re-opens to an empty state. Use it if you're ever forced to unlock the app against your will.", comment: "Footer text under the Duress passcode section in Security settings when no duress passcode is set yet")
     }
 
     private var removePasscodeBlocked: Bool {
@@ -216,8 +210,8 @@ struct SecuritySettingsView: View {
             defer { inFlight = false }
             do {
                 let reason = enable
-                    ? "Confirm Face ID for Pizzini"
-                    : "Disable Pizzini's app lock"
+                    ? String(localized: "Confirm Face ID for Pizzini", comment: "Reason line in the system Face ID prompt when the user turns on Face ID lock in Security settings")
+                    : String(localized: "Disable Pizzini's app lock", comment: "Reason line in the system Face ID prompt when the user turns off the app lock in Security settings")
                 try await LockManager.shared.authenticate(reason: reason)
                 if !enable && !hasPasscode {
                     // Disabling Face ID without a passcode set means

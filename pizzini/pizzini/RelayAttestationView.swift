@@ -227,11 +227,11 @@ struct RelayAttestationView: View {
     /// narrowest iPhone width.
     private static func errorMessage(_ err: TransparencyLog.FetchError) -> String {
         switch err {
-        case .urlNotConfigured: return "Log URL not configured."
-        case .http(let detail): return "Fetch failed: \(detail)."
-        case .empty: return "Fetched log was empty or had no valid entries."
-        case .rollback: return "Fetched log is older than the cached one — refusing (possible attack)."
-        case .cache(let detail): return "Cache write failed: \(detail)."
+        case .urlNotConfigured: return String(localized: "Log URL not configured.", comment: "Error line on the Relay attestation screen")
+        case .http(let detail): return String(localized: "Fetch failed: \(detail).", comment: "Error line on the Relay attestation screen. The placeholder is a technical error description")
+        case .empty: return String(localized: "Fetched log was empty or had no valid entries.", comment: "Error line on the Relay attestation screen")
+        case .rollback: return String(localized: "Fetched log is older than the cached one — refusing (possible attack).", comment: "Error line on the Relay attestation screen")
+        case .cache(let detail): return String(localized: "Cache write failed: \(detail).", comment: "Error line on the Relay attestation screen. The placeholder is a technical error description")
         }
     }
 
@@ -243,10 +243,10 @@ struct RelayAttestationView: View {
 
     private func buildStateLabel(_ dirty: UInt8) -> String {
         switch dirty {
-        case 0: return "Clean (reproducible-build eligible)"
-        case 1: return "Dirty (dev build — do not deploy)"
-        case 2: return "Unknown (built outside a git checkout)"
-        default: return "Unrecognized (\(dirty))"
+        case 0: return String(localized: "Clean (reproducible-build eligible)", comment: "Value of the Build state row on the Relay attestation screen")
+        case 1: return String(localized: "Dirty (dev build — do not deploy)", comment: "Value of the Build state row on the Relay attestation screen")
+        case 2: return String(localized: "Unknown (built outside a git checkout)", comment: "Value of the Build state row on the Relay attestation screen")
+        default: return String(localized: "Unrecognized (\(dirty))", comment: "Value of the Build state row on the Relay attestation screen. The placeholder is a numeric code")
         }
     }
 
@@ -279,7 +279,7 @@ struct RelayAttestationView: View {
     }
 
     private func attestRow(
-        label: String,
+        label: LocalizedStringKey,
         value: String,
         copyable: Bool = false,
         monospaced: Bool = false,

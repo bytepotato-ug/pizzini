@@ -34,7 +34,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         view.backgroundColor = .black
 
         let cancel = UIButton(type: .system)
-        cancel.setTitle("Cancel", for: .normal)
+        cancel.setTitle(String(localized: "Cancel", comment: "Button title in the QR scanner screen that closes the scanner"), for: .normal)
         cancel.tintColor = .white
         cancel.titleLabel?.font = .preferredFont(forTextStyle: .body)
         cancel.translatesAutoresizingMaskIntoConstraints = false
@@ -130,7 +130,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
     /// unavailable state.
     private func showCameraUnavailable(_ reason: CameraUnavailableReason) {
         let title = UILabel()
-        title.text = "Camera unavailable"
+        title.text = String(localized: "Camera unavailable", comment: "Headline in the QR scanner screen when the camera cannot be used")
         title.font = .preferredFont(forTextStyle: .title2)
         title.textColor = .white
         title.textAlignment = .center
@@ -139,13 +139,9 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         let detail = UILabel()
         switch reason {
         case .denied:
-            detail.text = "Pizzini needs camera access to scan a contact's QR code. "
-                + "Enable it in Settings, or add a contact without scanning: have them "
-                + "scan your QR code, or paste their contact card into Add Contact."
+            detail.text = String(localized: "Pizzini needs camera access to scan a contact's QR code. Enable it in Settings, or add a contact without scanning: have them scan your QR code, or paste their contact card into Add Contact.", comment: "Explanation in the QR scanner screen when camera access was denied")
         case .noDevice:
-            detail.text = "No usable camera was found on this device. "
-                + "You can still add a contact without scanning: have them scan your "
-                + "QR code, or paste their contact card into Add Contact."
+            detail.text = String(localized: "No usable camera was found on this device. You can still add a contact without scanning: have them scan your QR code, or paste their contact card into Add Contact.", comment: "Explanation in the QR scanner screen when the device has no camera")
         }
         detail.font = .preferredFont(forTextStyle: .body)
         detail.textColor = .white
@@ -163,7 +159,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         // granted in Settings.
         if reason == .denied {
             let openSettings = UIButton(type: .system)
-            openSettings.setTitle("Open Settings", for: .normal)
+            openSettings.setTitle(String(localized: "Open Settings", comment: "Button title in the QR scanner screen that opens the system Settings app"), for: .normal)
             openSettings.titleLabel?.font = .preferredFont(forTextStyle: .headline)
             openSettings.addAction(UIAction { _ in
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
