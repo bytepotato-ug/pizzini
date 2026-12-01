@@ -178,6 +178,7 @@ struct ContactsListView: View {
                         .accessibilityHidden(true)
                     Text("Pizzini")
                         .font(.headline)
+                        .fixedSize()
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Pizzini")
@@ -604,10 +605,18 @@ struct ContactsListView: View {
                     .controlSize(.mini)
                     .tint(fg)
             }
+            // Translated labels run much longer than the English one
+            // (uk "Підключення до Tor", fi, hu, el). The pill may shrink
+            // slightly and then truncate, but must never push the
+            // "Pizzini" wordmark in the principal slot into "Pizz…".
+            // VoiceOver still reads the full label (accessibilityLabel).
             Text(state.label)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(fg)
-                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .truncationMode(.tail)
+                .frame(maxWidth: 130)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
@@ -724,7 +733,7 @@ struct ContactsListView: View {
         case .selfPaste:
             pasteAlert = PasteAlertContent(
                 title: String(localized: "That's your own card", comment: "Title of an alert shown after pasting from the clipboard failed because the pasted card belongs to the user"),
-                message: String(localized: "You can't add yourself as a contact. Share your QR (Profil tab) with someone else, and have THEM scan or paste it.", comment: "Message of an alert shown after pasting from the clipboard failed because the pasted card belongs to the user"),
+                message: String(localized: "You can't add yourself as a contact. Share your QR (Profile tab) with someone else, and have THEM scan or paste it.", comment: "Message of an alert shown after pasting from the clipboard failed because the pasted card belongs to the user"),
             )
         case .blocked:
             pasteAlert = PasteAlertContent(

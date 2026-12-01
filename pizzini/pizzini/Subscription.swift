@@ -439,7 +439,7 @@ struct SupportBanner: View {
                     Text("Pizzini is free and AGPL.")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text("$0.99/mo or $199 lifetime keeps it shipping. Tap to support.")
+                    Text("A monthly or one-time contribution keeps it going. Tap to support.", comment: "Second line of the small support banner above the chat list. Prices are shown on the support screen, never here, because they differ by country")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)

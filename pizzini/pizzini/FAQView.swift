@@ -299,7 +299,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             • Nothing to subpoena from a phone carrier.
             • SIM-swap attacks against your account aren't possible — \
-              there's no number to redirect.
+            there's no number to redirect.
             • Recycled phone numbers can't inherit someone else's chats.
 
             Both sides must scan each other for a chat to unlock. A \
@@ -378,19 +378,19 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Pizzini offers four levels of delete:
 
             • Delete chat (per-contact \u{22EF} menu) — wipes that \
-              contact's message log only. The contact and the \
-              encryption session stay. You can keep chatting; you'll \
-              just have an empty chat with them.
+            contact's message log only. The contact and the \
+            encryption session stay. You can keep chatting; you'll \
+            just have an empty chat with them.
             • Delete contact (per-contact \u{22EF} menu) — drops the \
-              contact and the encryption session. To talk again, both \
-              of you scan again.
+            contact and the encryption session. To talk again, both \
+            of you scan again.
             • Delete all chats (Settings → Advanced) — wipes every \
-              contact's message log at once. Contacts and sessions stay.
+            contact's message log at once. Contacts and sessions stay.
             • Reset identity (Settings → Advanced) — generates a fresh \
-              keypair and wipes everything. Everyone you talk to needs \
-              to scan you again. Your relay host, app-lock setting, \
-              and onboarding state are preserved — those aren't \
-              identity-derived.
+            keypair and wipes everything. Everyone you talk to needs \
+            to scan you again. Your relay host, app-lock setting, \
+            and onboarding state are preserved — those aren't \
+            identity-derived.
 
             None of these are recoverable. There is no "undelete".
             """, comment: "Answer text of the FAQ section titled Deleting your data in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
@@ -407,7 +407,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             It cannot see:
 
             • Who SENT the message (sealed-sender envelope hides the \
-              sender)
+            sender)
             • What you said or what's in your attachments
             • Your contacts list
             • Any account history (there's no account)
@@ -427,7 +427,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             To self-host: build with `cargo build -p pizzini-relay \
             --release`, run it on any reachable machine, and each \
             phone in your group enters the address in Settings → \
-            Relay host.
+            Relays → Custom relay.
 
             You don't have to. Pizzini ships with three relays already \
             set up, currently all on one server in Germany. On a \
@@ -616,15 +616,15 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             How to use it:
 
             • Pick a passcode different from your real one. Six \
-              characters minimum. Pick something you can type quickly \
-              under pressure.
+            characters minimum. Pick something you can type quickly \
+            under pressure.
             • To enter it from the lock screen: long-press and hold \
-              for about a second anywhere on the lock screen. A \
-              passcode entry sheet appears. Type the duress passcode \
-              and tap Unlock. The same gesture lets you enter your \
-              real passcode as a Face-ID fallback.
+            for about a second anywhere on the lock screen. A \
+            passcode entry sheet appears. Type the duress passcode \
+            and tap Unlock. The same gesture lets you enter your \
+            real passcode as a Face-ID fallback.
             • After the wipe, you go through onboarding again — \
-              fresh-install presentation.
+            fresh-install presentation.
 
             The duress feature defeats a real-time coercer who hands \
             you back your phone and demands an unlock. It is not \
@@ -637,15 +637,15 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             an obviously-compromised iOS:
 
             • Jailbreak indicators — files and folders that only \
-              exist on a jailbroken device (Cydia, Sileo, Substrate \
-              dylibs, an SSH server) and a sandbox-escape canary \
-              write outside our container.
+            exist on a jailbroken device (Cydia, Sileo, Substrate \
+            dylibs, an SSH server) and a sandbox-escape canary \
+            write outside our container.
             • Debugger attachment — only flagged on release builds. \
-              A development build with Xcode attached doesn't show \
-              the banner.
+            A development build with Xcode attached doesn't show \
+            the banner.
             • Hook frameworks — loaded dynamic libraries scanned for \
-              the names of common iOS hook tools (Frida, Cycript, \
-              MobileSubstrate, libhooker).
+            the names of common iOS hook tools (Frida, Cycript, \
+            MobileSubstrate, libhooker).
 
             What the warning means: encryption is unaffected. Messages \
             still encrypt and decrypt correctly. What weakens is the \
@@ -665,20 +665,20 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             feature-complete. Honest open items:
 
             • First paid external security audit. The protocol has \
-              had an internal 32-finding remediation pass; an \
-              independent firm hasn't reviewed it yet.
+            had an internal 32-finding remediation pass; an \
+            independent firm hasn't reviewed it yet.
             • App Attest. Binds a device to its app instance so a \
-              forged client can't talk to the relay. Roadmap.
+            forged client can't talk to the relay. Roadmap.
             • Multi-maintainer signing on the transparency log. Today \
-              one operator signs every relay release; co-signing is \
-              the right shape but not built.
+            one operator signs every relay release; co-signing is \
+            the right shape but not built.
             • Independent relay operators. All three onions today run \
-              on one server of one provider. Spreading them across \
-              jurisdictions needs N \u{2265} 3 independent operators.
+            on one server of one provider. Spreading them across \
+            jurisdictions needs N \u{2265} 3 independent operators.
             • Post-quantum identity signature. The handshake and \
-              ratchet are already PQ via libsignal; identity keys are \
-              still XEd25519. A post-quantum signature scheme \
-              (ML-DSA-65 or SLH-DSA-SHA2-128s) is roadmap.
+            ratchet are already PQ via libsignal; identity keys are \
+            still XEd25519. A post-quantum signature scheme \
+            (ML-DSA-65 or SLH-DSA-SHA2-128s) is roadmap.
 
             If any of these matter to your threat model, hold off — \
             the README on GitHub is the authoritative status source.
@@ -802,11 +802,11 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             restarts under ChaCha20-Poly1305 with 0600 permissions:
 
             • The offline-message queue (sealed ciphertexts waiting \
-              for the recipient to come online — per-peer cap, TTL \
-              up to 7 days).
+            for the recipient to come online — per-peer cap, TTL \
+            up to 7 days).
             • The APNs push-token map (30 days).
             • V2 chain-validator cursors and bundle-request rate \
-              buckets, so restart does not reset replay or rate state.
+            buckets, so restart does not reset replay or rate state.
 
             Without that persistence, a relay reboot would silently \
             drop messages and break push for paired devices.
@@ -825,27 +825,27 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             bonus, not the lock:
 
             • Contact-gate. Even if a stranger reaches your relay, \
-              your phone drops every inbound frame whose sender \
-              isn't already in your contacts. Both sides must scan \
-              each other.
+            your phone drops every inbound frame whose sender \
+            isn't already in your contacts. Both sides must scan \
+            each other.
             • Hashcash. First-contact bundle requests cost ~1 second \
-              of CPU work — a speed bump, not a hard wall (a single \
-              core can still grind out proofs in bulk). The \
-              load-bearing flood control is the relay-side \
-              per-recipient cap on accepted bundle requests, \
-              enforced per recipient per hour and persisted across \
-              relay restarts.
+            of CPU work — a speed bump, not a hard wall (a single \
+            core can still grind out proofs in bulk). The \
+            load-bearing flood control is the relay-side \
+            per-recipient cap on accepted bundle requests, \
+            enforced per recipient per hour and persisted across \
+            relay restarts.
             • Recipient-issued hash-chain tokens. Once paired, every \
-              send carries a token derived from a chain seed only \
-              you and the relay know. A hostile peer cannot forge \
-              one.
+            send carries a token derived from a chain seed only \
+            you and the relay know. A hostile peer cannot forge \
+            one.
 
             There is no inter-relay federation. Both peers in a \
             conversation must be reachable through a shared relay \
             for messages to route — the bundled fleet satisfies that \
             for everyone on a default install. If your group moves \
-            to a BYO relay, everyone updates Settings → Relay host \
-            on the same day.
+            to a BYO relay, everyone updates Settings → Relays → \
+            Custom relay on the same day.
             """, comment: "Answer text of the FAQ section titled Running your own relay in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .transparencyLog:
@@ -854,12 +854,12 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             attestation:
 
             • Verified — the relay's running binary SHA-256 matches a \
-              signed log entry. The log has no revocation, so this \
-              means "signed at some point", not "the newest build".
+            signed log entry. The log has no revocation, so this \
+            means "signed at some point", not "the newest build".
             • Mismatch — the binary is in no signed entry (possibly \
-              a tampered build).
+            a tampered build).
             • Could not verify — the log fetch failed or was blocked. \
-              Shown amber, not as a neutral "not loaded yet".
+            Shown amber, not as a neutral "not loaded yet".
 
             The log is hosted on GitHub at \
             `raw.githubusercontent.com` and fetched over plain HTTPS \
@@ -904,7 +904,8 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             flag are re-asserted on every directory access so a \
             future refactor can't silently downgrade either.
 
-            If you turn on "In-app preview" in Settings, Apple's \
+            If you set "Attachment preview" to "QuickLook (Apple \
+            sandbox)" in Settings, Apple's \
             QuickLook service is invoked from inside Pizzini's \
             process — still sandboxed, slightly more convenient, \
             slightly less paranoid. The default is off.
@@ -936,31 +937,31 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             • Every chat log (1:1 and group).
             • Every contact and every libsignal session — including \
-              the long-term identity key. You'll have a new identity \
-              on next launch.
+            the long-term identity key. You'll have a new identity \
+            on next launch.
             • Every received attachment file on disk, including those \
-              saved to Files via Pizzini.
+            saved to Files via Pizzini.
             • The SQLCipher database file and its WAL/SHM sidecars.
             • The Secure-Enclave wrap, the Argon2id salt, the wrapped \
-              seed, and BOTH passcode slots (real and duress).
+            seed, and BOTH passcode slots (real and duress).
             • The APNs push token under the old identity. A new \
-              token is minted when you re-register through \
-              onboarding.
+            token is minted when you re-register through \
+            onboarding.
             • Delivered "New message" banners in Notification Center. \
-              They contain no message content, but their count and \
-              timestamps would otherwise betray recent activity after \
-              the wipe. (On iOS versions predating Apple's \
-              CVE-2026-28950 fix, the OS itself could retain deleted \
-              notification records — that part only iOS can fix.)
+            They contain no message content, but their count and \
+            timestamps would otherwise betray recent activity after \
+            the wipe. (On iOS versions predating Apple's \
+            CVE-2026-28950 fix, the OS itself could retain deleted \
+            notification records — that part only iOS can fix.)
 
             What survives the wipe:
 
             • Nothing you set up. The phone is left byte-for-byte like a \
-              fresh install — the relay host, the screenshot self-test \
-              cache, and every other setting are reset to their defaults. \
-              A device imaged after the wipe is indistinguishable from \
-              one where Pizzini was just installed and never opened; \
-              you'll re-enter the relay host during onboarding.
+            fresh install — the relay host, the screenshot self-test \
+            cache, and every other setting are reset to their defaults. \
+            A device imaged after the wipe is indistinguishable from \
+            one where Pizzini was just installed and never opened; \
+            you'll re-enter the relay host during onboarding.
 
             What it does NOT cover:
 
@@ -986,26 +987,26 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             The full list of primitives in use:
 
             • KEM — X25519 + ML-KEM-1024 (FIPS 203), a hybrid key \
-              agreement via libsignal PQXDH.
+            agreement via libsignal PQXDH.
             • Ratchet — Double Ratchet + SPQR (libsignal Triple \
-              Ratchet, October 2025).
+            Ratchet, October 2025).
             • Signature — XEd25519 and Ed25519 (identity keys, \
-              delivery-token verify keys, group-op signatures, \
-              transparency-log operator key). Post-quantum identity \
-              signature (ML-DSA-65 or SLH-DSA-SHA2-128s) is roadmap.
+            delivery-token verify keys, group-op signatures, \
+            transparency-log operator key). Post-quantum identity \
+            signature (ML-DSA-65 or SLH-DSA-SHA2-128s) is roadmap.
             • AEAD — ChaCha20-Poly1305 for relay state files. \
-              libsignal uses AES-256-GCM internally for sealed-sender \
-              envelopes.
+            libsignal uses AES-256-GCM internally for sealed-sender \
+            envelopes.
             • Hash — BLAKE3 for hashcash, group-op and \
-              group-bootstrap digests, delivery-token chains, and \
-              SAS digits via BLAKE3-XOF. libsignal uses SHA-256 / \
-              SHA-512 internally; application code does not call \
-              SHA-3 or SHAKE-256.
+            group-bootstrap digests, delivery-token chains, and \
+            SAS digits via BLAKE3-XOF. libsignal uses SHA-256 / \
+            SHA-512 internally; application code does not call \
+            SHA-3 or SHAKE-256.
             • KDF — HKDF-SHA-512.
             • Password hashing — Argon2id (RustCrypto `argon2` 0.5; \
-              M=64 MiB, T=3, P=1, per OWASP 2025 mobile guidance). \
-              Two call sites: SQLCipher key derivation and \
-              passcode-verification.
+            M=64 MiB, T=3, P=1, per OWASP 2025 mobile guidance). \
+            Two call sites: SQLCipher key derivation and \
+            passcode-verification.
 
             libsignal is pinned at v0.93.2. No custom crypto, ever.
             """, comment: "Answer text of the FAQ section titled Cryptography primitives in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
@@ -1039,9 +1040,9 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             • `rust:1.95.0-bookworm` container, pinned by digest.
             • `cargo vendor` for offline dependency resolution.
             • `--remap-path-prefix` to strip build-host paths from \
-              the binary.
+            the binary.
             • `SOURCE_DATE_EPOCH` pinned to the source commit \
-              timestamp.
+            timestamp.
 
             Anyone with the source can rebuild the exact same bytes \
             and verify the SHA-256 published in \
@@ -1063,37 +1064,37 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Specifically:
 
             • A compromised iOS kernel. Pizzini's screenshot mask, \
-              QR-block, and live-recording shield all rely on iOS \
-              rendering and event flags. A kernel-level capture \
-              tweak bypasses all of them. Encryption still holds; \
-              UI defenses don't.
+            QR-block, and live-recording shield all rely on iOS \
+            rendering and event flags. A kernel-level capture \
+            tweak bypasses all of them. Encryption still holds; \
+            UI defenses don't.
             • A physically seized phone. SQLCipher + Argon2id + the \
-              Secure-Enclave wrap protect against an attacker who \
-              has the device but no passcode. They do not protect \
-              against an attacker who has the device AND coerces \
-              you into entering the passcode (that's what duress \
-              mode is for).
+            Secure-Enclave wrap protect against an attacker who \
+            has the device but no passcode. They do not protect \
+            against an attacker who has the device AND coerces \
+            you into entering the passcode (that's what duress \
+            mode is for).
             • A camera pointed at your screen. No iOS messenger can \
-              stop a second device from photographing your display.
+            stop a second device from photographing your display.
             • Operator compromise of the relay. A malicious \
-              operator sees the metadata listed in "What the relay \
-              can see" — recipient IDs, timing, sizes. Content is \
-              libsignal end-to-end and they can't read it. Today \
-              all three relays run on one server of one operator, \
-              so a compromise of that server or operator exposes \
-              the metadata of all three.
+            operator sees the metadata listed in "What the relay \
+            can see" — recipient IDs, timing, sizes. Content is \
+            libsignal end-to-end and they can't read it. Today \
+            all three relays run on one server of one operator, \
+            so a compromise of that server or operator exposes \
+            the metadata of all three.
             • The transparency-log fetch (one of two documented \
-              clearnet exceptions). Your IP leaks to GitHub / \
-              Cloudflare on every reconnect. The captive-portal \
-              probe to `captive.apple.com` leaks an IP only when \
-              Tor bootstrap stalls — typically a sign you're behind \
-              a hotel / airport sign-in page.
+            clearnet exceptions). Your IP leaks to GitHub / \
+            Cloudflare on every reconnect. The captive-portal \
+            probe to `captive.apple.com` leaks an IP only when \
+            Tor bootstrap stalls — typically a sign you're behind \
+            a hotel / airport sign-in page.
             • Endpoint malware that the user installed. A \
-              keylogger, screenrecorder, or modified Pizzini build \
-              still sees what you type and see. Pizzini's \
-              device-integrity checks try to surface obvious \
-              compromise but they are detection only — see the \
-              Device-integrity warnings section.
+            keylogger, screenrecorder, or modified Pizzini build \
+            still sees what you type and see. Pizzini's \
+            device-integrity checks try to surface obvious \
+            compromise but they are detection only — see the \
+            Device-integrity warnings section.
 
             Nothing on this list is an unsolved problem in messenger \
             design generally — they are the structural limits of \

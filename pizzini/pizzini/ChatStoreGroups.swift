@@ -2364,7 +2364,7 @@ extension ChatStore {
     /// apply system row — the next failure surfaces a fresh banner.
     private func surfaceUndecryptable(groupAt gIdx: Int, sender: Data, error: Error) {
         let name = memberDisplayName(sender, in: state.groups[gIdx])
-        let body = String(localized: "Couldn't decrypt a message from \(name). They may need to tap 'Resend my keys' in Group Settings.", comment: "System line shown inside a group conversation when a message from a member could not be decrypted. The placeholder is the member name. The quoted button name must match the Resend my keys button in Group Settings")
+        let body = String(localized: "Couldn't decrypt a message from \(name). They may need to tap 'Resend my key to members waiting' in Group Settings.", comment: "System line shown inside a group conversation when a message from a member could not be decrypted. The placeholder is the member name. The quoted button name must match the Resend my keys button in Group Settings")
         if let last = state.groups[gIdx].log.last,
            last.kind == .system,
            last.text == body {

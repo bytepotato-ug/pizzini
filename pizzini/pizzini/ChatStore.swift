@@ -2520,7 +2520,7 @@ final class ChatStore: NSObject {
             if UInt32(chunkCount) > FileChunkEnvelope.maxChunkCount {
                 Task { @MainActor [weak self] in
                     self?.appendSystem(
-                        String(localized: "\(safeName) is too large (\(totalSize) bytes; max \(FileChunkEnvelope.maxChunkPlaintextBytes * Int(FileChunkEnvelope.maxChunkCount)).", comment: "System line shown inside a one-to-one chat conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes"),
+                        String(localized: "\(safeName) is too large (\(totalSize) bytes; max \(FileChunkEnvelope.maxChunkPlaintextBytes * Int(FileChunkEnvelope.maxChunkCount))).", comment: "System line shown inside a one-to-one chat conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes"),
                         to: idx,
                     )
                 }
