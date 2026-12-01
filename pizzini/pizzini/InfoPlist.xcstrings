@@ -9,6 +9,144 @@
             "state" : "translated",
             "value" : "Scan a contact's QR code"
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naskenujte QR kód kontaktu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan en kontakts QR-kode"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code eines Kontakts scannen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Σαρώστε τον κωδικό QR μιας επαφής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear el código QR de un contacto"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skannaa yhteystiedon QR-koodi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanner le QR code d’un contact"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skenirajte QR kod kontakta"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Névjegy QR-kódjának beolvasása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scansiona il codice QR di un contatto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連絡先のQRコードを読み取ります"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연락처의 QR 코드를 스캔해요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skann QR-koden til en kontakt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan de QR-code van een contact"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeskanuj kod QR kontaktu"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ler o código QR de um contacto"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanați codul QR al unui contact"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naskenujte QR kód kontaktu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skenirajte kodo QR stika"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skanna en kontakts QR-kod"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kişinin QR kodunu tarayın"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сканування QR-коду контакту"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描聯絡人的 QR Code"
+          }
         }
       }
     },
@@ -19,6 +157,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pizzini uses Face ID to keep your messages private. You can change this in Security settings."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini používá Face ID, aby vaše zprávy zůstaly soukromé. Změnit to můžete v nastavení zabezpečení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bruger Face ID til at holde dine beskeder private. Du kan ændre det i sikkerhedsindstillingerne."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nutzt Face ID, damit deine Nachrichten privat bleiben. Du kannst das unter „Sicherheit“ in den Einstellungen von Pizzini ändern."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini χρησιμοποιεί το Face ID για να διατηρεί ιδιωτικά τα μηνύματά σας. Μπορείτε να το αλλάξετε στις ρυθμίσεις ασφαλείας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini usa Face ID para mantener tus mensajes privados. Puedes cambiarlo en los ajustes de seguridad."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini käyttää Face ID:tä viestiesi pitämiseen yksityisinä. Voit muuttaa tätä Turvallisuus-asetuksissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini utilise Face ID pour protéger la confidentialité de vos messages. Vous pouvez modifier cela dans la section Sécurité des Réglages de Pizzini."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini koristi Face ID kako bi vaše poruke ostale privatne. To možete promijeniti u sigurnosnim postavkama."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini a Face ID-t használja az üzenetek védelmére. Ezt a Biztonság beállításai között módosíthatja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini usa Face ID per proteggere la privacy dei tuoi messaggi. Puoi cambiare questa impostazione in Sicurezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizziniは、メッセージを他人に見られないようにするためにFace IDを使います。セキュリティ設定で変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini는 Face ID로 내 메시지를 비공개로 지켜요. 보안 설정에서 바꿀 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bruker Face ID for å holde meldingene dine private. Du kan endre dette i sikkerhetsinnstillingene."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini gebruikt Face ID om je berichten privé te houden. Je kunt dit wijzigen in de beveiligingsinstellingen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini używa Face ID, aby chronić twoje wiadomości. Możesz to zmienić w ustawieniach bezpieczeństwa."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini usa o Face ID para manter as suas mensagens privadas. Pode alterar isto nas definições de Segurança."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini folosește Face ID pentru a vă păstra mesajele private. Puteți modifica acest lucru în configurările de securitate."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini používa Face ID na ochranu súkromia vašich správ. Môžete to zmeniť v nastaveniach zabezpečenia."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini uporablja Face ID, da vaša sporočila ostanejo zasebna. To lahko spremenite v nastavitvah varnosti."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini använder Face ID för att hålla dina meddelanden privata. Du kan ändra detta i säkerhetsinställningarna."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini, mesajlarınızı gizli tutmak için Face ID kullanır. Bunu Güvenlik ayarlarında değiştirebilirsiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini використовує Face ID, щоб зберігати ваші повідомлення приватними. Це можна змінити в параметрах безпеки."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 使用 Face ID 來保護你的訊息隱私。你可以在安全性設定中更改。"
           }
         }
       }
