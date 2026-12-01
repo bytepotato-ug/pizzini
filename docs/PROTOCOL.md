@@ -1,0 +1,1055 @@
+# Pizzini Protocol Specification (as implemented)
+
+Status: descriptive specification derived from the source tree, not a design document.
+Where this document and README.md or docs/security-audit/THREAT-MODEL.md disagree, the code is authoritative and this document follows the code.
+Where the code does not determine a behavior, the text says "Unspecified in code".
+
+Audience: an independent team building a second, interoperable Pizzini client (for example Android) from this document alone.
+
+## 0. Conventions
+
+- All integers on the wire are big-endian unless stated otherwise.
+- `u8`, `u16`, `u32`, `u64` are unsigned integers of that width. `[N]` is exactly N raw bytes. `||` is concatenation.
+- `u16blob(x)` means `u16 length || x`. `u32blob(x)` means `u32 length || x`.
+- Every normative statement cites its source as `path:line` (or `path:first-last`) relative to the repository root. Repository line numbers refer to commit `9160bc7` (2026-12-01); later commits shift lines, so read citations at that commit (`git show 9160bc7:<path>`).
+- libsignal citations are written `libsignal@v0.108.7:path:line`. They refer to commit `68ba4f58a6c41553ac31c955d34d961b181e062b` of github.com/signalapp/libsignal, the pin recorded in `Cargo.lock:1474` and `crypto-core/Cargo.toml:23`. The line numbers were read from a local checkout of that commit.
+- "MUST" marks a rule the reference implementation enforces on receipt (a deviation is rejected or dropped). "Observed" marks behavior of the reference implementation that no peer enforces.
+- A "peer id" is the 33-byte serialized libsignal `IdentityKey` public key (section 3). The terms peer id, identity public key and `identity_pub` are used interchangeably.
+- "Relay" is the Rust server in `relay/`. "Reference client" is the Swift app in `pizzini/` plus `swift/Sources/PizziniCryptoCore/`. "crypto-core" is the Rust library in `crypto-core/` that wraps libsignal and is called from Swift through the C ABI in `crypto-core/include/pizzini_crypto_core.h`.
+
+## 1. Architecture
+
+```
+ Client A ---Tor v3 onion, TCP 7777---> Relay 1 ---\
+    |  (SOCKS5 to an embedded Tor)     Relay 2 ----+--- Client B
+    +--- same frames, broadcast to every ready relay ---/
+```
+
+- Transport is Tor only. The reference client dials a v3 onion service on port 7777 through a local SOCKS5 proxy (embedded Tor) and refuses any non-onion host (`swift/Sources/PizziniCryptoCore/RelayClient.swift:446-475`, `swift/Sources/PizziniCryptoCore/RelayRegistry.swift:106-132`, `relay/src/main.rs:226`).
+- The relay listens on `127.0.0.1:7777` by default; a system Tor `HiddenServicePort` forwards to it (`relay/src/main.rs:1-14`, `relay/src/main.rs:240`). The relay never sees a client IP address (all connections arrive from loopback).
+- The relay keeps no accounts. It routes opaque frames by peer id, queues frames for offline peers, and fires a content-free APNs wake-up (`relay/src/main.rs:1-14`, `relay/src/main.rs:94-103`).
+- Message confidentiality and authentication are end to end: libsignal PQXDH, the libsignal Triple Ratchet (Double Ratchet plus SPQR), and libsignal sealed sender, wrapped by crypto-core (section 6).
+- Every outbound frame is broadcast to every currently ready relay of a fixed compile-time fleet; the receiver deduplicates through the ratchet (section 9).
+
+Sequence for a first contact and one message (details in later sections):
+
+1. A and B exchange contact cards out of band (QR or pasted text). Each side MUST add the other as a contact (section 4); this registers the peer id in the local libsignal "peers" list that gates sealed-sender receipt (section 6.5).
+2. A computes a hashcash proof and sends BUNDLE_REQUEST (frame 3) to B. B (who has A as a contact) answers with BUNDLE_RESPONSE (frame 4, a pre-key bundle), registers a fresh delivery-token hash chain with its relays (frame 12), and ships the chain seed to A inside a sealed envelope over CHAIN_SEED_DELIVERY (frame 13).
+3. A processes the bundle (PQXDH) and now holds a session to B and a chain of delivery tokens for B. B symmetrically requests A's bundle if it has no session yet.
+4. A pads and ratchet-encrypts a plaintext whose first byte is an inner kind (section 11), wraps it in a sealed-sender envelope, and sends SEND (frame 2) with a 52-byte delivery token to every ready relay.
+5. The relay validates the token, forwards the frame verbatim to B if connected or queues it (and pushes a wake-up), and B decrypts and answers with an ACK frame (frame 6).
+
+## 2. Cryptographic dependencies and pinned versions
+
+| Item | Value | Source |
+|---|---|---|
+| libsignal | tag v0.108.7, feature `mlkem1024` in crypto-core | `crypto-core/Cargo.toml:23`, `Cargo.lock:1474` |
+| Key agreement | PQXDH: X25519 plus ML-KEM-1024 (FIPS 203, libsignal key type byte `0x0A`) | `crypto-core/src/store.rs:210-215`, `crypto-core/src/store.rs:500`, `libsignal@v0.108.7:rust/protocol/src/kem.rs:209-246` |
+| Ratchet | libsignal Triple Ratchet: Double Ratchet plus SPQR (spqr 1.7.0), version V1 required by both sides | `libsignal@v0.108.7:rust/protocol/src/session.rs:83-90`, `libsignal@v0.108.7:rust/protocol/src/session.rs:146-151`, `Cargo.lock:2431-2433` |
+| Sealed sender | libsignal sealed sender V1, version byte `0x11`, called through the USMC-level API | `libsignal@v0.108.7:rust/protocol/src/sealed_sender.rs:631-635`, `libsignal@v0.108.7:rust/protocol/src/sealed_sender.rs:973-1029` |
+| Identity signatures | XEd25519 (libsignal `PrivateKey::calculate_signature` / `PublicKey::verify_signature`) over Curve25519 keys | `crypto-core/src/lib.rs:1097`, `crypto-core/src/lib.rs:996`, `relay/src/main.rs:2686-2689` |
+| Hash for application layer | BLAKE3 (hashcash, hash chains, group digests, safety number, relay-scoped chain id) | `crypto-core/src/hashcash.rs:51-55`, `relay/src/chain_validator_store.rs:315`, `pizzini/pizzini/Group.swift:342` |
+| Transparency-log signature | plain Ed25519 (RFC 8032), not XEd25519 | `pizzini/pizzini/TransparencyLog.swift:235-243`, `scripts/sign-transparency-entry.sh` |
+
+Implications for a second client:
+
+- libsignal at this version REQUIRES SPQR on every session: the minimum accepted SPQR version equals the current one ("Require that all clients speak SPQR") (`libsignal@v0.108.7:rust/protocol/src/session.rs:87`). A client built on an older libsignal without SPQR cannot establish a session with the reference client.
+- Pizzini does not use the stock `SealedSessionCipher`-style API. It builds an `UnidentifiedSenderMessageContent` whose `contents` field has a Pizzini-specific layout (section 6.4) and calls `sealed_sender_encrypt_from_usmc` / `sealed_sender_decrypt_to_usmc` (`crypto-core/src/store.rs:845-865`, `crypto-core/src/store.rs:924`). A second client needs access to the same USMC-level operations. Whether the Android bindings of libsignal expose them is Unspecified in code. The crypto-core C ABI (`crypto-core/include/pizzini_crypto_core.h`) is a complete reference for the required operations.
+- libsignal protocol messages carry a version nibble. `CIPHERTEXT_MESSAGE_CURRENT_VERSION` is 4 and 3 is the minimum for pre-Kyber messages (`libsignal@v0.108.7:rust/protocol/src/protocol.rs:19-21`).
+
+## 3. Identities and keys
+
+### 3.1 Identity key
+
+- The long-term identity is a libsignal `IdentityKeyPair` generated by `IdentityKeyPair::generate` (`crypto-core/src/store.rs:339`). It is a Curve25519 key (libsignal DJB type prefix `0x05`).
+- The public half is serialized as 33 bytes: `0x05 || 32-byte Curve25519 u-coordinate`. This 33-byte string is the peer id, the relay routing key, and the basis of libsignal addresses (`crypto-core/src/store.rs:375-379`, `pizzini/pizzini/ContactCard.swift:162-170`).
+- The private half is serialized by libsignal `IdentityKeyPair::serialize()` and never leaves the device (`crypto-core/src/store.rs:371-373`). The reference client persists a snapshot of the entire store, including the identity key pair, as one blob in its SQLCipher database (`pizzini/pizzini/Storage.swift:222-244`, `crypto-core/src/store.rs:1093-1223`). Comments in `pizzini/pizzini/ChatStore.swift:240-248` still speak of a Keychain write; `swift/Sources/PizziniCryptoCore/Keychain.swift` exists for other items (accessibility "after first unlock, this device only", not synchronizable). Storage layout is client-local and not part of the wire protocol.
+- Signatures made with the identity key are XEd25519, 64 bytes. They are used for: HELLO (section 7.4), pre-key bundle signatures (section 5), the sealed-sender certificate chain (section 6.3), and signed group operations and bootstraps (section 13). Comments in the source that call these "Ed25519" are imprecise (see section 20).
+
+### 3.2 Libsignal address naming
+
+- Every peer, including the local identity, is addressed to libsignal as `ProtocolAddress(name = lowercase hex of the 33-byte identity public key, device_id = 1)` (`crypto-core/src/store.rs:222`, `crypto-core/src/store.rs:1450-1464`).
+- There is exactly one device per identity (`DEVICE_ID = 1`). Multi-device is not supported: the relay keeps a single route per peer id and a new HELLO for the same peer id replaces the old connection (`relay/src/main.rs:1352-1360`).
+- The hex name is not a valid libsignal ServiceId string, so libsignal omits its optional `addresses` field from `SignalMessage` (inferred from `libsignal@v0.108.7:rust/protocol/src/protocol.rs:236-250`; no test in the repository pins this). A second client SHOULD use the same naming to stay byte-compatible with reference-client behavior.
+
+### 3.3 Pre-keys and registration id
+
+- Each call that produces a bundle (section 5) generates a fresh one-time EC pre-key, a fresh signed EC pre-key and a fresh ML-KEM-1024 pre-key, stores them, and increments three counters (`crypto-core/src/store.rs:466-530`). IDs start at 1 and wrap past `u32::MAX` back to 1 (`crypto-core/src/store.rs:1424-1427`).
+- The registration id is `(random u16 & 0x3FFF) | 1` (`crypto-core/src/store.rs:1420-1422`). Not validated by any peer.
+- Old pre-keys are never pruned in code (no removal call in `publish_bundle`). Unspecified in code: eventual pruning.
+
+### 3.4 Delivery-token verify key (vestigial)
+
+- The store derives a second Curve25519 key pair: `HKDF-SHA512(salt = none, IKM = IdentityKeyPair::serialize(), info = "pizzini.delivery-token.v1")` expanded to 32 bytes, interpreted as a libsignal `PrivateKey` (`crypto-core/src/store.rs:243`, `crypto-core/src/store.rs:413-432`). Its 33-byte public key is the "delivery token verify key".
+- The key is sent in every HELLO (section 7.4) and embedded in every bundle (section 5). The relay checks only its length (33 bytes) and stores it; no code path uses it to verify anything (`relay/src/main.rs:2591-2596`, `relay/src/main.rs:1322-1338`, compare `relay/src/main.rs:2218-2249`). The reference client stores the bundle's copy per contact and uses it only to detect "peer rotated identity" (`pizzini/pizzini/ChatStore.swift:5014-5062`).
+- Interop consequence: another client MAY send any 33-byte value, but SHOULD keep it stable across bundles from the same identity, because the reference client drops its outbound token chain to a peer whenever the stashed value changes (`pizzini/pizzini/ChatStore.swift:5059-5061`). Derivation from the identity key is not required for interoperability, because nothing verifies the derivation.
+
+### 3.5 Other key material (local only)
+
+SQLCipher database key derivation (Argon2id, parameters floor in `crypto-core/include/pizzini_crypto_core.h:63-92`), Secure Enclave wrapping and passcode logic are local to the reference client and are not protocol. Unspecified in code beyond the Argon2id FFI bounds.
+
+## 4. Contact card and QR
+
+### 4.1 Format
+
+```
+pizzini1://<peerIdHex>@<host>:<port>
+```
+
+- `peerIdHex` is exactly 66 hex characters (33 bytes). Emitted in lowercase (`pizzini/pizzini/ContactCard.swift:20-23`).
+- The reference client emits an EMPTY host and port 7777, so a card reads `pizzini1://<66 hex>@:7777`. Rationale in code: pairing a stranger must not pin them to the sender's custom relay (`pizzini/pizzini/ChatStore.swift:249-266`, `pizzini/pizzini/ChatStore.swift:28`). The host is informational; a receiver MUST NOT adopt it as its own relay (`pizzini/pizzini/ChatStore.swift:2011-2014`). Consequently relay discovery is out of band: both peers must share at least one relay of the compile-time fleet (section 9.1).
+- The QR is the card string, QR error-correction level M (`pizzini/pizzini/ContactCard.swift:224-232`).
+
+### 4.2 Validation (reference parser)
+
+The parser is `ContactCard.validate` (`pizzini/pizzini/ContactCard.swift:83-178`). In order:
+
+1. UTF-8 length at most 4096 bytes.
+2. Trim leading and trailing whitespace and newlines; reject empty.
+3. NFKC normalization must leave the string unchanged, and every scalar must be in `0x20..=0x7E`.
+4. Must start with the literal `pizzini1://`.
+5. Exactly one `@`; the port is after the LAST `:`; the host part must contain no `:`.
+6. The identity part, lowercased, must be exactly 66 characters, all hex digits (uppercase accepted on input).
+7. The 33 decoded bytes must not be all zero and must not be 33 copies of one byte.
+8. The first byte MUST be `0x05` (libsignal DJB key type).
+9. The port must parse as `u16` and be greater than 0.
+
+Host is NOT validated beyond rule 5 (empty is accepted). The host is not required to be an onion address.
+
+Semantic checks applied after parsing: reject the own identity, reject blocked identities, treat an existing contact as a bundle-retry trigger rather than a duplicate (`pizzini/pizzini/ChatStore.swift:1951-1993`).
+
+### 4.3 What adding a contact does
+
+`addContact` (`pizzini/pizzini/ChatStore.swift:2015-2041`):
+
+1. Creates a contact record with the 33-byte identity.
+2. Calls `register_peer` (FFI `pizzini_store_register_peer`) so the identity enters the crypto-core peers list (`crypto-core/src/store.rs:573-586`).
+3. If any relay is connected, starts the first-contact bundle request (section 5.3).
+
+Registration is a hard precondition for receiving: crypto-core refuses to open a sealed envelope from an identity not in its peers list (`crypto-core/src/store.rs:938-959`). Therefore BOTH peers must have scanned or pasted each other's card before the handshake completes. If only A has added B, A's BUNDLE_REQUEST reaches B and B answers with decoy bytes (section 5.4).
+
+How a card travels (screen to camera, clipboard, any other channel) is not specified beyond the string format. Out-of-band authenticity is the user's job; the safety number (section 14) is the only in-protocol check.
+
+## 5. Pre-key bundle
+
+### 5.1 Wire format, `BUNDLE_VERSION = 3`
+
+Produced by `encode_bundle` (`crypto-core/src/store.rs:1509-1538`), parsed by `decode_bundle` (`crypto-core/src/store.rs:1559-1618`).
+
+```
+u8   version = 3
+u32  registration_id
+u32  device_id                       (decoder requires 1..=255; encoder always 1)
+u8   has_one_time_prekey             (encoder always 1; decoder accepts any non-zero as true)
+ if has_one_time_prekey:
+   u32 one_time_pre_key_id
+   u16blob one_time_pre_key_public   (33 bytes: 0x05 || X25519 public)
+u32  signed_pre_key_id
+u16blob signed_pre_key_public        (33 bytes)
+u16blob signed_pre_key_signature     (64 bytes, XEd25519)
+u32  kyber_pre_key_id
+u32blob kyber_pre_key_public         (1 + 1568 = 1569 bytes: 0x0A || ML-KEM-1024 public key)
+u16blob kyber_pre_key_signature      (64 bytes, XEd25519)
+u16blob identity_key                 (33 bytes)
+u16blob delivery_token_verify_key    (decoder requires exactly 33 bytes)
+```
+
+- The decoder MUST reject: any version other than 3, a `device_id` that does not fit `u8` or is zero, a `delivery_token_verify_key` length other than 33, and any trailing bytes (`crypto-core/src/store.rs:1562-1601`).
+- Signatures: `signed_pre_key_signature = XEd25519_identity(signed_pre_key_public.serialize())` over the 33 serialized bytes, and `kyber_pre_key_signature = XEd25519_identity(kyber_pre_key_public.serialize())` over the 1569 serialized bytes (`crypto-core/src/store.rs:482-484`, `crypto-core/src/store.rs:501-503`). The initiator's libsignal verifies both against the bundle identity key during `process_prekey_bundle` (`libsignal@v0.108.7:rust/protocol/src/session.rs:241-250`).
+- Computed bundle size (not measured): 1867 bytes with all fields present, from the layout above with 64-byte signatures and a 1569-byte ML-KEM public key. Version 2 bundles (draft Kyber, key type `0x08`) are wire-incompatible; BUNDLE_VERSION was bumped to 3 for that reason (`crypto-core/src/store.rs:210-215`).
+- The bundle is carried as the unframed tail of a BUNDLE_RESPONSE frame (section 7.7). The relay does not parse it.
+
+### 5.2 Initiating a session from a bundle
+
+`initiate_session(peer_identity, bundle)` (`crypto-core/src/store.rs:532-566`):
+
+1. Decode the bundle (5.1).
+2. The 33-byte `peer_identity` supplied by the caller (the BUNDLE_RESPONSE `from_id`) MUST equal the bundle's `identity_key`; otherwise reject (`crypto-core/src/store.rs:540-546`).
+3. Call libsignal `process_prekey_bundle(peer_addr, local_addr, ..., bundle, now, rng)` with the hex-named addresses of 3.2 (`crypto-core/src/store.rs:549-558`). This performs PQXDH and creates the outgoing Triple Ratchet session.
+4. Add the peer to the peers list.
+
+libsignal facts relevant to the handshake: the PQXDH KDF label is `"WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024"` with 32 discontinuity bytes `0xFF` prepended to the secret input (`libsignal@v0.108.7:rust/protocol/src/pqxdh.rs:73-82`, `libsignal@v0.108.7:rust/protocol/src/pqxdh.rs:200`). An outgoing session whose first PreKey message has not been acknowledged for more than 30 days stops encrypting (`libsignal@v0.108.7:rust/protocol/src/consts.rs:25`, `libsignal@v0.108.7:rust/protocol/src/session_management.rs:105-116`).
+
+Each side initiates its own outgoing session: A processes B's bundle and B processes A's bundle, so two sessions (one per direction) exist; libsignal merges them (`pizzini/pizzini/ChatStore.swift:4980-4982`, test `crypto-core/tests/pqxdh.rs:149`).
+
+### 5.3 Exchange through the relay
+
+Requester (the side that scanned a card) `requestBundleWithHashcash` (`pizzini/pizzini/ChatStore.swift:2088-2112`):
+
+1. Compute the hashcash challenge and proof (section 8.1) off the main thread.
+2. Broadcast BUNDLE_REQUEST (frame 3) to every ready relay (section 7.6).
+
+Responder on receipt of a forwarded BUNDLE_REQUEST (`pizzini/pizzini/ChatStore.swift:4920-4987`):
+
+1. If `from_id` is blocked: ignore.
+2. If `from_id` is not a contact: emit a decoy (5.4) and stop.
+3. If the same contact was served a bundle less than 6 hours ago (`Contact.chainServeCooldown`): ignore (`pizzini/pizzini/Models.swift:343`).
+4. Generate a bundle (`publish_bundle`, rotating all three pre-keys), broadcast BUNDLE_RESPONSE (frame 4) to every ready relay, stamp "last served".
+5. Mint and deliver a delivery-token chain (section 8.2): REGISTER_CHAIN to every ready relay, then a sealed CHAIN_SEED_DELIVERY (frame 13). If no libsignal session to the requester exists yet, delivery is deferred until one does (`pizzini/pizzini/ChatStore.swift:3146-3187`, `pizzini/pizzini/ChatStore.swift:3195-3207`).
+6. If the responder has no session to the requester, send its own BUNDLE_REQUEST (`pizzini/pizzini/ChatStore.swift:4980-4982`).
+
+Requester on receipt of BUNDLE_RESPONSE (`pizzini/pizzini/ChatStore.swift:4989-5078`):
+
+1. Drop if from a blocked peer or an unknown peer.
+2. Extract the verify key from the bundle. If a session is already established and the extracted key equals the stashed key, skip `initiate_session` (relay redelivery is at-least-once and a second `process_prekey_bundle` on the same bundle fails because the one-time pre-key is consumed).
+3. Otherwise call `initiate_session` and mark the session established. If the stashed key changed, discard the outbound token chain for that peer.
+
+BUNDLE_REQUEST and BUNDLE_RESPONSE are NOT queued by the relay. Both parties must be connected to a shared relay at the same time (`relay/src/main.rs:94-99`, `relay/src/main.rs:1847-1862`, `relay/src/main.rs:1885-1902`).
+
+### 5.4 Decoy bundle response
+
+If an unknown, unblocked peer sends BUNDLE_REQUEST, the reference client answers with a BUNDLE_RESPONSE whose bundle field is 1860 random bytes, after a random delay of 900 to 1100 ms, at most once per 6 hours per requesting peer id and at most one per minute overall (`pizzini/pizzini/ChatStore.swift:2129-2239`). The purpose is to hide contact-list membership from the relay. A receiver sees a bundle that almost always fails the version check (a random first byte equals 3 with probability 1/256, after which parsing fails on the following fields) and drops it. A second client is not required to emit decoys to interoperate, but SHOULD NOT answer unknown requesters with a real bundle.
+
+## 6. Session setup and message encryption
+
+### 6.1 Layering
+
+```
+application plaintext   = inner_kind(1) || body                     (section 11)
+padded plaintext        = u32_be(len) || plaintext || 0x00 padding   (6.2)
+ratchet ciphertext      = libsignal message_encrypt(padded)          (SignalMessage v4 or PreKeySignalMessage)
+USMC contents           = message_id(16) || is_prekey(1) || ratchet ciphertext
+sealed envelope         = sealed_sender_encrypt_from_usmc(USMC)      (version byte 0x11 || protobuf)
+relay frame             = SEND/ACK/CHAIN_SEED_DELIVERY header || sealed envelope
+```
+
+### 6.2 Padding
+
+`pad_plaintext` (`crypto-core/src/store.rs:148-186`):
+
+- Buckets: 256, 1024, 4096, 16384, 65536, 262144 bytes.
+- `needed = len(plaintext) + 4`. Select the smallest bucket `>= needed`; fail if none (plaintext longer than 262140 bytes).
+- Output: `u32_be(len) || plaintext || zeros`, total length equal to the bucket.
+
+`unpad_plaintext` (`crypto-core/src/store.rs:192-208`): read the `u32` length, require `len <= padded.len() - 4`, return that slice. The receiver does NOT check that the trailing bytes are zero.
+
+Observed: a full attachment chunk (section 12) exceeds 65536 bytes after its headers and therefore uses the 262144 bucket.
+
+### 6.3 Sealed-sender certificate (self-issued)
+
+There is no certificate authority. Each client issues its own sender certificate (`crypto-core/src/store.rs:748-795`):
+
+- `ServerCertificate::new(key_id = 1, public = identity_public, signing_key = identity_private)`.
+- `SenderCertificate::new(sender_uuid = lowercase hex of the 33-byte identity, sender_e164 = None, key = identity_public, device_id = 1, expiration = now_ms + 30 days, signer = that server certificate, signing_key = identity_private)`.
+- Refreshed when expired or within 7 days of expiry (`crypto-core/src/store.rs:231-238`). Refuses to mint when the system clock is before 2020-01-01 (`crypto-core/src/store.rs:1436-1448`).
+- The receiver validates the certificate with the CLAIMED sender's identity public key as the trust root at the receiver's current time (`crypto-core/src/store.rs:961-976`). So the certificate proves only "signed by the key it names"; authentication comes from that key being a registered contact (6.5). Clock skew greater than the remaining certificate validity makes validation fail.
+
+### 6.4 Sending (`seal_send`)
+
+`crypto-core/src/store.rs:811-866`, FFI `pizzini_store_seal_send` (`crypto-core/src/lib.rs:447-498`):
+
+1. Ensure a valid sender certificate (6.3).
+2. Pad the plaintext (6.2).
+3. `message_encrypt(padded, peer_addr, local_addr, session_store, identity_store, now, rng)`. Produces a `PreKeySignalMessage` until the peer has replied, a `SignalMessage` afterwards.
+4. `is_prekey = (ciphertext type == PreKey)`.
+5. `contents = message_id(16) || is_prekey(1: 0x00 or 0x01) || ciphertext bytes`.
+6. `UnidentifiedSenderMessageContent::new(ciphertext_type, certificate, contents, ContentHint::Default, group_id = None)`.
+7. `sealed_sender_encrypt_from_usmc(peer_addr, usmc, identity_store, rng)`. Output is the sealed envelope: version byte `0x11` followed by the protobuf `UnidentifiedSenderMessage` (`ephemeral_public`, `encrypted_static`, `encrypted_message`) (`libsignal@v0.108.7:rust/protocol/src/sealed_sender.rs:1019-1028`).
+
+`message_id` is 16 random bytes chosen by the host per message (`pizzini/pizzini/ChatStore.swift:3215-3220`). It is only an acknowledgment correlator (section 11.3). It is inside the sealed envelope; the relay never sees it.
+
+### 6.5 Receiving (`seal_receive`)
+
+`crypto-core/src/store.rs:920-1088`, FFI `pizzini_store_seal_receive` (`crypto-core/src/lib.rs:1196-1320`). Order of checks:
+
+1. `sealed_sender_decrypt_to_usmc` with the local identity. Failure: internal error.
+2. Extract the claimed sender identity from the certificate key (33 bytes).
+3. Contact gate: the claimed identity MUST be in the peers list (constant-time membership). Otherwise: bad-signature error. This happens BEFORE any ratchet state changes.
+4. Validate the certificate against the claimed identity as trust root. Failure: bad-signature error.
+5. `contents` MUST be at least 18 bytes (16 id, 1 flag, at least 1 ratchet byte).
+6. The `is_prekey` byte MUST equal "outer message type is PreKey"; otherwise reject.
+7. Parse `PreKeySignalMessage` or `SignalMessage` and call libsignal `message_decrypt` with `sender_addr = hex(claimed)`, `local_addr`, session, identity, pre-key, signed-pre-key and Kyber pre-key stores.
+8. Unpad (6.2).
+9. If libsignal reports `DuplicatedMessage`, return `is_duplicate = true`, empty plaintext, and still the sender and message id. The host MUST NOT re-emit an ACK in that case (`pizzini/pizzini/ChatStore.swift:4383-4409`).
+
+The FFI computes buffer sizes with a non-mutating peek before the destructive ratchet step so a buffer-too-small retry is safe (`crypto-core/src/store.rs:883-910`). A host-language port does not need this.
+
+After a successful decrypt the reference client persists the full store BEFORE any further handling (`pizzini/pizzini/ChatStore.swift:4362-4367`), and symmetrically refuses to put an encrypted frame on the wire if persisting the advanced ratchet failed (`pizzini/pizzini/ChatStore.swift:2350-2374`). This is a safety rule against ratchet desynchronization, not a wire rule.
+
+### 6.6 Libsignal operations a second client needs
+
+Outbound and inbound pairwise path: `IdentityKeyPair::generate`, `KeyPair::generate`, `kem::KeyPair::generate(MLKEM1024)`, `PreKeyRecord`, `SignedPreKeyRecord`, `KyberPreKeyRecord`, `process_prekey_bundle`, `message_encrypt`, `message_decrypt`, `ServerCertificate`, `SenderCertificate`, `UnidentifiedSenderMessageContent`, `sealed_sender_encrypt_from_usmc`, `sealed_sender_decrypt_to_usmc`, `SenderCertificate::validate`. Group path: `create_sender_key_distribution_message`, `process_sender_key_distribution_message`, `group_encrypt`, `group_decrypt` (`crypto-core/src/store.rs:626-720`). Session and store behavior not listed in the repository (identity trust policy on a changed identity key, `base_keys_seen` for Kyber pre-key reuse) is libsignal in-memory-store behavior; the Kyber `base_keys_seen` set is not part of the crypto-core snapshot (`crypto-core/src/store.rs:1093-1222`, `libsignal@v0.108.7:rust/protocol/src/storage/inmem.rs:247-265`).
+
+## 7. Relay protocol
+
+### 7.1 Connection
+
+1. The client resolves the relay set (section 9.1) and, per relay, opens a connection to a local SOCKS5 proxy (embedded Tor, `127.0.0.1`).
+2. SOCKS5 greeting `05 01 00` (version 5, one method, NO AUTH). Then CONNECT with address type `0x03` (domain name): `05 01 00 03 len host port_u16_be`, where `host` is the lowercase `<56 base32 chars>.onion` string and `port` is 7777 (`swift/Sources/PizziniCryptoCore/Socks5.swift:23`, `swift/Sources/PizziniCryptoCore/Socks5.swift:36-55`). Domain-name mode is mandatory: the client does not resolve onion names itself. Local SOCKS retries (first descriptor fetch may fail): up to 4 retries 5 s apart; overall dial budget 7 minutes (`swift/Sources/PizziniCryptoCore/RelayClient.swift:407-427`).
+3. On SOCKS reply `REP = 0x00` the client immediately sends HELLO (7.4), then REGISTER_PUSH if a push token is cached, and marks the relay connected. The relay sends NO reply to HELLO. A rejected HELLO is visible only as connection close (`swift/Sources/PizziniCryptoCore/RelayClient.swift:812-819`, `relay/src/main.rs:1296-1311`).
+4. After the state becomes connected the reference client sends STATUS_REQUEST (`pizzini/pizzini/ChatStore.swift:4116`) and elects the push primary (section 10).
+5. A valid onion host: ASCII-only, NFKC-stable, exactly `<56 chars of [a-z2-7]>.onion`, case-insensitive on input, canonicalized to lowercase (`swift/Sources/PizziniCryptoCore/RelayRegistry.swift:106-132`). No clearnet fallback exists (`swift/Sources/PizziniCryptoCore/RelayClient.swift:463-474`).
+
+Timeouts enforced by the relay: HELLO must arrive within 30 s of accept; afterwards the connection is closed if no frame arrives within 30 minutes (`relay/src/main.rs:259`, `relay/src/main.rs:274`, `relay/src/main.rs:1290-1292`, `relay/src/main.rs:1503-1508`). The reference client emits a COVER frame whenever it has sent nothing for 30 s (checked every 15 s), so an idle connected client stays well inside the 30 minute limit (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1161-1212`).
+
+Per-connection frame-rate limit: token bucket with burst 256 and refill 64 per second; excess frames are delayed, not dropped (`relay/src/main.rs:300-301`, `relay/src/main.rs:1455-1466`, `relay/src/main.rs:1517-1520`). At most 4096 concurrent connections (`relay/src/main.rs:252`).
+
+A second HELLO for a peer id that already has a live connection replaces the older route; the old connection's writer is dropped (`relay/src/main.rs:1352-1360`).
+
+### 7.2 Framing
+
+```
+frame = u32 payload_len || payload          payload_len <= 1,048,576
+payload = u8 frame_type || body
+```
+
+- `payload_len` greater than 1 MiB: the relay closes the connection (`relay/src/main.rs:428`, `relay/src/main.rs:2961-2971`). The client treats a received frame larger than 1 MiB as a failure of that relay (`swift/Sources/PizziniCryptoCore/RelayClient.swift:287`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1289-1300`).
+- A zero-length frame (no type byte): the relay closes the connection (`relay/src/main.rs:1509-1511`).
+- An unknown frame type from a client: the relay closes the connection (`relay/src/main.rs:2061`). An unknown frame type from the relay: the reference client ignores it (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1389-1391`).
+- The relay never sends an error frame. Every rejection is a silent drop of that one frame (connection stays open) or a connection close (section 7.12).
+
+### 7.3 Frame type catalogue
+
+| Type | Name | Direction | Queued offline | Token required |
+|---|---|---|---|---|
+| 1 | HELLO | client to relay | no | no |
+| 2 | SEND | client to relay, relay to client | yes | 52-byte v2 token |
+| 3 | BUNDLE_REQUEST | client to relay, relay to client | no | hashcash |
+| 4 | BUNDLE_RESPONSE | client to relay, relay to client | no | no |
+| 5 | REGISTER_PUSH | client to relay | n/a | no |
+| 6 | ACK | client to relay, relay to client | yes | 52-byte v2 token |
+| 7 | reserved (was TOKEN_ISSUE) | none | n/a | n/a |
+| 8 | STATUS_REQUEST | client to relay | n/a | no |
+| 9 | STATUS_RESPONSE | relay to client | n/a | n/a |
+| 10 | COVER | client to relay | n/a | no |
+| 11 | DEREGISTER_PUSH | client to relay | n/a | no |
+| 12 | REGISTER_CHAIN | client to relay | n/a | no |
+| 13 | CHAIN_SEED_DELIVERY | client to relay, relay to client | yes (7 days) | no, rate limited |
+
+Sources: `relay/src/main.rs:337-342`, `relay/src/main.rs:343-344` (slot 7), `relay/src/main.rs:351-352`, `relay/src/main.rs:361`, `relay/src/main.rs:370`, `relay/src/main.rs:378`, `relay/src/main.rs:417`; client side `swift/Sources/PizziniCryptoCore/RelayClient.swift:229-274`.
+
+The relay forwards SEND, ACK, BUNDLE_REQUEST, BUNDLE_RESPONSE and CHAIN_SEED_DELIVERY to the recipient as the identical frame bytes it received (type byte included, no fields rewritten, including the sender's `ttl` and `token` fields) (`relay/src/main.rs:1748`, `relay/src/main.rs:1850`, `relay/src/main.rs:1889`, `relay/src/main.rs:2019`). The recipient therefore sees frames that begin with the same `to_id` and, for 3, 4 and 13, a `from_id`.
+
+### 7.4 HELLO (type 1), client to relay, MUST be the first frame
+
+```
+u8      protocol_version = 3
+u16blob peer_id                    (the 33-byte identity public key)
+u16blob verify_key                 (33 bytes; section 3.4)
+u64     timestamp_seconds          (unix time at signing)
+u16blob nonce                      (exactly 16 random bytes)
+u16blob signature                  (exactly 64 bytes)
+```
+
+No trailing bytes allowed (`relay/src/main.rs:2581-2625`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1103-1139`).
+
+Signed message (XEd25519 by the identity private key; this is the FFI `identity_sign_v2` with tag `pizzini.hello.v3`):
+
+```
+signed = u16_be(16) || "pizzini.hello.v3" || peer_id || verify_key || u64_be(timestamp) || nonce
+```
+
+(`relay/src/main.rs:321`, `relay/src/main.rs:2629-2652`, `crypto-core/src/lib.rs:1066-1111`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1112-1128`.)
+
+Relay verification, in order (`relay/src/main.rs:2656-2706`):
+
+1. `protocol_version == 3`, else close. Versions 1 and 2 are rejected (`relay/src/main.rs:307`, `relay/src/main.rs:2583-2588`).
+2. `|timestamp - relay_now| <= 60` seconds, else close.
+3. `peer_id` decodes as a libsignal `IdentityKey` (33 bytes with a valid type byte).
+4. The signature verifies against `peer_id` over `signed`.
+5. `(peer_id, nonce)` was not seen before (replay set kept in memory; entries older than 120 s are pruned by a task that runs every 15 minutes, so an entry can persist about 17 minutes; capacity 200,000, after which new nonces are accepted but not recorded) (`relay/src/main.rs:334`, `relay/src/main.rs:630`, `relay/src/main.rs:639`, `relay/src/main.rs:2692-2705`).
+
+A client MUST therefore have a clock within 60 seconds of the relay and MUST use a fresh random nonce on every HELLO.
+
+After a successful HELLO the relay: stores `verify_key` in a memory table (unused for validation), installs the route for `peer_id`, and forwards every non-expired queued frame for `peer_id` in arrival order (`relay/src/main.rs:1322-1373`, `relay/src/main.rs:2174-2212`).
+
+### 7.5 SEND (type 2) and ACK (type 6)
+
+Identical layout; the type distinguishes the intent. The relay treats them identically.
+
+```
+u16blob to_id        (recipient peer id, at most 64 bytes)
+u32     ttl_seconds
+u16blob token        (must be exactly 52 bytes, section 8.2)
+...     sealed_ciphertext   (rest of frame; the sealed-sender envelope of section 6)
+```
+
+(`relay/src/main.rs:2885-2894`, `relay/src/main.rs:2852-2858`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:957-974`.) The sender's own peer id is NOT in the frame. The sender chooses `ttl_seconds`; the client clamps it to 604,800 (7 days) before sending and the relay clamps it to the range 60 seconds to 7 days (`swift/Sources/PizziniCryptoCore/RelayClient.swift:290`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:965`, `relay/src/main.rs:2127-2131`).
+
+Relay processing (`relay/src/main.rs:1677-1783`):
+
+1. Parse; on error drop.
+2. Validate the token against the recipient's registered chain (8.3); on failure drop silently.
+3. Dedupe: compute `BLAKE3(sealed_ciphertext)`; if `(sender_peer_id, hash)` was seen within the last 5 minutes, drop silently. The key excludes the token because a retry mints a new token (`relay/src/main.rs:2719-2746`, `relay/src/main.rs:686`, `relay/src/main.rs:695`). Note that the token check in step 2 has already consumed a chain index for the dropped duplicate (section 20, item 12).
+4. If the recipient is connected and its writer is alive: hand it the frame. If the hand-off fails, fall through to the queue.
+5. Otherwise enqueue (9.4) and, if the recipient is still not connected, trigger a push wake-up (section 10).
+
+The receiving client strips `to_id`, `ttl` and `token` and passes the sealed envelope up (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1315-1333`). It does not check that `to_id` equals its own peer id; sealed-sender decryption is the real check.
+
+ACK frames carry a sealed envelope whose inner kind is `0x02 ack` (section 11.3). The relay does not generate acknowledgments: there is no relay-level SEND acknowledgment, success reply or error frame.
+
+### 7.6 BUNDLE_REQUEST (type 3)
+
+```
+u16blob to_id        (the peer whose bundle is requested, at most 64 bytes)
+u16blob from_id      (the requester; MUST equal the HELLO peer id)
+u64     hashcash_nonce
+```
+
+No trailing bytes (`relay/src/main.rs:2868-2877`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:976-985`). Relay rules (`relay/src/main.rs:1785-1863`):
+
+1. `from_id` MUST equal the connection's HELLO peer id (anti-spoof), else drop.
+2. The hashcash proof MUST verify (section 8.1), else drop.
+3. Per-recipient rate: at most 8 requests per `(to_id, hour)` accepted; the counter is incremented before the check and persisted; over the cap: drop (`relay/src/main.rs:755`, `relay/src/main.rs:1818-1846`).
+4. If `to_id` is connected: forward the frame. Otherwise drop. Never queued.
+
+### 7.7 BUNDLE_RESPONSE (type 4)
+
+```
+u16blob to_id
+u16blob from_id      (MUST equal the HELLO peer id)
+...     bundle       (rest of frame, section 5.1)
+```
+
+(`relay/src/main.rs:1865-1903`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:987-995`.) `from_id` mismatch: drop. Recipient offline: drop. No hashcash and no token. Parsing only checks the two ids (`relay/src/main.rs:2860-2866`). Unsolicited responses are not rejected by the relay.
+
+### 7.8 CHAIN_SEED_DELIVERY (type 13)
+
+```
+u16blob to_id
+u16blob from_id      (MUST equal the HELLO peer id)
+...     sealed_ciphertext   (a sealed envelope whose inner kind MUST be 0x0B)
+```
+
+(`relay/src/main.rs:1904-2060`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1004-1012`.) Purpose: deliver the first chain seed of a pair before any delivery token exists (`relay/src/main.rs:379-393`). Relay rules:
+
+1. `from_id` spoof check as above.
+2. Each connection may target at most 256 distinct `to_id` values (`relay/src/main.rs:718`, `relay/src/main.rs:1935-1945`).
+3. Per `(from_id, to_id)` at most 4 frames per 60 seconds, sliding window; global map capped at 16,384 pairs (`relay/src/main.rs:707-708`, `relay/src/main.rs:746`, `relay/src/main.rs:1946-2009`).
+4. Online recipient: forward. Offline: enqueue with a fixed TTL of 7 days, using the seed admission class (new peer queues allowed only while fewer than 3/4 of the distinct-peer cap are in use) (`relay/src/main.rs:2028-2035`, `relay/src/pending_store.rs:176-178`, `relay/src/pending_store.rs:315-322`). No push wake-up is sent for this frame type (`relay/src/main.rs:2043-2047`).
+
+Receiver rule, enforced by the reference client and not by the relay: the sealed envelope MUST decrypt, the sender MUST be a contact and not blocked, and the inner kind MUST be `0x0B`; anything else is dropped without installing chain state (`pizzini/pizzini/ChatStore.swift:4215-4275`).
+
+### 7.9 REGISTER_CHAIN (type 12)
+
+```
+[16] chain_id
+[32] root
+u32  length
+```
+
+No trailing bytes (`relay/src/main.rs:2900-2926`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1021-1032`). The chain is bound to the HELLO peer id; the frame carries no peer id. The HELLO peer id MUST be 33 bytes. Registration rules (`relay/src/chain_validator_store.rs:232-270`):
+
+- `length` MUST be in `1..=1,048,576` (`relay/src/chain_validator_store.rs:67`).
+- Re-registering the same `(peer, chain_id)` with the same root and length is a no-op; with different values it is refused (conflict). Existing entries are never overwritten.
+- At most 32 chains per peer id and 100,000 in total; excess refused (`relay/src/chain_validator_store.rs:87`, `relay/src/chain_validator_store.rs:92`).
+- A chain with no successful presentation for 90 days is garbage-collected (`relay/src/main.rs:567`).
+- There is no registration acknowledgment. All failures are silent (`relay/src/main.rs:1601-1647`).
+
+### 7.10 REGISTER_PUSH (type 5), DEREGISTER_PUSH (type 11), STATUS (8, 9), COVER (10)
+
+REGISTER_PUSH body: `u16blob token`, no trailing bytes. The token MUST be 16 to 64 bytes and MUST NOT be all zero or all one repeated byte; otherwise dropped (`relay/src/main.rs:2928-2959`, `relay/src/main.rs:438-439`). Stored encrypted, replaced on re-register, entries older than 30 days purged (`relay/src/push_token_store.rs:70`). The reference client re-sends it on every connect when a token is cached (`swift/Sources/PizziniCryptoCore/RelayClient.swift:817-818`).
+
+DEREGISTER_PUSH body: empty (a frame of exactly one byte). Any trailing byte: dropped. Idempotent (`relay/src/main.rs:1648-1676`).
+
+STATUS_REQUEST body: empty; trailing bytes are ignored (`relay/src/main.rs:1523-1537`). STATUS_RESPONSE (type 9, relay to client):
+
+```
+u8      frame_type = 9
+u8      protocol_version      (3)
+u8      git_dirty             (0 clean, 1 dirty, 2 unknown)
+u16blob crate_version         (UTF-8)
+u16blob git_sha               (UTF-8, normally 40 hex chars)
+u8      binary_sha256_len     (always 32)
+[32]    binary_sha256         (SHA-256 of the relay executable file, read once at startup)
+```
+
+(`relay/src/main.rs:159-212`, `relay/src/main.rs:215-224`, client parse `swift/Sources/PizziniCryptoCore/RelayClient.swift:1362-1388`.) The data is self-reported by the relay; see section 15.
+
+COVER body: exactly 256 bytes of arbitrary content (frame total 257). A COVER frame of any other length closes the connection. The relay discards it (`relay/src/main.rs:423`, `relay/src/main.rs:1546-1567`). The reference client fills it with random bytes (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1195-1212`).
+
+### 7.11 What the relay validates and what it ignores
+
+- Validated: HELLO (7.4), spoofing of `from_id` for types 3, 4, 13, hashcash (3), token (5, 6), peer-id length at most 64 bytes in `to_id`/`from_id` for types 2, 3, 4, 6, 13 (`relay/src/main.rs:481-487`, `relay/src/main.rs:2852-2858`), frame size, COVER size.
+- Never inspected: the sealed envelope, the sender identity of SEND/ACK, message ids, kinds.
+- The relay holds, encrypted at rest and keyed by a local key file: offline queue, push tokens, chain validator state, bundle-request counters. In memory only: routes, verify keys, HELLO replay set, SEND dedupe set, chain-seed rate map (`relay/src/main.rs:1-14`, `relay/src/encrypted_file.rs`).
+
+### 7.12 Failure handling summary
+
+| Condition | Relay action |
+|---|---|
+| First frame is not HELLO, or HELLO malformed, wrong version, stale, bad signature, replayed | close connection |
+| Zero-length frame, frame over 1 MiB, unknown type, second HELLO, STATUS_RESPONSE from client, COVER with wrong length | close connection |
+| Malformed SEND/ACK/BUNDLE_*/CHAIN_SEED/REGISTER_* frame | drop frame |
+| Bad or replayed token, unknown chain, out-of-range index (SEND/ACK) | drop frame |
+| Bad hashcash, rate cap exceeded, `from_id` spoof | drop frame |
+| Recipient offline for BUNDLE_REQUEST / BUNDLE_RESPONSE | drop frame |
+
+(`relay/src/main.rs:1293-1311`, `relay/src/main.rs:1509-1511`, `relay/src/main.rs:1522`, `relay/src/main.rs:1544`, `relay/src/main.rs:1556-1562`, `relay/src/main.rs:2061`, and the `continue` branches at `relay/src/main.rs:1572-1574`, `relay/src/main.rs:1681-1697`, `relay/src/main.rs:1790-1845`.)
+
+Clients cannot distinguish a dropped frame from an accepted one. The reference client records "relayed" when its socket write completes (`pizzini/pizzini/Outbox.swift:32-36`, `pizzini/pizzini/ChatStore.swift:2395-2403`) and treats the end-to-end ACK (11.3) as the only proof of delivery. The Swift enum `RelayOutcome.nack(reason:)` has no corresponding relay frame (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1409-1433`).
+
+## 8. Anti-abuse mechanisms
+
+### 8.1 First-contact hashcash (BUNDLE_REQUEST)
+
+Algorithm:
+
+```
+hour      = floor(unix_time_seconds / 3600)
+challenge = BLAKE3( "pizzini.hashcash.bundle.v1" || u16_be(len(to_id)) || to_id || u64_be(hour) )   // 32 bytes
+proof     = nonce (u64) such that BLAKE3( challenge || u64_be(nonce) ) has >= 22 leading zero bits
+```
+
+- `to_id` is the 33-byte peer id of the peer whose bundle is requested (the recipient of the request), not the requester.
+- Leading zero bits are counted from the most significant bit of byte 0 of the digest (`relay/src/main.rs:2361-2372`).
+- Difficulty 22 bits, enforced by the relay (`relay/src/main.rs:557`, `crypto-core/src/hashcash.rs:26`, `swift/Sources/PizziniCryptoCore/PizziniCryptoCore.swift:771`). The reference prover scans nonces upward from 0 and returns the first valid one (`crypto-core/src/hashcash.rs:35-46`); any valid nonce is accepted. The FFI refuses a request above 26 bits (`crypto-core/src/lib.rs:688`).
+- The relay accepts a proof for the current hour or the previous hour of ITS clock (`relay/src/main.rs:2339-2359`). The client re-reads the hour right before computing (`pizzini/pizzini/ChatStore.swift:2094-2097`).
+- The challenge construction is mirrored in `relay/src/main.rs:2324-2333` and `pizzini/pizzini/ChatStore.swift:2251-2260`, and pinned by a unit test with fixed inputs (`relay/src/main.rs:3889-3908`).
+- Documentation in several files still says 18 bits; the enforced value is 22 (section 20, item 1).
+
+### 8.2 Delivery tokens v2: hash chains
+
+Purpose: the recipient authorizes senders to deposit frames on the relay without the relay learning the sender.
+
+Chain construction (recipient side, `pizzini/pizzini/HashChainToken.swift:199-216`):
+
+```
+seed     = 32 random bytes
+chain_id = 16 random bytes                      // "base chain id"
+H(x)     = BLAKE3(x)                            // 32-byte output, unkeyed, no domain tag
+root     = H^length(seed)                       // length applications of H
+length   = 16384 by default
+token[i] = H^(length - i)(seed)                 // i = 1..length ; token[length] = seed ; H(token[i+1]) = token[i]
+```
+
+(`pizzini/pizzini/HashChainToken.swift:48`, `pizzini/pizzini/HashChainToken.swift:222-228`, `pizzini/pizzini/HashChainToken.swift:347-354`.) The in-code comment at `pizzini/pizzini/HashChainToken.swift:196-198` says SHA-256; the code uses BLAKE3 (`Blake3.hash`) and the relay uses BLAKE3 (`relay/src/chain_validator_store.rs:315`).
+
+Wire token presented on every SEND and ACK (52 bytes):
+
+```
+[16] chain_id_for_this_relay        (section 8.4)
+u32  index                          (1-based, MUST be >= 1)
+[32] value                          (token[index])
+```
+
+(`pizzini/pizzini/HashChainToken.swift:162-192`, `relay/src/main.rs:498-530`.) Any other token length is rejected by the relay (`relay/src/main.rs:2225-2230`). Index 0 is rejected.
+
+Seed delivery payload (88 bytes), carried as `0x0B || payload` in a sealed envelope (11.5):
+
+```
+[16] chain_id   [32] seed   [32] root   u32 length   u32 next_index (MUST be 1)
+```
+
+(`pizzini/pizzini/HashChainToken.swift:80-95`, `pizzini/pizzini/HashChainToken.swift:97-147`.) The receiver checks only: size 88, `length > 0`, `1 <= next_index <= length + 1`, and `next_index == 1` for a delivery. It does NOT recompute `root` from `seed`, and it does not bound `length` (`pizzini/pizzini/HashChainToken.swift:115-120`). The owner (minting side) registers `root` with the relay; the consumer derives tokens from `seed`.
+
+Roles: the RECIPIENT of future messages mints the chain, registers `(chain_id_scoped, root, length)` with every ready relay (frame 12), and delivers `(chain_id, seed, length)` to the SENDER. The sender presents tokens on each frame it deposits for the recipient. There is one chain per ordered pair of peers (one for A-sends-to-B, one for B-sends-to-A).
+
+### 8.3 Relay-side validation
+
+State per `(recipient peer id, chain_id)`: `root`, `length`, `last_index` (initially 0), `last_value` (initially `root`) (`relay/src/chain_validator_store.rs:259-266`). For a presented `(chain_id, index, value)` addressed to `to_id` (`relay/src/chain_validator_store.rs:276-340`):
+
+1. Unknown `(to_id, chain_id)`: reject.
+2. `index == 0`, `index <= last_index`, or `index > length`: reject (replay or out of range).
+3. `delta = index - last_index`; if `delta > 64`: reject without hashing (`relay/src/chain_validator_store.rs:79`, `relay/src/chain_validator_store.rs:294-296`).
+4. Compute `H^delta(value)`; it MUST equal `last_value` (constant-time compare). Otherwise reject without advancing.
+5. On success set `last_index = index`, `last_value = value`, persist durably (append-only journal) BEFORE the frame is accepted.
+
+Consequences: a sender may skip up to 63 indices (lost frames) but must otherwise present strictly increasing indices; every accepted frame permanently consumes its index, including frames later dropped by the dedupe step (7.5) or never delivered. Once `index == length` is consumed the chain is exhausted and a new chain must be minted.
+
+The hash step has no domain separation and no `chain_id` binding; the code records this as an open audit decision (`relay/src/chain_validator_store.rs:299-314`, `pizzini/pizzini/HashChainToken.swift:323-340`). There is no chain version field anywhere on the wire, so a change of the step cannot be introduced compatibly.
+
+### 8.4 Relay-scoped chain ids
+
+To stop a token captured at one relay from being replayed at another, the id sent to relay R is derived from the base id and R's address (`pizzini/pizzini/HashChainToken.swift:230-263`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:477-487`):
+
+```
+namespace(R)      = "pizzini.relay-target.v2" || u32_be(len(host)) || host || u16_be(port)
+scoped_id(R, id)  = first 16 bytes of BLAKE3( "pizzini.delivery-token.relay-chain-id.v2"
+                                              || u32_be(len(namespace(R))) || namespace(R) || id )
+```
+
+`host` is the canonical lowercase onion string including `.onion` (UTF-8 bytes), `port` is the relay port (7777). The chain value and root are NOT scoped; only the id changes. REGISTER_CHAIN to relay R and every token presented to R use `scoped_id(R, base_chain_id)` (`pizzini/pizzini/ChatStore.swift:1498-1506`, `pizzini/pizzini/ChatStore.swift:3068-3077`).
+
+### 8.5 Chain lifecycle (reference-client behavior)
+
+- Initial chain: minted by the recipient when it answers a BUNDLE_REQUEST from a contact (5.3), at most once per 6 hours per contact (`pizzini/pizzini/Models.swift:343`, `pizzini/pizzini/ChatStore.swift:3146-3187`).
+- Registration is sent only at mint time and only to the relays that are ready at that moment. There is no re-registration when another relay connects later (`pizzini/pizzini/ChatStore.swift:3068-3077`). Unspecified in code: recovery when a relay missed the registration (section 20, item 13).
+- Rotation threshold: the consumer asks for a new chain when more than 80% of the chain is used, `(next_index - 1) > length * 4 / 5` (`pizzini/pizzini/HashChainToken.swift:69`). The request is a sealed SEND with inner kind `0x0C` carrying one token, at most once per hour per contact (`pizzini/pizzini/ChatStore.swift:2786-2816`, `pizzini/pizzini/ChatStore.swift:3022-3061`). The owner answers with a new chain unless it served the same contact less than 30 minutes ago (`pizzini/pizzini/Models.swift:356`, `pizzini/pizzini/ChatStore.swift:2936-2954`). A newly installed chain replaces the old one (`pizzini/pizzini/ChatStore.swift:2962-2987`).
+- Exhaustion: when the chain is missing or exhausted the consumer queues user messages and issues a BUNDLE_REQUEST (with hashcash) to obtain a fresh chain (`pizzini/pizzini/ChatStore.swift:2824-2847`, `pizzini/pizzini/ChatStore.swift:4895-4918`).
+- A token index is "consumed" only if a frame carrying it reached the wire path; on local encrypt or persistence failure the cursor is rolled back (`pizzini/pizzini/ChatStore.swift:2899-2927`).
+
+## 9. Multi-relay fanout, deduplication, offline queue
+
+### 9.1 Relay set
+
+- The reference client ships a compile-time fleet of three onion relays on port 7777 and connects to all of them in parallel (`swift/Sources/PizziniCryptoCore/RelayRegistry.swift:150-182`):
+  - `pizzini2rblrswjmq7axintrq55lhnqwudf7vawckrt3toqps26vxxyd.onion` (label Germany)
+  - `pizzini3gqotemflwi3i5sq73bqntk4thllpmfu6fmnbezlprsy5wmid.onion` (label Norway)
+  - `pizzini4cape4upnom4xbaugbyewdlcey5wnczcnxwuwibd3butsuyad.onion` (label USA)
+- A user may instead configure one custom onion relay ("BYO"); then the fleet is not used (`pizzini/pizzini/ChatStore.swift:989-1004`).
+- The contact card carries no relay address (4.1), so two peers can only communicate when they share at least one relay. A second client MUST ship the same list (or let the user configure the same relay) to interoperate. How the list would change over time is Unspecified in code; the registry comment says changes ship with app releases (`swift/Sources/PizziniCryptoCore/RelayRegistry.swift:1-27`).
+
+### 9.2 Outbound fanout
+
+Every outbound SEND, ACK, BUNDLE_REQUEST, BUNDLE_RESPONSE, CHAIN_SEED_DELIVERY and REGISTER_CHAIN is written to every relay whose connection is "ready" (`pizzini/pizzini/ChatStore.swift:1440-1444`, `pizzini/pizzini/ChatStore.swift:1509-1540`). A bundled relay is ready only if connected AND its attestation verdict is verified or unverifiable; an unevaluated or mismatching bundled relay is excluded from outbound traffic (`pizzini/pizzini/ChatStore.swift:297-310`, `pizzini/pizzini/ChatStore.swift:1452-1474`). For SEND/ACK the token is re-scoped per relay (8.4); the sealed ciphertext is identical on all relays.
+
+### 9.3 Inbound deduplication
+
+The same sealed envelope may arrive via several relays and may be redelivered by a relay's queue. Deduplication is done by libsignal: a replayed ratchet message returns `DuplicatedMessage`, surfaced as `is_duplicate = true` (6.5). The reference client drops duplicates and does not send another ACK for them (`pizzini/pizzini/ChatStore.swift:4383-4409`). The `message_id` is NOT a receive-side dedupe key (`pizzini/pizzini/ChatStore.swift:4485-4493`).
+
+### 9.4 Offline queue (relay)
+
+- Applies to SEND, ACK (with the sender's `ttl`) and CHAIN_SEED_DELIVERY (7 days). Never to BUNDLE_* (`relay/src/main.rs:1752-1776`, `relay/src/main.rs:2023-2035`).
+- Per recipient: at most 100 frames; when full the OLDEST frame is evicted. Global: at most 1024 distinct recipient queues, 16,384 frames, 64 MiB; when a global cap would be exceeded the new frame is refused and nothing is evicted (`relay/src/main.rs:443`, `relay/src/main.rs:459-461`, `relay/src/pending_store.rs:295-378`).
+- Expiry: `expires = relay_unix_now + clamp(ttl, 60 s, 7 d)`. The stored frame is the original frame bytes including the ORIGINAL `ttl` field (the field is not decremented). A GC task removes expired frames every 5 minutes and expired frames are skipped at drain time (`relay/src/main.rs:2090-2092`, `relay/src/main.rs:468`, `relay/src/pending_store.rs:384-399`).
+- Drain on HELLO: all live frames in arrival order, then the queue is removed from the store even if a write fails midway (frames after a failed write are lost) (`relay/src/main.rs:2174-2212`).
+- Persistence is deferred: the encrypted queue file is rewritten by a task every 5 seconds when dirty, so a crash can lose the last few seconds of enqueues or re-deliver a drained frame (`relay/src/main.rs:477`, `relay/src/pending_store.rs:148-154`, `relay/src/pending_store.rs:391-396`).
+- The reference client's per-contact TTL options are 1 hour, 1 day (default), 3 days and 7 days (`pizzini/pizzini/Models.swift:324-330`). The TTL is local: the recipient is not told which TTL was chosen (no field carries it inside the sealed payload).
+
+### 9.5 Sender retry behavior
+
+(`pizzini/pizzini/Outbox.swift:166-188`, `pizzini/pizzini/ChatStore.swift:4729-4777`.) The reference client keeps an outbox entry per sent frame. It re-sends only entries that never left a socket (`relayedAt` unset), at most 10 times, with a minimum 30 second gap that grows by 60 seconds per retry, each time with a freshly minted token for the same sealed ciphertext. An entry whose age exceeds its TTL without an ACK is marked failed. An entry that was written to at least one relay is never re-sent; it resolves on ACK or on TTL expiry.
+
+## 10. Push wake-ups
+
+- The relay can wake an offline recipient via APNs only (`relay/src/apns.rs`). Android push is Unspecified in code: REGISTER_PUSH accepts any 16 to 64 byte blob (7.10) but the relay only talks to APNs with its configured `apns-topic` bundle id (`relay/src/apns.rs:49-57`, `relay/src/apns.rs:254`).
+- Trigger: a SEND or ACK was queued and the recipient is not connected after the enqueue (`relay/src/main.rs:1752-1776`). CHAIN_SEED_DELIVERY, BUNDLE_*, and frames delivered to a live connection trigger nothing.
+- Dispatch: after a random delay of 0 to 25 seconds; one in-flight wake-up per recipient (coalesced) and at most 1024 in flight globally; failures are only logged (`relay/src/main.rs:2382`, `relay/src/main.rs:2395`, `relay/src/main.rs:2440-2458`, `relay/src/main.rs:2491-2536`).
+- Payload (static, content free): `{"aps":{"alert":"New message","sound":"default","mutable-content":1}}`. Headers: `apns-push-type: alert`, `apns-expiration: now + 300`, `apns-collapse-id: new-message` (`relay/src/apns.rs:84`, `relay/src/apns.rs:96`, `relay/src/apns.rs:106-117`, `relay/src/apns.rs:123-139`). It contains no sender, message or count information.
+- Client side: the reference client registers its token on exactly one relay at a time (the first ready relay) and sends DEREGISTER_PUSH to every other relay (`pizzini/pizzini/ChatStore.swift:1093-1107`, `pizzini/pizzini/ChatStore.swift:973-976`). A Notification Service Extension raises the app badge by one per push, capped at five above the last value written by the main app, using a shared App Group (`pizzini/pizziniNotificationService/NotificationService.swift:21-84`, `pizzini/pizzini/PushNotifications.swift:150-157`). The extension does no network or decryption work. This is iOS UI behavior, not protocol.
+- After a wake-up the app opens its relay connections; queued frames drain on HELLO (7.4).
+
+## 11. Inner envelope (application plaintext)
+
+### 11.1 Layout
+
+The plaintext handed to the padding and ratchet layer (section 6.2) is:
+
+```
+u8 kind || body
+```
+
+`kind` values (`swift/Sources/PizziniCryptoCore/RelayClient.swift:130-227`):
+
+| Kind | Name | Body | Sent over |
+|---|---|---|---|
+| `0x01` | chat | raw UTF-8 text, no length field | SEND |
+| `0x02` | ack | `[16]` message_id being acknowledged | ACK frame |
+| `0x03` | reserved (was token refill request) | none | none |
+| `0x04` | readReceipt | `[16]` highest read message_id | SEND |
+| `0x05` | fileChunk | `FileChunkEnvelope` (section 12) | SEND |
+| `0x06` | groupChat | `[16] group_id || SenderKeyMessage` | SEND |
+| `0x07` | groupKeyDistribution | `[16] group_id || SenderKeyDistributionMessage` | SEND |
+| `0x08` | groupOp | signed `GroupOp` bytes (section 13.2) | SEND |
+| `0x09` | groupBootstrap | `[16] group_id || GroupBootstrap` (section 13.3) | SEND |
+| `0x0A` | groupFileChunk | `[16] group_id || SenderKeyMessage` over a `FileChunkEnvelope` | SEND |
+| `0x0B` | chainSeedDelivery | 88-byte chain (section 8.2) | CHAIN_SEED_DELIVERY (frame 13) |
+| `0x0C` | chainRefreshRequest | empty | SEND |
+
+An empty plaintext or an unknown kind byte after a successful decrypt: the reference client records a visible system row "Received an unknown envelope" in that contact's chat and processes nothing else (`pizzini/pizzini/ChatStore.swift:4410-4423`). The ratchet has already advanced.
+
+The kind byte is checked on receipt, not the frame type: an ACK-typed frame carrying any kind is dispatched by kind, and the frame type distinction is ignored (`pizzini/pizzini/ChatStore.swift:4470-4474`). Kind `0x0B` is additionally dispatched when it arrives on a SEND (`pizzini/pizzini/ChatStore.swift:4454-4455`), but a CHAIN_SEED_DELIVERY frame accepts only kind `0x0B` (7.8).
+
+Receive gates applied to every sealed envelope before dispatch (`pizzini/pizzini/ChatStore.swift:4353-4409`): decrypt (6.5); persist the ratchet; drop silently if the sender is on the local block list; drop if the sender is not in the contact list; drop duplicates.
+
+### 11.2 Chat (0x01)
+
+- Body is the UTF-8 text. A body that is not valid UTF-8 is displayed as a placeholder; no error is raised (`pizzini/pizzini/ChatStore.swift:4478-4479`). No maximum length is enforced other than the padding limit (262,140 bytes of plaintext including the kind byte) and what the user interface allows. Unspecified in code: UI input limit.
+- The sender trims leading and trailing whitespace and refuses empty text (`pizzini/pizzini/ChatStore.swift:2269-2272`).
+- After display the receiver sends an ACK for the frame's `message_id` (11.3).
+
+### 11.3 ACK (0x02) and delivery states
+
+- The receiver of a chat or file chunk replies with a SEND-class frame of type ACK (frame 6) whose sealed plaintext is `0x02 || message_id` where `message_id` is the 16-byte id from the USMC contents of the message being acknowledged (`pizzini/pizzini/ChatStore.swift:4830-4893`). The ACK itself is encrypted with a new random `message_id`, uses a delivery token from the chain it holds for the original sender, and carries a TTL of 24 hours (`pizzini/pizzini/ChatStore.swift:3211`, `pizzini/pizzini/ChatStore.swift:4877-4882`).
+- ACK is not sent for: duplicates, blocked or unknown peers, read receipts, ACKs, group traffic (`pizzini/pizzini/ChatStore.swift:4383-4409`, `pizzini/pizzini/ChatStore.swift:4440-4455`; group chat handlers do not call `emitAck`). File chunks are acknowledged per chunk, including malformed ones (`pizzini/pizzini/ChatStore.swift:4546-4552`).
+- On receipt of an ACK the sender looks up the outbox entry by id and marks it delivered, only if the ACK's authenticated sender equals the entry's recipient (`pizzini/pizzini/ChatStore.swift:4690-4722`). The payload MUST be exactly 16 bytes after the kind byte.
+- Delivery states shown by the reference client: pending (not yet written to any relay), relayed (written to at least one relay), delivered (ACK received), failed (TTL expired without ACK) (`pizzini/pizzini/Outbox.swift:134-147`).
+
+### 11.4 Read receipt (0x04)
+
+- Body: 16 bytes, the `message_id` of the newest peer message the reader has seen in that chat (`pizzini/pizzini/ChatStore.swift:3348-3430`).
+- Receipts are optional. Each contact has a mode `followDefault`, `alwaysOn` or `alwaysOff`; the global default is off (`pizzini/pizzini/Models.swift:231-237`, `pizzini/pizzini/Models.swift:691`). The sender emits a receipt only when its effective setting for that contact is on, and a receiver MUST drop a receipt when its own effective setting for that contact is off (anti-spoof symmetry) (`pizzini/pizzini/ChatStore.swift:3367-3372`, `pizzini/pizzini/ChatStore.swift:4632-4647`).
+- A receipt marks every locally sent message to that contact with timestamp less than or equal to the cited message as read. A malformed (not 16 byte) receipt is ignored (`pizzini/pizzini/ChatStore.swift:4633`). Receipts are sent once, not retried (`pizzini/pizzini/ChatStore.swift:3374-3381`).
+
+### 11.5 chainSeedDelivery (0x0B), chainRefreshRequest (0x0C)
+
+See 8.2 and 8.5. `0x0C` has an empty body; the sealed envelope itself is the signal.
+
+### 11.6 Features with NO wire representation
+
+The following do not exist in the protocol as implemented (no inner kind, no frame, no field): typing indicators, message reactions, message edit, message delete or retraction, receiver-visible disappearing-message timers, delivery or read state for group messages other than per-leg read receipts, presence, profile data, avatar, display-name exchange. Searching `pizzini/pizzini/*.swift` and `swift/Sources/PizziniCryptoCore/*.swift` found no such kinds; the kind enumeration at `swift/Sources/PizziniCryptoCore/RelayClient.swift:130-227` is closed.
+
+The "per-message TTL" setting is the relay queue TTL of section 9.4 plus the sender's own expiry bookkeeping; it is not transmitted to the peer and the receiver applies no corresponding timer (the frame `ttl` is ignored by the receiving client, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1321-1324`). Display names are chosen locally; a group member's display name travels only inside group operations (13.2).
+
+## 12. Attachments
+
+An attachment is a sequence of independent sealed messages of kind `0x05` (1:1) or `0x0A` (group). There is no separate attachment encryption layer, no attachment key and no blob store: confidentiality and authentication are those of the sealed pairwise messages (or the sender-key messages) carrying each chunk (`pizzini/pizzini/ChatStore.swift:2425-2440`).
+
+### 12.1 `FileChunkEnvelope` wire layout
+
+```
+[16] attachment_id         (random)
+u64  total_size            (full assembled length in bytes)
+u32  chunk_index           (0-based)
+u32  chunk_count           (sender-asserted)
+u16  mime_len     ; mime            (UTF-8, informational)
+u16  filename_len ; filename        (UTF-8, sanitized by the sender)
+...  chunk_bytes           (rest)
+```
+
+(`pizzini/pizzini/Attachments/FileChunkEnvelope.swift:5-18`, `pizzini/pizzini/Attachments/FileChunkEnvelope.swift:79-99`.) For 1:1 this body follows the kind byte `0x05`. For groups it is the plaintext passed to `group_encrypt` and has NO kind byte (`pizzini/pizzini/ChatStoreGroups.swift:918-1010`, `pizzini/pizzini/Attachments/FileChunkEnvelope.swift:5-8`).
+
+Decoder requirements (`pizzini/pizzini/Attachments/FileChunkEnvelope.swift:105-138`):
+
+- `chunk_count` in `1..=1024`; `total_size <= 1024 * 65536` (64 MiB); `chunk_index < chunk_count`; `mime_len <= 256`; `filename_len <= 1024`; `len(chunk_bytes) <= 65536`.
+- Invalid UTF-8 in mime or filename decodes to the empty string.
+
+### 12.2 Sender behavior
+
+- Chunk size: 65,536 bytes of file content per chunk; the last chunk may be shorter; at least one chunk (`pizzini/pizzini/Attachments/FileChunkEnvelope.swift:44`, `pizzini/pizzini/ChatStore.swift:2509-2527`). Larger files are refused at send.
+- `attachment_id` is 16 random bytes (`pizzini/pizzini/ChatStore.swift:2501-2505`).
+- The reference client strips metadata (EXIF and similar) from the file before chunking (`pizzini/pizzini/Attachments/MetadataStripper.swift`), sanitizes the file name (maximum 255 bytes, `pizzini/pizzini/Attachments/FilenameSanitizer.swift:14`), and refuses to send some executable types (`pizzini/pizzini/ChatStore.swift:2459-2465`). These are sender policies, not wire rules.
+- A caption is NOT transmitted: the receiver creates an attachment row with empty text (`pizzini/pizzini/ChatStore.swift:2734`, `pizzini/pizzini/ChatStore.swift:4575`).
+- Every chunk is one sealed SEND with its own `message_id` and one delivery token (a 10 MB file uses about 160 tokens). The client refuses to start a transfer unless the chain has at least as many tokens left as chunks (`pizzini/pizzini/ChatStore.swift:2607-2617`).
+- Because each chunk plaintext exceeds 65,536 bytes once headers and the kind byte are included, it is padded into the 262,144 byte bucket (6.2); a sealed chunk is roughly 262 KB on the wire, below the 1 MiB frame limit (`crypto-core/src/store.rs:148`).
+
+### 12.3 Receiver behavior (reference client, partly enforced and partly local policy)
+
+(`pizzini/pizzini/Attachments/AttachmentReassembler.swift:75-270`.)
+
+- State key: `sender_identity || attachment_id`. After a transfer completes, further chunks for that key are rejected for 24 hours.
+- A first chunk creates the transfer. Every later chunk MUST carry identical `total_size`, `chunk_count`, `filename` and `mime`; any difference rejects that chunk.
+- At most 32 simultaneous incomplete transfers per sender; 256 MiB of incomplete data in total; incomplete transfers are discarded 24 hours after their first chunk.
+- Duplicate chunk indices are rejected. Assembly happens when `chunk_count` distinct chunks have arrived.
+- The receiver re-sanitizes the file name and classifies the file type locally.
+
+For group attachments the receiver applies the same sender-key membership and distribution-id gates as for group chat (13.6) (`pizzini/pizzini/ChatStoreGroups.swift:1129-1200`).
+
+## 13. Groups
+
+Groups are a client-side construct: the relay sees only pairwise sealed SENDs. Messages use libsignal sender keys; membership and roles are managed by signed, hash-chained operations that every member replays.
+
+### 13.1 Model and constants
+
+- `group_id`: 16 random bytes chosen by the creator (`pizzini/pizzini/ChatStoreGroups.swift:94-97`).
+- At most 50 active members. Member counts are encoded in one byte and decoders reject counts above 50 (`pizzini/pizzini/Group.swift:214`, `pizzini/pizzini/GroupOp.swift:314`, `pizzini/pizzini/GroupBootstrap.swift:207`).
+- Roles: `0x00 member`, `0x01 admin` (`pizzini/pizzini/GroupOp.swift:369-383`). Member status values on the bootstrap wire: `0x00 active`, `0x01 pendingSKDM`, `0x02 removed` (`pizzini/pizzini/GroupBootstrap.swift:314-331`).
+- Every group member MUST be a 1:1 contact of every other member for the group to function: the sender-key distribution, ops, bootstraps and messages are all delivered as pairwise sealed envelopes, and the pairwise receive path rejects senders that are not contacts (`crypto-core/src/store.rs:938-959`). The reference client does not send to a member that is not a contact (`pizzini/pizzini/ChatStoreGroups.swift:2196-2204`, `pizzini/pizzini/ChatStoreGroups.swift:2237-2241`). The creator may only invite its own contacts (`pizzini/pizzini/ChatStoreGroups.swift:83-89`).
+- Sender-key distribution ids are random UUIDs, one per member per rotation (`pizzini/pizzini/ChatStoreGroups.swift:152`, `pizzini/pizzini/ChatStoreGroups.swift:1266`).
+
+### 13.2 Signed group operation (`GroupOp`, `op_version = 2`)
+
+Wire format (`pizzini/pizzini/GroupOp.swift:10-75`, `pizzini/pizzini/GroupOp.swift:153-179`, `pizzini/pizzini/GroupOp.swift:209-235`):
+
+```
+HEADER (signed):
+  u8   op_version = 2
+  [16] group_id
+  u64  epoch
+  [32] parent_digest             BLAKE3 of the previous op's full signed bytes; all zero for Create
+  [33] operator_identity         the signer's identity public key
+  u64  timestamp_millis          unix milliseconds, chosen by the operator, not validated by receivers
+  [32] prior_member_set_root     section 13.4; BLAKE3 of the empty member set for Create
+  u8   op_kind
+  u32  payload_len
+  ...  payload
+TRAILER:
+  [64] signature                 XEd25519 over (u16_be(len(tag)) || tag || HEADER), tag = "pizzini.group.op.v2"
+```
+
+The decoder rejects: a version other than 2, any short field, an unknown `op_kind`, a malformed payload, and trailing bytes. Receivers drop undecodable ops (`pizzini/pizzini/GroupOp.swift:209-235`, `pizzini/pizzini/ChatStoreGroups.swift:1383-1386`).
+
+The signing context tag is `pizzini.group.op.v2` (`swift/Sources/PizziniCryptoCore/PizziniCryptoCore.swift:340`). The signature is produced by FFI `identity_sign_v2` and checked by `verify_identity_signature_v2`, which prepend `u16_be(tag_len) || tag` to the message (`crypto-core/src/lib.rs:961-1001`, `crypto-core/src/lib.rs:1066-1111`).
+
+`op_kind` values and payloads (`pizzini/pizzini/GroupOp.swift:43-75`, `pizzini/pizzini/GroupOp.swift:269-355`):
+
+| Kind | Name | Payload |
+|---|---|---|
+| `0x01` | Create | `u16blob name` (UTF-8); `u8 member_count`; per member: `[33] peer_id`, `u8 role`, `u16blob display_name` |
+| `0x02` | AddMember | `[33] peer_id`, `u8 role`, `u16blob display_name` |
+| `0x03` | RemoveMember | `[33] peer_id` |
+| `0x04` | Rename | `u16blob name` |
+| `0x05` | PromoteAdmin | `[33] peer_id` |
+| `0x06` | DemoteAdmin | `[33] peer_id` |
+| `0x07` | RotateSenderKey | `[16] new_distribution_id` |
+
+Strings are UTF-8 with a `u16` byte-length prefix and invalid UTF-8 is rejected (`pizzini/pizzini/GroupOp.swift:429-444`).
+
+### 13.3 Apply rules (`ChatGroup.apply`)
+
+(`pizzini/pizzini/GroupApply.swift:141-257`, `pizzini/pizzini/GroupApply.swift:403-421`.) Checks in this order; each failure rejects the op:
+
+1. `op.group_id` equals the local group.
+2. The signature verifies under tag `pizzini.group.op.v2` against `operator_identity`. Done before any epoch logic.
+3. Epoch: expected next epoch is `current_epoch + 1`.
+   - Lower: if below the epoch at which the local user joined, reject as "pre-join history"; else compare against the cached digest for that epoch (cache of the last 16,384 digests): a different digest is equivocation, the same is a duplicate.
+   - Higher: queue (at most 1024 queued, at most 64 per operator); replay after the gap closes.
+4. `parent_digest` equals the local `last_op_digest`, else equivocation.
+5. Authorization: RotateSenderKey may be signed by any non-removed member (it affects the signer's own chain only); AddMember, RemoveMember, Rename, PromoteAdmin and DemoteAdmin need a non-removed admin; Create is never applied through this path.
+6. `prior_member_set_root` equals the receiver's own `member_set_root` (13.4), else the op is rejected with a "member set mismatch".
+7. State change, with rules: AddMember refuses an already active member and refuses to exceed 50 active members (a removed member may be re-added: the existing row is replaced with `joinedAtEpoch` = op epoch, status pendingSKDM, `addedBy` = operator); RemoveMember refuses an unknown member and refuses to remove the last admin; DemoteAdmin refuses the last admin; Rename replaces the group name; RotateSenderKey stores the operator's new distribution id and keeps the superseded one for in-flight messages.
+
+After success `current_epoch = op.epoch`, `last_op_digest = BLAKE3(signed op bytes)`.
+
+Create (not via `apply`) (`pizzini/pizzini/GroupApply.swift:618-680`, `pizzini/pizzini/ChatStoreGroups.swift:1391-1451`): `epoch == 0`, `parent_digest` all zero, the operator MUST be in the member list, member ids unique, count at most 50; the operator's role is forced to admin; all members start as pendingSKDM; on receipt the sender MUST be the operator (no forwarding), the operator MUST be a contact, the local identity MUST be in the member list, and the signature MUST verify. A received group enters the "pending invitation" state (13.7).
+
+Non-Create ops MAY be forwarded by third parties (the immediate sender need not be the operator); the signature is the authority (`pizzini/pizzini/ChatStoreGroups.swift:1467-1475`).
+
+### 13.4 Member-set root
+
+```
+member_set_root = BLAKE3( "pizzini.group.member-set.v1"
+                          || u32_be(count)
+                          || for each member sorted ascending by peer_id bytes:
+                               [33] peer_id || u8 role || u64_be joined_at_epoch
+                               || u8 status_byte || [33] added_by )
+status_byte = 0x00 if removed, 0x01 for active and pendingSKDM
+added_by    = 33 zero bytes if absent
+```
+
+The list includes removed members (their rows remain). Display names are excluded (`pizzini/pizzini/Group.swift:269-343`, `pizzini/pizzini/GroupOp.swift:394-399`). The root of the empty set (used by Create) is `BLAKE3("pizzini.group.member-set.v1" || u32_be(0))`.
+
+### 13.5 Bootstrap snapshot (`GroupBootstrap`, `bootstrap_version = 2`)
+
+Sent by an inviting admin to a newcomer, before the AddMember op (`pizzini/pizzini/ChatStoreGroups.swift:206-277`). Wire format (`pizzini/pizzini/GroupBootstrap.swift:30-59`, `pizzini/pizzini/GroupBootstrap.swift:103-150`, `pizzini/pizzini/GroupBootstrap.swift:195-251`):
+
+```
+HEADER (signed):
+  u8   bootstrap_version = 2
+  [16] group_id
+  u64  current_epoch
+  [32] last_op_digest
+  [33] operator_identity
+  u64  timestamp_millis
+  [32] member_set_root            root of the members list below
+  u16blob display_name            group name
+  u8   member_count               at most 50
+  per member:
+    [33] peer_id
+    u8   role                      0 member, 1 admin
+    u8   status                    0 active, 1 pendingSKDM, 2 removed
+    u64  joined_at_epoch
+    u8   has_added_by              0 or 1 (other values are rejected)
+    [33] added_by                  only if has_added_by = 1
+    u16blob display_name
+TRAILER:
+  [64] signature                  XEd25519, tag "pizzini.group.bootstrap.v2"
+```
+
+Carried as inner kind `0x09`: `group_id (16) || bootstrap bytes`, and the envelope `group_id` MUST equal the snapshot's.
+
+Receiver rules (`pizzini/pizzini/ChatStoreGroups.swift:1569-1666`): the immediate sender MUST equal `operator_identity`; the operator MUST be a contact; the signature MUST verify; `member_set_root` MUST equal the recomputed root of the listed members; the operator MUST be an active admin in the snapshot; the local identity MUST be listed; a snapshot for a group the receiver already has is ignored. The new group starts in the pending-invitation state with epoch and digest taken from the snapshot, empty log, and no history. The signing tag is `pizzini.group.bootstrap.v2` (`swift/Sources/PizziniCryptoCore/PizziniCryptoCore.swift:348`).
+
+### 13.6 Sender keys, messages, distribution
+
+- Sender-key chains are libsignal sender keys, one chain per (member, distribution id). `sender_key_distribution_create(distribution_id)` creates the sender's chain on first call and returns the `SenderKeyDistributionMessage` (SKDM); repeated calls with the same id re-export the existing chain (`crypto-core/src/store.rs:626-643`). The receiver feeds the SKDM to `process_sender_key_distribution_message` keyed by the authenticated sender identity address (`crypto-core/src/store.rs:650-668`).
+- SKDM travels pairwise as inner kind `0x07`: `group_id || SKDM` (`pizzini/pizzini/GroupEnvelope.swift:50-64`). Receiver rules: the group MUST exist locally; the sender MUST be a non-removed member; the distribution id MUST NOT already be bound to that sender in a different local group; then the id is recorded for `(sender, group)` and a pending member becomes active (`pizzini/pizzini/ChatStoreGroups.swift:1702-1781`).
+- Group message: `group_encrypt(distribution_id, plaintext)` where plaintext is the UTF-8 text (no kind byte), then the `SenderKeyMessage` bytes are wrapped as `0x06 || group_id || SenderKeyMessage` and sent as one pairwise sealed SEND to each active member except the sender, each leg with its own random `message_id` and its own delivery token (`pizzini/pizzini/ChatStoreGroups.swift:579-756`, `crypto-core/src/store.rs:676-694`). The reference client spreads the legs over a random 0 to 25 second jitter window (`pizzini/pizzini/ChatStoreGroups.swift:647`). A leg whose recipient has no token chain is skipped and reported locally (`pizzini/pizzini/ChatStoreGroups.swift:664-670`).
+- `SenderKeyMessage` layout is libsignal's: one version byte, a protobuf with `distribution_uuid` (field 1, 16 bytes), `chain_id`, `iteration`, `ciphertext`, then a 64-byte XEd25519 signature (`libsignal@v0.108.7:rust/protocol/src/protocol.rs:512-575`, `libsignal@v0.108.7:rust/protocol/src/proto/wire.proto:30-35`). The reference client extracts the distribution id by assuming bytes `[1] = 0x0A` and `[2] = 0x10` followed by 16 UUID bytes and fails closed otherwise (`pizzini/pizzini/GroupEnvelope.swift:143-158`).
+- Receiver rules for a group message (`pizzini/pizzini/ChatStoreGroups.swift:1789-1904`): the group MUST exist; the sender MUST be a non-removed member; the ciphertext's distribution id MUST be the one recorded for `(sender, group)` or one of its recently superseded ids (the client keeps a history of 4), and MUST NOT be bound to the same sender in another group; while the invitation is pending the message is decrypted (to keep the chain in sync) but not rendered. The envelope `group_id` is only a routing hint; the distribution-id check prevents cross-group splicing.
+- Rotation: a member rotates its own chain after 256 messages or 7 days since the last rotation, and whenever it applies a RemoveMember for someone else (so the removed member cannot read new messages from anyone). Rotation means: new random distribution id, a signed RotateSenderKey op (epoch + 1) broadcast to all active members, and the new SKDM pairwise to all of them (`pizzini/pizzini/Group.swift:220-227`, `pizzini/pizzini/ChatStoreGroups.swift:1259-1311`, `pizzini/pizzini/GroupApply.swift:561-567`). A removed member's old chains remain stored but the member is no longer sent anything.
+
+### 13.7 Invitations: accept and decline
+
+- A received Create or bootstrap puts the group in the "pending invitation" state: no sender-key chain is minted, no SKDM is sent, the composer is disabled (`pizzini/pizzini/ChatStoreGroups.swift:1438-1449`, `pizzini/pizzini/GroupBootstrap.swift:295-297`).
+- ACCEPT: clears the flag; the client mints its own distribution id, creates its chain and sends its SKDM pairwise to every active member (`pizzini/pizzini/ChatStoreGroups.swift:444-462`, `pizzini/pizzini/ChatStoreGroups.swift:1939-1986`). Acceptance is refused locally if the user was already removed.
+- DECLINE: deletes the group locally. NOTHING is sent to the admin or to other members; remaining members continue to see the user as pending until an admin removes them (`pizzini/pizzini/ChatStoreGroups.swift:464-478`). There is no wire message for accept or decline other than the SKDM that acceptance causes.
+- LEAVE: rotates the own chain when one exists, then deletes the group locally; other members are not told (`pizzini/pizzini/ChatStoreGroups.swift:543-568`). Removal requires an admin RemoveMember op.
+- Adding a member (admin): sign an AddMember op at `epoch + 1`, apply it locally, send a bootstrap snapshot of the post-AddMember state to the newcomer FIRST, broadcast the op to all active members and the newcomer, and send the admin's SKDM to the newcomer (`pizzini/pizzini/ChatStoreGroups.swift:206-277`).
+- After applying any op, each client sends its own SKDM to active members that have not yet received it, then members who are not 1:1 contacts of the local user are noted with a warning row (`pizzini/pizzini/ChatStoreGroups.swift:2068-2109`, `pizzini/pizzini/ChatStoreGroups.swift:1988-2066`).
+- Group read receipts reuse the 1:1 `0x04` receipt toward each sender individually (`pizzini/pizzini/ChatStoreGroups.swift:494-523`).
+
+## 14. Safety numbers (SAS)
+
+Local, symmetric 60-digit code derived from the two identity public keys (`crypto-core/src/lib.rs:570-679`). Nothing is exchanged over the wire.
+
+```
+(lo, hi) = (a, b) sorted by bytewise lexicographic order of the 33-byte keys
+h        = BLAKE3 hasher
+h.update("pizzini.safety-number.v1")
+h.update(0x21 0x21)                       // the two key lengths, 33 each
+h.update(lo); h.update(hi)
+xof      = first 48 bytes of h's BLAKE3 extendable output
+for i in 0..12:
+    word  = u32_be(xof[4i .. 4i+4])
+    group = word mod 100000
+    digits[5i .. 5i+5] = group as 5 decimal digits, zero padded, most significant first
+```
+
+Output: 60 ASCII digits. Display: twelve groups of five separated by single spaces (`swift/Sources/PizziniCryptoCore/PizziniCryptoCore.swift:697-753`). Inputs MUST both be 33 bytes. The reference app shows the number and lets the user mark the contact verified; verification is a local flag (`pizzini/pizzini/ChatStore.swift:2043-2075`, `pizzini/pizzini/SafetyNumberView.swift`). The comparison channel is up to the users.
+
+## 15. Transparency log and relay attestation
+
+### 15.1 What it attests
+
+The log lists SHA-256 digests of released relay binaries. The client asks a relay for its self-reported binary digest (STATUS_RESPONSE, 7.10) and compares it with the log. It covers relay builds only: it does not cover the iOS app, any Android app, or the onion keys (`pizzini/pizzini/TransparencyLog.swift:43-65`, `pizzini/pizzini/ChatStore.swift:4323-4349`).
+
+### 15.2 Log format
+
+NDJSON, one signed entry per line, blank lines ignored, unparseable lines skipped (`pizzini/pizzini/TransparencyLog.swift:97-125`). Each line:
+
+```
+{"entry":{"binary_sha256":"<64 hex>","binary_size":<int>,"git_sha":"<40 hex>"},"signed_at":"<RFC 3339 UTC>","sig_b64":"<base64 of 64 bytes>"}
+```
+
+(`pizzini/pizzini/TransparencyLog.swift:83-95`, repository sample `transparency-log.ndjson`.)
+
+Signature: plain Ed25519 (RFC 8032, pure) over the byte string `canonical_entry || 0x0A || signed_at`, where `canonical_entry` is the entry object serialized as compact JSON with keys sorted lexicographically (equivalent to `jq -cS`: `{"binary_sha256":...,"binary_size":...,"git_sha":...}`), `signed_at` is the string as it appears in the file, and there is no trailing newline (`pizzini/pizzini/TransparencyLog.swift:127-143`, `pizzini/pizzini/TransparencyLog.swift:159-193`, `scripts/sign-transparency-entry.sh`).
+
+Pinned operator verification key: Ed25519 public key `QlHwZ2S6RoU2B4J7ucPYAZueCIbiJaFZsyVawnhylpg=` (base64 of the 32 raw bytes) (`pizzini/pizzini/TransparencyLog.swift:209`), matching `operator-key.pub.pem` at the repository root. The first line of `transparency-log.ndjson` verified under that key with `openssl pkeyutl -verify -rawin` when this document was written.
+
+### 15.3 Client verification and fetch
+
+- A relay's reported digest is "verified" when some entry with a valid signature has an equal `binary_sha256` (case-insensitive) (`pizzini/pizzini/TransparencyLog.swift:145-155`).
+- Verdict handling: no operator key configured, not evaluated; log empty or fetch failed, "unverifiable" (traffic still allowed); digest not in the log, "mismatch" (a bundled relay is then excluded from outbound traffic) (`pizzini/pizzini/ChatStore.swift:4308-4349`, `pizzini/pizzini/ChatStore.swift:1452-1474`).
+- Log URL: `https://raw.githubusercontent.com/bytepotato-ug/pizzini/main/transparency-log.ndjson` (`pizzini/pizzini/TransparencyLog.swift:228`). `http://` is accepted only for an onion host (`pizzini/pizzini/TransparencyLog.swift:246-275`). The fetch is clearnet for the default URL.
+- Rollback defense on each fetch: the new log must have at least as many valid entries as the cached one, must contain every previously cached valid digest, and its newest valid `signed_at` must not be older than a persisted high-water mark; an unparseable newest timestamp is rejected (`pizzini/pizzini/TransparencyLog.swift:490-540`, `pizzini/pizzini/TransparencyLog.swift:337-402`).
+
+## 16. Versioning and unknown-version handling
+
+| Layer | Version identifier | Unknown or mismatched value handling | Source |
+|---|---|---|---|
+| Relay HELLO | `u8 protocol_version = 3` | relay closes the connection; v1 and v2 refused | `relay/src/main.rs:2583-2588` |
+| HELLO signature | tag string `pizzini.hello.v3` | a signature under another tag fails verification | `relay/src/main.rs:321` |
+| STATUS_RESPONSE | carries `protocol_version` | client stores it for display, does not reject | `swift/Sources/PizziniCryptoCore/RelayClient.swift:1370-1388` |
+| Relay frame type | byte | relay closes on unknown type from clients; client ignores unknown from relay; 7 reserved | `relay/src/main.rs:2061`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1389-1391` |
+| Pre-key bundle | `u8 version = 3` | decoder rejects any other version | `crypto-core/src/store.rs:1562-1566` |
+| Store snapshot (local only) | `u8 version`, 1 to 3 | newer than 3 refused | `crypto-core/src/store.rs:1234-1238` |
+| Sealed sender | libsignal version byte `0x11` | libsignal decides | `libsignal@v0.108.7:rust/protocol/src/sealed_sender.rs:631-635` |
+| libsignal ratchet messages | version nibble, current 4 | libsignal decides | `libsignal@v0.108.7:rust/protocol/src/protocol.rs:19-21` |
+| Inner envelope | first plaintext byte (`kind`) | unknown kind: visible system row in the chat, nothing else | `pizzini/pizzini/ChatStore.swift:4410-4423` |
+| GroupOp | `op_version = 2` and tag `.v2` | decode returns nil, op dropped, only logged | `pizzini/pizzini/GroupOp.swift:211-212`, `pizzini/pizzini/ChatStoreGroups.swift:1383-1386` |
+| GroupBootstrap | `bootstrap_version = 2` and tag `.v2` | decode returns nil, dropped | `pizzini/pizzini/GroupBootstrap.swift:197-198` |
+| Delivery token | length (52 bytes = v2) | other lengths rejected; no version field | `relay/src/main.rs:2225-2230` |
+| Hashcash | tag `pizzini.hashcash.bundle.v1` | different tag gives a different challenge, proof fails | `relay/src/main.rs:562` |
+| Safety number | tag `pizzini.safety-number.v1` | a different tag yields different digits | `crypto-core/src/lib.rs:615` |
+| Member-set root | tag `pizzini.group.member-set.v1` | different tag yields a different root, ops rejected | `pizzini/pizzini/Group.swift:304` |
+
+The code contains no capability negotiation. Version bumps are designed as hard breaks: each wire-format change bumps both a version byte and a signature context tag in lockstep so that old and new messages cannot be confused (`pizzini/pizzini/GroupOp.swift:36-41`, `relay/src/main.rs:308-321`).
+
+## 17. Size limits and constants
+
+| Constant | Value | Source |
+|---|---|---|
+| Relay port | 7777 | `relay/src/main.rs:226` |
+| Relay frame length limit | 1,048,576 bytes | `relay/src/main.rs:428` |
+| Peer id length (wire) | 33 bytes; relay accepts up to 64 in routed fields | `relay/src/main.rs:487` |
+| HELLO clock skew | 60 s | `relay/src/main.rs:325` |
+| HELLO nonce / signature | 16 / 64 bytes | `relay/src/main.rs:329`, `relay/src/main.rs:336` |
+| HELLO timeout / idle timeout | 30 s / 30 min | `relay/src/main.rs:259`, `relay/src/main.rs:274` |
+| Per-connection frame rate | burst 256, 64 per second | `relay/src/main.rs:300-301` |
+| Max concurrent connections | 4096 | `relay/src/main.rs:252` |
+| COVER body | 256 bytes, client interval 30 s | `relay/src/main.rs:423`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:286` |
+| SEND dedupe window / entries | 5 min / 10,000 | `relay/src/main.rs:686`, `relay/src/main.rs:695` |
+| Queue per peer / peers / frames / bytes | 100 / 1024 / 16,384 / 64 MiB | `relay/src/main.rs:443`, `relay/src/main.rs:459-461` |
+| Queue TTL clamp | 60 s to 7 days | `relay/src/main.rs:2127-2131` |
+| Push token length / age limit | 16 to 64 bytes / 30 days | `relay/src/main.rs:438-439`, `relay/src/push_token_store.rs:70` |
+| Hashcash difficulty / FFI cap | 22 bits / 26 bits | `relay/src/main.rs:557`, `crypto-core/src/lib.rs:688` |
+| Bundle requests per recipient per hour | 8 | `relay/src/main.rs:755` |
+| Chain-seed rate | 4 per 60 s per (from, to); 256 distinct targets per connection | `relay/src/main.rs:707-708`, `relay/src/main.rs:718` |
+| Token | 52 bytes: 16 id, 4 index, 32 value | `relay/src/main.rs:498-500` |
+| Chain length: default / max registered | 16,384 / 1,048,576 | `pizzini/pizzini/HashChainToken.swift:48`, `relay/src/chain_validator_store.rs:67` |
+| Max index jump per presentation | 64 | `relay/src/chain_validator_store.rs:79` |
+| Chains per peer / total | 32 / 100,000 | `relay/src/chain_validator_store.rs:87`, `relay/src/chain_validator_store.rs:92` |
+| Chain idle expiry | 90 days | `relay/src/main.rs:567` |
+| Chain serve cooldown / refresh cooldown | 6 h / 30 min | `pizzini/pizzini/Models.swift:343`, `pizzini/pizzini/Models.swift:356` |
+| Padding buckets | 256, 1024, 4096, 16,384, 65,536, 262,144 bytes | `crypto-core/src/store.rs:148` |
+| Sender certificate validity / refresh margin | 30 days / 7 days | `crypto-core/src/store.rs:231`, `crypto-core/src/store.rs:238` |
+| Message id | 16 bytes | `crypto-core/src/lib.rs:445` |
+| Device id | 1 | `crypto-core/src/store.rs:222` |
+| Group max members | 50 | `pizzini/pizzini/Group.swift:214` |
+| Group rotation | 256 messages or 7 days | `pizzini/pizzini/Group.swift:220-227` |
+| Pending group ops | 1024 total, 64 per operator | `pizzini/pizzini/Group.swift:251`, `pizzini/pizzini/Group.swift:261` |
+| Attachment chunk / count / total | 65,536 bytes / 1024 / 64 MiB | `pizzini/pizzini/Attachments/FileChunkEnvelope.swift:44-64` |
+| Attachment partial lifetime | 24 h | `pizzini/pizzini/Attachments/AttachmentReassembler.swift:78` |
+| Outbox retries | 10, min gap 30 s growing 60 s per retry | `pizzini/pizzini/Outbox.swift:166-188` |
+| Per-contact TTL options | 1 h, 1 day (default), 3 days, 7 days | `pizzini/pizzini/Models.swift:324-330` |
+| Decoy bundle size / per-peer cooldown | 1860 bytes / 6 h | `pizzini/pizzini/ChatStore.swift:2133`, `pizzini/pizzini/ChatStore.swift:2143` |
+| libsignal limits | 25,000 forward jumps, 2000 cached message keys, 5 receiver chains, 3 archived sessions, 5 sender-key states, 30 day unacknowledged pre-key session | `libsignal@v0.108.7:rust/protocol/src/consts.rs:8-25` |
+
+## 18. Existing tests that can serve as vectors, and missing vectors
+
+No file in the repository contains literal known-answer vectors (a fixed input together with a recorded expected output) for the cryptographic constructions below, with one exception: the signed transparency-log entries (18.1). This document therefore contains no invented vectors. The tests listed are the nearest existing material.
+
+### 18.1 Existing material
+
+Deterministic fixtures with literal bytes:
+
+- `relay/src/main.rs:3188-3207` `status_response_encoding_is_stable`: STATUS_RESPONSE byte layout for fixed inputs (version string, sha string, hash `0x42` repeated), checked field by field.
+- `transparency-log.ndjson` with `operator-key.pub.pem`: four real signed entries. The signature input rule of 15.2 was checked against the first line with `openssl pkeyutl -verify -pubin -rawin` while writing this document and verified. Entries 2 to 4 were not individually checked.
+- `swift/Tests/PizziniCryptoCoreTests/Socks5Tests.swift:14-155`: fixed SOCKS5 greeting and reply byte strings.
+- `pizzini/pizziniTests/ContactCardValidateTests.swift:27-61` and `pizzini/pizziniTests/ContactCardTypeByteTests.swift`: accepted and rejected card strings.
+
+Tests that fix inputs and compare two code paths, so they pin layout and arithmetic but record no expected digest:
+
+- Hashcash challenge: `relay/src/main.rs:3889-3908` builds the challenge for peer id `0x05` repeated 33 times and hour `0x1234567890abcdef` in two ways and compares; `relay/src/main.rs:3911-3925` shows the tag matters; `relay/src/main.rs:3411-3440` accepts a proof within the clock window; `crypto-core/src/hashcash.rs:75-101` and `crypto-core/src/lib.rs:2232` cover prover and FFI cap.
+- Hash chain: `relay/src/chain_validator_store.rs:1064-1072` (`chain_primitive_is_blake3`, seed `0x42` repeated 32 times, length 2, root equals BLAKE3 applied twice); `relay/src/chain_validator_store.rs:661-690` (register and validate with chain id `0xBB` x16 and peer `0xAA` x33), `:828-890` (gap tolerance and the 64 step cap); `relay/src/main.rs:3467-3504` (52 byte token codec, index 0 rejected); `relay/src/main.rs:3506-3590` (accept then replay reject); `relay/src/main.rs:3593-3700` (relay-scoped chain ids); `pizzini/pizziniTests/HashChainTokenTests.swift:14-330` (chain construction, validator, wire codec, 88 byte chain codec); `pizzini/pizziniTests/HashChainTokenTests.swift:338` (relay-scoped ids).
+- HELLO: `relay/src/main.rs:3282-3400` (field-level rejects), `relay/src/main.rs:3703-3880` (signed HELLO accepted, replay, skew, squatting, wrong key, bad prefix).
+- Relay parsers and limits: `relay/src/main.rs:3084-3175` (SEND and routed-frame parsing, peer id bound, no panic on arbitrary input), `relay/src/main.rs:4041-4062` (CHAIN_SEED_DELIVERY body parses like BUNDLE_RESPONSE), dedupe `relay/src/main.rs:4135-4260`, frame rate `relay/src/main.rs:4399-4490`, queue and TTL clamp `relay/src/main.rs:3253-3265`, offline queue `relay/src/pending_store.rs:558-960`.
+- Padding: `crypto-core/src/store.rs:1974-2033` (bucket selection and rejection), `crypto-core/src/store.rs:2033-2100` (sealed length hiding and padded round trip).
+- Bundle: `crypto-core/src/store.rs:1763` (round trip through the wire format), `crypto-core/src/store.rs:1752` (identity mismatch), `crypto-core/src/store.rs:1709` (no panic on arbitrary input).
+- Sessions and sealed sender: `crypto-core/tests/pqxdh.rs:18` and `:149`, `crypto-core/tests/sealed_sender.rs:35`, `:94`, `:190`, `crypto-core/src/store.rs:1820-1960`, `crypto-core/tests/fix_review.rs:68-452`, `crypto-core/tests/audit_probes.rs:38-216`. Randomized; they check behavior, not bytes.
+- Sender keys: `crypto-core/tests/group_cipher.rs:38-227`, `swift/Tests/PizziniCryptoCoreTests/GroupCipherTests.swift:18-100`.
+- Safety number: `crypto-core/src/lib.rs:2296-2410` (60 digits, order independence, per-pair difference, argument errors). No expected digit string is recorded.
+- Groups: `pizzini/pizziniTests/GroupOpTests.swift:24-310` (round trips of every op kind, member-set root properties, signature and digest checks), `pizzini/pizziniTests/GroupBootstrapTests.swift`, `pizzini/pizziniTests/GroupApplyTests.swift`, `pizzini/pizziniTests/GroupSenderKeyBindingTests.swift`, `pizzini/pizziniTests/GroupReceiveTrustAnchorTests.swift`, `pizzini/pizziniTests/GroupInvitationTests.swift`.
+- Attachments: `pizzini/pizziniTests/AttachmentTests.swift:274-330` (`FileChunkEnvelope` codec), `pizzini/pizziniTests/AttachmentDiskBudgetTests.swift`.
+- Outbox and ACK: `pizzini/pizziniTests/OutboxAckScopingTests.swift`, `pizzini/pizziniTests/OutboxReconnectDedupeTests.swift`, `pizzini/pizziniTests/TtlExpiryBoundaryTests.swift`, `pizzini/pizziniTests/ChainRefreshCooldownTests.swift`.
+- Transparency log: `pizzini/pizziniTests/TransparencyLogTests.swift:12-172`, `pizzini/pizziniTests/TransparencyLogURLSchemeTests.swift`, `pizzini/pizziniTests/RelayAttestationPolicyTests.swift`.
+
+### 18.2 Vectors still missing for interoperability
+
+A second implementation cannot be validated byte for byte today. Needed, each as input bytes plus expected output bytes generated once by the reference implementation and committed:
+
+1. HELLO: fixed identity key pair (or fixed private key), timestamp, nonce; the exact `signed` byte string and the frame bytes. XEd25519 is randomized, so the vector must contain a signature that verifies rather than a signature to reproduce; include the verification inputs.
+2. Hashcash: a `(to_id, hour)` pair, the 32-byte challenge, and a nonce with at least 22 leading zero bits plus its digest.
+3. Hash chain: a seed and chain length, the root, tokens for chosen indices, the 52-byte wire token, the 88-byte seed-delivery payload, the relay-scoped chain id for a fixed host and port (namespace bytes and result).
+4. Pre-key bundle: a complete bundle (about 1867 bytes by the layout of 5.1) with the private material needed to complete a PQXDH handshake, so another implementation can decode, process and then decrypt a first PreKey message.
+5. A complete sealed envelope (version byte `0x11` with protobuf) with the recipient identity private key, showing the USMC fields (certificate, `message_id || is_prekey || ratchet bytes`), and the decrypted padded plaintext.
+6. Padding: expected padded output for at least one plaintext in each bucket and a rejection case at 262,141 bytes.
+7. Safety number: two identity public keys and the expected 60 digits.
+8. `GroupOp` of each kind, the signed header bytes, the digest, a `GroupBootstrap`, and the member-set root for a small member set, including the empty set.
+9. `FileChunkEnvelope` bytes for a one-chunk and a multi-chunk file.
+10. Group sender-key: an SKDM, a `SenderKeyMessage` for it, and the `0x06` envelope body.
+11. Relay frames: byte-exact examples of every frame type of section 7.
+12. Transparency log: a documented test key (not the operator key) with entries whose canonical JSON includes edge cases (large `binary_size`, characters needing escapes), to pin the canonicalization equivalence between `jq -cS` and a second implementation.
+13. A full first-contact transcript (QR, BUNDLE_REQUEST, BUNDLE_RESPONSE, REGISTER_CHAIN, CHAIN_SEED_DELIVERY, first SEND, ACK) with deterministic randomness, which is impossible today because libsignal randomness is not injectable through the FFI (`crypto-core/src/store.rs:337-350`).
+
+## 19. Unspecified in code
+
+The code does not determine the following; a second implementation must decide or obtain a decision from the reference maintainers:
+
+1. Any push mechanism other than APNs (7.10, 10). The relay has no FCM or other path.
+2. How the relay fleet list evolves, and how a client learns about a new relay without an app update; whether a client may refuse or accept relays outside the list when a card names none (4.1, 9.1).
+3. Whether Android bindings of libsignal expose the USMC-level sealed-sender operations that Pizzini relies on (section 2).
+4. Multi-device behavior for one identity (3.2 shows the relay supports one live connection per peer id and `DEVICE_ID` is fixed at 1).
+5. Identity change handling: what the client does when a known contact's identity key changes is libsignal in-memory-store behavior combined with a local "identity reset" banner; the wire has no identity-rotation message. A peer that loses its identity can only be re-added as a new contact (`pizzini/pizzini/ChatStore.swift:5052-5062` handles a changed bundle verify key by dropping the token chain).
+6. The maximum length of chat text accepted in the UI, and any receive-side maximum other than the padding bucket limit (11.2).
+7. Behavior when two different relays disagree (for example one relay has the chain registered and another does not): no negotiation; frames rejected by one relay are silently dropped there (7.12, 20 item 13).
+8. Retention of old pre-keys and Kyber pre-keys after use; pruning policy (3.3).
+9. The in-protocol meaning of `timestamp_millis` in group operations: it is signed but unvalidated (13.2).
+10. Time synchronization requirements beyond the explicit checks: HELLO 60 seconds, hashcash current or previous hour, sender-certificate validity of 30 days.
+11. Whether the offline queue is also durable against relay disk loss: persistence is deferred and best effort (9.4).
+12. Local database, Secure Enclave and passcode design; not protocol (3.5).
+13. Any rate limit of REGISTER_CHAIN (the relay has none besides the chain caps) (7.9).
+14. How the embedded Tor is configured (`swift/Sources/PizziniTor`, `swift/Sources/PizziniTorObjC`); this document specifies only the SOCKS5 contract (7.1).
+
+## 20. Known gaps and inconsistencies
+
+Items where code paths disagree, comments disagree with code, or interoperability would be fragile. Numbering is stable; other sections refer to it.
+
+1. Stale documentation of the relay protocol and hashcash difficulty. The module comment at `relay/src/main.rs:16-92` describes "wire protocol v2", an 18-bit hashcash, a HELLO without a possession proof, and a SEND token described as an Ed25519 signature; its frame list omits frames 8 to 11 and 13, which are documented only at their constants (`relay/src/main.rs:345-417`). The code speaks version 3 (`relay/src/main.rs:307`), 22 bits (`relay/src/main.rs:557`) and 52-byte hash-chain tokens (`relay/src/main.rs:2225`). The same 18-bit statement appears in `crypto-core/src/lib.rs:681-684` and `crypto-core/include/pizzini_crypto_core.h:47-56`, while the constant is 22 (`crypto-core/include/pizzini_crypto_core.h:113`). `crypto-core/src/hashcash.rs:14` says 18. The Swift comment estimating "about 16 s" at 22 bits (`swift/Sources/PizziniCryptoCore/PizziniCryptoCore.swift:759-760`) contradicts the "about 1 s" in `relay/src/main.rs:538-540` and `crypto-core/src/hashcash.rs:18-19`; measured cost is not recorded in the repository. `docs/relay-architecture.md` is cited in code (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1413`) but does not exist in `docs/`.
+2. Signature algorithm naming. Comments call the identity signatures "Ed25519" (`relay/src/main.rs:335`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:112-115`, `pizzini/pizzini/ContactCard.swift:73`), but identity keys are Curve25519 keys of libsignal type `0x05` and signatures are XEd25519 produced and verified by libsignal (`crypto-core/src/lib.rs:1097`, `relay/src/main.rs:2682-2689`). A plain Ed25519 verifier will not verify them. Only the transparency-log signature is plain Ed25519 (15.2).
+3. `HashChainToken.mintChain` documents SHA-256 (`pizzini/pizzini/HashChainToken.swift:196-198`) but computes BLAKE3 via `applyHash` (`pizzini/pizzini/HashChainToken.swift:208`, `pizzini/pizzini/HashChainToken.swift:347-354`). The relay uses BLAKE3. BLAKE3 is the only correct choice.
+4. `SenderKeyMessage` comment error and version pin. `pizzini/pizzini/GroupEnvelope.swift:133-142` says the message ends with an 8-byte MAC and was pinned at libsignal v0.93.2; at v0.108.7 the message ends with a 64-byte XEd25519 signature (`libsignal@v0.108.7:rust/protocol/src/protocol.rs:522`, `libsignal@v0.108.7:rust/protocol/src/protocol.rs:540-546`). The extraction of the distribution id by fixed offsets is correct only while the protobuf serializer emits field 1 first; any implementation producing `SenderKeyMessage` through libsignal does. A hand-written encoder could break the reference client's cross-group check, which fails closed (drops the message).
+5. Legacy v1 delivery-token API remains. `pizzini_store_mint_delivery_token`, `pizzini_verify_delivery_token` and `DELIVERY_TOKEN_*` constants (84-byte signed tokens) are still exported (`crypto-core/include/pizzini_crypto_core.h:131-147`, `crypto-core/include/pizzini_crypto_core.h:354-366`, `crypto-core/include/pizzini_crypto_core.h:458-483`) but no Swift code calls them and the relay rejects every token that is not 52 bytes (`relay/src/main.rs:2225-2230`). The `deviceRekey` signature context is likewise defined and unused (`swift/Sources/PizziniCryptoCore/PizziniCryptoCore.swift:349-350`).
+6. `verify_key` is vestigial. HELLO and bundles carry a 33-byte delivery-token verify key that no relay path uses (3.4). Relay comments still describe v1 token verification against it (`relay/src/main.rs:1315-1321`).
+7. Group forward-compatibility claim does not match behavior. `pizzini/pizzini/GroupOp.swift:77-82` says receivers on old versions "skip unknown ops with a needs-upgrade warning"; `GroupOp.decode` returns nil for an unknown version or kind and the handler only logs (`pizzini/pizzini/GroupOp.swift:209-235`, `pizzini/pizzini/ChatStoreGroups.swift:1383-1386`). A client that does not understand an op will also fail the parent-digest chain for all later ops of that group, since it never advances `last_op_digest`.
+8. Members that are not contacts. UI strings describe members the user has "not personally verified" and the group code distinguishes `isOneOnOneContact` (`pizzini/pizzini/ChatStoreGroups.swift:2048-2065`), but pairwise receive rejects any sender not in the peers list (`crypto-core/src/store.rs:938-959`) and the sender code refuses to send to non-contacts (`pizzini/pizzini/ChatStoreGroups.swift:2196-2204`). Operationally a group requires every pair of members to be contacts; the admin check at creation covers only the admin's own contacts (`pizzini/pizzini/ChatStoreGroups.swift:83-89`). Invitees that are contacts of the admin but not of each other cannot exchange messages. Unspecified in code: how the reference client surfaces this.
+9. Group messages have no delivery acknowledgment: `handleGroupChat` receives the pairwise `message_id` but never emits ACK (`pizzini/pizzini/ChatStoreGroups.swift:1789-1904`). The sender's per-leg outbox entries therefore have no source of a "delivered" state; the TTL walk marks them failed at expiry (`pizzini/pizzini/ChatStore.swift:4733-4739`) and only read receipts mark them read (`pizzini/pizzini/ChatStore.swift:4676-4686`). How the interface presents this is Unspecified in code.
+10. Attachment partial lifetime (24 hours, `pizzini/pizzini/Attachments/AttachmentReassembler.swift:75-78`) is described as matching the relay maximum TTL, but the relay maximum is 7 days (`relay/src/main.rs:466`). A chunk delivered after 24 hours from the first chunk is discarded with its siblings.
+11. Silent failure semantics (7.12, 8.3). The relay sends no error frames, so a sender cannot tell a rejected token, unknown chain, hashcash failure or rate limit from success. `RelayOutcome.nack` exists in Swift without a relay counterpart (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1409-1433`). Relay attestation fails closed for bundled relays that never answer STATUS_REQUEST (`pizzini/pizzini/ChatStore.swift:1452-1474`), which is a client policy and must be copied if the fleet is to be treated identically.
+12. A token index is consumed before the dedupe check. `check_delivery_token` advances the chain cursor (`relay/src/main.rs:1685-1697`) and the dedupe test runs afterwards (`relay/src/main.rs:1724-1737`). A retry of an already accepted SEND carries a fresh token, passes the token step, then is dropped as a duplicate: one index is spent per such retry. The reference client only retries entries that never left a socket (`pizzini/pizzini/Outbox.swift:166-170`), so this is a leak rather than a loop; a second client with an aggressive retry policy would drain chains faster.
+13. Chain registration is not repeated. REGISTER_CHAIN goes only to the relays ready at mint time (`pizzini/pizzini/ChatStore.swift:3068-3077`). A relay that was unreachable then, or that lost state, answers every later SEND from that peer with a silent drop ("unknown chain", `relay/src/main.rs:2238-2241`). Recovery relies on a new chain after exhaustion or rotation; nothing re-registers an existing chain. Chains also expire from the relay after 90 days without use (`relay/src/main.rs:567`) while the client keeps its copy.
+14. Hash-chain step has no domain separation or chain id binding, and the wire has no chain version (8.3). Both implementations carry an "AUDIT-DECISION-NEEDED" comment and the same bare `BLAKE3(value)` (`relay/src/chain_validator_store.rs:299-314`, `pizzini/pizzini/HashChainToken.swift:323-340`). Any change breaks every deployed chain unless a version field is introduced first.
+15. The seed-delivery receiver accepts `root` and `length` as given (`pizzini/pizzini/HashChainToken.swift:115-120`): a delivery whose `root` does not equal `H^length(seed)`, or whose `length` exceeds the relay's 1,048,576 limit, installs a chain whose tokens the relay will reject. The reference sender never produces one.
+16. Decoy size. The decoy bundle is 1860 random bytes with a comment calling the real bundle 1858 bytes (`pizzini/pizzini/ChatStore.swift:2129-2133`); the layout of 5.1 gives 1867 (computed, not measured). If that computation holds, the decoy and a real response differ in length by seven bytes at the relay, which would weaken the stated purpose of the decoy. Neither frame is padded to a bucket.
+17. Attestation is self-reported. The binary digest in STATUS_RESPONSE is computed by the relay process itself (`relay/src/main.rs:159-186`), so a modified relay can report any digest. The transparency log authenticates published digests, not running code. The default log URL is fetched over clearnet (`pizzini/pizzini/TransparencyLog.swift:228`, `pizzini/pizzini/TransparencyLog.swift:466-476`), which is an IP exposure to the hosting provider independent of Tor.
+18. Canonical JSON for the log signature is produced by `jq -cS` at signing time and re-created by Apple's `JSONSerialization` with sorted keys and no slash escaping at verification (`pizzini/pizzini/TransparencyLog.swift:159-193`). Equivalence for numbers, Unicode escapes and large integers is not tested beyond the current three-field entries. A second client must produce exactly `{"binary_sha256":...,"binary_size":...,"git_sha":...}` with no whitespace.
+19. Padding interacts with attachments: every full chunk lands in the 262,144 byte bucket, roughly four times the chunk size on the wire (12.2). Group chunks carry both a sender-key signature and pairwise padding. No code adapts the bucket choice.
+20. libsignal state not persisted: the Kyber pre-key `base_keys_seen` replay set lives only in the in-memory libsignal store and is not in the crypto-core snapshot (`crypto-core/src/store.rs:1093-1222`, `libsignal@v0.108.7:rust/protocol/src/storage/inmem.rs:247-265`), so the behavior of a replayed first PreKey message after a restart is Unspecified in code and untested here.
+21. Single device and single route: a second connection with the same peer id evicts the first without notice (`relay/src/main.rs:1352-1360`). Two installs restored from the same identity would fight for the route.
+22. Offline-queue durability is best effort: queue writes are batched every 5 seconds (`relay/src/main.rs:477`), a drain removes the whole queue before delivery completes (`relay/src/main.rs:2196-2205`), and a connection that dies mid-drain loses the remaining frames. The sender-side retry rules (9.5) do not cover an entry that reached any relay.
+23. Clock dependence is high and silent: HELLO within 60 seconds of the relay clock, hashcash hour equal to the relay's current or previous hour, sender certificate validated at the receiver's clock, group `timestamp_millis` unvalidated. A client with a wrong clock fails with a closed connection or dropped frames and no diagnostic.
+24. Contact card host is accepted without validation and ignored (`pizzini/pizzini/ContactCard.swift:130-134`, `pizzini/pizzini/ChatStore.swift:2011-2014`). A card from another implementation that includes a host will parse; the host will be ignored.
+25. Stable routing identifier: every HELLO to every relay names the same long-term peer id (`relay/src/main.rs:2539-2555`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1130-1138`), so relays that collude, or that are run by one operator as the bundled fleet is, can link a peer's connections across relays and sessions. This is a design property, recorded because a second client cannot change it without breaking routing.
