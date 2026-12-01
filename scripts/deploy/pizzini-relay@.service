@@ -1,0 +1,42 @@
+# One relay instance per onion address on a shared host
+# (restore-single-host.sh). %i is the instance name: de, no, us.
+# Same hardening as pizzini-relay.service; only paths differ.
+[Unit]
+Description=Pizzini relay %i (Tor onion-service backend)
+Documentation=https://github.com/bytepotato-ug/pizzini
+After=network-online.target tor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pizzini-relay
+Group=pizzini-relay
+WorkingDirectory=/var/lib/pizzini-relay/%i
+EnvironmentFile=/etc/pizzini-relay/%i.env
+ExecStart=/usr/local/bin/pizzini-relay
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=16384
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/pizzini-relay/%i
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

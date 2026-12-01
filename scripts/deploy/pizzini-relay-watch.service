@@ -1,0 +1,7 @@
+[Unit]
+Description=Pizzini relay end-to-end check (Kuma push)
+After=tor.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pizzini-relay-watch
