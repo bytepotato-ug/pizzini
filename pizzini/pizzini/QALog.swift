@@ -124,6 +124,12 @@ enum QALog {
         #endif
     }
 
+    /// Blocks until every record queued before this call is written.
+    /// For tests; costs one empty sync block on the serial queue.
+    nonisolated static func waitForPendingWrites() {
+        queue.sync {}
+    }
+
     /// Wipe the QA log file(s). Surfaced as a button in the export
     /// UI so the operator can start a fresh capture cleanly without
     /// reinstalling the app.

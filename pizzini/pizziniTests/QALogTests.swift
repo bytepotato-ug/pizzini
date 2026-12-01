@@ -10,6 +10,7 @@ import Testing
 /// path; Swift Testing's default parallel scheduling would race
 /// resetDir() against another case's record() and produce
 /// flaky failures unrelated to the code under test.
+extension QALogFileSuite {
 @Suite("QALog (persistent QA-debug log)", .serialized)
 struct QALogTests {
 
@@ -41,12 +42,10 @@ struct QALogTests {
         // path which itself runs `queue.sync` — that guarantees
         // the prior async writes have completed.
         //
-        // For tests that DON'T want to clear, we use a small
-        // wall-clock yield instead. 50 ms is far more than enough
-        // for a single line write on local SSD; the alternative
-        // (a Combine subject or a closure-capable drain method)
-        // is overkill for an in-test helper.
-        Thread.sleep(forTimeInterval: 0.05)
+        // Block until every write queued so far has hit disk (a
+        // sync round trip on QALog's serial queue). A fixed sleep
+        // was not enough under a loaded parallel test run.
+        QALog.waitForPendingWrites()
     }
 
     /// A `record(category:message:)` call writes a single line to
@@ -131,4 +130,5 @@ struct QALogTests {
         // Don't even fire a record; just check the API contract.
         #expect(QALog.rotatedLogFileURL() == nil)
     }
+}
 }

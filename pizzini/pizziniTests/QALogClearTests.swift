@@ -2,6 +2,7 @@ import Testing
 import Foundation
 @testable import pizzini
 
+extension QALogFileSuite {
 @Suite("QA log clear-on-wipe (F-DUR-01)")
 struct QALogClearTests {
     // The DEBUG qa.log accumulates peer-id prefixes + event lines. The duress
@@ -31,4 +32,5 @@ struct QALogClearTests {
             "clear() must remove the qa.log so no pre-wipe content survives"
         )
     }
+}
 }
