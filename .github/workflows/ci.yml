@@ -315,7 +315,7 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER= \
             CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/mac-ci.entitlements" > "$RUNNER_TEMP/mac-test.log" 2>&1 \
-            || { grep -E ' error: |error: |Test .* failed|✘' "$RUNNER_TEMP/mac-test.log" | head -n 80; tail -n 40 "$RUNNER_TEMP/mac-test.log"; exit 1; }
+            || { grep -E -A2 ' error: |error: |Test .* failed|✘' "$RUNNER_TEMP/mac-test.log" | head -n 120; tail -n 40 "$RUNNER_TEMP/mac-test.log"; exit 1; }
           grep -E 'Test run with|TEST SUCCEEDED' "$RUNNER_TEMP/mac-test.log"
       - name: Strict ATS still holds for the Mac project settings
         run: |
