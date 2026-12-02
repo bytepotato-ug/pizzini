@@ -43,12 +43,80 @@ import PackageDescription
 // 3). It needs build/Tor.xcframework and the staged tor headers, see
 // scripts/build-tor-xcframework.sh. When the variable is unset, the C tor
 // targets are declared but nothing depends on them, so they are neither
-// compiled nor linked.
+// compiled nor linked. The macOS app never uses the C tor fallback (Arti
+// only), so the C tor dependency and the PIZZINI_C_TOR define are limited
+// to iOS below.
 let useCTor = ProcessInfo.processInfo.environment["PIZZINI_C_TOR"] == "1"
+
+// The C tor fallback targets exist in the manifest only when it is selected.
+// Declared unconditionally they would make every build (and every Xcode
+// package resolution, on iOS and macOS alike) demand build/Tor.xcframework
+// even though nothing links it, which a clean CI checkout does not have.
+let cTorTargets: [Target] = useCTor ? [
+        // Embedded Tor: C-tor + libevent + OpenSSL + lzma built from
+        // source via iCepa's build-xcframework.sh (driven from
+        // `scripts/build-tor-xcframework.sh`) and repackaged into a
+        // static-library xcframework. The iCepa pin lives in that
+        // script. We build from source — not the iCepa release zip —
+        // so libtor.a contains the Equi-X PoW client solver
+        // (`--enable-gpl --enable-module-pow`); the prebuilt zip
+        // omits it and the client cannot ride out a DoS once the
+        // operator flips HiddenServicePoWDefensesEnabled.
+        //
+        // The xcframework is intentionally a STATIC-LIB-ONLY shape
+        // (`libtor.a` per slice, no Headers/, no module map). Shipping
+        // headers inside the xcframework would put a `module.modulemap`
+        // at the same `<DerivedData>/Build/Products/.../include/`
+        // output path as PizziniCryptoCore.xcframework, and Xcode would
+        // bail with "Multiple commands produce module.modulemap". The
+        // tor C headers live under `swift/Sources/PizziniTorObjC/torheaders/`
+        // (gitignored, populated by the same build script) and are
+        // exposed via `headerSearchPath` below.
+        .binaryTarget(
+            name: "TorCore",
+            path: "build/Tor.xcframework"
+        ),
+        // ObjC wrappers around tor_api (TORThread / TORController /
+        // TORConfiguration), vendored verbatim from iCepa Tor.framework's
+        // Tor/Classes/{Core,CTor}/ at the same release tag the static
+        // library was built from. Refresh both together when bumping the
+        // pinned version in `scripts/build-tor-xcframework.sh`.
+        //
+        // `publicHeadersPath: "include"` makes the Foundation-facing
+        // headers visible to Swift via the auto-generated umbrella
+        // module map. linkerSettings link zlib because tor's lzma /
+        // compression code calls into libz.
+        .target(
+            name: "PizziniTorObjC",
+            dependencies: ["TorCore"],
+            path: "swift/Sources/PizziniTorObjC",
+            // `torheaders` is the build-time-staged tree of C-tor
+            // headers; nothing else in there should be compiled.
+            exclude: ["torheaders"],
+            publicHeadersPath: "include",
+            cSettings: [
+                // Surfaces the staged C-tor headers (see binaryTarget
+                // comment above for why they don't live in the
+                // xcframework). Bracket includes like
+                // `<feature/api/tor_api.h>` resolve here.
+                .headerSearchPath("torheaders"),
+                // Quiet the Tor C codebase's expected warnings — the
+                // upstream sources are deliberately not warning-free
+                // and we don't want to vendor a -Werror landmine.
+                .unsafeFlags([
+                    "-Wno-deprecated-declarations",
+                    "-Wno-shorten-64-to-32",
+                ]),
+            ],
+            linkerSettings: [
+                .linkedLibrary("z"),
+            ]
+        ),
+] : []
 
 let package = Package(
     name: "PizziniCryptoCore",
-    platforms: [.iOS(.v18)],
+    platforms: [.iOS(.v18), .macOS(.v15)],
     products: [
         .library(name: "PizziniCryptoCore", targets: ["PizziniCryptoCore"]),
         .library(name: "PizziniDB", targets: ["PizziniDB"]),
@@ -115,76 +183,21 @@ let package = Package(
             dependencies: ["PizziniSQLCipher"],
             path: "swift/Sources/PizziniDB"
         ),
-        // Embedded Tor: C-tor + libevent + OpenSSL + lzma built from
-        // source via iCepa's build-xcframework.sh (driven from
-        // `scripts/build-tor-xcframework.sh`) and repackaged into a
-        // static-library xcframework. The iCepa pin lives in that
-        // script. We build from source — not the iCepa release zip —
-        // so libtor.a contains the Equi-X PoW client solver
-        // (`--enable-gpl --enable-module-pow`); the prebuilt zip
-        // omits it and the client cannot ride out a DoS once the
-        // operator flips HiddenServicePoWDefensesEnabled.
-        //
-        // The xcframework is intentionally a STATIC-LIB-ONLY shape
-        // (`libtor.a` per slice, no Headers/, no module map). Shipping
-        // headers inside the xcframework would put a `module.modulemap`
-        // at the same `<DerivedData>/Build/Products/.../include/`
-        // output path as PizziniCryptoCore.xcframework, and Xcode would
-        // bail with "Multiple commands produce module.modulemap". The
-        // tor C headers live under `swift/Sources/PizziniTorObjC/torheaders/`
-        // (gitignored, populated by the same build script) and are
-        // exposed via `headerSearchPath` below.
-        .binaryTarget(
-            name: "TorCore",
-            path: "build/Tor.xcframework"
-        ),
-        // ObjC wrappers around tor_api (TORThread / TORController /
-        // TORConfiguration), vendored verbatim from iCepa Tor.framework's
-        // Tor/Classes/{Core,CTor}/ at the same release tag the static
-        // library was built from. Refresh both together when bumping the
-        // pinned version in `scripts/build-tor-xcframework.sh`.
-        //
-        // `publicHeadersPath: "include"` makes the Foundation-facing
-        // headers visible to Swift via the auto-generated umbrella
-        // module map. linkerSettings link zlib because tor's lzma /
-        // compression code calls into libz.
-        .target(
-            name: "PizziniTorObjC",
-            dependencies: ["TorCore"],
-            path: "swift/Sources/PizziniTorObjC",
-            // `torheaders` is the build-time-staged tree of C-tor
-            // headers; nothing else in there should be compiled.
-            exclude: ["torheaders"],
-            publicHeadersPath: "include",
-            cSettings: [
-                // Surfaces the staged C-tor headers (see binaryTarget
-                // comment above for why they don't live in the
-                // xcframework). Bracket includes like
-                // `<feature/api/tor_api.h>` resolve here.
-                .headerSearchPath("torheaders"),
-                // Quiet the Tor C codebase's expected warnings — the
-                // upstream sources are deliberately not warning-free
-                // and we don't want to vendor a -Werror landmine.
-                .unsafeFlags([
-                    "-Wno-deprecated-declarations",
-                    "-Wno-shorten-64-to-32",
-                ]),
-            ],
-            linkerSettings: [
-                .linkedLibrary("z"),
-            ]
-        ),
         // Swift API consumers actually call. Wraps TORThread /
         // TORController callbacks into Swift concurrency, exposes a
         // singleton `TorController.shared` with `bootstrap()`,
         // `bootstrapProgress`, `isReady`, `stop()`.
         .target(
             name: "PizziniTor",
+            // The C tor fallback is iOS only: the macOS app always runs
+            // Arti, so PizziniTorObjC / Tor.xcframework are never linked
+            // into a Mac build, even with PIZZINI_C_TOR=1 in the
+            // environment (docs/MAC.md).
             dependencies: useCTor
-                ? ["PizziniCryptoCoreFFI", "PizziniTorObjC"]
+                ? ["PizziniCryptoCoreFFI", .target(name: "PizziniTorObjC", condition: .when(platforms: [.iOS]))]
                 : ["PizziniCryptoCoreFFI"],
             path: "swift/Sources/PizziniTor",
-            swiftSettings: useCTor ? [.define("PIZZINI_C_TOR")] : []
+            swiftSettings: useCTor ? [.define("PIZZINI_C_TOR", .when(platforms: [.iOS]))] : []
         ),
         .testTarget(
             name: "PizziniCryptoCoreTests",
@@ -196,5 +209,5 @@ let package = Package(
             dependencies: ["PizziniDB"],
             path: "swift/Tests/PizziniDBTests"
         ),
-    ]
+    ] + cTorTargets
 )

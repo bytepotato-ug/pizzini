@@ -257,9 +257,7 @@ struct VoiceHintView: View {
                     .font(.caption)
                 Spacer(minLength: 4)
                 Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
+                    Platform.openSystemPrivacySettings()
                 }
                 .font(.caption.weight(.semibold))
             case .tooShort:

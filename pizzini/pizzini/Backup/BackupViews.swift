@@ -47,11 +47,14 @@ struct BackupAndTransferSection: View {
 
     var body: some View {
         Section {
+            #if os(iOS)
+            // The old phone scans the new phone's QR code; a Mac has no camera.
             NavigationLink {
                 TransferToNewPhoneView(store: store)
             } label: {
                 Label(String(localized: "Transfer to a new phone", comment: "Row in Settings that starts moving Pizzini to a new phone"), systemImage: "iphone.gen3.radiowaves.left.and.right")
             }
+            #endif
 
             Button {
                 createBackup()

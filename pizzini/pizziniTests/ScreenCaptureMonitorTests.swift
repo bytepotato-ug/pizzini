@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import Testing
 import UIKit
@@ -107,3 +108,35 @@ struct ScreenCaptureMonitorTests {
         #expect(result == true || result == false)
     }
 }
+#else
+import Foundation
+import Testing
+@testable import pizzini
+
+/// The Mac monitor has no OS signal to read (docs/MAC.md); it is a stand-in
+/// with the same surface so the shared shield views compile. What must hold:
+/// it starts clear and its test seams drive the flags.
+@Suite("ScreenCaptureMonitor (macOS stand-in)", .serialized)
+@MainActor
+struct ScreenCaptureMonitorMacTests {
+    @Test("starts with nothing detected")
+    func startsClear() {
+        let monitor = ScreenCaptureMonitor.shared
+        #expect(!monitor.isRecording)
+        #expect(!monitor.hasExternalDisplay)
+    }
+
+    @Test("test seams flip flags as expected")
+    func testSeamsFlipFlags() {
+        let monitor = ScreenCaptureMonitor.shared
+        defer {
+            monitor._testSetRecording(false)
+            monitor._testSetExternalDisplay(false)
+        }
+        monitor._testSetRecording(true)
+        #expect(monitor.isRecording)
+        monitor._testSetExternalDisplay(true)
+        #expect(monitor.hasExternalDisplay)
+    }
+}
+#endif

@@ -1,7 +1,11 @@
 import Foundation
 import Testing
 import PDFKit
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 @testable import pizzini
 
 /// PZ-L5: PDFs now get their document-info dictionary stripped before
@@ -14,10 +18,15 @@ import UIKit
 @Suite("PZ-L5 PDF metadata strip")
 struct MetadataStripperPDFTests {
     private func makePDFWithAuthor(_ author: String, creator: String) -> Data {
-        let img = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { ctx in
-            UIColor.gray.setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
-        }
+        // A 10 x 10 gray bitmap, built with Core Graphics so the same fixture
+        // works on iOS (UIImage) and macOS (NSImage).
+        let ctx = CGContext(
+            data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        )!
+        ctx.setFillColor(gray: 0.5, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
+        let img = UIImage(cgImage: ctx.makeImage()!)
         let doc = PDFDocument()
         if let page = PDFPage(image: img) {
             doc.insert(page, at: 0)

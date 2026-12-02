@@ -1,3 +1,4 @@
+#if os(iOS)
 import UIKit
 
 /// Window-level screenshot / screen-recording / mirroring mask.
@@ -196,3 +197,4 @@ final class WindowSecureMask: NSObject {
         }
     }
 }
+#endif

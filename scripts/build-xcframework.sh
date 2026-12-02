@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Build crypto-core as an XCFramework for iOS.
+# Build crypto-core as an XCFramework for iOS and macOS.
 #
 # Default targets:
 #   aarch64-apple-ios          (device)
 #   aarch64-apple-ios-sim      (Apple Silicon simulator)
+#   aarch64-apple-darwin       (Mac, Apple silicon)  } lipo'd into one
+#   x86_64-apple-darwin        (Mac, Intel)          } macos slice
 #
+# Set BUILD_MACOS=0 to skip the macOS slice (iOS-only XCFramework, the
+# layout before the Mac app). Set MACOS_ARCHS=arm64 to build the Mac slice
+# for Apple silicon only. The iOS slices are built exactly as before.
 # Set BUILD_X86_64_SIM=1 to also bundle the legacy Intel simulator slice
 # (needed only if running tests/builds on an Intel Mac).
 # Set PROFILE=debug for a debug build (default: release).
@@ -25,6 +30,8 @@ set -euo pipefail
 
 PROFILE="${PROFILE:-release}"
 BUILD_X86_64_SIM="${BUILD_X86_64_SIM:-0}"
+BUILD_MACOS="${BUILD_MACOS:-1}"
+MACOS_ARCHS="${MACOS_ARCHS:-arm64 x86_64}"
 PIZZINI_ARTI="${PIZZINI_ARTI:-1}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,6 +48,17 @@ if [[ "$BUILD_X86_64_SIM" = "1" ]]; then
     SIM_TARGETS+=(x86_64-apple-ios)
 fi
 ALL_TARGETS=("${DEVICE_TARGETS[@]}" "${SIM_TARGETS[@]}")
+MAC_TARGETS=()
+if [[ "$BUILD_MACOS" = "1" ]]; then
+    for a in $MACOS_ARCHS; do
+        case "$a" in
+            arm64)  MAC_TARGETS+=(aarch64-apple-darwin) ;;
+            x86_64) MAC_TARGETS+=(x86_64-apple-darwin) ;;
+            *) echo "MACOS_ARCHS entries must be arm64 or x86_64 (got '$a')" >&2; exit 1 ;;
+        esac
+    done
+    ALL_TARGETS+=("${MAC_TARGETS[@]}")
+fi
 
 case "$PROFILE" in
     debug)   CARGO_PROFILE_FLAG="" ;;
@@ -48,12 +66,10 @@ case "$PROFILE" in
     *) echo "PROFILE must be 'debug' or 'release' (got '$PROFILE')" >&2; exit 1 ;;
 esac
 
-echo "==> Ensuring iOS targets installed: ${ALL_TARGETS[*]}"
+echo "==> Ensuring Rust targets installed: ${ALL_TARGETS[*]}"
 rustup target add "${ALL_TARGETS[@]}" >/dev/null
 
 echo "==> Building crypto-core ($PROFILE) for ${#ALL_TARGETS[@]} target(s)"
-target_args=()
-for t in "${ALL_TARGETS[@]}"; do target_args+=(--target "$t"); done
 # Match the iOS app's deployment target. Fix: the
 # `Package.swift` SwiftPM target is `.iOS(.v18)` (bumped 2026-05-11);
 # the previous default `17.0` here would build crypto-core against
@@ -61,6 +77,14 @@ for t in "${ALL_TARGETS[@]}"; do target_args+=(--target "$t"); done
 # warnings + drift. Sync to 18.0; override per build only via the
 # env var.
 export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-18.0}"
+# Deliberately NO MACOSX_DEPLOYMENT_TARGET here. Cargo hands it to the host
+# linker too, and with Xcode 27's ld the host proc-macro dylibs linked for a
+# macOS 15 minimum are rejected by macOS 27's dlopen ("mis-aligned LINKEDIT
+# string pool", measured 2026-12-02: thiserror_impl, then "can't find crate"
+# errors all over the Arti tree). Without it the Mac objects carry rustc's
+# own default minimum (11.0 arm64, 10.12 x86_64), which links without any
+# warning into an app whose deployment target is macOS 15 (older objects
+# into a newer target is always fine; only the reverse warns).
 
 # reproducible-build hardening. Three changes:
 #
@@ -91,6 +115,14 @@ fi
 # their own (e.g. for code coverage instrumentation).
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix $REPO_ROOT=."
 export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$REPO_ROOT=."
+# C objects for the Mac slice (blake3, ring) carry the macOS version of the
+# machine that built them unless told otherwise, and the app link then
+# warns "built for newer macOS (27.2) than being linked (15.0)". Pin them
+# to the app's deployment target through the per-target variable the cc
+# crate reads (it replaces CFLAGS for that target, so repeat them). Not via
+# MACOSX_DEPLOYMENT_TARGET, see above.
+export CFLAGS_aarch64_apple_darwin="$CFLAGS -mmacosx-version-min=15.0"
+export CFLAGS_x86_64_apple_darwin="$CFLAGS -mmacosx-version-min=15.0"
 
 # Crates with C/asm sources (notably blake3's NEON assembly) bake the
 # deployment target into the Mach-O `.o` header at build time. cargo
@@ -103,7 +135,7 @@ export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$REPO_ROOT=."
 target_marker="$TARGET_DIR/.iphoneos-deployment-target"
 if [[ ! -f "$target_marker" || "$(cat "$target_marker")" != "$IPHONEOS_DEPLOYMENT_TARGET" ]]; then
     echo "==> IPHONEOS_DEPLOYMENT_TARGET changed (-> $IPHONEOS_DEPLOYMENT_TARGET); forcing native-code rebuild"
-    for t in "${ALL_TARGETS[@]}"; do
+    for t in "${DEVICE_TARGETS[@]}" "${SIM_TARGETS[@]}"; do
         cargo clean -p blake3 -p signal-crypto -p libsignal-protocol --target "$t" 2>/dev/null || true
     done
     mkdir -p "$TARGET_DIR"
@@ -119,8 +151,18 @@ esac
 
 # --locked: the build must never change Cargo.lock (the Arti dependency
 # tree is pinned there, see docs/ARTI-BINARY-PROVENANCE.md).
-# shellcheck disable=SC2086 # CARGO_PROFILE_FLAG is empty or one flag
-cargo build --locked -p pizzini-crypto-core $CARGO_PROFILE_FLAG ${feature_args[@]+"${feature_args[@]}"} "${target_args[@]}"
+#
+# One cargo invocation per target. A single invocation with several
+# --target flags that includes the host triple (aarch64-apple-darwin on an
+# Apple silicon Mac) fails with "can't find crate for proc_macro_error_attr3"
+# (measured 2026-12-02, rustc 1.95.0): the host proc-macro artifacts and the
+# host-triple target artifacts collide when RUSTFLAGS is set. Separate runs
+# give each target its own flags and the same bytes as a combined run.
+for t in "${ALL_TARGETS[@]}"; do
+    echo "==> cargo build --target $t"
+    # shellcheck disable=SC2086 # CARGO_PROFILE_FLAG is empty or one flag
+    cargo build --locked -p pizzini-crypto-core $CARGO_PROFILE_FLAG ${feature_args[@]+"${feature_args[@]}"} --target "$t"
+done
 
 echo "==> Lipoing simulator slices into a fat archive"
 mkdir -p "$BUILD_DIR/sim"
@@ -129,6 +171,18 @@ for t in "${SIM_TARGETS[@]}"; do
     sim_lib_paths+=("$TARGET_DIR/$t/$PROFILE/$LIB_NAME")
 done
 lipo -create "${sim_lib_paths[@]}" -output "$BUILD_DIR/sim/$LIB_NAME"
+
+mac_args=()
+if [[ ${#MAC_TARGETS[@]} -gt 0 ]]; then
+    echo "==> Lipoing macOS slices (${MAC_TARGETS[*]}) into one archive"
+    mkdir -p "$BUILD_DIR/macos"
+    mac_lib_paths=()
+    for t in "${MAC_TARGETS[@]}"; do
+        mac_lib_paths+=("$TARGET_DIR/$t/$PROFILE/$LIB_NAME")
+    done
+    lipo -create "${mac_lib_paths[@]}" -output "$BUILD_DIR/macos/$LIB_NAME"
+    mac_args=(-library "$BUILD_DIR/macos/$LIB_NAME" -headers "$BUILD_DIR/headers")
+fi
 
 echo "==> Assembling $FRAMEWORK.xcframework"
 # Per-slice headers + module map so Swift can `import PizziniCryptoCoreFFI`.
@@ -147,6 +201,7 @@ xcodebuild -create-xcframework \
     -headers "$BUILD_DIR/headers" \
     -library "$BUILD_DIR/sim/$LIB_NAME" \
     -headers "$BUILD_DIR/headers" \
+    ${mac_args[@]+"${mac_args[@]}"} \
     -output "$BUILD_DIR/$FRAMEWORK.xcframework"
 
 echo "==> Done: $BUILD_DIR/$FRAMEWORK.xcframework"

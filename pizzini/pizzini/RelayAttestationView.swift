@@ -295,6 +295,7 @@ struct RelayAttestationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if copyable {
                 Button {
+                    #if os(iOS)
                     UIPasteboard.general.setItems(
                         [[UIPasteboard.typeAutomatic: value]],
                         options: [
@@ -302,6 +303,9 @@ struct RelayAttestationView: View {
                             .expirationDate: Date().addingTimeInterval(60),
                         ],
                     )
+                    #else
+                    PlatformPasteboard.writeLocalOnly(value, expiringAfter: 60)
+                    #endif
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .foregroundStyle(.secondary)

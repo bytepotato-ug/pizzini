@@ -1,6 +1,9 @@
 import Foundation
 import LocalAuthentication
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// App-level biometric lock. One layer in Pizzini's protection model
 /// (the others — at-rest DB encryption, duress passphrase, Lockdown
@@ -94,7 +97,15 @@ final class LockManager {
     private static func uptimeSeconds() -> TimeInterval {
         // CLOCK_UPTIME_RAW counts seconds since boot, excludes sleep,
         // and is not affected by wall-clock adjustments.
+        #if os(macOS)
+        // A Mac sleeps with the lid shut for hours while the app stays
+        // running; a clock that stops during sleep would measure that as
+        // zero and never lock. CLOCK_MONOTONIC_RAW keeps counting through
+        // sleep and is, like the uptime clock, immune to wall-clock edits.
+        TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000.0
+        #else
         TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000.0
+        #endif
     }
 
     private init() {
@@ -197,6 +208,15 @@ final class LockManager {
     /// the lock overlay should be in place before any glimpse of
     /// the freed view tree.
     private func dismissPresentedModals() {
+        #if os(macOS)
+        // SwiftUI sheets, alerts and confirmation dialogs are sheet windows
+        // attached to their parent window; ending them at the AppKit level
+        // closes whatever is open in one go, as `dismiss(animated:)` does
+        // on iOS.
+        for window in NSApp.windows {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
+        #else
         let scenes = UIApplication.shared.connectedScenes
         for scene in scenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
@@ -205,6 +225,7 @@ final class LockManager {
                 root.dismiss(animated: false)
             }
         }
+        #endif
     }
 
     func handleDidActivate() {

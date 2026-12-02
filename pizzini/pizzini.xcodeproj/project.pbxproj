@@ -58,6 +58,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		3DA1C5E42FAE69AA00B75E2B /* Exceptions for "pizzini" folder in "pizzini" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			platformFiltersByRelativePath = {
+				LaunchScreen.storyboard = (ios, );
+			};
+			target = 3DA1C5E12FAE69AA00B75E2A /* pizzini */;
+		};
 		7E5E000000000001C0000002 /* Exceptions for "pizziniNotificationService" folder in "pizziniNotificationService" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -70,6 +77,9 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		3DA1C5E42FAE69AA00B75E2A /* pizzini */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				3DA1C5E42FAE69AA00B75E2B /* Exceptions for "pizzini" folder in "pizzini" target */,
+			);
 			path = pizzini;
 			sourceTree = "<group>";
 		};
@@ -467,10 +477,14 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				SDKROOT = iphoneos;
+				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 			};
 			name = Debug;
 		};
@@ -525,10 +539,14 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
-				SDKROOT = iphoneos;
+				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 			};
 			name = Release;
 		};
@@ -539,14 +557,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = pizzini/pizzini.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "pizzini/pizzini-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N3WYDR67GB;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Pizzini;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a contact's QR code";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Pizzini uses Face ID to keep your messages private. You can change this in Security settings.";
+				"INFOPLIST_KEY_NSCameraUsageDescription[sdk=iphone*]" = "Scan a contact's QR code";
+				"INFOPLIST_KEY_NSFaceIDUsageDescription[sdk=iphone*]" = "Pizzini uses Face ID to keep your messages private. You can change this in Security settings.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pizzini uses the microphone only while you hold the microphone button to record a voice message. The recording stays on your phone, and a sent copy stays in the app for up to 7 days.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pizzini uses the local network only while you move your data to a new phone, directly between the two phones. Nothing goes over the internet.";
 				INFOPLIST_FILE = "pizzini-Info-Bonjour.plist";
@@ -571,6 +590,14 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_HARDENED_RUNTIME = YES;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = NSApplication;
+				"INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers[sdk=macosx*]" = "";
 			};
 			name = Debug;
 		};
@@ -581,14 +608,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = pizzini/pizzini.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "pizzini/pizzini-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N3WYDR67GB;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Pizzini;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a contact's QR code";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Pizzini uses Face ID to keep your messages private. You can change this in Security settings.";
+				"INFOPLIST_KEY_NSCameraUsageDescription[sdk=iphone*]" = "Scan a contact's QR code";
+				"INFOPLIST_KEY_NSFaceIDUsageDescription[sdk=iphone*]" = "Pizzini uses Face ID to keep your messages private. You can change this in Security settings.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pizzini uses the microphone only while you hold the microphone button to record a voice message. The recording stays on your phone, and a sent copy stays in the app for up to 7 days.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pizzini uses the local network only while you move your data to a new phone, directly between the two phones. Nothing goes over the internet.";
 				INFOPLIST_FILE = "pizzini-Info-Bonjour.plist";
@@ -613,6 +641,14 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_HARDENED_RUNTIME = YES;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = NSApplication;
+				"INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers[sdk=macosx*]" = "";
 			};
 			name = Release;
 		};
@@ -635,6 +671,8 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/pizzini.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/pizzini";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/pizzini.app/Contents/MacOS/pizzini";
 			};
 			name = Debug;
 		};
@@ -657,6 +695,8 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/pizzini.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/pizzini";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/pizzini.app/Contents/MacOS/pizzini";
 			};
 			name = Release;
 		};
@@ -677,6 +717,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = pizzini;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 			};
 			name = Debug;
 		};
@@ -697,6 +738,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = pizzini;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 			};
 			name = Release;
 		};
@@ -704,6 +746,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = pizziniNotificationService/pizziniNotificationService.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "pizziniNotificationService/pizziniNotificationService-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N3WYDR67GB;
@@ -725,6 +768,12 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_HARDENED_RUNTIME = YES;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 			};
 			name = Debug;
 		};
@@ -732,6 +781,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = pizziniNotificationService/pizziniNotificationService.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "pizziniNotificationService/pizziniNotificationService-macOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N3WYDR67GB;
@@ -753,6 +803,12 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				ENABLE_HARDENED_RUNTIME = YES;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 			};
 			name = Release;
 		};

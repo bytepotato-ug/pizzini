@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 import UIKit
 
@@ -142,3 +143,4 @@ final class PrivacyShieldWindow: NSObject {
         windows[key] = w
     }
 }
+#endif

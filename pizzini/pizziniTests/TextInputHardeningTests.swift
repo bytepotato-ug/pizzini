@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import Testing
 import UIKit
@@ -63,3 +64,70 @@ struct TextInputHardeningTests {
         #expect(tf.spellCheckingType == .no)
     }
 }
+#else
+import AppKit
+import Foundation
+import Testing
+@testable import pizzini
+
+/// macOS counterpart of PZ-L8: the autocorrect, substitution, completion and
+/// Writing Tools flags of every `NSTextView` the app edits in are off, and
+/// hardening is idempotent (re-applied on every event loop pass).
+@MainActor
+@Suite("PZ-L8 text-learning hardening (macOS)")
+struct TextInputHardeningMacTests {
+    private func turnEverythingOn(_ tv: NSTextView) {
+        tv.isAutomaticSpellingCorrectionEnabled = true
+        tv.isContinuousSpellCheckingEnabled = true
+        tv.isGrammarCheckingEnabled = true
+        tv.isAutomaticQuoteSubstitutionEnabled = true
+        tv.isAutomaticDashSubstitutionEnabled = true
+        tv.isAutomaticTextReplacementEnabled = true
+        tv.isAutomaticTextCompletionEnabled = true
+        tv.isAutomaticLinkDetectionEnabled = true
+        tv.isAutomaticDataDetectionEnabled = true
+        tv.smartInsertDeleteEnabled = true
+        tv.writingToolsBehavior = .complete
+    }
+
+    @Test("hardens an NSTextView")
+    func hardensTextView() {
+        let tv = NSTextView()
+        turnEverythingOn(tv)
+        #expect(!TextInputHardener.isHardened(tv))
+
+        TextInputHardener.harden(tv)
+
+        #expect(TextInputHardener.isHardened(tv))
+        #expect(!tv.isAutomaticSpellingCorrectionEnabled)
+        #expect(!tv.isAutomaticQuoteSubstitutionEnabled)
+        #expect(!tv.isAutomaticDashSubstitutionEnabled)
+        #expect(!tv.isAutomaticTextReplacementEnabled)
+        #expect(!tv.isAutomaticTextCompletionEnabled)
+        #expect(!tv.smartInsertDeleteEnabled)
+        #expect(tv.writingToolsBehavior == .none)
+    }
+
+    @Test("re-hardens a text view that reverted to defaults")
+    func reHardensAfterRevert() {
+        let tv = NSTextView()
+        TextInputHardener.harden(tv)
+        tv.isAutomaticSpellingCorrectionEnabled = true
+        tv.writingToolsBehavior = .limited
+        #expect(!TextInputHardener.isHardened(tv))
+
+        MacTextInputHardening.hardenIfNeeded(tv)
+
+        #expect(TextInputHardener.isHardened(tv))
+    }
+
+    @Test("the begin-editing observer hardens the text view that posts it")
+    func observerHardens() {
+        MacTextInputHardening.install()
+        let tv = NSTextView()
+        turnEverythingOn(tv)
+        NotificationCenter.default.post(name: NSText.didBeginEditingNotification, object: tv)
+        #expect(TextInputHardener.isHardened(tv))
+    }
+}
+#endif

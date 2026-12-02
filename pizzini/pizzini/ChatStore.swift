@@ -3,7 +3,13 @@ import os.log
 import PizziniCryptoCore
 import PizziniTor
 import SwiftUI
+#if os(iOS)
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+#endif
 import UniformTypeIdentifiers
 import UserNotifications
 
@@ -4210,7 +4216,7 @@ final class ChatStore: NSObject {
         // with a post-duress (fresh peer-id, fresh APNs token) tuple.
         // The next onboarding pass (which the duress wipe routes the
         // user through, by clearing `onboardingCompleted`) re-registers.
-        UIApplication.shared.unregisterForRemoteNotifications()
+        Platform.unregisterForRemoteNotifications()
         // F-PUSH-03: purge the OS notification surface BEFORE the
         // multi-second storage erase, so even a mid-wipe process kill
         // leaves no banners. The delivered "New message" records carry
@@ -4494,7 +4500,7 @@ final class ChatStore: NSObject {
         // already in — those rows render right under their thumb;
         // an extra haptic is redundant noise.
         if activeSurface == incoming { return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Platform.lightHaptic()
     }
 
     func refreshAppBadge() {

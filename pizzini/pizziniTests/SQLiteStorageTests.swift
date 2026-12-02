@@ -264,7 +264,7 @@ struct SQLiteStorageTests {
         #expect(stmt.columnInt64(0) == 1, "marker row should exist after first run on fresh-content DB")
     }
 
-    @Test("migration copies a Keychain AppState blob into SQLCipher and wipes the slot")
+    @Test("migration copies a Keychain AppState blob into SQLCipher and wipes the slot", .enabled(if: KeychainTestSupport.usable, KeychainTestSupport.skipReason))
     func migrationCopiesLegacyAppState() throws {
         // Plant a synthetic legacy blob, run the migration, verify
         // SQLCipher has the data + Keychain has been wiped. Same

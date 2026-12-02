@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Per-text-input hardening for every sensitive `TextField` in Pizzini.
 ///
@@ -61,6 +65,7 @@ extension View {
 /// assistant bar groups that shadow the recent draft. Idempotent — safe
 /// to call on every render.
 enum TextInputHardener {
+    #if os(iOS)
     @MainActor static func harden(_ field: UITextField) {
         field.smartDashesType = .no
         field.smartQuotesType = .no
@@ -78,6 +83,7 @@ enum TextInputHardener {
         view.inputAssistantItem.leadingBarButtonGroups = []
         view.inputAssistantItem.trailingBarButtonGroups = []
     }
+    #endif
 }
 
 private struct HardenedTextInput: ViewModifier {
@@ -87,6 +93,7 @@ private struct HardenedTextInput: ViewModifier {
         content
             .autocorrectionDisabled(true)
             .textInputAutocapitalization(autocap)
+            #if os(iOS)
             // acknowledged below in the typography
             // disabler: `inputAssistantItem.leadingBarButtonGroups`
             // is also zeroed there so the keyboard's quick-suggest
@@ -99,8 +106,11 @@ private struct HardenedTextInput: ViewModifier {
             // `UITextField` / `UITextView` mounted under the modified
             // view and pokes the SwiftUI-unreachable flags.
             .background(SmartTypographyDisabler())
+            #endif
     }
 }
+
+#if os(iOS)
 
 /// Hidden zero-size UIView whose `didMoveToWindow` walks the sibling
 /// view hierarchy looking for `UITextField` / `UITextView` and
@@ -193,3 +203,78 @@ private struct SmartTypographyDisabler: UIViewRepresentable {
         }
     }
 }
+#endif
+
+#if os(macOS)
+import AppKit
+
+/// macOS counterpart of the iOS field hardening. AppKit has no per-field
+/// SwiftUI spelling for these flags either, and the same threat applies:
+/// autocorrect, text replacement, smart quotes and dashes and the
+/// completion list learn from what is typed, and macOS keeps that in
+/// `~/Library/Spelling`, the user dictionary and the substitution
+/// preferences. Writing Tools (macOS 15) would hand the draft to a model.
+/// All of it is switched off on every text view the app edits in.
+extension TextInputHardener {
+    @MainActor static func harden(_ view: NSTextView) {
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isContinuousSpellCheckingEnabled = false
+        view.isGrammarCheckingEnabled = false
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticTextCompletionEnabled = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.isAutomaticDataDetectionEnabled = false
+        view.smartInsertDeleteEnabled = false
+        view.writingToolsBehavior = .none
+    }
+
+    /// True when every flag `harden(_:)` clears is already clear.
+    @MainActor static func isHardened(_ view: NSTextView) -> Bool {
+        !view.isAutomaticSpellingCorrectionEnabled
+            && !view.isContinuousSpellCheckingEnabled
+            && !view.isGrammarCheckingEnabled
+            && !view.isAutomaticQuoteSubstitutionEnabled
+            && !view.isAutomaticDashSubstitutionEnabled
+            && !view.isAutomaticTextReplacementEnabled
+            && !view.isAutomaticTextCompletionEnabled
+            && !view.isAutomaticLinkDetectionEnabled
+            && !view.isAutomaticDataDetectionEnabled
+            && !view.smartInsertDeleteEnabled
+            && view.writingToolsBehavior == .none
+    }
+}
+
+/// Hardens text views as they are edited, app-wide. A SwiftUI `TextField`
+/// on macOS edits through the window's shared field editor (an
+/// `NSTextView`), and `TextEditor` is an `NSTextView`; both post
+/// `NSText.didBeginEditingNotification`, and `MacWindowGuard` re-checks the
+/// key window's first responder on every event loop pass so the very first
+/// keystroke into a freshly focused field is already covered.
+@MainActor
+enum MacTextInputHardening {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        NotificationCenter.default.addObserver(
+            forName: NSText.didBeginEditingNotification, object: nil, queue: .main
+        ) { note in
+            guard let tv = note.object as? NSTextView else { return }
+            MainActor.assumeIsolated { hardenIfNeeded(tv) }
+        }
+    }
+
+    static func hardenIfNeeded(_ tv: NSTextView) {
+        if !TextInputHardener.isHardened(tv) { TextInputHardener.harden(tv) }
+    }
+
+    /// The text view that currently has the keyboard, if any.
+    static func hardenFocused() {
+        guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+        hardenIfNeeded(tv)
+    }
+}
+#endif

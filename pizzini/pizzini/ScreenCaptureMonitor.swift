@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import SwiftUI
 import UIKit
@@ -181,3 +182,31 @@ final class ScreenCaptureMonitor {
     func _testSetExternalDisplay(_ value: Bool) { self.hasExternalDisplay = value }
     #endif
 }
+#else
+import AppKit
+
+/// macOS stand-in with the same surface as the iOS monitor, so the views
+/// that read it (`screenCaptureShielded()`) are shared.
+///
+/// There is no public API on macOS that says "this display is being
+/// recorded or mirrored right now". The Mac build does not try to guess;
+/// its protection is that the windows are excluded from capture at the
+/// window server (`MacWindowGuard`, `NSWindow.sharingType = .none`), which
+/// holds whether or not anyone records. The flags therefore stay false in
+/// production and exist for the tests and for a future signal.
+@MainActor
+@Observable
+final class ScreenCaptureMonitor {
+    static let shared = ScreenCaptureMonitor()
+
+    private(set) var isRecording: Bool = false
+    private(set) var hasExternalDisplay: Bool = false
+
+    private init() {}
+
+    #if DEBUG
+    func _testSetRecording(_ value: Bool) { self.isRecording = value }
+    func _testSetExternalDisplay(_ value: Bool) { self.hasExternalDisplay = value }
+    #endif
+}
+#endif

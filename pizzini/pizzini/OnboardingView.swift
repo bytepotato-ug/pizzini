@@ -237,6 +237,9 @@ struct OnboardingView: View {
             .font(.body)
             .padding(.top, 8)
             Spacer()
+            #if os(macOS)
+            macWelcomeButtons
+            #else
             Button {
                 step = .network
             } label: {
@@ -272,8 +275,63 @@ struct OnboardingView: View {
             }
             .buttonStyle(.bordered)
             .padding(.bottom, 24)
+            #endif
         }
     }
+
+    #if os(macOS)
+    /// On a Mac the main path is linking to the user's iPhone: this Mac
+    /// shows a code, the iPhone scans it (docs/MAC.md). Starting a separate
+    /// account here still works but is the quiet option.
+    private var macWelcomeButtons: some View {
+        VStack(spacing: 10) {
+            Button {
+                restoreSheet = .link
+            } label: {
+                Text(verbatim: String(localized: "Link to my iPhone", comment: "Button on the first onboarding screen that links this device to the user's existing Pizzini account as an additional device"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .prominentLabelText()
+            }
+            .buttonStyle(.borderedProminent)
+            Text(verbatim: String(localized: "Open Pizzini on your iPhone, go to Settings, Linked devices, and scan the code this Mac shows.", comment: "Explanation under the Link to my iPhone button on the Mac onboarding screen"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            DisclosureGroup {
+                VStack(spacing: 4) {
+                    Button {
+                        step = .network
+                    } label: {
+                        Text(verbatim: String(localized: "Use this Mac on its own", comment: "Button on the Mac onboarding screen that starts a separate Pizzini account on this Mac, without an iPhone"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    Button {
+                        restoreSheet = .transfer
+                    } label: {
+                        Text(verbatim: String(localized: "Transfer from my old phone", comment: "Button on the first onboarding screen that moves Pizzini over from an old phone"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    Button {
+                        restoreSheet = .backup
+                    } label: {
+                        Text(verbatim: String(localized: "Restore from backup", comment: "Button on the first onboarding screen that restores an encrypted backup file"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 6)
+            } label: {
+                Text(verbatim: String(localized: "Other ways to start", comment: "Label of the collapsed list of secondary options on the Mac onboarding screen"))
+            }
+        }
+        .padding(.bottom, 24)
+    }
+    #endif
 
     /// U2 step. Tor bootstrap runs concurrently with the rest of
     /// onboarding (it kicks off the moment `ChatStore.shared`

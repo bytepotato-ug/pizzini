@@ -105,7 +105,12 @@ final class NotificationService: UNNotificationServiceExtension {
 /// pulling in a shared module from a tiny app extension (extensions are
 /// memory-budgeted; the smaller, the better).
 enum SharedAppGroup {
+    #if os(macOS)
+    /// Team-prefixed on macOS, see `SharedAppGroup.identifier` in the app.
+    static let identifier = "N3WYDR67GB.group.com.bytepotato.pizzini"
+    #else
     static let identifier = "group.com.bytepotato.pizzini"
+    #endif
     static let unreadCountKey = "unreadCount"
     /// Per-resync floor: the main app writes `state.totalUnread` here
     /// every time it refreshes the badge. The NSE will cap its

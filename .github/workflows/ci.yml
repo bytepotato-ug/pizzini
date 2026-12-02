@@ -240,6 +240,75 @@ jobs:
         # through.
         run: swift test --package-path . 2>&1 | tee /tmp/swift-test.log || true
 
+  mac-build:
+    # The native macOS app (docs/MAC.md): the XCFramework with its macOS slice
+    # (Apple silicon and Intel), the app, the Notification Service Extension
+    # and the unit tests on the runner. GitHub-hosted runner on purpose: this
+    # repository is public and never uses self-hosted runners. House rules for
+    # macOS jobs: runs on push to main and on pull requests, never on a
+    # schedule, concurrency cancels superseded runs (top of this file), 60
+    # minute ceiling.
+    name: macOS app builds and unit tests pass
+    runs-on: macos-15
+    timeout-minutes: 60
+    needs: cargo-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        with:
+          # arti-client 0.48 needs Rust 1.92 or newer; matches rust-toolchain.toml.
+          toolchain: "1.95.0"
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Set up protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache cargo workspace (Apple targets)
+        uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: . -> target
+          shared-key: apple-targets
+          save-if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+      - name: Build XCFramework (debug, iOS and macOS slices)
+        run: PROFILE=debug ./scripts/build-xcframework.sh
+      - name: XCFramework has a universal macOS slice
+        run: |
+          test -f build/PizziniCryptoCore.xcframework/macos-arm64_x86_64/libpizzini_crypto_core.a
+          lipo -info build/PizziniCryptoCore.xcframework/macos-arm64_x86_64/libpizzini_crypto_core.a | tee /dev/stderr | grep -q 'x86_64 arm64'
+      - name: Build and test the Mac app
+        # Ad hoc signed with the entitlements that need no provisioning
+        # profile (a runner has none): the sandbox, network, microphone and
+        # user-selected files. The data-protection keychain needs a profile,
+        # so the tests that need it skip themselves (KeychainTestSupport).
+        # The library-validation exception lets the ad hoc test bundle load
+        # into the ad hoc host.
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/mac-ci.entitlements" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>com.apple.security.app-sandbox</key><true/>
+          <key>com.apple.security.network.client</key><true/>
+          <key>com.apple.security.network.server</key><true/>
+          <key>com.apple.security.device.audio-input</key><true/>
+          <key>com.apple.security.files.user-selected.read-write</key><true/>
+          <key>com.apple.security.cs.disable-library-validation</key><true/>
+          </dict></plist>
+          EOF
+          xcodebuild test -project pizzini/pizzini.xcodeproj -scheme pizzini \
+            -destination 'platform=macOS' -derivedDataPath build.noindex/mac \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= \
+            CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/mac-ci.entitlements" 2>&1 | tail -n 60
+      - name: Strict ATS still holds for the Mac project settings
+        run: |
+          if grep -rn --include='*.pbxproj' --include='*.plist' --include='*.entitlements' \
+              -e 'NSAppTransportSecurity' -e 'NSAllowsArbitraryLoads' pizzini; then
+            echo "::error::ATS exception found"; exit 1
+          fi
+
   source-manifest-selftest:
     name: Source manifest self-test
     runs-on: ubuntu-latest

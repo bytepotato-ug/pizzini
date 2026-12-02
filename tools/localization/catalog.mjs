@@ -5,6 +5,10 @@
 //   node tools/localization/catalog.mjs --no-build reuse the previous build in build.noindex/catalog (fast, for iterating)
 //   node tools/localization/catalog.mjs --export DIR   also write the untranslated keys per language to DIR/<code>.json
 //   node tools/localization/catalog.mjs --selftest run the built-in checks of the validators and exit
+//   node tools/localization/catalog.mjs --no-macos skip the macOS build (faster, for iterating only). By default the macOS
+//                                                  app is built too and its keys are taken: strings that exist only in the
+//                                                  Mac sources (`#if os(macOS)`) are invisible to the iOS build, and a run
+//                                                  without them would silently drop their translations from the catalogs.
 //
 // Exit codes: 0 = complete and valid, 1 = translations missing, 2 = structural or placeholder errors
 //
@@ -54,6 +58,7 @@ const args = new Set(process.argv.slice(2));
 const argList = process.argv.slice(2);
 const CHECK = args.has('--check');
 const NO_BUILD = args.has('--no-build');
+const WITH_MACOS = !args.has('--no-macos');
 const exportDir = argList.includes('--export') ? path.resolve(argList[argList.indexOf('--export') + 1] ?? '') : null;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -153,6 +158,11 @@ if (args.has('--selftest')) {
 // ---------------------------------------------------------------------------------------------------------------
 // 1. Build and collect the keys the compiler extracted
 // ---------------------------------------------------------------------------------------------------------------
+function xcodebuildMac(scheme) {
+  execFileSync('xcodebuild', ['build', '-scheme', scheme, '-project', PROJECT, '-configuration', 'Release',
+    '-destination', 'generic/platform=macOS', '-derivedDataPath', BUILD,
+    'CODE_SIGNING_ALLOWED=NO', 'ARCHS=arm64', 'ONLY_ACTIVE_ARCH=YES'], { stdio: ['ignore', 'ignore', 'inherit'], maxBuffer: 1 << 28 });
+}
 function xcodebuild(scheme) {
   // The Rust crypto XCFramework ships an arm64 simulator slice only, hence ARCHS=arm64.
   execFileSync('xcodebuild', ['build', '-scheme', scheme, '-project', PROJECT, '-configuration', 'Release',
@@ -163,6 +173,12 @@ if (!NO_BUILD) {
   for (const scheme of ['pizzini', 'pizziniNotificationService']) {
     process.stderr.write(`building ${scheme} ...\n`);
     try { xcodebuild(scheme); } catch { console.error(`build of scheme ${scheme} failed (run xcodebuild by hand for the log)`); process.exit(2); }
+  }
+  if (WITH_MACOS) {
+    for (const scheme of ['pizzini']) {
+      process.stderr.write(`building ${scheme} for macOS ...\n`);
+      try { xcodebuildMac(scheme); } catch { console.error(`macOS build of scheme ${scheme} failed (run xcodebuild by hand for the log)`); process.exit(2); }
+    }
   }
 }
 if (!fs.existsSync(BUILD)) { console.error(`no build in ${path.relative(ROOT, BUILD)}; run without --no-build`); process.exit(2); }
@@ -230,7 +246,7 @@ if (fs.existsSync(TRANSLATIONS)) {
 // Info.plist strings: English text is taken from the build settings, so it cannot drift from the project
 const pbx = fs.readFileSync(path.join(PROJECT, 'project.pbxproj'), 'utf8');
 const plistEnglish = new Map();                  // plist key -> English text
-for (const m of pbx.matchAll(/INFOPLIST_KEY_(NS\w+UsageDescription)\s*=\s*"((?:[^"\\]|\\.)*)";/g)) {
+for (const m of pbx.matchAll(/INFOPLIST_KEY_(NS\w+UsageDescription)(?:\[[^\]]*\])?\"?\s*=\s*"((?:[^"\\]|\\.)*)";/g)) {
   const text = m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
   if (plistEnglish.has(m[1]) && plistEnglish.get(m[1]) !== text) err(`${m[1]} differs between build configurations`);
   plistEnglish.set(m[1], text);

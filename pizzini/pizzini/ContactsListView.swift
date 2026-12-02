@@ -1,6 +1,10 @@
 import PizziniCryptoCore
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct ContactsListView: View {
     @Bindable var store: ChatStore
@@ -146,7 +150,9 @@ struct ContactsListView: View {
                     isPresented: $showAddContactDialog,
                     titleVisibility: .visible,
                 ) {
+                    #if os(iOS)
                     Button { showScanner = true } label: { Text("Scan their QR") }
+                    #endif
                     Button {
                         handlePasteFromClipboard()
                     } label: { Text("Paste from clipboard") }
@@ -219,6 +225,13 @@ struct ContactsListView: View {
                 .accessibilityLabel("Search chats and messages")
             }
         }
+        #if os(macOS)
+        // File > New Chat and its shortcut (`MacCommands`) open the same
+        // dialog as the "+" button.
+        .onChange(of: MacUIState.shared.newChatRequests) {
+            showAddContactDialog = true
+        }
+        #endif
         // Paste-outcome surface. `.alert(item:)` so the binding's
         // identity drives presentation — setting `pasteAlert` from
         // `handlePasteFromClipboard()` shows; the OK button clears
@@ -323,6 +336,7 @@ struct ContactsListView: View {
                     .padding(.horizontal, 32)
             }
             VStack(spacing: 10) {
+                #if os(iOS)
                 Button {
                     showScanner = true
                 } label: {
@@ -332,6 +346,7 @@ struct ContactsListView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+                #endif
 
                 Button {
                     onRevealMyQR()
@@ -704,6 +719,9 @@ struct ContactsListView: View {
         // would let the logged metadata and the parsed card describe
         // two different observations (a TOCTOU on the generation
         // counter). One reference → one observation.
+        #if os(macOS)
+        let raw = Self.readPasteboardContactCardMac()
+        #else
         let pb = UIPasteboard.general
         let entryTypes = pb.types.joined(separator: ",")
         pzLog(
@@ -712,6 +730,7 @@ struct ContactsListView: View {
             + "hasStrings=\(pb.hasStrings) hasURLs=\(pb.hasURLs)"
         )
         let raw = Self.readPasteboardContactCard(from: pb)
+        #endif
         let outcome = store.evaluatePastedContact(raw)
         pzLog(
             "[pizzini.paste] paste tap: outcome=\(Self.describe(outcome)) "
@@ -821,6 +840,23 @@ struct ContactsListView: View {
     /// hard to fake without a wrapper protocol, but the policy
     /// can still be exercised against a closure-based stub if a
     /// future refactor wants to add coverage).
+    #if os(macOS)
+    /// macOS: the contact link is plain text (or a URL) on the general
+    /// pasteboard. One read, text first, then the URL type.
+    private static func readPasteboardContactCardMac() -> String {
+        let pb = NSPasteboard.general
+        if let s = pb.string(forType: .string),
+           !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return s
+        }
+        if let u = pb.string(forType: .URL),
+           !u.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return u
+        }
+        pzLog("[pizzini.paste] empty: types=[\(pb.types?.map(\.rawValue).joined(separator: ",") ?? "")]")
+        return ""
+    }
+    #else
     private static func readPasteboardContactCard(from pb: UIPasteboard) -> String {
         if let s = pb.string, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return s
@@ -868,6 +904,7 @@ struct ContactsListView: View {
         )
         return ""
     }
+    #endif
 }
 
 /// Driver for `ContactsListView`'s `.alert(item:)`. `Identifiable`

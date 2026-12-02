@@ -288,7 +288,9 @@ enum DBKey {
             kSecAttrApplicationTag as String:   enclaveTag,
             kSecAttrKeyType as String:          kSecAttrKeyTypeECSECPrimeRandom,
             kSecReturnRef as String:            true,
-        ]
+            // macOS: look in the data-protection keychain, where the
+            // Secure Enclave key lives (no-op set on iOS).
+        ].merging(Keychain.platformAttributes) { current, _ in current }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecSuccess, let item {
@@ -340,7 +342,10 @@ enum DBKey {
                 kSecAttrApplicationTag as String:    enclaveTag,
                 kSecAttrAccessControl as String:     access,
             ],
-        ]
+            // macOS: without this flag the key would be created in the
+            // legacy file-based keychain, which does not honour the
+            // accessibility class above (no-op on iOS).
+        ].merging(Keychain.platformAttributes) { current, _ in current }
 
         var cfError: Unmanaged<CFError>?
         guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &cfError) else {
@@ -361,7 +366,7 @@ enum DBKey {
             kSecClass as String:               kSecClassKey,
             kSecAttrApplicationTag as String:  enclaveTag,
             kSecAttrKeyType as String:         kSecAttrKeyTypeECSECPrimeRandom,
-        ]
+        ].merging(Keychain.platformAttributes) { current, _ in current }
         let status = SecItemDelete(query as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }

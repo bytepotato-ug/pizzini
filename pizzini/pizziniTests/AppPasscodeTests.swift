@@ -8,7 +8,7 @@ import Testing
 /// passcode slots up front so a previous test's residue doesn't
 /// leak between runs.
 @MainActor
-@Suite("AppPasscode + duress flow")
+@Suite("AppPasscode + duress flow", .enabled(if: KeychainTestSupport.usable, KeychainTestSupport.skipReason))
 struct AppPasscodeTests {
     private func freshKeychain() {
         AppPasscode.eraseAll()
