@@ -53,6 +53,12 @@ enum Storage {
     /// wipe) succeeds.
     private(set) static var unrecoverableKeyMaterialFailure: Bool = false
 
+    /// Set when the on-disk database was written by a NEWER build than
+    /// this one (`SQLiteStorage.BootstrapError.dataNewerThanApp`).
+    /// Nothing has been deleted; `ChatStore.init` shows the "install the
+    /// current version" screen instead of constructing a live store.
+    private(set) static var dataNewerThanApp: Bool = false
+
     /// Open (or create) the SQLCipher database; run the one-shot
     /// Keychain → SQLCipher migration if there's legacy content. Must
     /// be called before any UI surface reaches any other Storage
@@ -62,18 +68,29 @@ enum Storage {
     /// recorded in `unrecoverableKeyMaterialFailure` before being
     /// rethrown — the caller (`AppDelegate`) still logs + swallows the
     /// throw, but `ChatStore.init` consults the flag to refuse to come
-    /// up against defaults. A benign schema-downgrade self-heals
-    /// inside `SQLiteStorage.bootstrap` and never reaches this path,
-    /// so that flow is unaffected.
+    /// up against defaults. A newer-than-app database
+    /// is a separate outcome (`dataNewerThanApp`) and deletes nothing.
     static func bootstrap() throws {
         do {
             try SQLiteStorage.bootstrap()
         } catch let e as SQLiteStorage.BootstrapError {
-            unrecoverableKeyMaterialFailure = true
+            record(bootstrapFailure: e)
             throw e
         }
         unrecoverableKeyMaterialFailure = false
+        dataNewerThanApp = false
         try StorageMigration.run(storage: SQLiteStorage.shared)
+    }
+
+    /// Remember why the store could not be opened, so `ChatStore.init`
+    /// can show the right screen. A newer-than-app database is NOT an
+    /// unrecoverable key failure and never leads to a wipe.
+    static func record(bootstrapFailure e: SQLiteStorage.BootstrapError) {
+        if case .dataNewerThanApp = e {
+            dataNewerThanApp = true
+        } else {
+            unrecoverableKeyMaterialFailure = true
+        }
     }
 
     // MARK: - Whole-graph cold load
@@ -150,6 +167,7 @@ enum Storage {
     /// mode. Called from `SQLiteStorage._resetForTesting`.
     static func _resetStaticsForTesting() {
         unrecoverableKeyMaterialFailure = false
+        dataNewerThanApp = false
         lastColdLoadError = nil
     }
 #endif
@@ -349,6 +367,28 @@ enum Storage {
         guard let store = SQLiteStorage.shared else { return }
         do { try store.setReactions(messageRowId: messageRowId, reactions) }
         catch { pzLog("[pizzini.storage] setReactions failed: \(error)") }
+    }
+
+    /// Update one message row and its reactions in a single transaction.
+    static func updateMessageAndReactions(contactId: UUID? = nil, groupId: Data? = nil, _ m: PersistedMessage) {
+        guard let store = SQLiteStorage.shared else { return }
+        do { try store.updateMessageAndReactions(contactId: contactId, groupId: groupId, m) }
+        catch { pzLog("[pizzini.storage] updateMessageAndReactions failed: \(error)") }
+    }
+
+    static func loadActionLedger() -> MessageActionLedger {
+        guard let store = SQLiteStorage.shared else { return MessageActionLedger() }
+        do { return try store.loadActionLedger() }
+        catch {
+            pzLog("[pizzini.storage] loadActionLedger failed: \(error)")
+            return MessageActionLedger()
+        }
+    }
+
+    static func saveActionLedger(_ ledger: MessageActionLedger) {
+        guard let store = SQLiteStorage.shared else { return }
+        do { try store.saveActionLedger(ledger) }
+        catch { pzLog("[pizzini.storage] saveActionLedger failed: \(error)") }
     }
 
     /// Remove one message row for good (local "Delete for me").
@@ -586,6 +626,7 @@ enum Storage {
             // flag no longer describes current reality.
             clearColdLoadError()
             unrecoverableKeyMaterialFailure = false
+            dataNewerThanApp = false
         } catch {
             pzLog("[pizzini.storage] eraseAndReinitialize failed: \(error)")
         }

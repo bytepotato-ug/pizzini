@@ -157,10 +157,17 @@ final class ChatStore: NSObject {
     /// (encrypted, intact) state sits on disk. `ContentView` keys its
     /// recoverable-error banner off `initError`; this flag additionally
     /// gates `ChatStore.init` from installing observers / connecting
-    /// the relay against the half-initialised defaults. A benign
-    /// schema-downgrade self-heals inside `SQLiteStorage.bootstrap`
-    /// and never sets this.
+    /// the relay against the half-initialised defaults. A database
+    /// that is merely newer than this build sets `dataNewerThanApp`
+    /// instead and is never wiped.
     private(set) var unrecoverableStorageState: Bool = false
+    static var dataNewerThanAppText: String {
+        String(localized: "This version of Pizzini is older than your data. Install the current version from the App Store or TestFlight.", comment: "Message on the startup failure screen when the saved data was written by a newer version of Pizzini than the one installed. Nothing has been deleted")
+    }
+    /// True when the saved data was written by a newer Pizzini than this
+    /// one. Nothing was touched; the UI asks the user to install the
+    /// current version (see `Storage.dataNewerThanApp`).
+    private(set) var dataNewerThanApp: Bool = false
 
     /// True when the most recent `duressWipe()` could NOT confirm
     /// every key-material delete (e.g. a Keychain delete returned a
@@ -448,7 +455,7 @@ final class ChatStore: NSObject {
     /// `attachments/incoming/{aid}/`. The next push-driven launch
     /// re-emits ACKs for any chunks that arrive again, and the 24h
     /// disk TTL eventually GCs orphaned partials.
-    private let reassembler = AttachmentReassembler()
+    private let reassembler = AttachmentReassembler(namespace: Data("1:1".utf8))
     /// Group-attachment reassembly state. A separate instance from the
     /// 1:1 `reassembler` so a paired peer who simultaneously ships a
     /// 1:1 file and a group file with colliding `attachmentId` (16
@@ -459,7 +466,7 @@ final class ChatStore: NSObject {
     /// chunks; on completion the host drains the corresponding entry
     /// from `groupAttachmentRouting` to look up the destination
     /// group.
-    let groupReassembler = AttachmentReassembler()
+    let groupReassembler = AttachmentReassembler(namespace: Data("group".utf8))
     /// Which chat surface the user is currently looking at, if any.
     /// Used by the receive path to suppress the in-app haptic when a
     /// message arrives in the chat the user is already in (the
@@ -492,6 +499,7 @@ final class ChatStore: NSObject {
     override init() {
         self.state = Storage.loadAppState()
         self.outbox = Storage.loadOutbox()
+        self.actionLedger = Storage.loadActionLedger()
         // Pre-load any previously-cached
         // transparency-log entries so the Settings panel can
         // render an immediate answer without waiting for the
@@ -531,9 +539,14 @@ final class ChatStore: NSObject {
         // `initError` (so ContentView's existing recoverable-error
         // banner shows, which already suppresses onboarding) and the
         // `unrecoverableStorageState` flag, then stop: no relay, no
-        // observers, no badge write. A benign schema-downgrade
-        // self-heals inside `SQLiteStorage.bootstrap` and never
-        // reaches here.
+        // observers, no badge write. A database written by a newer
+        // build takes the first branch below and is never wiped.
+        if Storage.dataNewerThanApp {
+            self.unrecoverableStorageState = true
+            self.dataNewerThanApp = true
+            self.initError = Self.dataNewerThanAppText
+            return
+        }
         if Storage.unrecoverableKeyMaterialFailure {
             self.unrecoverableStorageState = true
             self.initError = String(localized: "Pizzini can't unlock its database on this device.", comment: "Error message on the startup failure screen when the encrypted local database cannot be opened on this device")
@@ -2441,7 +2454,8 @@ final class ChatStore: NSObject {
     /// `relay.sendSealed` calls — one OutboxEntry per chunk, all
     /// sharing the attachmentId for UI rollup via
     /// `OutboxStore.attachmentStatus(forId:)`.
-    func sendFile(_ url: URL, to contact: Contact, caption: String?, prefetched: Data? = nil, mimeOverride: String? = nil) {
+    @discardableResult
+    func sendFile(_ url: URL, to contact: Contact, caption: String?, prefetched: Data? = nil, mimeOverride: String? = nil) -> Bool {
         // Existence guards — the actual session/relay handles are
         // re-fetched on the MainActor hop in `shipPreparedAttachment`,
         // so we only need to know they exist before kicking off the
@@ -2449,13 +2463,13 @@ final class ChatStore: NSObject {
         guard session != nil,
               !relays.isEmpty,
               let idx = contactIndex(forIdentity: contact.identityPub)
-        else { return }
+        else { return false }
         guard contact.sessionEstablished else {
             appendSystem(
                 String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
                 to: idx,
             )
-            return
+            return false
         }
 
         // Sanitize the filename right at the boundary; we re-sanitize
@@ -2469,7 +2483,7 @@ final class ChatStore: NSObject {
                 String(localized: "Can't send \(safeName): files of this type can run when tapped on iOS. Pizzini blocks them at send.", comment: "System line shown inside a one-to-one chat conversation when an attachment of a blocked type was refused. The placeholder is the file name"),
                 to: idx,
             )
-            return
+            return false
         }
 
         // Preserve the recipient and contact identity OUT of the
@@ -2580,6 +2594,7 @@ final class ChatStore: NSObject {
                 )
             }
         }
+        return true
     }
 
     /// Main-actor continuation of `sendFile`: encrypts + dispatches each
@@ -2781,6 +2796,20 @@ final class ChatStore: NSObject {
     /// arrive after, and undo, its successor.
     @MainActor
     var pendingActionEntries: [String: Data] = [:]
+    /// Tombstones of messages deleted for everyone and edits/deletes that
+    /// arrived before their target (see `MessageActionLedger`). Persisted
+    /// in the encrypted database, bounded, expires after at most 7 days.
+    @MainActor
+    var actionLedger = MessageActionLedger()
+    /// Row id of a message I deleted for everyone, mapped to the outbox id
+    /// (1:1) or group message id (group) of that delete, so the row can say
+    /// "Deleting…" until the delete is acknowledged. In memory only: after a
+    /// restart the row simply reads as deleted.
+    @MainActor
+    var deleteTracking: [UUID: Data] = [:]
+    /// Group message id of the most recent group send, set by the fan-out.
+    @MainActor
+    var lastGroupSendId: Data?
     private static let maxPendingV2SendsPerContact = 16
 
     /// Audit M1: sender-side debounce for proactive chain rotation.
@@ -3245,6 +3274,7 @@ final class ChatStore: NSObject {
     func deleteContact(_ contact: Contact) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
         state.contacts.remove(at: idx)
+        forgetActionLedger(scope: contact.identityPub)
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
         Storage.deleteContact(id: contact.id)
         persistSession()
@@ -3338,6 +3368,7 @@ final class ChatStore: NSObject {
         if let idx = contactIndex(forIdentity: identityPub) {
             let contactId = state.contacts[idx].id
             state.contacts.remove(at: idx)
+            forgetActionLedger(scope: identityPub)
             Storage.deleteContact(id: contactId)
         }
     }
@@ -3726,6 +3757,8 @@ final class ChatStore: NSObject {
         duressWipeIncomplete = !wipeComplete
         state = Storage.loadAppState()
         outbox = Storage.loadOutbox()
+        actionLedger = Storage.loadActionLedger()
+        pendingActionEntries.removeAll()
         diagEvents.removeAll()
         keychainWriteFailing = false
         unrecoverableStorageState = false
@@ -4516,6 +4549,15 @@ extension ChatStore: RelayClientDelegate {
         // threat model a paired peer can already inject arbitrary rows,
         // so this grants no new capability. Do not treat messageId as a
         // uniqueness guarantee on receive.
+        // A retransmission of a message the sender already deleted for
+        // everyone must not bring it back (docs/PROTOCOL.md 11.7). It is
+        // still acknowledged so the sender's outbox settles.
+        let peerIdentity = state.contacts[idx].identityPub
+        if isTombstoned(scope: peerIdentity, refs: [ackId], author: peerIdentity) {
+            pzLog("[pizzini] dropped a retransmission of a deleted message from \(short(peerIdentity))")
+            emitAck(for: ackId, toPeer: peerIdentity, via: client)
+            return
+        }
         let entry = PersistedMessage(
             side: .peer,
             text: text,
@@ -4549,6 +4591,8 @@ extension ChatStore: RelayClientDelegate {
             forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
         )
         self.persistContactSliceAndAppended(entry, at: idx)
+        // An edit or delete that overtook this message is applied now.
+        applyPendingActions(forNewRowId: entry.id, contactAt: idx)
         // Emit an ACK so the sender's outbox (Phase 4) can flip ✓→✓✓.
         self.emitAck(for: ackId, toPeer: state.contacts[idx].identityPub, via: client)
     }
@@ -4587,6 +4631,16 @@ extension ChatStore: RelayClientDelegate {
         case .complete(let completion):
             let safeName = completion.sanitizedFilename
             let relPath = sandboxRelativePath(forURL: completion.url)
+            let scope = state.contacts[idx].identityPub
+            if isTombstoned(scope: scope, refs: [completion.attachmentId], author: scope) {
+                // The sender deleted this attachment for everyone before
+                // the last chunk arrived. Drop the file, keep the ACK.
+                pzLog("[pizzini] dropped a retransmitted attachment that was deleted")
+                if let relPath, !attachmentPathIsReferenced(relPath) {
+                    AttachmentSandbox.eraseStoredFile(relativePath: relPath)
+                }
+                break
+            }
             let info = AttachmentInfo(
                 attachmentId: completion.attachmentId,
                 filename: safeName,
@@ -4608,6 +4662,7 @@ extension ChatStore: RelayClientDelegate {
             state.contacts[idx].sessionEstablished = true
             maybeServePendingChain(forContactAt: idx)
             persistContactSliceAndAppended(row, at: idx)
+            applyPendingActions(forNewRowId: row.id, contactAt: idx)
             maybeFireBackgroundHaptic(
                 forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
             )
@@ -4850,6 +4905,11 @@ extension ChatStore: RelayClientDelegate {
         // already been cryptographically erased.
         let sandboxCutoff = now.addingTimeInterval(-7 * 24 * 60 * 60)
         _ = AttachmentSandbox.cleanup(olderThan: sandboxCutoff)
+
+        // 6. Message-action bookkeeping: expired tombstones and waiting
+        // actions go, and so do remembered outbox ids that are settled.
+        pruneActionLedger(now: now)
+        prunePendingActionEntries()
     }
 
     @MainActor

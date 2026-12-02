@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Per-attachment sandbox under `Application Support/attachments/`. Pizzini
@@ -87,6 +88,27 @@ enum AttachmentSandbox {
         try perAttachmentDirectory(parent: inboundName, id: id)
     }
 
+    /// Per-attachment inbound directory namespaced by its owner (the
+    /// authenticated sender, plus the chat kind). The attachment id on the
+    /// wire is chosen by the sender, so two senders can pick the same id;
+    /// keyed by id alone they would share one directory, overwrite each
+    /// other's files and be able to erase each other's data. The directory
+    /// name is a hash of owner and id, so it is unambiguous per owner and
+    /// leaks neither.
+    static func inboundDirectory(forAttachmentId id: Data, owner: Data) throws -> URL {
+        try perAttachmentDirectory(parent: inboundName, name: ownerDirectoryName(owner: owner, attachmentId: id))
+    }
+
+    /// 32 hex characters: SHA-256 over a domain tag, the owner and the id.
+    static func ownerDirectoryName(owner: Data, attachmentId: Data) -> String {
+        var h = SHA256()
+        h.update(data: Data("pizzini.attachment-dir.v1".utf8))
+        h.update(data: Data([UInt8(truncatingIfNeeded: owner.count)]))
+        h.update(data: owner)
+        h.update(data: attachmentId)
+        return h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Per-attachment outbound staging directory. Same shape as inbound
     /// but a separate parent so a periodic GC can target only one tier
     /// at a time (e.g. clean up post-TTL sender entries without
@@ -100,10 +122,12 @@ enum AttachmentSandbox {
     /// presents to `UIDocumentInteractionController`.
     static func writeAssembledFile(
         attachmentId: Data,
+        owner: Data? = nil,
         sanitizedFilename: String,
         contents: Data
     ) throws -> URL {
-        let dir = try inboundDirectory(forAttachmentId: attachmentId)
+        let dir = try owner.map { try inboundDirectory(forAttachmentId: attachmentId, owner: $0) }
+            ?? inboundDirectory(forAttachmentId: attachmentId)
         let url = dir.appending(path: sanitizedFilename, directoryHint: .notDirectory)
         // Defense in depth on top of FilenameSanitizer: if the URL
         // resolves outside the per-attachment directory (which would
@@ -182,23 +206,37 @@ enum AttachmentSandbox {
         try? fm.removeItem(at: dir)
     }
 
-    /// Erase the stored bytes of one attachment (both the incoming and
-    /// the outgoing per-attachment directory). Used by "delete for
-    /// everyone". Returns whether anything was removed. Never creates
-    /// directories.
+    /// Erase the one stored file a chat row points at (its
+    /// `sandboxRelativePath`), then its per-attachment directory if that is
+    /// now empty. Used by "delete for everyone" and "delete for me".
+    ///
+    /// It works from the path the row records, never from the wire
+    /// attachment id: that id is chosen by the sender and is not unique
+    /// across senders, so removing "everything under this id" could reach
+    /// another member's file. The caller must first make sure no other row
+    /// still references `relativePath` (`ChatStore.eraseAttachmentFile`).
+    /// Only `incoming/<dir>/<file>` and `outgoing/<dir>/<file>` are
+    /// accepted; anything else is refused. Returns whether a file was
+    /// removed. Never creates directories.
     @discardableResult
-    static func erase(attachmentId id: Data) -> Bool {
+    static func eraseStoredFile(relativePath: String) -> Bool {
         let fm = FileManager.default
-        guard id.count == 16, let rootURL = try? root() else { return false }
-        let hex = id.map { String(format: "%02x", $0) }.joined()
-        var removed = false
-        for parent in [inboundName, outboundName] {
-            let dir = rootURL
-                .appending(path: parent, directoryHint: .isDirectory)
-                .appending(path: hex, directoryHint: .isDirectory)
-            if fm.fileExists(atPath: dir.path), (try? fm.removeItem(at: dir)) != nil {
-                removed = true
-            }
+        let parts = relativePath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3,
+              [inboundName, outboundName].contains(parts[0]),
+              !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }),
+              let rootURL = try? root()
+        else { return false }
+        let dir = rootURL
+            .appending(path: parts[0], directoryHint: .isDirectory)
+            .appending(path: parts[1], directoryHint: .isDirectory)
+        let file = dir.appending(path: parts[2], directoryHint: .notDirectory)
+        guard (try? assertContained(url: file, in: dir)) != nil,
+              fm.fileExists(atPath: file.path)
+        else { return false }
+        let removed = (try? fm.removeItem(at: file)) != nil
+        if let rest = try? fm.contentsOfDirectory(atPath: dir.path), rest.isEmpty {
+            try? fm.removeItem(at: dir)
         }
         return removed
     }
@@ -249,9 +287,12 @@ enum AttachmentSandbox {
     }
 
     private static func perAttachmentDirectory(parent: String, id: Data) throws -> URL {
+        try perAttachmentDirectory(parent: parent, name: id.map { String(format: "%02x", $0) }.joined())
+    }
+
+    private static func perAttachmentDirectory(parent: String, name hex: String) throws -> URL {
         let r = try root()
         let parentURL = r.appending(path: parent, directoryHint: .isDirectory)
-        let hex = id.map { String(format: "%02x", $0) }.joined()
         let dir = parentURL.appending(path: hex, directoryHint: .isDirectory)
         let fm = FileManager.default
         if !fm.fileExists(atPath: parentURL.path) {

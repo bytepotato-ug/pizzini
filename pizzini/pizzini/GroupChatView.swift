@@ -255,7 +255,7 @@ struct GroupChatView: View {
             }
         }
         .onDisappear {
-            voice.cancelRecording()
+            voice.leaveScreen()
             voice.onFinished = nil
             if store.activeSurface == .group(groupId: groupID) {
                 store.activeSurface = .none
@@ -753,12 +753,13 @@ struct GroupChatView: View {
 
     private func quote(for row: PersistedMessage, in group: ChatGroup) -> ReplyQuote? {
         guard let target = row.replyTo, row.deletedAt == nil else { return nil }
-        return ReplyQuoteResolver.resolve(target, in: group.log) { authorName($0, in: group) }
+        return ReplyQuoteResolver.resolve(target, in: group.log, repliedAt: row.timestamp) { authorName($0, in: group) }
     }
 
     private func rowActions(for row: PersistedMessage, group: ChatGroup) -> MessageRowActions? {
         guard row.kind != .system else { return nil }
         var a = MessageRowActions()
+        a.deleteUnconfirmed = row.deletedAt != nil && store.isDeleteUnconfirmed(rowId: row.id)
         if row.deletedAt == nil, canSend {
             a.onReply = {
                 editTarget = nil
@@ -807,15 +808,19 @@ struct GroupChatView: View {
         replyTarget = nil
     }
 
-    private func sendVoiceNote(_ url: URL) {
-        let data = try? Data(contentsOf: url, options: [.mappedIfSafe])
-        VoiceNoteRecorder.discard(url)
-        guard let data else { return }
-        store.sendGroupAttachment(
-            groupId: groupID, attachmentURL: url, caption: nil,
-            prefetched: data, mimeOverride: VoiceNote.mime,
-        )
+    /// Returns true only when the send pipeline accepted the recording;
+    /// on false the recorder keeps it as a draft (never lost silently).
+    private func sendVoiceNote(_ url: URL) -> Bool {
+        guard store.canSendGroupFileNow(groupId: groupID),
+              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+              (try? MetadataStripper.stripped(data, filename: VoiceNote.filename, mimeType: VoiceNote.mime)) != nil,
+              store.sendGroupAttachment(
+                  groupId: groupID, attachmentURL: url, caption: nil,
+                  prefetched: data, mimeOverride: VoiceNote.mime,
+              )
+        else { return false }
         jumpToBottomOnSend()
+        return true
     }
 
     /// True when the local user is still an active member of this
@@ -1083,8 +1088,8 @@ private struct GroupChatBubble: View {
 
     @ViewBuilder
     private var reactions: some View {
-        if !message.reactions.isEmpty {
-            ReactionsRow(reactions: message.reactions) { emoji in
+        if !message.reactions.visible.isEmpty {
+            ReactionsRow(reactions: message.reactions.visible) { emoji in
                 actions?.onReact?(emoji)
             }
         }
@@ -1093,7 +1098,7 @@ private struct GroupChatBubble: View {
     @ViewBuilder
     private func bubbleContent(bubbleColor: Color) -> some View {
         if message.deletedAt != nil {
-            DeletedMessageContent()
+            DeletedMessageContent(mine: message.side == .me, unconfirmed: actions?.deleteUnconfirmed ?? false)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(bubbleColor)
@@ -1107,7 +1112,7 @@ private struct GroupChatBubble: View {
                         .background(bubbleColor.opacity(0.6))
                         .cornerRadius(10)
                 }
-                if VoiceNote.isVoiceNote(info) {
+                if VoiceNote.allowsInProcessPlayback(info, mode: previewMode) {
                     VoiceNoteBubble(
                         rowId: message.id,
                         info: info,

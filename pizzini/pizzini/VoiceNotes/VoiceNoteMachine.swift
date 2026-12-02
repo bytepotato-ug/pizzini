@@ -12,9 +12,14 @@ import Foundation
 /// - Sliding left past `cancelThreshold` arms "cancel"; letting go there
 ///   discards the recording. Sliding back disarms it.
 /// - Letting go earlier than `minDuration` discards (and hints).
-/// - Reaching `maxDuration` stops and sends.
-/// - Backgrounding the app, an audio interruption, a recorder failure and
-///   the duress wipe all stop and DISCARD; none of them ever sends.
+/// - Reaching `maxDuration` stops and KEEPS the recording as a draft: it is
+///   never sent on its own. The user sends it or throws it away.
+/// - Backgrounding the app, losing the touch (system gesture cancel, the
+///   button leaving the screen), an audio interruption, a recorder
+///   failure and the duress wipe all stop and DISCARD; none of them ever
+///   sends.
+/// - The system permission prompt makes the app resign active and
+///   cancels the touch; neither ends the wait for the permission.
 struct VoiceNoteMachine: Equatable {
     static let maxDuration: TimeInterval = 5 * 60
     static let minDuration: TimeInterval = 1.0
@@ -34,6 +39,11 @@ struct VoiceNoteMachine: Equatable {
         case dragMoved(horizontal: Double)
         case tick(elapsed: TimeInterval)
         case released
+        /// The touch was cancelled by the system or the button went away.
+        case cancelled
+        /// The app resigned active (permission prompt, control centre).
+        case resignedActive
+        /// The app really went to the background.
         case backgrounded
         case interrupted
         case recorderFailed
@@ -44,6 +54,8 @@ struct VoiceNoteMachine: Equatable {
         case requestPermission
         case startRecorder
         case stopAndSend
+        /// Stop and keep the recording as a draft the user must send.
+        case stopAndKeepDraft
         case stopAndDiscard
         case showPermissionDenied
         case showTooShort
@@ -72,14 +84,20 @@ struct VoiceNoteMachine: Equatable {
                 return [.showPermissionDenied]
             }
             guard held else {
+                // The finger already left (the prompt takes the touch), so
+                // nothing is recorded; point the user at press and hold.
                 state = .idle
-                return []
+                return [.showTooShort]
             }
             state = .recording(elapsed: 0, willCancel: false)
             return [.startRecorder]
 
-        case (.awaitingPermission, .released):
+        case (.awaitingPermission, .released), (.awaitingPermission, .cancelled):
             state = .awaitingPermission(held: false)
+            return []
+
+        // The permission prompt itself resigns the app active.
+        case (.awaitingPermission, .resignedActive):
             return []
 
         // MARK: Recording
@@ -90,7 +108,7 @@ struct VoiceNoteMachine: Equatable {
         case (.recording(_, let willCancel), .tick(let elapsed)):
             if elapsed >= Self.maxDuration {
                 state = .idle
-                return willCancel ? [.stopAndDiscard] : [.stopAndSend]
+                return willCancel ? [.stopAndDiscard] : [.stopAndKeepDraft]
             }
             state = .recording(elapsed: elapsed, willCancel: willCancel)
             return []
@@ -102,8 +120,8 @@ struct VoiceNoteMachine: Equatable {
             return [.stopAndSend]
 
         // MARK: Anything that must end the recording without sending
-        case (.recording, .backgrounded), (.recording, .interrupted),
-             (.recording, .recorderFailed), (.recording, .wipe):
+        case (.recording, .backgrounded), (.recording, .interrupted), (.recording, .resignedActive),
+             (.recording, .cancelled), (.recording, .recorderFailed), (.recording, .wipe):
             state = .idle
             return [.stopAndDiscard]
 

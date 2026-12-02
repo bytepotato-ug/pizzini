@@ -26,18 +26,32 @@ extension ChatStore {
         Storage.deleteOutboxEntry(messageId: old)
     }
 
-    /// A delete for everyone also supersedes any pending edit.
-    private func withdrawBeforeAction(_ action: MessageAction, scope: Data, target: Data) -> String? {
+    /// The key under which the new action is remembered, and the keys of
+    /// the earlier actions it supersedes (a delete also supersedes a
+    /// pending edit). Pure: nothing is withdrawn until the new action has
+    /// been handed to the transport.
+    private func supersededActionKeys(_ action: MessageAction, scope: Data, target: Data) -> (own: String?, withdraw: [String]) {
         switch action {
         case .edit:
-            let k = actionKey(scope, .edit, target); withdrawPendingAction(k); return k
+            let k = actionKey(scope, .edit, target); return (k, [k])
         case .deleteForEveryone:
-            withdrawPendingAction(actionKey(scope, .edit, target))
-            let k = actionKey(scope, .delete, target); withdrawPendingAction(k); return k
+            let k = actionKey(scope, .delete, target)
+            return (k, [actionKey(scope, .edit, target), k])
         case .reaction:
-            let k = actionKey(scope, .reaction, target); withdrawPendingAction(k); return k
+            let k = actionKey(scope, .reaction, target); return (k, [k])
         case .reply:
-            return nil
+            return (nil, [])
+        }
+    }
+
+    /// Forget bookkeeping for actions whose outbox entry is gone,
+    /// delivered or failed; the dictionary otherwise grows with every
+    /// reaction and edit for the life of the process.
+    @MainActor
+    func prunePendingActionEntries() {
+        pendingActionEntries = pendingActionEntries.filter { _, id in
+            guard let e = outbox.entries[id] else { return false }
+            return e.deliveredAt == nil && e.failedAt == nil
         }
     }
 
@@ -166,8 +180,12 @@ extension ChatStore {
               MessageActionRules.canEditOrDeleteOwn(row, now: Date()),
               let ref = MessageActionRules.referenceId(of: row)
         else { return false }
+        guard performOneToOne(.deleteForEveryone(target: ref), at: idx) else { return false }
+        // The delete is on its way; a copy of the original that is still
+        // queued is cancelled. (If a retry slips out first, the receiver
+        // keeps the delete and applies it when the message arrives.)
         withdrawUndeliveredOriginal(of: row)
-        return performOneToOne(.deleteForEveryone(target: ref), at: idx)
+        return true
     }
 
     /// `emoji == nil` removes my reaction.
@@ -182,19 +200,48 @@ extension ChatStore {
 
     @MainActor
     private func performOneToOne(_ action: MessageAction, at idx: Int) -> Bool {
-        guard let inner = try? MessageActionCodec.encodeInner(action) else { return false }
+        let now = Date()
+        // Never stamp an action earlier than my previous one on the same
+        // target, even if the local clock jumped backwards: the receiver
+        // would call it stale and the sender would not know.
+        let when = MessageActionRules.localActionTime(action, in: state.contacts[idx].log, now: now)
+        guard let inner = try? MessageActionCodec.encodeInner(action, sentAtMs: messageActionStamp(when)) else {
+            appendSystem(Self.couldNotChangeText, to: idx)
+            return false
+        }
         // Check the local rules BEFORE putting anything on the wire.
         var probe = state.contacts[idx].log
-        guard MessageActionRules.apply(action, to: &probe, actor: .local, now: Date()).outcome == .applied else {
+        guard MessageActionRules.apply(action, to: &probe, actor: .local, now: when).outcome == .applied else {
+            appendSystem(Self.couldNotChangeText, to: idx)
             return false
         }
         let scope = state.contacts[idx].identityPub
-        let key = withdrawBeforeAction(action, scope: scope, target: action.target)
+        let keys = supersededActionKeys(action, scope: scope, target: action.target)
         guard let messageId = shipInnerEnvelope(inner, forContactAt: idx) else { return false }
-        if let key { pendingActionEntries[key] = messageId }
-        let result = MessageActionRules.apply(action, to: &state.contacts[idx].log, actor: .local, now: Date())
+        // The new action is on its way: only now withdraw its predecessors.
+        for k in keys.withdraw where k != keys.own { withdrawPendingAction(k) }
+        if let own = keys.own {
+            withdrawPendingAction(own)
+            pendingActionEntries[own] = messageId
+        }
+        prunePendingActionEntries()
+        let result = MessageActionRules.apply(action, to: &state.contacts[idx].log, actor: .local, now: when)
         persistActionResult(result, contactAt: idx)
+        if case .deleteForEveryone = action, let rowId = result.changedRowId { deleteTracking[rowId] = messageId }
         return true
+    }
+
+    /// True while a delete I sent has not been acknowledged yet.
+    @MainActor
+    func isDeleteUnconfirmed(rowId: UUID) -> Bool {
+        guard let id = deleteTracking[rowId] else { return false }
+        if let e = outbox.entries[id] { return e.deliveredAt == nil && e.failedAt == nil }
+        if let status = outbox.groupMessageStatus(forId: id) { return status != .delivered && status != .failed }
+        return false
+    }
+
+    static var couldNotChangeText: String {
+        String(localized: "Couldn't change this message. It may be too old or already deleted.", comment: "System line shown inside a chat when an edit, deletion or reaction was refused because the message is too old, already deleted or not yours to change")
     }
 
     /// If the original message is still waiting in the outbox, cancel it
@@ -221,11 +268,10 @@ extension ChatStore {
         guard result.outcome == .applied, let rowId = result.changedRowId,
               let row = state.contacts[idx].log.first(where: { $0.id == rowId })
         else { return }
-        Storage.updateContactMessage(contactId: state.contacts[idx].id, row)
-        Storage.setReactions(messageRowId: row.id, row.reactions)
-        if let gone = result.removedAttachment {
-            AttachmentSandbox.erase(attachmentId: gone.attachmentId)
-        }
+        // Row and reactions in one transaction: a tombstone never sits
+        // next to the reactions it just cleared.
+        Storage.updateMessageAndReactions(contactId: state.contacts[idx].id, row)
+        if let gone = result.removedAttachment { eraseAttachmentFile(of: gone) }
     }
 
     @MainActor
@@ -233,11 +279,179 @@ extension ChatStore {
         guard result.outcome == .applied, let rowId = result.changedRowId,
               let row = state.groups[gIdx].log.first(where: { $0.id == rowId })
         else { return }
-        Storage.updateGroupMessage(groupId: state.groups[gIdx].id, row)
-        Storage.setReactions(messageRowId: row.id, row.reactions)
-        if let gone = result.removedAttachment {
-            AttachmentSandbox.erase(attachmentId: gone.attachmentId)
+        Storage.updateMessageAndReactions(groupId: state.groups[gIdx].id, row)
+        if let gone = result.removedAttachment { eraseAttachmentFile(of: gone) }
+    }
+
+    // MARK: - Can a file go out right now?
+
+    /// True when a file (a voice message) sent to `contact` would be
+    /// accepted: a session, a connected relay and an established chat.
+    /// Checked by the voice recorder BEFORE it lets go of a recording.
+    @MainActor
+    func canSendFileNow(to contact: Contact) -> Bool {
+        guard session != nil, !readyRelays.isEmpty,
+              let idx = contactIndex(forIdentity: contact.identityPub)
+        else { return false }
+        return state.contacts[idx].sessionEstablished
+    }
+
+    @MainActor
+    func canSendGroupFileNow(groupId: Data) -> Bool {
+        guard session != nil, !readyRelays.isEmpty, let myCard,
+              let gIdx = groupIndex(forId: groupId)
+        else { return false }
+        return state.groups[gIdx].canSend(asLocal: myCard.peerId)
+            && !state.groups[gIdx].pendingInvitation
+    }
+
+    // MARK: - Attachment files
+
+    /// True when some row in any chat still points at `relativePath`.
+    @MainActor
+    func attachmentPathIsReferenced(_ relativePath: String) -> Bool {
+        state.contacts.contains { $0.log.contains { $0.attachment?.sandboxRelativePath == relativePath } }
+            || state.groups.contains { $0.log.contains { $0.attachment?.sandboxRelativePath == relativePath } }
+    }
+
+    /// Erase the stored file of a deleted attachment row. It works from the
+    /// path the row recorded, and only when no other row (of any contact or
+    /// group) still points at the same file. The wire attachment id is
+    /// chosen by the sender and is not unique across senders, so it is
+    /// never used to find files.
+    @MainActor
+    func eraseAttachmentFile(of info: AttachmentInfo) {
+        guard let rel = info.sandboxRelativePath, !attachmentPathIsReferenced(rel) else { return }
+        AttachmentSandbox.eraseStoredFile(relativePath: rel)
+    }
+
+    // MARK: - Action ledger
+
+    @MainActor
+    func persistLedger() {
+        Storage.saveActionLedger(actionLedger)
+    }
+
+    /// A chat was removed: forget its tombstones and waiting actions.
+    @MainActor
+    func forgetActionLedger(scope: Data) {
+        actionLedger.removeScope(scope)
+        persistLedger()
+    }
+
+    /// Prune expired entries (called at launch and from the periodic pass).
+    @MainActor
+    func pruneActionLedger(now: Date = Date()) {
+        if actionLedger.prune(now: now) { persistLedger() }
+    }
+
+    /// Remember a message deleted for everyone so a retransmission of it
+    /// cannot bring it back.
+    @MainActor
+    private func registerTombstone(
+        scope: Data, author: Data, row: PersistedMessage, removed: AttachmentInfo?, queueTTL: TimeInterval,
+    ) {
+        var refs = MessageActionRules.references(of: row)
+        if let a = removed?.attachmentId { refs.append(a) }
+        actionLedger.addTombstones(scope: scope, refs: refs, author: author, now: Date(), queueTTL: queueTTL)
+        persistLedger()
+    }
+
+    /// Settle the ledger after a peer's action was applied (or not):
+    /// a delete leaves a tombstone, an edit or delete whose target is not
+    /// here yet is kept until the target arrives.
+    @MainActor
+    private func recordPeerAction(
+        _ action: MessageAction, result: MessageActionResult, log: [PersistedMessage],
+        scope: Data, author: Data, sentAt: Date, queueTTL: TimeInterval,
+    ) {
+        // Something that is already here under that reference (even by
+        // another author) is not "still to arrive".
+        func exists(_ target: Data) -> Bool {
+            MessageActionRules.locate(target: target, in: log, where: { _ in true }) != nil
         }
+        switch (action, result.outcome) {
+        case (.deleteForEveryone, .applied):
+            if let id = result.changedRowId, let row = log.first(where: { $0.id == id }) {
+                registerTombstone(scope: scope, author: author, row: row, removed: result.removedAttachment, queueTTL: queueTTL)
+            }
+        case (.edit(let target, let text), .ignored(.unknownTarget)) where !exists(target):
+            if actionLedger.addPending(
+                scope: scope, target: target, author: author, kind: .edit, text: text,
+                sentAt: sentAt, now: Date(), queueTTL: queueTTL,
+            ) { persistLedger() }
+        case (.deleteForEveryone(let target), .ignored(.unknownTarget)) where !exists(target):
+            if actionLedger.addPending(
+                scope: scope, target: target, author: author, kind: .delete, text: nil,
+                sentAt: sentAt, now: Date(), queueTTL: queueTTL,
+            ) { persistLedger() }
+        default:
+            break
+        }
+    }
+
+    /// A new inbound content row (text, reply, attachment) arrived: apply
+    /// the edits and delete that reached us before it did. Authorship and
+    /// the 48 hour window are checked by the same rules as a live action.
+    @MainActor
+    func applyPendingActions(forNewRowId rowId: UUID, contactAt idx: Int) {
+        guard let row = state.contacts[idx].log.first(where: { $0.id == rowId }) else { return }
+        let scope = state.contacts[idx].identityPub
+        let waiting = actionLedger.takePending(
+            scope: scope, author: scope, references: MessageActionRules.references(of: row), now: Date(),
+        )
+        guard !waiting.isEmpty else { return }
+        let ttl = TimeInterval(state.contacts[idx].ttlSeconds)
+        for w in waiting {
+            let action: MessageAction = w.kind == .edit
+                ? .edit(target: w.target, text: w.text ?? "")
+                : .deleteForEveryone(target: w.target)
+            let result = MessageActionRules.apply(
+                action, to: &state.contacts[idx].log, actor: .peer(identity: scope, inGroup: false),
+                now: Date(), sentAt: w.sentAt,
+            )
+            if case .deleteForEveryone = action, result.outcome == .applied {
+                recordPeerAction(action, result: result, log: state.contacts[idx].log,
+                                 scope: scope, author: scope, sentAt: w.sentAt, queueTTL: ttl)
+            }
+            persistActionResult(result, contactAt: idx)
+        }
+        persistLedger()
+    }
+
+    @MainActor
+    func applyPendingActions(forNewRowId rowId: UUID, groupAt gIdx: Int) {
+        guard let row = state.groups[gIdx].log.first(where: { $0.id == rowId }),
+              let author = row.senderPeerId
+        else { return }
+        let scope = state.groups[gIdx].id
+        let waiting = actionLedger.takePending(
+            scope: scope, author: author, references: MessageActionRules.references(of: row), now: Date(),
+        )
+        guard !waiting.isEmpty else { return }
+        for w in waiting {
+            let action: MessageAction = w.kind == .edit
+                ? .edit(target: w.target, text: w.text ?? "")
+                : .deleteForEveryone(target: w.target)
+            let result = MessageActionRules.apply(
+                action, to: &state.groups[gIdx].log, actor: .peer(identity: author, inGroup: true),
+                now: Date(), sentAt: w.sentAt,
+            )
+            if case .deleteForEveryone = action, result.outcome == .applied {
+                recordPeerAction(action, result: result, log: state.groups[gIdx].log,
+                                 scope: scope, author: author, sentAt: w.sentAt,
+                                 queueTTL: MessageActionLedger.maxRetention)
+            }
+            persistActionResult(result, groupAt: gIdx)
+        }
+        persistLedger()
+    }
+
+    /// True when an inbound content row with one of `refs` from `author`
+    /// must be dropped because that message was deleted for everyone.
+    @MainActor
+    func isTombstoned(scope: Data, refs: [Data], author: Data) -> Bool {
+        actionLedger.isTombstoned(scope: scope, refs: refs, author: author, now: Date())
     }
 
     // MARK: - Delete for me (local only)
@@ -248,7 +462,7 @@ extension ChatStore {
         guard let pos = state.contacts[idx].log.firstIndex(where: { $0.id == row.id }) else { return }
         let removed = state.contacts[idx].log.remove(at: pos)
         Storage.deleteMessage(id: removed.id)
-        if let a = removed.attachment { AttachmentSandbox.erase(attachmentId: a.attachmentId) }
+        if let a = removed.attachment { eraseAttachmentFile(of: a) }
     }
 
     @MainActor
@@ -258,7 +472,7 @@ extension ChatStore {
         else { return }
         let removed = state.groups[gIdx].log.remove(at: pos)
         Storage.deleteMessage(id: removed.id)
-        if let a = removed.attachment { AttachmentSandbox.erase(attachmentId: a.attachmentId) }
+        if let a = removed.attachment { eraseAttachmentFile(of: a) }
     }
 
     // MARK: - 1:1 receiving
@@ -278,8 +492,9 @@ extension ChatStore {
         via client: RelayClient,
     ) {
         let action: MessageAction
+        let sentAtMs: UInt64
         do {
-            action = try MessageActionCodec.decode(kind: kind.rawValue, body: payload)
+            (action, sentAtMs) = try MessageActionCodec.decodeStamped(kind: kind.rawValue, body: payload)
         } catch {
             pzLog("[pizzini] message action 0x\(String(kind.rawValue, radix: 16)) from \(short(peer)) rejected: \(error)")
             emitAck(for: ackId, toPeer: peer, via: client)
@@ -293,13 +508,21 @@ extension ChatStore {
             )
             return
         }
+        let sentAt = messageActionTime(stamp: sentAtMs, now: Date())
         let result = MessageActionRules.apply(
             action, to: &state.contacts[idx].log, actor: .peer(identity: peer, inGroup: false), now: Date(),
+            sentAt: sentAt,
         )
         if result.outcome != .applied {
             pzLog("[pizzini] message action from \(short(peer)) ignored: \(result.outcome)")
         }
         persistActionResult(result, contactAt: idx)
+        recordPeerAction(
+            action, result: result, log: state.contacts[idx].log, scope: peer, author: peer,
+            sentAt: sentAt, queueTTL: TimeInterval(state.contacts[idx].ttlSeconds),
+        )
+        // Always acknowledged: the acknowledgement must not reveal whether
+        // the target is here, was applied, or was only remembered.
         emitAck(for: ackId, toPeer: peer, via: client)
     }
 
@@ -328,8 +551,9 @@ extension ChatStore {
         guard MessageActionRules.canEditOrDeleteOwn(row, now: Date()),
               let ref = MessageActionRules.referenceId(of: row)
         else { return false }
+        guard performGroup(.deleteForEveryone(target: ref), groupId: groupId) else { return false }
         withdrawUndeliveredOriginal(of: row)
-        return performGroup(.deleteForEveryone(target: ref), groupId: groupId)
+        return true
     }
 
     @discardableResult
@@ -344,15 +568,22 @@ extension ChatStore {
     @MainActor
     private func performGroup(_ action: MessageAction, groupId: Data) -> Bool {
         guard let gIdx = groupIndex(forId: groupId) else { return false }
+        let when = MessageActionRules.localActionTime(action, in: state.groups[gIdx].log, now: Date())
         var probe = state.groups[gIdx].log
-        guard MessageActionRules.apply(action, to: &probe, actor: .local, now: Date()).outcome == .applied else {
+        guard MessageActionRules.apply(action, to: &probe, actor: .local, now: when).outcome == .applied else {
+            appendGroupSystem(groupAt: gIdx, Self.couldNotChangeText)
+            Storage.upsertGroup(state.groups[gIdx])
             return false
         }
-        guard sendGroupAction(groupId: groupId, action: action),
+        lastGroupSendId = nil
+        guard sendGroupAction(groupId: groupId, action: action, sentAt: when),
               let gIdx2 = groupIndex(forId: groupId)
         else { return false }
-        let result = MessageActionRules.apply(action, to: &state.groups[gIdx2].log, actor: .local, now: Date())
+        let result = MessageActionRules.apply(action, to: &state.groups[gIdx2].log, actor: .local, now: when)
         persistActionResult(result, groupAt: gIdx2)
+        if case .deleteForEveryone = action, let rowId = result.changedRowId, let gid = lastGroupSendId {
+            deleteTracking[rowId] = gid
+        }
         return true
     }
 
@@ -369,6 +600,7 @@ extension ChatStore {
         sender: Data,
         ciphertext: Data,
         pairwiseMessageId: Data,
+        sentAtMs: UInt64? = nil,
     ) {
         let groupId = state.groups[gIdx].id
         if case .reply(let target, let text) = action {
@@ -378,12 +610,18 @@ extension ChatStore {
             )
             return
         }
+        let sentAt = sentAtMs.map { messageActionTime(stamp: $0, now: Date()) }
         let result = MessageActionRules.apply(
             action, to: &state.groups[gIdx].log, actor: .peer(identity: sender, inGroup: true), now: Date(),
+            sentAt: sentAt,
         )
         if result.outcome != .applied {
             pzLog("[pizzini.group] groupAction from \(short(sender)) ignored: \(result.outcome)")
         }
         persistActionResult(result, groupAt: gIdx)
+        recordPeerAction(
+            action, result: result, log: state.groups[gIdx].log, scope: groupId, author: sender,
+            sentAt: sentAt ?? Date(), queueTTL: MessageActionLedger.maxRetention,
+        )
     }
 }

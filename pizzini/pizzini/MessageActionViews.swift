@@ -10,6 +10,9 @@ import SwiftUI
 struct ReplyQuote: Equatable {
     let author: String
     let text: String?
+    /// The quoted message was edited AFTER the reply was sent, so the text
+    /// shown is not what the replier saw.
+    var edited: Bool = false
 }
 
 enum ReplyQuoteResolver {
@@ -20,6 +23,7 @@ enum ReplyQuoteResolver {
     static func resolve(
         _ replyTo: Data,
         in log: [PersistedMessage],
+        repliedAt: Date,
         authorName: (PersistedMessage) -> String,
     ) -> ReplyQuote {
         guard let idx = MessageActionRules.locate(target: replyTo, in: log, where: { _ in true }),
@@ -31,7 +35,8 @@ enum ReplyQuoteResolver {
             )
         }
         let row = log[idx]
-        return ReplyQuote(author: authorName(row), text: snippet(of: row))
+        let edited = row.editedAt.map { $0 > repliedAt } ?? false
+        return ReplyQuote(author: authorName(row), text: snippet(of: row), edited: edited)
     }
 
     static func snippet(of row: PersistedMessage) -> String {
@@ -56,9 +61,17 @@ struct ReplyQuoteView: View {
                 .frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
                 if let text = quote.text {
-                    Text(quote.author)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                    HStack(spacing: 4) {
+                        Text(quote.author)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                        if quote.edited {
+                            Text("edited")
+                                .font(.caption2)
+                                .italic()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Text(text)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -77,6 +90,9 @@ struct ReplyQuoteView: View {
     }
 
     private var accessibilityText: String {
+        if let text = quote.text, quote.edited {
+            return String(localized: "Reply to \(quote.author): \(text). The original was edited after this reply.", comment: "VoiceOver label of the quoted message above a reply when the original message was edited after the reply was sent. Placeholders: author name, quoted text")
+        }
         if let text = quote.text {
             return String(localized: "Reply to \(quote.author): \(text)", comment: "VoiceOver label of the quoted message above a reply. Placeholders: author name, quoted text")
         }
@@ -87,11 +103,25 @@ struct ReplyQuoteView: View {
 // MARK: - Tombstone
 
 struct DeletedMessageContent: View {
+    /// I deleted it (as opposed to the sender of a received message).
+    var mine: Bool = false
+    /// My delete has not been acknowledged yet.
+    var unconfirmed: Bool = false
+
+    var text: String {
+        if mine {
+            return unconfirmed
+                ? String(localized: "Deleting…", comment: "Shown in place of a message the user deleted for everyone, until the other phone has confirmed the deletion")
+                : String(localized: "You deleted this message", comment: "Shown in place of a message the user deleted for everyone, after the deletion was confirmed")
+        }
+        return String(localized: "This message was deleted", comment: "Shown in place of a message that its sender deleted for everyone")
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "nosign")
                 .font(.footnote)
-            Text("This message was deleted")
+            Text(verbatim: text)
                 .font(.body)
                 .italic()
         }
@@ -168,6 +198,8 @@ struct ReactionsRow: View {
 /// Everything a row needs to offer message actions. Nil closures hide
 /// the matching menu item.
 struct MessageRowActions {
+    /// A delete for everyone that I sent is still waiting for its acknowledgement.
+    var deleteUnconfirmed = false
     var onReply: (() -> Void)?
     var onReact: ((String?) -> Void)?
     var onEdit: (() -> Void)?
@@ -192,7 +224,7 @@ struct MessageContextMenu: ViewModifier {
     @State private var showMoreEmoji = false
     @State private var confirmDeleteForEveryone = false
 
-    private var myReaction: String? { row.reactions.first(where: \.isMine)?.emoji }
+    private var myReaction: String? { row.reactions.visible.first(where: \.isMine)?.emoji }
     private var isDeleted: Bool { row.deletedAt != nil }
     private var canEdit: Bool {
         MessageActionRules.canEditOrDeleteOwn(row, now: Date())
@@ -259,7 +291,7 @@ struct MessageContextMenu: ViewModifier {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("It is replaced by a note that it was deleted. A contact with an older version of Pizzini may keep seeing it.")
+                    Text(verbatim: String(localized: "It is replaced by a note that it was deleted. The other person may already have read or copied it, and a contact with an older version of Pizzini may keep seeing it.", comment: "Explanation in the confirmation dialog for deleting a message for everyone"))
                 }
                 .modifier(MessageAccessibilityActions(row: row, actions: actions, canEdit: canEdit, canDeleteForEveryone: canDeleteForEveryone, confirm: $confirmDeleteForEveryone))
         } else {

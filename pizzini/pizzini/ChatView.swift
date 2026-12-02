@@ -255,7 +255,7 @@ struct ChatView: View {
                 }
             }
             .onDisappear {
-                voice.cancelRecording()
+                voice.leaveScreen()
                 voice.onFinished = nil
                 if store.activeSurface == .oneOnOne(peerIdentity: contact.identityPub) {
                     store.activeSurface = .none
@@ -816,7 +816,7 @@ struct ChatView: View {
 
     private func quote(for entry: PersistedMessage, in contact: Contact) -> ReplyQuote? {
         guard let target = entry.replyTo, entry.deletedAt == nil else { return nil }
-        return ReplyQuoteResolver.resolve(target, in: contact.log) { row in
+        return ReplyQuoteResolver.resolve(target, in: contact.log, repliedAt: entry.timestamp) { row in
             row.side == .me
                 ? String(localized: "You", comment: "Name shown for the user's own message in the quote above a reply")
                 : contact.displayName
@@ -826,6 +826,7 @@ struct ChatView: View {
     private func rowActions(for entry: PersistedMessage, contact: Contact) -> MessageRowActions? {
         guard entry.kind != .system else { return nil }
         var a = MessageRowActions()
+        a.deleteUnconfirmed = entry.deletedAt != nil && store.isDeleteUnconfirmed(rowId: entry.id)
         if entry.deletedAt == nil, contact.sessionEstablished {
             a.onReply = {
                 editTarget = nil
@@ -873,17 +874,21 @@ struct ChatView: View {
         replyTarget = nil
     }
 
-    /// The recorder hands over a finished recording: read it, delete the
-    /// temporary file at once, send the bytes as a normal attachment.
-    private func sendVoiceNote(_ url: URL) {
-        let data = try? Data(contentsOf: url, options: [.mappedIfSafe])
-        VoiceNoteRecorder.discard(url)
-        guard let data, let contact else { return }
-        store.sendFile(
-            url, to: contact, caption: nil,
-            prefetched: data, mimeOverride: VoiceNote.mime,
-        )
+    /// The recorder hands over a finished recording. Returns true only
+    /// when the send pipeline accepted it; on false the recorder keeps the
+    /// recording as a draft, so a voice message is never lost silently.
+    private func sendVoiceNote(_ url: URL) -> Bool {
+        guard let contact, store.canSendFileNow(to: contact),
+              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+              // Fail closed here, while the recording can still be kept.
+              (try? MetadataStripper.stripped(data, filename: VoiceNote.filename, mimeType: VoiceNote.mime)) != nil,
+              store.sendFile(
+                  url, to: contact, caption: nil,
+                  prefetched: data, mimeOverride: VoiceNote.mime,
+              )
+        else { return false }
         jumpToBottomOnSend()
+        return true
     }
 
     /// Send is enabled if there's an attachment OR a non-blank caption.
@@ -1378,7 +1383,7 @@ struct ChatRow: View {
             if entry.side == .me { Spacer(minLength: 32) }
             VStack(alignment: entry.side == .me ? .trailing : .leading, spacing: 4) {
                 if entry.deletedAt != nil {
-                    DeletedMessageContent()
+                    DeletedMessageContent(mine: entry.side == .me, unconfirmed: actions?.deleteUnconfirmed ?? false)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(bubbleColor)
@@ -1392,7 +1397,7 @@ struct ChatRow: View {
                                 .background(bubbleColor.opacity(0.6))
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        if VoiceNote.isVoiceNote(info) {
+                        if VoiceNote.allowsInProcessPlayback(info, mode: previewMode) {
                             VoiceNoteBubble(
                                 rowId: entry.id,
                                 info: info,
@@ -1430,8 +1435,8 @@ struct ChatRow: View {
                     .overlay(focusedMatchRing)
                     .messageContextMenu(row: entry, actions: actions)
                 }
-                if entry.kind != .system, !entry.reactions.isEmpty {
-                    ReactionsRow(reactions: entry.reactions) { emoji in
+                if entry.kind != .system, !entry.reactions.visible.isEmpty {
+                    ReactionsRow(reactions: entry.reactions.visible) { emoji in
                         actions?.onReact?(emoji)
                     }
                 }

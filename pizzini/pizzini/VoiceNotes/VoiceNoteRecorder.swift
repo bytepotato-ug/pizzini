@@ -20,7 +20,20 @@ extension Notification.Name {
 final class VoiceNoteRecorder {
     static let shared = VoiceNoteRecorder()
 
-    enum Hint: Equatable { case permissionDenied, tooShort }
+    enum Hint: Equatable {
+        case permissionDenied, tooShort
+        /// The five minute limit stopped the recording; it waits as a draft.
+        case limitReached
+        /// The recording could not be sent right now; it waits as a draft.
+        case sendFailed
+    }
+
+    /// A finished recording that has not been sent. It is only ever sent
+    /// by an explicit tap, and thrown away when the chat is left.
+    struct Draft: Equatable {
+        let url: URL
+        let duration: TimeInterval
+    }
 
     /// Opus in a CAF file, 16 kHz mono, about 24 kbit/s.
     nonisolated static let recorderSettings: [String: Any] = [
@@ -33,10 +46,12 @@ final class VoiceNoteRecorder {
 
     private(set) var machine = VoiceNoteMachine()
     private(set) var hint: Hint?
+    private(set) var draft: Draft?
 
-    /// Called with the finished recording (temp file and duration). The
-    /// callee must read the file immediately and then call `discard(_:)`.
-    var onFinished: ((URL, TimeInterval) -> Void)?
+    /// Called with a finished recording (temp file and duration). The
+    /// callee reads the file and returns true when it took responsibility
+    /// for sending it; on false the recording stays as a draft.
+    var onFinished: ((URL, TimeInterval) -> Bool)?
 
     var state: VoiceNoteMachine.State { machine.state }
     var isRecording: Bool { machine.isRecording }
@@ -58,7 +73,12 @@ final class VoiceNoteRecorder {
     private init() {
         Self.purgeTemporaryFiles()
         let nc = NotificationCenter.default
+        // Resigning active is what the microphone permission prompt does,
+        // so it is a different event from really going to the background.
         observers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.send(.resignedActive) }
+        })
+        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.send(.backgrounded) }
         })
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
@@ -68,7 +88,10 @@ final class VoiceNoteRecorder {
             MainActor.assumeIsolated { self?.send(.interrupted) }
         })
         observers.append(nc.addObserver(forName: .pizziniVoiceWipe, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.send(.wipe) }
+            MainActor.assumeIsolated {
+                self?.send(.wipe)
+                self?.discardDraft()
+            }
         })
     }
 
@@ -80,9 +103,35 @@ final class VoiceNoteRecorder {
     }
     func dragMoved(horizontal x: Double) { send(.dragMoved(horizontal: x)) }
     func released() { send(.released) }
+    /// The touch was cancelled by the system (or the button left the
+    /// screen) instead of being lifted: never send.
+    func touchCancelled() { send(.cancelled) }
     func clearHint() { hint = nil }
-    /// Leaving the screen: stop and discard whatever is running.
+    /// Stop and discard a recording in progress. A kept draft stays.
     func cancelRecording() { if machine.isBusy { send(.interrupted) } }
+    /// Leaving the chat: stop and discard the recording and any draft.
+    func leaveScreen() {
+        cancelRecording()
+        discardDraft()
+        hint = nil
+    }
+
+    /// Send the kept draft (the user tapped send).
+    func sendDraft() {
+        guard let d = draft else { return }
+        if onFinished?(d.url, d.duration) == true {
+            Self.discard(d.url)
+            draft = nil
+            hint = nil
+        } else {
+            hint = .sendFailed
+        }
+    }
+
+    func discardDraft() {
+        if let d = draft { Self.discard(d.url) }
+        draft = nil
+    }
 
     // MARK: Machine plumbing
 
@@ -108,9 +157,11 @@ final class VoiceNoteRecorder {
         case .startRecorder:
             if !startRecorder() { send(.recorderFailed) }
         case .stopAndSend:
-            finish(send: true)
+            finish(.send)
+        case .stopAndKeepDraft:
+            finish(.keepDraft)
         case .stopAndDiscard:
-            finish(send: false)
+            finish(.discard)
         case .showPermissionDenied:
             hint = .permissionDenied
         case .showTooShort:
@@ -148,7 +199,9 @@ final class VoiceNoteRecorder {
         }
     }
 
-    private func finish(send shouldSend: Bool) {
+    enum FinishMode { case send, keepDraft, discard }
+
+    private func finish(_ mode: FinishMode) {
         ticker?.cancel()
         ticker = nil
         let rec = recorder
@@ -159,14 +212,36 @@ final class VoiceNoteRecorder {
         directory = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         guard let dir else { return }
+        adopt(directory: dir, duration: duration, mode: mode)
+    }
+
+    /// What happens to a stopped recording in `dir`: handed to the sender,
+    /// kept as a draft, or deleted. Split from `finish` so the rules can be
+    /// tested without a microphone.
+    func adopt(directory dir: URL, duration: TimeInterval, mode: FinishMode) {
         let url = dir.appendingPathComponent(Self.fileName)
-        if shouldSend, FileManager.default.fileExists(atPath: url.path), let onFinished {
-            onFinished(url, duration)
-            // The consumer reads the bytes synchronously; make sure the
-            // recording is gone even if it forgot to call `discard`.
+        guard mode != .discard, FileManager.default.fileExists(atPath: url.path) else {
             try? FileManager.default.removeItem(at: dir)
-        } else {
-            try? FileManager.default.removeItem(at: dir)
+            return
+        }
+        // Only one draft at a time.
+        discardDraft()
+        switch mode {
+        case .send:
+            if onFinished?(url, duration) == true {
+                // The consumer has read the bytes; the temporary copy goes.
+                try? FileManager.default.removeItem(at: dir)
+            } else {
+                // Could not be handed over (no connection, no session): keep
+                // it as a draft instead of losing it.
+                draft = Draft(url: url, duration: duration)
+                hint = .sendFailed
+            }
+        case .keepDraft:
+            draft = Draft(url: url, duration: duration)
+            hint = .limitReached
+        case .discard:
+            break
         }
     }
 

@@ -470,7 +470,7 @@ struct AttachmentReassemblerTests {
         // After discard, staleEntries returns empty.
         #expect(r.staleEntries(now: future).isEmpty)
         // And the directory is gone.
-        let dir = try AttachmentSandbox.inboundDirectory(forAttachmentId: aid)
+        let dir = try AttachmentSandbox.inboundDirectory(forAttachmentId: aid, owner: peer)
         let exists = (try? FileManager.default.attributesOfItem(atPath: dir.path)) != nil
         // The next inboundDirectory call recreated it; the chunk file
         // we wrote earlier should be gone.

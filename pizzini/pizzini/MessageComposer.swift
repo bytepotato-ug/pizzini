@@ -68,8 +68,9 @@ struct MessageComposer<AttachContent: View>: View {
     var voice: VoiceNoteRecorder? = nil
 
     private var recording: Bool { voice?.isRecording == true }
+    private var hasVoiceDraft: Bool { voice?.draft != nil }
     private var showMic: Bool {
-        voice != nil && !composerDisabled && sendDisabled && banner?.kind != .edit
+        voice != nil && !composerDisabled && sendDisabled && banner?.kind != .edit && !hasVoiceDraft
     }
 
     var body: some View {
@@ -87,6 +88,8 @@ struct MessageComposer<AttachContent: View>: View {
                 Group {
                     if recording, let voice {
                         VoiceRecorderBar(recorder: voice)
+                    } else if let voice, let draft = voice.draft {
+                        VoiceDraftBar(draft: draft, onDiscard: { voice.discardDraft() })
                     } else {
                         HStack(alignment: .bottom, spacing: 10) {
                             attachButton
@@ -99,6 +102,11 @@ struct MessageComposer<AttachContent: View>: View {
             .padding(.horizontal, 12)
             .padding(.top, 8)
             .padding(.bottom, 8)
+        }
+        // Any change that takes the microphone away (a draft typed, sending
+        // disabled, the composer locked) also ends a recording in progress.
+        .onChange(of: showMic) { _, nowShown in
+            if !nowShown { voice?.cancelRecording() }
         }
     }
 
@@ -162,7 +170,7 @@ struct MessageComposer<AttachContent: View>: View {
     }
 
     private var sendButton: some View {
-        Button(action: onSend) {
+        Button(action: { if let voice, voice.draft != nil { voice.sendDraft() } else { onSend() } }) {
             Image(systemName: banner?.kind == .edit ? "checkmark" : "arrow.up")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(.systemBackground))
@@ -172,8 +180,8 @@ struct MessageComposer<AttachContent: View>: View {
                 )
         }
         .buttonStyle(.plain)
-        .disabled(composerDisabled || sendDisabled)
-        .opacity((composerDisabled || sendDisabled) ? 0.4 : 1.0)
+        .disabled(composerDisabled || (sendDisabled && !hasVoiceDraft))
+        .opacity((composerDisabled || (sendDisabled && !hasVoiceDraft)) ? 0.4 : 1.0)
         .accessibilityLabel(banner?.kind == .edit ? "Save edit" : "Send message")
     }
 }

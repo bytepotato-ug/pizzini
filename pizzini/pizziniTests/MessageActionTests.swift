@@ -4,6 +4,9 @@ import PizziniCryptoCore
 @testable import pizzini
 
 private func id(_ b: UInt8) -> Data { Data(repeating: b, count: 16) }
+/// An 8-byte big-endian `sent_at_ms` (2026-12-02T00:00:00Z).
+private let stampMs: UInt64 = 1_796_169_600_000
+private let st = withUnsafeBytes(of: stampMs.bigEndian) { Data($0) }
 
 @Suite("MessageActionCodec")
 struct MessageActionCodecTests {
@@ -19,11 +22,14 @@ struct MessageActionCodecTests {
     @Test("reply and edit round-trip with exact layout")
     func replyEditRoundTrip() throws {
         let reply = MessageAction.reply(target: id(1), text: "héllo")
-        let inner = try MessageActionCodec.encodeInner(reply)
+        let inner = try MessageActionCodec.encodeInner(reply, sentAtMs: stampMs)
         #expect(inner.first == 0x0D)
         #expect(inner.dropFirst().prefix(16) == id(1))
-        #expect(Data(inner.dropFirst(17)) == Data("héllo".utf8))
-        #expect(try MessageActionCodec.decode(kind: 0x0D, body: inner.dropFirst()) == reply)
+        #expect(Data(inner.dropFirst(17).prefix(8)) == st)
+        #expect(Data(inner.dropFirst(25)) == Data("héllo".utf8))
+        let decoded = try MessageActionCodec.decodeStamped(kind: 0x0D, body: inner.dropFirst())
+        #expect(decoded.action == reply)
+        #expect(decoded.sentAtMs == stampMs)
 
         let edit = MessageAction.edit(target: id(2), text: "new")
         let e = try MessageActionCodec.encodeInner(edit)
@@ -34,25 +40,25 @@ struct MessageActionCodecTests {
     @Test("delete is exactly the target")
     func deleteLayout() throws {
         let d = MessageAction.deleteForEveryone(target: id(3))
-        let inner = try MessageActionCodec.encodeInner(d)
-        #expect(inner == Data([0x0F]) + id(3))
-        #expect(try MessageActionCodec.decode(kind: 0x0F, body: id(3)) == d)
+        let inner = try MessageActionCodec.encodeInner(d, sentAtMs: stampMs)
+        #expect(inner == Data([0x0F]) + id(3) + st)
+        #expect(try MessageActionCodec.decode(kind: 0x0F, body: id(3) + st) == d)
         #expect(throws: MessageActionCodecError.trailingBytes) {
-            _ = try MessageActionCodec.decode(kind: 0x0F, body: id(3) + Data([0]))
+            _ = try MessageActionCodec.decode(kind: 0x0F, body: id(3) + st + Data([0]))
         }
     }
 
     @Test("reaction layout, removal and emoji limits")
     func reactionLayout() throws {
         let r = MessageAction.reaction(target: id(4), emoji: "👍")
-        let inner = try MessageActionCodec.encodeInner(r)
+        let inner = try MessageActionCodec.encodeInner(r, sentAtMs: stampMs)
         #expect(inner[0] == 0x10)
-        #expect(inner[17] == 4)
+        #expect(inner[25] == 4)
         #expect(try MessageActionCodec.decode(kind: 0x10, body: inner.dropFirst()) == r)
 
         let rm = MessageAction.reaction(target: id(4), emoji: nil)
-        let rmInner = try MessageActionCodec.encodeInner(rm)
-        #expect(rmInner.count == 1 + 16 + 1 && rmInner.last == 0)
+        let rmInner = try MessageActionCodec.encodeInner(rm, sentAtMs: stampMs)
+        #expect(rmInner.count == 1 + 16 + 8 + 1 && rmInner.last == 0)
         #expect(try MessageActionCodec.decode(kind: 0x10, body: rmInner.dropFirst()) == rm)
     }
 
@@ -62,36 +68,43 @@ struct MessageActionCodecTests {
         #expect(throws: MessageActionCodecError.tooShort) {
             _ = try MessageActionCodec.decode(kind: 0x0D, body: Data(repeating: 1, count: 15))
         }
+        // target but no timestamp
+        #expect(throws: MessageActionCodecError.tooShort) {
+            _ = try MessageActionCodec.decode(kind: 0x0D, body: id(1))
+        }
+        #expect(throws: MessageActionCodecError.tooShort) {
+            _ = try MessageActionCodec.decode(kind: 0x0F, body: id(1) + Data([0, 0, 0]))
+        }
         // reply without text
         #expect(throws: MessageActionCodecError.emptyText) {
-            _ = try MessageActionCodec.decode(kind: 0x0D, body: id(1))
+            _ = try MessageActionCodec.decode(kind: 0x0D, body: id(1) + st)
         }
         // whitespace only
         #expect(throws: MessageActionCodecError.emptyText) {
-            _ = try MessageActionCodec.decode(kind: 0x0E, body: id(1) + Data("  \n".utf8))
+            _ = try MessageActionCodec.decode(kind: 0x0E, body: id(1) + st + Data("  \n".utf8))
         }
         // invalid UTF-8
         #expect(throws: MessageActionCodecError.invalidUTF8) {
-            _ = try MessageActionCodec.decode(kind: 0x0D, body: id(1) + Data([0xFF, 0xFE]))
+            _ = try MessageActionCodec.decode(kind: 0x0D, body: id(1) + st + Data([0xFF, 0xFE]))
         }
         // reaction: missing length byte
         #expect(throws: MessageActionCodecError.tooShort) {
-            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1))
+            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + st)
         }
         // reaction: length does not match
         #expect(throws: MessageActionCodecError.lengthMismatch) {
-            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + Data([4]) + Data("👍".utf8) + Data([0]))
+            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + st + Data([4]) + Data("👍".utf8) + Data([0]))
         }
         #expect(throws: MessageActionCodecError.lengthMismatch) {
-            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + Data([8]) + Data("👍".utf8))
+            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + st + Data([8]) + Data("👍".utf8))
         }
         // reaction: removal with trailing bytes
         #expect(throws: MessageActionCodecError.lengthMismatch) {
-            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + Data([0, 0x41]))
+            _ = try MessageActionCodec.decode(kind: 0x10, body: id(1) + st + Data([0, 0x41]))
         }
         // not an action kind
         #expect(throws: MessageActionCodecError.wrongKind) {
-            _ = try MessageActionCodec.decode(kind: 0x01, body: id(1))
+            _ = try MessageActionCodec.decode(kind: 0x01, body: id(1) + st)
         }
     }
 
@@ -104,7 +117,7 @@ struct MessageActionCodecTests {
             _ = try MessageActionCodec.encodeBody(.edit(target: id(1), text: tooLong))
         }
         #expect(throws: MessageActionCodecError.textTooLong) {
-            _ = try MessageActionCodec.decode(kind: 0x0E, body: id(1) + Data(tooLong.utf8))
+            _ = try MessageActionCodec.decode(kind: 0x0E, body: id(1) + st + Data(tooLong.utf8))
         }
         #expect(throws: MessageActionCodecError.badTargetLength) {
             _ = try MessageActionCodec.encodeBody(.deleteForEveryone(target: Data(count: 15)))
@@ -316,8 +329,10 @@ struct MessageActionRulesTests {
         #expect(MessageActionRules.applyReaction(target: id(1), emoji: "🔥", reactor: Data(), in: &log, now: now) == .applied)
         #expect(log[0].reactions.count == 2)
         #expect(log[0].reactions.first { $0.reactor == alice }?.emoji == "❤️")
-        #expect(MessageActionRules.applyReaction(target: id(1), emoji: nil, reactor: alice, in: &log, now: now) == .applied)
-        #expect(log[0].reactions.map(\.emoji) == ["🔥"])
+        // Removing at an older time than the current reaction is stale.
+        #expect(MessageActionRules.applyReaction(target: id(1), emoji: nil, reactor: alice, in: &log, now: now) == .ignored(.stale))
+        #expect(MessageActionRules.applyReaction(target: id(1), emoji: nil, reactor: alice, in: &log, now: now.addingTimeInterval(2)) == .applied)
+        #expect(log[0].reactions.visible.map(\.emoji) == ["🔥"])
         #expect(MessageActionRules.applyReaction(target: id(2), emoji: "👍", reactor: alice, in: &log, now: now) == .applied)
         #expect(log[1].reactions.count == 1)
         // Invalid emoji never lands.

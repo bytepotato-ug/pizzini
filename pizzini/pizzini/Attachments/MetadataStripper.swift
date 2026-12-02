@@ -50,9 +50,15 @@ enum MetadataStripper {
         }
         if lowerExt == "caf" {
             // Voice notes: keep only the chunks needed to play the audio.
-            // A CAF that does not parse passes through untouched, like
-            // every other type without a strip pipeline.
-            return (try? CAFAudio.stripped(data)) ?? data
+            // A CAF that does not parse is REFUSED: we cannot tell what
+            // metadata (names, locations, device tags) it carries, so it
+            // must not leave the phone. The caller shows its usual
+            // "couldn't process" line.
+            do {
+                return try CAFAudio.stripped(data)
+            } catch {
+                throw StripError.decodeFailed
+            }
         }
         let tier = AttachmentTierClassifier.tier(forFilename: filename)
         guard tier == .mediaStripAndWarn else {

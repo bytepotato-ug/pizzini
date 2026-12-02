@@ -5,10 +5,16 @@ import Foundation
 //
 // Wire format (docs/PROTOCOL.md section 11.7):
 //
-//   1:1   0x0D reply     [16] target || utf8 text
-//         0x0E edit      [16] target || utf8 new text
-//         0x0F delete    [16] target
-//         0x10 reaction  [16] target || u8 len || utf8 emoji   (len 0 = remove)
+//   1:1   0x0D reply     [16] target || u64 sent_at_ms || utf8 text
+//         0x0E edit      [16] target || u64 sent_at_ms || utf8 new text
+//         0x0F delete    [16] target || u64 sent_at_ms
+//         0x10 reaction  [16] target || u64 sent_at_ms || u8 len || utf8 emoji   (len 0 = remove)
+//
+//   sent_at_ms is the sender's clock (big endian, milliseconds since 1970). Three
+//   relays fan every frame out, so two actions on the same message can arrive in
+//   either order; the receiver applies an edit or a reaction only if it is newer
+//   than the one it already applied (clamped to its own clock, so a peer cannot
+//   lock a message by dating an action into the future).
 //   group 0x11 groupAction  [16] group_id || SenderKeyMessage
 //         plaintext of the SenderKeyMessage:
 //             u8 tag_version (0x01) || u8 action (1 reply, 2 edit, 3 delete,
@@ -33,6 +39,19 @@ enum MessageActionLimits {
     /// At most this many reactions are kept on one message.
     static let maxReactionsPerMessage = 256
     static let targetLength = 16
+    /// Bytes of the sender timestamp after the target.
+    static let stampLength = 8
+}
+
+/// Milliseconds since 1970 for `date`, the unit of `sent_at_ms`.
+func messageActionStamp(_ date: Date = Date()) -> UInt64 {
+    UInt64(max(0, (date.timeIntervalSince1970 * 1000).rounded()))
+}
+
+/// The receiver-side time of an action: the sender's stamp, never later than
+/// the local clock.
+func messageActionTime(stamp: UInt64, now: Date) -> Date {
+    min(Date(timeIntervalSince1970: TimeInterval(stamp) / 1000), now)
 }
 
 // MARK: - Action model
@@ -80,12 +99,13 @@ enum MessageActionCodec {
 
     /// Body only (no kind byte). Throws if the action itself is not valid
     /// to send (bad target length, empty or oversized text, bad emoji).
-    static func encodeBody(_ action: MessageAction) throws -> Data {
+    static func encodeBody(_ action: MessageAction, sentAtMs: UInt64 = messageActionStamp()) throws -> Data {
         var out = Data()
         guard action.target.count == MessageActionLimits.targetLength else {
             throw MessageActionCodecError.badTargetLength
         }
         out.append(action.target)
+        withUnsafeBytes(of: sentAtMs.bigEndian) { out.append(contentsOf: $0) }
         switch action {
         case .reply(_, let text), .edit(_, let text):
             let bytes = Data(text.utf8)
@@ -110,20 +130,32 @@ enum MessageActionCodec {
     }
 
     /// Full inner plaintext: `kind || body`.
-    static func encodeInner(_ action: MessageAction) throws -> Data {
+    static func encodeInner(_ action: MessageAction, sentAtMs: UInt64 = messageActionStamp()) throws -> Data {
         var out = Data([kind(of: action)])
-        out.append(try encodeBody(action))
+        out.append(try encodeBody(action, sentAtMs: sentAtMs))
         return out
     }
 
     /// Decode the body that follows inner kind `kindByte`.
     static func decode(kind kindByte: UInt8, body: Data) throws -> MessageAction {
+        try decodeStamped(kind: kindByte, body: body).action
+    }
+
+    /// Decode the body that follows inner kind `kindByte`, with the sender's
+    /// `sent_at_ms`.
+    static func decodeStamped(kind kindByte: UInt8, body: Data) throws -> (action: MessageAction, sentAtMs: UInt64) {
         let body = Data(body) // re-base indices
-        guard body.count >= MessageActionLimits.targetLength else {
+        let head = MessageActionLimits.targetLength + MessageActionLimits.stampLength
+        guard body.count >= head else {
             throw MessageActionCodecError.tooShort
         }
         let target = body.prefix(MessageActionLimits.targetLength)
-        let rest = body.dropFirst(MessageActionLimits.targetLength)
+        let stamp = body[MessageActionLimits.targetLength..<head].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        let rest = body.dropFirst(head)
+        return (try decodeAction(kind: kindByte, target: Data(target), rest: Data(rest)), stamp)
+    }
+
+    private static func decodeAction(kind kindByte: UInt8, target: Data, rest: Data) throws -> MessageAction {
         switch kindByte {
         case 0x0D, 0x0E:
             let text = try decodeText(rest)
@@ -178,13 +210,17 @@ enum MessageActionCodec {
         }
     }
 
-    static func encodeGroupPlaintext(_ action: MessageAction) throws -> Data {
+    static func encodeGroupPlaintext(_ action: MessageAction, sentAtMs: UInt64 = messageActionStamp()) throws -> Data {
         var out = Data([groupTagVersion, groupActionByte(action)])
-        out.append(try encodeBody(action))
+        out.append(try encodeBody(action, sentAtMs: sentAtMs))
         return out
     }
 
     static func decodeGroupPlaintext(_ plaintext: Data) throws -> MessageAction {
+        try decodeGroupPlaintextStamped(plaintext).action
+    }
+
+    static func decodeGroupPlaintextStamped(_ plaintext: Data) throws -> (action: MessageAction, sentAtMs: UInt64) {
         let p = Data(plaintext)
         guard p.count >= 2 else { throw MessageActionCodecError.tooShort }
         guard p[0] == groupTagVersion else { throw MessageActionCodecError.unsupportedVersion(p[0]) }
@@ -196,7 +232,7 @@ enum MessageActionCodec {
         case 4: kindByte = 0x10
         default: throw MessageActionCodecError.unknownAction(p[1])
         }
-        return try decode(kind: kindByte, body: p.dropFirst(2))
+        return try decodeStamped(kind: kindByte, body: p.dropFirst(2))
     }
 
     // MARK: Group reference id
@@ -250,10 +286,18 @@ enum MessageActionCodec {
 struct MessageReaction: Codable, Equatable, Sendable {
     /// 33-byte identity of the reactor; empty for the local user.
     let reactor: Data
+    /// Empty string: the reactor removed their reaction at `at`. Kept as a
+    /// marker so an older reaction that arrives later does not come back.
     let emoji: String
     let at: Date
 
     var isMine: Bool { reactor.isEmpty }
+    var isRemoval: Bool { emoji.isEmpty }
+}
+
+extension Array where Element == MessageReaction {
+    /// The reactions to show and count (removal markers left out).
+    var visible: [MessageReaction] { filter { !$0.isRemoval } }
 }
 
 // MARK: - Receiver rules
@@ -264,6 +308,7 @@ enum MessageActionOutcome: Equatable {
 
     enum Reason: Equatable {
         case unknownTarget      // no row of that author with that id
+        case stale              // a newer edit or reaction was already applied
         case outsideWindow
         case alreadyDeleted
         case notEditable        // attachment, system row, ...
@@ -325,6 +370,7 @@ enum MessageActionRules {
         newText: String,
         in log: inout [PersistedMessage],
         now: Date,
+        at actionTime: Date? = nil,
         isAuthor: (PersistedMessage) -> Bool,
     ) -> MessageActionOutcome {
         guard let idx = locate(target: target, in: log, where: isAuthor) else {
@@ -339,8 +385,10 @@ enum MessageActionRules {
         guard Data(newText.utf8).count <= MessageActionLimits.maxTextBytes,
               !newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return .ignored(.invalid) }
+        let when = min(actionTime ?? now, now)
+        if let previous = row.editedAt, previous > when { return .ignored(.stale) }
         log[idx].text = newText
-        log[idx].editedAt = now
+        log[idx].editedAt = when
         return .applied
     }
 
@@ -372,6 +420,7 @@ enum MessageActionRules {
         reactor: Data,
         in log: inout [PersistedMessage],
         now: Date,
+        at actionTime: Date? = nil,
     ) -> MessageActionOutcome {
         // Prefer the oldest row, which is never a later row that merely
         // reuses an id a peer could choose for its own messages.
@@ -379,16 +428,42 @@ enum MessageActionRules {
             return .ignored(.unknownTarget)
         }
         guard log[idx].deletedAt == nil else { return .ignored(.alreadyDeleted) }
+        let when = min(actionTime ?? now, now)
+        if let previous = log[idx].reactions.first(where: { $0.reactor == reactor }), previous.at > when {
+            return .ignored(.stale)
+        }
         var reactions = log[idx].reactions.filter { $0.reactor != reactor }
         if let emoji {
             guard MessageActionCodec.isValidReactionEmoji(emoji) else { return .ignored(.invalid) }
             guard reactions.count < MessageActionLimits.maxReactionsPerMessage else {
                 return .ignored(.invalid)
             }
-            reactions.append(MessageReaction(reactor: reactor, emoji: emoji, at: now))
+            reactions.append(MessageReaction(reactor: reactor, emoji: emoji, at: when))
+        } else {
+            // Remember the removal, so an older reaction arriving later is stale.
+            reactions.append(MessageReaction(reactor: reactor, emoji: "", at: when))
         }
         log[idx].reactions = reactions
         return .applied
+    }
+
+    /// The time to stamp a local action on `target`: now, but never earlier
+    /// than my own previous edit or reaction on the same message. A local
+    /// clock that jumped backwards would otherwise make the receiver (and
+    /// this phone) call the new action stale, silently.
+    static func localActionTime(_ action: MessageAction, in log: [PersistedMessage], now: Date) -> Date {
+        let previous: Date?
+        switch action {
+        case .edit(let target, _):
+            previous = locate(target: target, in: log, where: { $0.side == .me }).flatMap { log[$0].editedAt }
+        case .reaction(let target, _):
+            previous = locate(target: target, in: log, where: { _ in true })
+                .flatMap { log[$0].reactions.first(where: \.isMine)?.at }
+        case .reply, .deleteForEveryone:
+            previous = nil
+        }
+        guard let previous, previous >= now else { return now }
+        return previous.addingTimeInterval(0.001)
     }
 
     static func withinWindow(row: PersistedMessage, now: Date) -> Bool {
@@ -428,6 +503,7 @@ extension MessageActionRules {
         to log: inout [PersistedMessage],
         actor: MessageActionActor,
         now: Date,
+        sentAt: Date? = nil,
     ) -> MessageActionResult {
         let isAuthor: (PersistedMessage) -> Bool
         let reactor: Data
@@ -446,7 +522,7 @@ extension MessageActionRules {
             return MessageActionResult(outcome: .ignored(.invalid))
         case .edit(let target, let text):
             let idx = locate(target: target, in: log, where: isAuthor)
-            let out = applyEdit(target: target, newText: text, in: &log, now: now, isAuthor: isAuthor)
+            let out = applyEdit(target: target, newText: text, in: &log, now: now, at: sentAt, isAuthor: isAuthor)
             return MessageActionResult(outcome: out, changedRowId: out == .applied ? idx.map { log[$0].id } : nil)
         case .deleteForEveryone(let target):
             let idx = locate(target: target, in: log, where: isAuthor)
@@ -458,7 +534,7 @@ extension MessageActionRules {
             )
         case .reaction(let target, let emoji):
             let idx = locate(target: target, in: log, where: { _ in true })
-            let out = applyReaction(target: target, emoji: emoji, reactor: reactor, in: &log, now: now)
+            let out = applyReaction(target: target, emoji: emoji, reactor: reactor, in: &log, now: now, at: sentAt)
             return MessageActionResult(outcome: out, changedRowId: out == .applied ? idx.map { log[$0].id } : nil)
         }
     }

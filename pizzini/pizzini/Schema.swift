@@ -22,7 +22,7 @@ enum Schema {
     /// Current schema version — read by SQLiteStorage at open time
     /// to decide whether the migration runner needs to fire. Bump
     /// when adding a new migration; never decrease.
-    static let currentVersion: Int32 = 2
+    static let currentVersion: Int32 = 3
 
     /// All migrations, ordered. Index `i` is `from version i`.
     /// Migration 0 → 1 is the initial schema; subsequent entries
@@ -37,6 +37,7 @@ enum Schema {
     static let migrations: [Migration] = [
         Migration(from: 0, to: 1, sql: v1InitialSchema),
         Migration(from: 1, to: 2, sql: v2MessageActions),
+        Migration(from: 2, to: 3, sql: v3ActionLedger),
     ]
 
     /// v2: message actions (replies, edits, delete for everyone,
@@ -60,6 +61,33 @@ enum Schema {
         reacted_at  INTEGER NOT NULL,
         PRIMARY KEY (message_id, reactor),
         FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+    ) STRICT;
+    """
+
+    /// v3: the action ledger (see `MessageActionLedger`). Two small,
+    /// bounded tables. `action_tombstones` remembers the references of
+    /// messages deleted for everyone so a retransmission cannot bring them
+    /// back; `action_pending` holds an edit or delete that arrived before
+    /// its target. Both expire (7 days at most) and hold no more than a
+    /// few thousand rows.
+    static let v3ActionLedger = """
+    CREATE TABLE action_tombstones (
+        scope      BLOB    NOT NULL,
+        ref        BLOB    NOT NULL,
+        author     BLOB    NOT NULL,
+        expires_at INTEGER NOT NULL,
+        PRIMARY KEY (scope, ref, author)
+    ) STRICT;
+
+    CREATE TABLE action_pending (
+        scope      BLOB    NOT NULL,
+        target     BLOB    NOT NULL,
+        author     BLOB    NOT NULL,
+        kind       INTEGER NOT NULL,
+        text       TEXT,
+        sent_at    INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        PRIMARY KEY (scope, target, author, kind)
     ) STRICT;
     """
 
@@ -254,13 +282,30 @@ struct Migration {
 }
 
 enum SchemaError: Error {
-    /// On-disk `user_version` is ahead of the code's `currentVersion`.
-    /// Caller should treat this as a downgrade signal — typically by
-    /// wiping the database files (and any paired Keychain state) and
-    /// re-bootstrapping into a fresh schema. Pre-launch this happens
-    /// after a schema-collapse refactor; post-launch it would only
-    /// fire on a manual app-version downgrade.
+    /// On-disk `user_version` is ahead of the code's `currentVersion`:
+    /// the data was written by a newer build. The caller must NOT wipe
+    /// anything (`SchemaCompatibility.refuseNewerData`); it refuses to
+    /// open the store and tells the user to install the current version.
     case onDiskAheadOfCode(onDisk: Int32, code: Int32)
+}
+
+/// What to do with a database whose `user_version` is `onDisk` when this
+/// build knows schema `code`. A pure decision so it can be tested.
+///
+/// `refuseNewerData` NEVER deletes anything. A database written by a newer
+/// build (for example after a TestFlight downgrade) holds the user's
+/// identity and messages; wiping it because "the version is unexpected"
+/// would destroy them. The app shows an "update Pizzini" screen instead
+/// and leaves every file, key and passcode untouched.
+enum SchemaCompatibility: Equatable {
+    case open            // same version, nothing to do
+    case migrate         // older: run the missing migrations
+    case refuseNewerData // newer than this build: do not touch anything
+
+    static func decide(onDisk: Int32, code: Int32) -> SchemaCompatibility {
+        if onDisk > code { return .refuseNewerData }
+        return onDisk == code ? .open : .migrate
+    }
 }
 
 enum Migrator {
@@ -272,15 +317,19 @@ enum Migrator {
     /// missing tail.
     ///
     /// Throws `SchemaError.onDiskAheadOfCode` when `user_version`
-    /// exceeds `target`. The caller (bootstrap) recovers by wiping
-    /// the DB and re-opening; a silent early-return would leave a
-    /// stale schema that the new code's SELECTs can't read.
+    /// exceeds `target`. The caller (bootstrap) refuses to open the
+    /// store and deletes nothing; a silent early-return would leave a
+    /// schema the new code's SELECTs may not understand.
     static func run(on db: Database, target: Int32 = Schema.currentVersion) throws {
         let current = try userVersion(of: db)
-        if current > target {
+        switch SchemaCompatibility.decide(onDisk: current, code: target) {
+        case .refuseNewerData:
             throw SchemaError.onDiskAheadOfCode(onDisk: current, code: target)
+        case .open:
+            return
+        case .migrate:
+            break
         }
-        guard current < target else { return }
         try db.transaction { tx in
             for migration in Schema.migrations where migration.from >= current && migration.to <= target {
                 try tx.execute(migration.sql)

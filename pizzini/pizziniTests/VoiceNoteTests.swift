@@ -136,13 +136,57 @@ struct VoiceNoteMachineTests {
         #expect(m.state == .idle)
     }
 
-    @Test("lifting the finger during the permission prompt records nothing")
+    @Test("lifting the finger during the permission prompt records nothing and points at press and hold")
     func releasedDuringPrompt() {
         var m = VoiceNoteMachine()
         _ = m.handle(.pressBegan)
         #expect(m.handle(.released) == [])
-        #expect(m.handle(.permissionResolved(granted: true)) == [])
+        #expect(m.handle(.permissionResolved(granted: true)) == [.showTooShort])
         #expect(m.state == .idle)
+    }
+
+    @Test("the permission prompt (resign active, cancelled touch) does not end the wait")
+    func permissionPromptEvents() {
+        // First press: the prompt resigns the app active and takes the touch.
+        var m = VoiceNoteMachine()
+        #expect(m.handle(.pressBegan) == [.requestPermission])
+        #expect(m.handle(.resignedActive) == [])
+        #expect(m.state == .awaitingPermission(held: true))
+        #expect(m.handle(.cancelled) == [])
+        #expect(m.state == .awaitingPermission(held: false))
+        // Granted: nothing records (finger is gone), the hint explains how.
+        #expect(m.handle(.permissionResolved(granted: true)) == [.showTooShort])
+        #expect(m.state == .idle)
+        // The press after granting works.
+        #expect(m.handle(.pressBegan) == [.requestPermission])
+        #expect(m.handle(.permissionResolved(granted: true)) == [.startRecorder])
+        #expect(m.isRecording)
+
+        // Denied through the same events: the hint is shown (it was lost before).
+        var d = VoiceNoteMachine()
+        _ = d.handle(.pressBegan)
+        _ = d.handle(.resignedActive)
+        _ = d.handle(.cancelled)
+        #expect(d.handle(.permissionResolved(granted: false)) == [.showPermissionDenied])
+        #expect(d.state == .idle)
+
+        // Really going to the background still ends the wait, and a late
+        // answer then starts nothing.
+        var b = VoiceNoteMachine()
+        _ = b.handle(.pressBegan)
+        #expect(b.handle(.backgrounded) == [])
+        #expect(b.state == .idle)
+        #expect(b.handle(.permissionResolved(granted: true)) == [])
+    }
+
+    @Test("a cancelled touch or resigning active while recording discards")
+    func cancelledWhileRecording() {
+        for event in [VoiceNoteMachine.Event.cancelled, .resignedActive] {
+            var m = VoiceNoteMachine()
+            recording(&m, elapsed: 20)
+            #expect(m.handle(event) == [.stopAndDiscard], "\(event)")
+            #expect(m.handle(.released) == [], "a late release must not send")
+        }
     }
 
     @Test("release after the minimum duration sends")
@@ -172,15 +216,20 @@ struct VoiceNoteMachineTests {
         #expect(m.handle(.released) == [.stopAndDiscard])
     }
 
-    @Test("the five minute limit stops and sends once")
+    @Test("the five minute limit keeps a draft once and never sends by itself")
     func maxDuration() {
         var m = VoiceNoteMachine()
         recording(&m)
         #expect(m.handle(.tick(elapsed: VoiceNoteMachine.maxDuration - 0.1)) == [])
-        #expect(m.handle(.tick(elapsed: VoiceNoteMachine.maxDuration)) == [.stopAndSend])
+        #expect(m.handle(.tick(elapsed: VoiceNoteMachine.maxDuration)) == [.stopAndKeepDraft])
         #expect(m.handle(.tick(elapsed: VoiceNoteMachine.maxDuration + 1)) == [])
-        #expect(m.handle(.released) == [])
+        #expect(m.handle(.released) == [], "the finger still being down must not send the draft")
         #expect(VoiceNoteMachine.maxDuration == 300)
+        // Slid to cancel when the limit hits: thrown away, not kept.
+        var c = VoiceNoteMachine()
+        recording(&c, elapsed: 10)
+        _ = c.handle(.dragMoved(horizontal: -200))
+        #expect(c.handle(.tick(elapsed: VoiceNoteMachine.maxDuration)) == [.stopAndDiscard])
     }
 
     @Test("backgrounding, interruption, failure and wipe always discard, never send")

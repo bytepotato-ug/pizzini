@@ -63,6 +63,16 @@ final class SQLiteStorage {
         /// live store against defaults: the in-memory security
         /// posture would be weaker than what is encrypted on disk.
         case keyMaterialUnavailable(detail: String)
+        /// The database was written by a NEWER build than this one (its
+        /// `user_version` is ahead of this code). Nothing is deleted or
+        /// changed: the user's identity, messages, key material and
+        /// passcode stay exactly as they are, the store is not opened,
+        /// and the app shows an "install the current version" screen.
+        /// This protects against a TestFlight or App Store downgrade
+        /// wiping the identity. (Builds that predate this change still
+        /// wipe on a version mismatch; the protection exists only from
+        /// builds that contain it.)
+        case dataNewerThanApp(onDisk: Int32, code: Int32)
     }
 
 #if DEBUG
@@ -178,35 +188,8 @@ final class SQLiteStorage {
         // (`BootstrapError.keyMaterialUnavailable`) rather than
         // proceed against `AppState()` defaults.
         let dbFileExists = fm.fileExists(atPath: path)
-        var db = try openWithRecovery(path: path, params: params, dbFileExists: dbFileExists)
-        do {
-            try Migrator.run(on: db)
-        } catch SchemaError.onDiskAheadOfCode(let onDisk, let code) {
-            // On-disk schema is from a newer code generation than
-            // we're running (typically: a pre-launch schema-collapse
-            // refactor reset the migration list, and the user's
-            // existing DB still carries the older `user_version`).
-            // No users yet, so the right move is to wipe the DB +
-            // every Keychain entry that paired with it, then
-            // reopen fresh as if first launch. This benign
-            // schema-downgrade self-heal is deliberately NOT routed
-            // through the unrecoverable-state path.
-            storageLog.notice(
-                "schema downgrade detected (onDisk=\(onDisk, privacy: .public), code=\(code, privacy: .public)); wiping for fresh start",
-            )
-            // Close the open handle before touching the files. The
-            // existing Database value falls out of scope here, but
-            // we also explicitly drop the path-side files.
-            unlinkDatabaseFiles()
-            DBKey.eraseKeyMaterial()
-            AppPasscode.eraseAll()
-            // Re-derive a fresh key and open a clean DB. The file no
-            // longer exists, so `openWithRecovery` mints fresh
-            // material and never enters the recovery walk.
-            let freshParams = DBKey.loadStoredParams()
-            db = try openWithRecovery(path: path, params: freshParams, dbFileExists: false)
-            try Migrator.run(on: db)
-        }
+        let db = try openWithRecovery(path: path, params: params, dbFileExists: dbFileExists)
+        try migrateOrRefuse(db)
         let inst = SQLiteStorage(db: db, path: path)
         shared = inst
         // Re-assert file-protection + iCloud-backup-exclusion on the
@@ -233,6 +216,21 @@ final class SQLiteStorage {
             } catch {
                 storageLog.error("at-rest key rotation FAILED: \(String(describing: error), privacy: .private)")
             }
+        }
+    }
+
+    /// Bring the schema up to date, or refuse when the database is NEWER
+    /// than this build. Refusing deletes nothing: no file, key or passcode
+    /// is touched, the connection is simply released, and the caller shows
+    /// an "install the current version" screen. (Older builds wiped here.)
+    static func migrateOrRefuse(_ db: Database) throws {
+        do {
+            try Migrator.run(on: db)
+        } catch SchemaError.onDiskAheadOfCode(let onDisk, let code) {
+            storageLog.error(
+                "database is newer than this app (onDisk=\(onDisk, privacy: .public), code=\(code, privacy: .public)); refusing to open, nothing deleted",
+            )
+            throw BootstrapError.dataNewerThanApp(onDisk: onDisk, code: code)
         }
     }
 
@@ -766,12 +764,75 @@ final class SQLiteStorage {
         }
     }
 
+    /// Update a message row and replace its reactions in ONE transaction,
+    /// so a delete for everyone can never leave the tombstone and the old
+    /// reactions on disk at the same time (or the reverse).
+    func updateMessageAndReactions(contactId: UUID?, groupId: Data?, _ m: PersistedMessage) throws {
+        try db.transaction { _ in
+            if let contactId {
+                try upsertMessage(m, owner: .contact(contactId))
+            } else if let groupId {
+                try upsertMessage(m, owner: .group(groupId))
+            }
+            try setReactions(messageRowId: m.id, m.reactions)
+        }
+    }
+
     /// Delete one message row and its reactions.
     func deleteMessage(id: UUID) throws {
-        try db.prepare("DELETE FROM message_reactions WHERE message_id = ?;")
-            .bindAll(id.data).run()
-        try db.prepare("DELETE FROM messages WHERE id = ?;")
-            .bindAll(id.data).run()
+        try db.transaction { tx in
+            try tx.prepare("DELETE FROM message_reactions WHERE message_id = ?;")
+                .bindAll(id.data).run()
+            try tx.prepare("DELETE FROM messages WHERE id = ?;")
+                .bindAll(id.data).run()
+        }
+    }
+
+    // MARK: - Action ledger (tombstones and pending actions)
+
+    func loadActionLedger() throws -> MessageActionLedger {
+        var tombstones: [MessageActionLedger.Tombstone] = []
+        let t = try db.prepare("SELECT scope, ref, author, expires_at FROM action_tombstones;")
+        while try t.step() {
+            tombstones.append(.init(
+                scope: t.columnBlob(0) ?? Data(), ref: t.columnBlob(1) ?? Data(),
+                author: t.columnBlob(2) ?? Data(), expiresAt: t.columnInt64(3).dateFromEpochMs,
+            ))
+        }
+        var pending: [MessageActionLedger.Pending] = []
+        let p = try db.prepare("SELECT scope, target, author, kind, text, sent_at, expires_at FROM action_pending;")
+        while try p.step() {
+            guard let kind = MessageActionLedger.Pending.Kind(rawValue: p.columnInt(3)) else { continue }
+            pending.append(.init(
+                scope: p.columnBlob(0) ?? Data(), target: p.columnBlob(1) ?? Data(),
+                author: p.columnBlob(2) ?? Data(), kind: kind, text: p.columnText(4),
+                sentAt: p.columnInt64(5).dateFromEpochMs, expiresAt: p.columnInt64(6).dateFromEpochMs,
+            ))
+        }
+        return MessageActionLedger(tombstones: tombstones, pending: pending)
+    }
+
+    /// Replace both ledger tables with `ledger` (both are small and
+    /// bounded, see `MessageActionLedger`).
+    func saveActionLedger(_ ledger: MessageActionLedger) throws {
+        try db.transaction { tx in
+            try tx.execute("DELETE FROM action_tombstones;")
+            try tx.execute("DELETE FROM action_pending;")
+            for t in ledger.tombstones {
+                try tx.prepare("INSERT OR REPLACE INTO action_tombstones (scope, ref, author, expires_at) VALUES (?, ?, ?, ?);")
+                    .bindAll(t.scope, t.ref, t.author, t.expiresAt).run()
+            }
+            for p in ledger.pending {
+                try tx.prepare("""
+                    INSERT OR REPLACE INTO action_pending (scope, target, author, kind, text, sent_at, expires_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?);
+                """)
+                .bind(p.scope, at: 1).bind(p.target, at: 2).bind(p.author, at: 3)
+                .bind(p.kind.rawValue, at: 4).bind(p.text, at: 5)
+                .bind(p.sentAt, at: 6).bind(p.expiresAt, at: 7)
+                .run()
+            }
+        }
     }
 
     private enum MessageOwner {

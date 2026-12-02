@@ -407,20 +407,30 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             return String(localized: """
             Voice messages: press and hold the microphone next to the \
             message field, slide left to cancel, let go to send. A voice \
-            message lasts at most five minutes and travels like any \
-            other attachment. It is recorded only while you hold the \
-            button, kept in a temporary file inside Pizzini until it is \
-            sent or cancelled, and never saved to Photos, Files or \
-            iCloud. Recording stops and is thrown away if Pizzini leaves \
-            the screen. Playing a voice message needs a tap; nothing is \
-            played or opened on its own.
+            message lasts at most five minutes. When the limit is reached, \
+            or when a voice message cannot be sent right now, it is kept \
+            as a draft above the keyboard until you send or discard it; \
+            it is never sent on its own. It is recorded only while you \
+            hold the button, kept in a temporary file inside Pizzini \
+            until it is sent or discarded, and never saved to Photos, \
+            Files or iCloud. A recording is thrown away if Pizzini leaves \
+            the screen or you leave the chat. A voice message you sent \
+            stays in the app for up to 7 days.
+
+            Playing a voice message needs a tap, and it follows your \
+            attachment preview setting. With Off, Pizzini does not decode \
+            received audio: you save the file to Files. With QuickLook, \
+            Apple's previewer plays it. Only with Inline thumbnail does \
+            Pizzini play it itself, and only after checking that the file \
+            looks like a short voice note.
 
             Replies, reactions, edits and deleting for everyone are sent \
             as ordinary encrypted messages. The relay learns nothing \
             more than it does for a chat message.
 
             \u{2022} Reply quotes the message you answer. If the original \
-            is gone, the quote says so.
+            is gone, the quote says so. If the original was edited after \
+            your reply, the quote says "edited".
             \u{2022} React with an emoji. Each person has one reaction per \
             message; a new one replaces the old one.
             \u{2022} Edit your own text messages for 48 hours. The new text \
@@ -428,22 +438,28 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             earlier version is kept.
             \u{2022} Delete for everyone removes your own message from the \
             other phone for 48 hours after you sent it, leaves a note \
-            that it was deleted, and erases an attached file.
+            that it was deleted, and erases an attached file. Your own \
+            message shows "Deleting…" until the other phone confirms.
 
             What to keep in mind:
             \u{2022} These are requests. Pizzini on the other phone carries \
             them out, but nothing can make a person forget what they \
             already read, copied or photographed, and a modified app \
-            can ignore them.
+            can ignore them. The other person may have read your message \
+            before you deleted it.
             \u{2022} Only the person who wrote a message can edit it or \
             delete it for everyone. Nobody else can change your \
             messages.
             \u{2022} A contact on an older version of Pizzini sees "Received \
             an unknown envelope" and the message stays as it was.
-            \u{2022} If a request reaches a phone before the message it is \
-            about, it is ignored.
+            \u{2022} If an edit or a deletion reaches a phone before the \
+            message it is about, the phone keeps it for up to a few days \
+            and applies it when the message arrives. If the message is \
+            delivered again after it was deleted, it stays deleted.
             \u{2022} "Delete for me" only removes the message from this \
-            phone.
+            phone. Deleted content is overwritten in Pizzini's encrypted \
+            database; that is not a promise against every forensic \
+            copy, for example an older copy in a device backup.
             """, comment: "Answer text of the FAQ section titled Voice messages, replies, reactions, edits in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .relayVisibility:

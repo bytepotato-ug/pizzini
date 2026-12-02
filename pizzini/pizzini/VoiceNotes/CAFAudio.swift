@@ -15,6 +15,8 @@ enum CAFAudio {
         let formatID: String       // four characters, "opus" for voice notes
         let channels: UInt32
         let validFrames: Int64?    // from the packet table
+        /// Bytes in the audio data chunk (everything the decoder would read).
+        let dataBytes: Int
         /// Seconds, when the packet table says how many frames are valid.
         var duration: TimeInterval? {
             guard let validFrames, sampleRate > 0 else { return nil }
@@ -89,7 +91,8 @@ enum CAFAudio {
             if valid >= 0 { frames = valid }
         }
         guard rate.isFinite, rate > 0, rate <= 384_000 else { throw CAFError.noDescription }
-        return Info(sampleRate: rate, formatID: fmt, channels: channels, validFrames: frames)
+        let audio = all.first(where: { $0.type == "data" })?.bodyLength ?? 0
+        return Info(sampleRate: rate, formatID: fmt, channels: channels, validFrames: frames, dataBytes: audio)
     }
 
     /// Header read straight from a file; reads at most `maxFileBytes`.
@@ -118,11 +121,27 @@ enum CAFAudio {
         return out
     }
 
+    /// Highest bitrate a voice note may plausibly have: 64 kbit/s, more
+    /// than two and a half times what the recorder produces (24 kbit/s).
+    static let maxVoiceBytesPerSecond = 64_000 / 8
+    /// Fixed allowance for the first packets and padding.
+    static let voiceDataSlackBytes = 16 * 1024
+
+    /// Largest data chunk a voice note of `duration` seconds may carry.
+    static func maxDataBytes(forDuration duration: TimeInterval) -> Int {
+        Int(duration.rounded(.up)) * maxVoiceBytesPerSecond + voiceDataSlackBytes
+    }
+
     /// True when `info` describes a voice note this app would play:
-    /// Opus, mono or stereo, and a plausible duration.
+    /// Opus, mono or stereo, a plausible duration, and an audio chunk that
+    /// is not far larger than that duration allows. The size check keeps a
+    /// short-looking header in front of a huge payload (a decoder
+    /// resource attack) away from the decoder.
     static func isPlayableVoiceNote(_ info: Info) -> Bool {
-        info.formatID == "opus"
-            && (1 ... 2).contains(info.channels)
-            && (info.duration.map { $0 > 0 && $0 <= VoiceNoteMachine.maxDuration + 5 } ?? false)
+        guard info.formatID == "opus",
+              (1 ... 2).contains(info.channels),
+              let d = info.duration, d > 0, d <= VoiceNoteMachine.maxDuration + 5
+        else { return false }
+        return info.dataBytes <= maxDataBytes(forDuration: d)
     }
 }

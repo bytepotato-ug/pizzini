@@ -473,6 +473,7 @@ extension ChatStore {
         guard state.groups[gIdx].pendingInvitation else { return false }
         pzLog("[pizzini.group] decline \(short(groupId)): removing local group state")
         state.groups.remove(at: gIdx)
+        forgetActionLedger(scope: groupId)
         Storage.deleteGroup(id: groupId)
         return true
     }
@@ -563,6 +564,7 @@ extension ChatStore {
         // Re-lookup; rotateMyGroupChain may have mutated the array.
         guard let gIdx2 = groupIndex(forId: groupId) else { return true }
         state.groups.remove(at: gIdx2)
+        forgetActionLedger(scope: groupId)
         Storage.deleteGroup(id: groupId)
         return true
     }
@@ -611,8 +613,8 @@ extension ChatStore {
     /// Send an edit, delete for everyone or reaction to the group. The
     /// caller applies the local effect after this returns `true`.
     @discardableResult
-    func sendGroupAction(groupId: Data, action: MessageAction) -> Bool {
-        guard let plaintext = try? MessageActionCodec.encodeGroupPlaintext(action) else { return false }
+    func sendGroupAction(groupId: Data, action: MessageAction, sentAt: Date = Date()) -> Bool {
+        guard let plaintext = try? MessageActionCodec.encodeGroupPlaintext(action, sentAtMs: messageActionStamp(sentAt)) else { return false }
         return fanOutGroupPayload(groupId: groupId, kind: .groupAction, plaintext: plaintext, makeRow: nil)
     }
 
@@ -677,6 +679,7 @@ extension ChatStore {
         // so the chat row can roll up status across the fan-out via
         // `OutboxStore.groupMessageStatus(forId:)`.
         let groupMessageId = ChatStore.makeGroupMessageId()
+        lastGroupSendId = groupMessageId
         let now = Date()
         // Fan-out timing jitter (audit MED-1 metadata finding): the
         // legacy tight loop fired N sealed SENDs back-to-back over one
@@ -818,23 +821,24 @@ extension ChatStore {
     /// 5. Append a single `.attachment` `PersistedMessage` to the
     ///    group log. Outbox+retry is deferred to v2 (the brief is
     ///    explicit: each chunk is fire-and-forget at the sender).
-    func sendGroupAttachment(groupId: Data, attachmentURL: URL, caption: String?, prefetched: Data? = nil, mimeOverride: String? = nil) {
+    @discardableResult
+    func sendGroupAttachment(groupId: Data, attachmentURL: URL, caption: String?, prefetched: Data? = nil, mimeOverride: String? = nil) -> Bool {
         // Precondition: session + relay must exist so the off-main
         // strip pass isn't wasted; we re-resolve both inside
         // `shipPreparedGroupAttachment` after the hop because those
         // properties are mutable across foreground re-arms.
         guard session != nil, let myCard, !relays.isEmpty,
               let gIdx = groupIndex(forId: groupId)
-        else { return }
+        else { return false }
         // HIGH-3: refuse if we're no longer an active member.
         guard state.groups[gIdx].activeMembers.contains(where: { $0.peerId == myCard.peerId }) else {
             appendGroupSystem(groupAt: gIdx, String(localized: "You are no longer a member of this group.", comment: "System line shown inside a group conversation when the local user tries to post after having been removed from the group"))
             Storage.upsertGroup(state.groups[gIdx])
-            return
+            return false
         }
         // Refuse while pending — composer is also disabled in this
         // state, this is the runtime backstop.
-        guard !state.groups[gIdx].pendingInvitation else { return }
+        guard !state.groups[gIdx].pendingInvitation else { return false }
 
         // Sanitize filename at the boundary; the receiver re-sanitizes
         // (defence in depth) but the sender side gets a clean
@@ -848,7 +852,7 @@ extension ChatStore {
                 String(localized: "Can't send \(safeName): files of this type can run when tapped on iOS. Pizzini blocks them at send.", comment: "System line shown inside a group conversation when an attachment of a blocked type was refused. The placeholder is the file name"),
             )
             Storage.upsertGroup(state.groups[gIdx])
-            return
+            return false
         }
         let mime = mimeOverride ?? mimeTypeForFilename(safeName)
         let tier = AttachmentTierClassifier.tier(forFilename: safeName)
@@ -948,6 +952,7 @@ extension ChatStore {
                 )
             }
         }
+        return true
     }
 
     /// Main-actor continuation of `sendGroupAttachment`. For each
@@ -1269,7 +1274,14 @@ extension ChatStore {
             groupAttachmentRouting.removeValue(forKey: routingKey)
             let safeName = completion.sanitizedFilename
             let relPath = sandboxRelativePath(forURL: completion.url)
-            state.groups[gIdx].appendIncomingAttachment(
+            if isTombstoned(scope: groupId, refs: [completion.attachmentId], author: sender) {
+                pzLog("[pizzini.group] dropped a retransmitted attachment that was deleted")
+                if let relPath, !attachmentPathIsReferenced(relPath) {
+                    AttachmentSandbox.eraseStoredFile(relativePath: relPath)
+                }
+                break
+            }
+            let newRow = state.groups[gIdx].appendIncomingAttachment(
                 attachmentId: completion.attachmentId,
                 filename: safeName,
                 byteSize: completion.totalSize,
@@ -1279,6 +1291,7 @@ extension ChatStore {
                 senderPeerId: sender,
             )
             Storage.upsertGroup(state.groups[gIdx])
+            applyPendingActions(forNewRowId: newRow.id, groupAt: gIdx)
             maybeFireBackgroundHaptic(forIncoming: .group(groupId: groupId))
             pzLog(
                 "[pizzini.group] received attachment \(safeName) (\(completion.totalSize) bytes,"
@@ -1844,8 +1857,9 @@ extension ChatStore {
     func handleGroupAction(payload: Data, fromPeer sender: Data, pairwiseMessageId: Data) {
         guard let received = receiveGroupSenderKeyPayload(payload: payload, fromPeer: sender, label: "groupAction") else { return }
         let action: MessageAction
+        let sentAtMs: UInt64
         do {
-            action = try MessageActionCodec.decodeGroupPlaintext(received.plaintext)
+            (action, sentAtMs) = try MessageActionCodec.decodeGroupPlaintextStamped(received.plaintext)
         } catch {
             pzLog("[pizzini.group] groupAction ← \(short(sender)): undecodable (\(error)), ignored")
             return
@@ -1853,6 +1867,7 @@ extension ChatStore {
         applyGroupAction(
             action, groupAt: received.gIdx, sender: sender,
             ciphertext: received.ciphertext, pairwiseMessageId: pairwiseMessageId,
+            sentAtMs: sentAtMs,
         )
     }
 
@@ -1968,6 +1983,15 @@ extension ChatStore {
         // `markGroupRead` can later emit a 0x04 readReceipt covering
         // this row — same shape as 1:1 read receipts, scoped to the
         // sender's pairwise channel.
+        let refId = MessageActionCodec.groupReferenceId(
+            groupId: groupId, senderIdentity: sender, senderKeyMessage: ciphertext,
+        )
+        // A retransmission of a message its sender deleted for everyone
+        // must not bring it back.
+        if isTombstoned(scope: groupId, refs: [refId], author: sender) {
+            pzLog("[pizzini.group] dropped a retransmission of a deleted message from \(short(sender))")
+            return
+        }
         let row = PersistedMessage(
             side: .peer,
             text: text,
@@ -1976,14 +2000,14 @@ extension ChatStore {
             messageId: pairwiseMessageId,
             senderPeerId: sender,
             replyTo: replyTo,
-            refId: MessageActionCodec.groupReferenceId(
-                groupId: groupId, senderIdentity: sender, senderKeyMessage: ciphertext,
-            ),
+            refId: refId,
         )
         state.groups[gIdx].log.append(row)
         state.groups[gIdx].lastMessageAt = Date()
         Storage.appendGroupMessage(groupId: state.groups[gIdx].id, row)
         Storage.upsertGroup(state.groups[gIdx])
+        // An edit or delete that overtook this message is applied now.
+        applyPendingActions(forNewRowId: row.id, groupAt: gIdx)
         // Same deterministic mark-read shortcut as 1:1: if the user
         // is provably in this group, fire `markGroupRead`
         // synchronously instead of relying on SwiftUI's
@@ -2422,7 +2446,7 @@ extension ChatStore {
         }
     }
 
-    private func appendGroupSystem(groupAt gIdx: Int, _ text: String) {
+    func appendGroupSystem(groupAt gIdx: Int, _ text: String) {
         let row = PersistedMessage(side: .me, text: text, kind: .system, bytes: 0)
         state.groups[gIdx].log.append(row)
         // Persist the new system row directly to SQLCipher. Callers
