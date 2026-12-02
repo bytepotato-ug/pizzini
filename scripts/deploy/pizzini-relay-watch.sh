@@ -31,7 +31,18 @@ r = s.recv(10); print(r[1] if len(r) > 1 else "short")
   done
   [ "$ok" = 1 ] || fehler+=("$name onion socks=$rc")
 done
-if [ "${#fehler[@]}" -eq 0 ]; then status=up; msg="de no us ok"; else status=down; msg="$(IFS=,; echo "${fehler[*]}")"; fi
+# Erst der zweite Fehllauf in Folge meldet down (Kuma macht aus einem einzelnen
+# Down-Push nach ~30 s einen Alarm, der naechste Lauf kommt erst 5 min spaeter).
+# Zaehler in /run, ein Neustart setzt ihn zurueck. Rueckbau: .bak-20261202
+zaehler=/run/pizzini-relay-watch.fehllaeufe
+if [ "${#fehler[@]}" -eq 0 ]; then
+  status=up; msg="de no us ok"; rm -f "$zaehler"
+else
+  n="$(cat "$zaehler" 2>/dev/null || echo 0)"; case "$n" in ''|*[!0-9]*) n=0;; esac
+  n=$((n + 1)); echo "$n" > "$zaehler"
+  msg="$(IFS=,; echo "${fehler[*]}")"
+  if [ "$n" -ge 2 ]; then status=down; else status=up; msg="WARNUNG Fehllauf $n: $msg"; fi
+fi
 echo "$(date -u +%FT%TZ) $status $msg"
 if [ -r /etc/pizzini-relay/watch.env ]; then
   # shellcheck disable=SC1091
