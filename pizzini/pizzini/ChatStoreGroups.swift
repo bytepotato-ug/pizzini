@@ -712,6 +712,7 @@ extension ChatStore {
             let sealed: Data
             let token: Data
             let ttl: UInt32
+            let companions: [OutboxCompanion]
         }
         var legContexts: [LegContext] = []
         for recipient in recipients {
@@ -729,6 +730,8 @@ extension ChatStore {
                     messageId: messageId,
                     plaintext: inner,
                 )
+                // The same sender-key ciphertext for the member's other devices.
+                let companions = sealCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: ttl)
                 let entry = OutboxEntry(
                     messageId: messageId,
                     recipientPeerId: recipient,
@@ -741,6 +744,7 @@ extension ChatStore {
                     failedAt: nil,
                     relayedAt: nil,
                     groupMessageId: groupMessageId,
+                    companions: companions.isEmpty ? nil : companions,
                 )
                 outbox.entries[messageId] = entry
                 entriesToPersist.append(entry)
@@ -750,6 +754,7 @@ extension ChatStore {
                     sealed: sealed,
                     token: token,
                     ttl: ttl,
+                    companions: companions,
                 ))
             } catch {
                 pzLog("[pizzini] group fan-out failed for \(short(recipient)): \(error)")
@@ -769,6 +774,7 @@ extension ChatStore {
                     ttlSeconds: leg.ttl,
                     baseToken: leg.token,
                 )
+                self.sendCompanions(toPeer: leg.recipient, companions: leg.companions, ttl: leg.ttl)
                 // Relays can drop during the fan-out jitter sleep above;
                 // only stamp relayedAt if the leg actually left a socket,
                 // else keep it pending so the retry walk re-sends it
@@ -777,6 +783,7 @@ extension ChatStore {
                 if var updated = self.outbox.entries[leg.messageId] {
                     updated.relayedAt = Date()
                     updated.token = Data() // F-505: scrub once relayed
+                    updated.companions = updated.companions?.map { var c = $0; c.token = Data(); return c }
                     self.outbox.entries[leg.messageId] = updated
                     Storage.upsertOutboxEntry(updated)
                 }
@@ -1085,6 +1092,7 @@ extension ChatStore {
                         ttlSeconds: ttl,
                         baseToken: token,
                     )
+                    sendBestEffortCompanions(forContactAt: cIdx, inner: inner, ttl: ttl)
                     // Only mark relayed if a relay actually took the chunk
                     // (a relay can drop mid fan-out). Otherwise leave it
                     // pending for the retry walk instead of a false ✓ that
@@ -1227,13 +1235,13 @@ extension ChatStore {
                 "[pizzini.group] groupFileChunk ← \(short(sender)) for \(short(groupId)):"
                     + " group is pendingInvitation — chunk dropped without rendering",
             )
-            _ = try? session.groupDecrypt(senderIdentity: sender, ciphertext: ciphertext)
+            _ = try? session.groupDecrypt(senderIdentity: sender, senderDevice: inboundDevice, ciphertext: ciphertext)
             persistSession()
             return
         }
         let plaintext: Data
         do {
-            plaintext = try session.groupDecrypt(senderIdentity: sender, ciphertext: ciphertext)
+            plaintext = try session.groupDecrypt(senderIdentity: sender, senderDevice: inboundDevice, ciphertext: ciphertext)
         } catch {
             diagLog("group", "groupFileChunk ← \(short(sender)) for \(short(groupId)):"
                 + " DECRYPT FAILED — \(error). Likely cause: SKDM never arrived from this sender.")
@@ -1852,6 +1860,7 @@ extension ChatStore {
         do {
             dist = try session.senderKeyDistributionProcess(
                 senderIdentity: sender,
+                senderDevice: inboundDevice,
                 skdm: skdm,
             )
         } catch {
@@ -2012,13 +2021,13 @@ extension ChatStore {
             // Still call decrypt to keep our chain state in sync
             // with the sender's, otherwise a later accept wouldn't
             // be able to decrypt subsequent messages.
-            _ = try? session.groupDecrypt(senderIdentity: sender, ciphertext: ciphertext)
+            _ = try? session.groupDecrypt(senderIdentity: sender, senderDevice: inboundDevice, ciphertext: ciphertext)
             persistSession()
             return nil
         }
         let plaintext: Data
         do {
-            plaintext = try session.groupDecrypt(senderIdentity: sender, ciphertext: ciphertext)
+            plaintext = try session.groupDecrypt(senderIdentity: sender, senderDevice: inboundDevice, ciphertext: ciphertext)
         } catch {
             diagLog("group", "\(label) ← \(short(sender)) for \(short(groupId)):"
                 + " DECRYPT FAILED — \(error). Likely cause: SKDM never arrived from this sender.")
@@ -2402,6 +2411,7 @@ extension ChatStore {
                 ttlSeconds: state.contacts[cIdx].ttlSeconds,
                 baseToken: token,
             )
+            sendHousekeepingCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: state.contacts[cIdx].ttlSeconds)
             diagLog("group", "groupOp → \(short(recipient)): sealed=\(sealed.count) B, sent")
         } catch {
             diagLog("group", "groupOp → \(short(recipient)): seal failed — \(error)")
@@ -2445,6 +2455,7 @@ extension ChatStore {
                 ttlSeconds: state.contacts[cIdx].ttlSeconds,
                 baseToken: token,
             )
+            sendHousekeepingCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: state.contacts[cIdx].ttlSeconds)
             // Successful seal → record so the bidirectional hook
             // doesn't re-fire for this peer until next rotation.
             state.groups[gIdx].mySkdmRecipients.insert(recipient)
@@ -2488,6 +2499,7 @@ extension ChatStore {
                 ttlSeconds: state.contacts[cIdx].ttlSeconds,
                 baseToken: token,
             )
+            sendHousekeepingCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: state.contacts[cIdx].ttlSeconds)
             pzLog("[pizzini.group] bootstrap → \(short(recipient)): sealed=\(sealed.count) B, sent")
         } catch {
             pzLog("[pizzini.group] bootstrap → \(short(recipient)): seal failed — \(error)")

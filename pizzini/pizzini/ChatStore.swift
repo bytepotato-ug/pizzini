@@ -296,7 +296,7 @@ final class ChatStore: NSObject {
     /// look up which descriptor a client belongs to without storing
     /// the descriptor on the RelayClient itself (which lives in a
     /// SwiftUI-free crypto-core module).
-    private var relayDescriptors: [RelayDescriptor] = []
+    var relayDescriptors: [RelayDescriptor] = []
     /// Subset of `relays` currently in `.connected` and allowed for
     /// outbound traffic. Built-in relays with a confirmed mismatch
     /// are skipped; custom relays and temporary unverifiable states
@@ -322,7 +322,7 @@ final class ChatStore: NSObject {
     /// `electPushPrimary` whenever the current primary drops below
     /// `.connected`.
     private weak var pushPrimary: RelayClient?
-    private var myIdentityPublicCached: Data?
+    var myIdentityPublicCached: Data?
     /// Latest APNs token. Stashed so a relay-host change (which builds
     /// a fresh `RelayClient`) re-publishes the token automatically.
     private var pushTokenCached: Data?
@@ -504,6 +504,21 @@ final class ChatStore: NSObject {
     /// dropped, the attempt stays counted in the persisted log.
     var pendingSessionRefresh: [Data: PendingSessionRefresh] = [:]
 
+    // MARK: Linked devices (see `Devices/ChatStore+Devices.swift`)
+    /// Device lists, own devices and the per-device channels. Empty on an
+    /// account without linked devices.
+    var devices = DeviceDirectory()
+    /// Device of the sender of the envelope being dispatched right now (1
+    /// outside a dispatch). Handlers that answer (ACKs) or that touch
+    /// per-device libsignal state (group sender keys) read it; the dispatch
+    /// is synchronous on the main actor, so it cannot interleave.
+    var inboundDevice: UInt8 = 1
+    /// When a device-addressed BUNDLE_REQUEST was last started per (identity,
+    /// device); the 10 minute limit lives in `ensureDeviceChannel`.
+    var deviceBundleRequestedAt: [DeviceDirectory.Key: Date] = [:]
+    /// What this install has learned about each relay's protocol version.
+    var relayWire: [String: RelayWireDecision.Knowledge] = [:]
+
     /// Why this phone must not talk to the relays right now (docs/PROTOCOL.md
     /// 21.4). While any hold is set `connectRelay()` does nothing, so no code
     /// path (foreground, background refresh, reconnect after a network change,
@@ -541,6 +556,7 @@ final class ChatStore: NSObject {
         self.state = Storage.loadAppState()
         self.outbox = Storage.loadOutbox()
         self.actionLedger = Storage.loadActionLedger()
+        self.devices = Storage.loadDeviceDirectory()
         // Pre-load any previously-cached
         // transparency-log entries so the Settings panel can
         // render an immediate answer without waiting for the
@@ -642,6 +658,7 @@ final class ChatStore: NSObject {
             let s = try Storage.loadOrCreateSession()
             self.session = s
             self.myIdentityPublicCached = try s.identityPublic()
+            applyDeviceGates()
             connectRelay()
         } catch {
             self.initError = String(describing: error)
@@ -939,6 +956,7 @@ final class ChatStore: NSObject {
             ttlSeconds: UInt32(entry.ttl),
             baseToken: wire,
         )
+        retryCompanions(of: entry)
         var e = entry
         e.retries += 1
         if count > 0 {
@@ -1097,16 +1115,15 @@ final class ChatStore: NSObject {
             let client = RelayClient(
                 myIdentity: myId,
                 myDeliveryTokenVerifyKey: verifyKey,
-                signer: { payload in
-                    // HELLO signatures are domain-separated
-                    // by the `hello` context tag. The FFI prepends
+                deviceID: devices.localDevice,
+                taggedSigner: { payload, tag in
+                    // HELLO signatures are domain-separated by the HELLO tag of
+                    // the version in use (version 3 or 4). The FFI prepends
                     // `u16(tag_len) || tag` before signing.
-                    try? signingSession.identitySign(
-                        payload,
-                        contextTag: Session.SignatureContext.hello,
-                    )
+                    try? signingSession.identitySign(payload, contextTag: tag)
                 },
             )
+            client.helloVersion = helloVersion(forHost: descriptor.host)
             client.delegate = self
             relays.append(client)
             relayDescriptors.append(descriptor)
@@ -1507,6 +1524,17 @@ final class ChatStore: NSObject {
         return ready.count
     }
 
+    /// Like `broadcastToRelays`, but only through relays whose connection can
+    /// address `device` (a version 3 connection reaches device 1 only), and the
+    /// count is of those relays. A frame for a device no ready relay can reach
+    /// is not sent, and the caller sees 0.
+    @discardableResult
+    func broadcastToRelays(supporting device: UInt8, _ body: (RelayClient) -> Void) -> Int {
+        let ready = readyRelays.filter { $0.canAddress(device: device) }
+        for r in ready { body(r) }
+        return ready.count
+    }
+
     /// Conservative trust policy:
     /// - clear mismatch on a built-in relay => do not send through it;
     /// - not-yet-checked/unverifiable => warn but continue, so a
@@ -1572,13 +1600,15 @@ final class ChatStore: NSObject {
     @discardableResult
     func sendSealedToRelays(
         toPeer peer: Data,
+        toDevice device: UInt8 = 1,
         sealedCiphertext: Data,
         ttlSeconds: UInt32,
         baseToken: Data
     ) -> Int {
-        broadcastToRelays {
+        broadcastToRelays(supporting: device) {
             $0.sendSealed(
                 toPeer: peer,
+                toDevice: device,
                 sealedCiphertext: sealedCiphertext,
                 ttlSeconds: ttlSeconds,
                 token: relayScopedV2TokenWire(baseToken, for: $0),
@@ -1587,15 +1617,17 @@ final class ChatStore: NSObject {
     }
 
     @discardableResult
-    private func sendAckToRelays(
+    func sendAckToRelays(
         toPeer peer: Data,
+        toDevice device: UInt8 = 1,
         sealedCiphertext: Data,
         ttlSeconds: UInt32,
         baseToken: Data
     ) -> Int {
-        broadcastToRelays {
+        broadcastToRelays(supporting: device) {
             $0.sendAck(
                 toPeer: peer,
+                toDevice: device,
                 sealedCiphertext: sealedCiphertext,
                 ttlSeconds: ttlSeconds,
                 token: relayScopedV2TokenWire(baseToken, for: $0),
@@ -2149,7 +2181,7 @@ final class ChatStore: NSObject {
     /// captured hour is stale by the time we resume. Capture `relay`
     /// weakly via `self.relay` so an instance swap (relay-host change /
     /// reconnect) doesn't ship the proof to a torn-down client.
-    func requestBundleWithHashcash(fromPeer peer: Data) {
+    func requestBundleWithHashcash(fromPeer peer: Data, device: UInt8 = 1) {
         guard !relays.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Re-derive hour bucket here. If suspended for ≥1h between
@@ -2170,7 +2202,7 @@ final class ChatStore: NSObject {
                 // `lastBundleServedAt` cooldown collapses the
                 // responses to one.
                 guard let self else { return }
-                self.broadcastToRelays { $0.requestBundle(fromPeer: peer, hashcashNonce: nonce) }
+                self.broadcastToRelays(supporting: device) { $0.requestBundle(fromPeer: peer, toDevice: device, hashcashNonce: nonce) }
             }
         }
     }
@@ -2408,6 +2440,9 @@ final class ChatStore: NSObject {
         let ttl = state.contacts[idx].ttlSeconds
         let now = Date()
         let wireToken = HashChainToken.encode(v2Token)
+        // The same message for the contact's other devices (none for a
+        // single-device contact).
+        let companions = sealCompanions(forContactAt: idx, messageId: messageId, inner: inner, ttl: ttl)
         var entry = OutboxEntry(
             messageId: messageId,
             recipientPeerId: contact.identityPub,
@@ -2419,6 +2454,7 @@ final class ChatStore: NSObject {
             deliveredAt: nil,
             failedAt: nil,
             relayedAt: nil,
+            companions: companions.isEmpty ? nil : companions,
         )
         outbox.entries[messageId] = entry
         Storage.upsertOutboxEntry(entry)
@@ -2457,6 +2493,9 @@ final class ChatStore: NSObject {
             ttlSeconds: ttl,
             baseToken: wireToken,
         )
+        sendCompanions(toPeer: contact.identityPub, companions: companions, ttl: ttl)
+        // Our other devices show the conversation too.
+        sendTranscripts(recipient: contact.identityPub, messageId: messageId, sentAt: now, inner: inner)
         diagLog(
             "send",
             "v2 SEND → \(short(contact.identityPub)) "
@@ -2475,6 +2514,7 @@ final class ChatStore: NSObject {
             entry.relayedAt = now
             // F-505 parity with v1: scrub the token blob once relayed.
             entry.token = Data()
+            entry.companions = entry.companions?.map { var c = $0; c.token = Data(); return c }
         }
         outbox.entries[messageId] = entry
         Storage.upsertOutboxEntry(entry)
@@ -3021,7 +3061,7 @@ final class ChatStore: NSObject {
     /// `send(_:to:)`, which now finds a chain installed and takes
     /// the v2 path.
     @MainActor
-    private func drainPendingV2Sends(forContactAt idx: Int) {
+    func drainPendingV2Sends(forContactAt idx: Int) {
         let contact = state.contacts[idx]
         guard let pending = pendingV2Sends.removeValue(forKey: contact.id), !pending.isEmpty
         else { return }
@@ -3129,8 +3169,13 @@ final class ChatStore: NSObject {
     /// replace `Contact.outboundTokenChain`; the next SEND will derive
     /// tokens from this chain instead of popping from the v1 stash.
     @MainActor
-    private func handleChainSeedDelivery(payload: Data, contactIdx idx: Int) {
+    func handleChainSeedDelivery(payload: Data, contactIdx idx: Int, device: UInt8 = 1) {
         let peer = state.contacts[idx].identityPub
+        // The seed of a device other than 1 belongs to that device's channel.
+        if device != 1 {
+            installDeviceChain(payload: payload, peer: peer, device: device)
+            return
+        }
         guard let chain = HashChainToken.decodeSeedDelivery(payload) else {
             diagLog("chain", "chainSeedDelivery MALFORMED payload from \(short(peer)) (payload=\(payload.count)B)")
             return
@@ -3314,7 +3359,7 @@ final class ChatStore: NSObject {
     /// cooldown windows, so a paired peer can request proactive
     /// rotation roughly every 30 min while bundle-coupled
     /// re-publishes remain capped at every 6 h.
-    private func serveChain(
+    func serveChain(
         forPeer peer: Data,
         via relay: RelayClient,
         session: Session,
@@ -3374,7 +3419,7 @@ final class ChatStore: NSObject {
     /// bundle but never successfully shipped a chain after it" —
     /// `lastBundleServedAt != nil && lastChainServedAt == nil`.
     @MainActor
-    private func maybeServePendingChain(forContactAt idx: Int) {
+    func maybeServePendingChain(forContactAt idx: Int) {
         guard let session else { return }
         guard idx >= 0, idx < state.contacts.count else { return }
         let contact = state.contacts[idx]
@@ -3443,6 +3488,10 @@ final class ChatStore: NSObject {
         Storage.upsertContact(state.contacts[idx])
         refreshAppBadge()
         emitReadReceiptIfEnabled(forContactAt: idx)
+        sendReadSync(
+            scope: state.contacts[idx].identityPub,
+            upTo: state.contacts[idx].log.last(where: { $0.side == .peer })?.messageId,
+        )
     }
 
     func setContactTTL(_ contact: Contact, seconds: UInt32) {
@@ -3601,6 +3650,7 @@ final class ChatStore: NSObject {
                 ttlSeconds: contact.ttlSeconds,
                 baseToken: token,
             )
+            sendBestEffortCompanions(forContactAt: idx, inner: inner, ttl: contact.ttlSeconds)
             // No relay was ready ⇒ the frame went nowhere. Read receipts
             // aren't in the retry walk, so nothing re-sends to consume the
             // index — return it, matching the persist-fail/throw branches.
@@ -4610,7 +4660,11 @@ extension ChatStore: RelayClientDelegate {
             received = try session.decryptSealed(sealedCiphertext)
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             diagLog("chain", "chain-seed-frame decrypt FAILED: ratchet — session refresh candidate")
-            handleRatchetFailure(peer: peer)
+            if device != 1 || peer == self.myIdentityPublicCached {
+                resetDeviceChannel(identity: peer, device: device)
+            } else {
+                handleRatchetFailure(peer: peer)
+            }
             return
         } catch {
             diagLog("chain", "chain-seed-frame decrypt FAILED: \(error)")
@@ -4639,6 +4693,15 @@ extension ChatStore: RelayClientDelegate {
             diagLog("chain", "chain-seed-frame from BLOCKED peer \(short(received.peer)) — drop")
             return
         }
+        // A chain seed from another device of OUR OWN account (the sibling
+        // channel): installed into the directory, never into a contact.
+        if received.peer == self.myIdentityPublicCached {
+            if let kindByte = received.plaintext.first,
+               kindByte == RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue {
+                installDeviceChain(payload: Data(received.plaintext.dropFirst()), peer: received.peer, device: received.device)
+            }
+            return
+        }
         guard let idx = self.contactIndex(forIdentity: received.peer) else {
             diagLog(
                 "chain",
@@ -4650,6 +4713,7 @@ extension ChatStore: RelayClientDelegate {
         // session refreshes (PROTOCOL.md 7.8, 11.8).
         if let kindByte = received.plaintext.first,
            kindByte == RelayClient.InnerEnvelopeKind.sessionRefresh.rawValue,
+           received.device == 1,
            let idx = self.contactIndex(forIdentity: received.peer) {
             self.handleSessionRefreshEnvelope(
                 payload: Data(received.plaintext.dropFirst()),
@@ -4671,7 +4735,7 @@ extension ChatStore: RelayClientDelegate {
             return
         }
         let payload = received.plaintext.dropFirst()
-        self.handleChainSeedDelivery(payload: Data(payload), contactIdx: idx)
+        self.handleChainSeedDelivery(payload: Data(payload), contactIdx: idx, device: received.device)
         _ = client
     }
 
@@ -4687,6 +4751,7 @@ extension ChatStore: RelayClientDelegate {
                   relayIndex < self.relayDescriptors.count
             else { return }
             let descriptor = self.relayDescriptors[relayIndex]
+            self.noteStatusProtocol(status, client: client, host: descriptor.host)
             self.relayStatus = status
             self.relayStatusesByHost[descriptor.host] = status
             pzLog(
@@ -4762,7 +4827,11 @@ extension ChatStore: RelayClientDelegate {
             // session. Start a session refresh (rate limited; never for a
             // blocked or unknown contact). No key material or content here.
             pzLog("[pizzini] sealed decrypt failed: ratchet (sealed=\(sealedCiphertext.count) bytes, isAckFrame=\(isAckFrame))")
-            handleRatchetFailure(peer: peer)
+            if device != 1 || peer == self.myIdentityPublicCached {
+                resetDeviceChannel(identity: peer, device: device)
+            } else {
+                handleRatchetFailure(peer: peer)
+            }
             return
         } catch {
             pzLog("[pizzini] sealed decrypt failed: \(error) (sealed=\(sealedCiphertext.count) bytes, isAckFrame=\(isAckFrame))")
@@ -4781,6 +4850,17 @@ extension ChatStore: RelayClientDelegate {
         // sender's outbox eventually marks the leg failed, which
         // is the intended "they no longer hear from me" signal.
         if self.isIdentityBlocked(received.peer) {
+            return
+        }
+        // Another device of OUR OWN account: a sibling channel, never a contact.
+        if received.peer == self.myIdentityPublicCached {
+            if received.isDuplicate { return }
+            if let kindByte = received.plaintext.first,
+               let kind = RelayClient.InnerEnvelopeKind(rawValue: kindByte) {
+                self.inboundDevice = received.device
+                self.handleSiblingEnvelope(received, kind: kind, payload: Data(received.plaintext.dropFirst()))
+                self.inboundDevice = 1
+            }
             return
         }
         guard let idx = self.contactIndex(forIdentity: received.peer) else {
@@ -4831,7 +4911,15 @@ extension ChatStore: RelayClientDelegate {
             return
         }
         let payload = received.plaintext.dropFirst()
+        self.inboundDevice = received.device
+        defer { self.inboundDevice = 1 }
         switch kind {
+        case .deviceList:
+            self.handleDeviceListEnvelope(payload: Data(payload), from: received)
+        case .sentTranscript, .readSync:
+            // Only our own other devices may send these (11.9): from a contact
+            // they are dropped without a trace in the chat.
+            self.diagLog("devices", "dropped \(kind) from a contact device")
         case .chat:
             self.handleChatPayload(payload, sealedSize: sealedCiphertext.count, contactIdx: idx, ackId: received.messageId, via: client)
         case .ack:
@@ -4887,12 +4975,14 @@ extension ChatStore: RelayClientDelegate {
             // 30-min cooldown bounds buggy-client retry storms; the
             // bundle-coupled 6 h cap is NOT consulted on this path,
             // by design (different cost profile).
-            self.handleChainRefreshRequest(
-                fromPeer: received.peer,
-                contactIdx: idx,
-                via: client,
-                session: session,
-            )
+            if received.device == 1 {
+                self.handleChainRefreshRequest(
+                    fromPeer: received.peer,
+                    contactIdx: idx,
+                    via: client,
+                    session: session,
+                )
+            }
         }
         // Defensive: an ACK arriving on the SEND channel would have
         // landed in the chat path above unless its inner-kind byte is
@@ -5214,6 +5304,7 @@ extension ChatStore: RelayClientDelegate {
                     rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2.index)
                     continue
                 }
+                retryCompanions(of: entry)
                 var e = entry
                 e.retries += 1
                 // `relayedAt` records the FIRST time bytes left our
@@ -5286,7 +5377,9 @@ extension ChatStore: RelayClientDelegate {
         guard let session = self.session,
               let idx = contactIndex(forIdentity: toPeer)
         else { return }
-        guard let v2 = mintV2DeliveryToken(forContactAt: idx) else {
+        // The ACK goes back to the device the message came from.
+        let device = inboundDevice
+        guard let v2 = mintToken(forPeer: toPeer, device: device) else {
             pzLog("[pizzini] cannot emit ACK to \(self.short(toPeer)): chain missing or exhausted")
             // Chain is dead and we can't ACK. The peer will retry
             // forever. Trigger a debounced bundle refresh so the
@@ -5299,7 +5392,7 @@ extension ChatStore: RelayClientDelegate {
             // mint-failure log line and the only path that actually
             // refreshes was on the user-text send route — not the
             // ACK path.
-            recoverChainAfterExhaustion(forContactAt: idx)
+            if device == 1 { recoverChainAfterExhaustion(forContactAt: idx) } else { ensureDeviceChannel(identity: toPeer, device: device) }
             return
         }
         let token = HashChainToken.encode(v2)
@@ -5308,6 +5401,7 @@ extension ChatStore: RelayClientDelegate {
         do {
             let sealed = try session.encryptSealed(
                 peer: toPeer,
+                device: device,
                 messageId: Self.makeMessageId(),
                 plaintext: inner,
             )
@@ -5322,7 +5416,7 @@ extension ChatStore: RelayClientDelegate {
             guard persistSession() else {
                 pzLog("[pizzini] ACK to \(self.short(toPeer)) ABORTED — session persist failed; no ciphertext on wire")
                 // No frame on the wire ⇒ return the minted token index.
-                rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2.index)
+                rollbackToken(forPeer: toPeer, device: device, mintedIndex: v2.index)
                 return
             }
             // D3 fanout: the sender of the SEND we're acking may be
@@ -5331,6 +5425,7 @@ extension ChatStore: RelayClientDelegate {
             // session.
             let count = sendAckToRelays(
                 toPeer: toPeer,
+                toDevice: device,
                 sealedCiphertext: sealed,
                 ttlSeconds: Self.defaultTTLSeconds,
                 baseToken: token,
@@ -5339,11 +5434,11 @@ extension ChatStore: RelayClientDelegate {
             // retry walk, so return the minted index (matches the abort
             // branches above and the retry walk's count==0 rollback).
             if count == 0 {
-                rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2.index)
+                rollbackToken(forPeer: toPeer, device: device, mintedIndex: v2.index)
             }
         } catch {
             pzLog("[pizzini] failed to emit ACK to \(self.short(toPeer)): \(error)")
-            rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2.index)
+            rollbackToken(forPeer: toPeer, device: device, mintedIndex: v2.index)
         }
     }
 
