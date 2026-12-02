@@ -217,6 +217,28 @@ pub fn restrict_permissions(path: &Path, mode: u32) {
 #[cfg(not(unix))]
 pub fn restrict_permissions(_path: &Path, _mode: u32) {}
 
+/// Keep one copy of a store file as it was written by a relay older than
+/// protocol version 4, before the first version 4 write replaces it. The copy
+/// is `<file>.pre-v4` (for example `pending.bin.pre-v4`), is never
+/// overwritten, and is what an operator restores to roll back to a version 3
+/// relay. A missing source is not an error.
+pub fn backup_before_migration(path: &Path) -> io::Result<()> {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".pre-v4");
+    let backup = std::path::PathBuf::from(name);
+    if backup.exists() {
+        return Ok(());
+    }
+    match fs::copy(path, &backup) {
+        Ok(_) => {
+            restrict_permissions(&backup, 0o600);
+            Ok(())
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 /// Wall-clock unix seconds. Used by stores for TTL / last-refreshed
 /// timestamps that need to survive serialization (unlike `Instant`,
 /// which is monotonic-process-local and not serialisable).

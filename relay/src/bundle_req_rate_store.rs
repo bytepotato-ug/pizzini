@@ -34,6 +34,7 @@
 //! after partial corruption would reopen the full per-recipient
 //! budget, which is exactly the gap this module closes.
 
+use crate::devices;
 use crate::encrypted_file;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -57,8 +58,15 @@ const BUCKET_RETENTION_HOURS: u64 = 2;
 
 /// Inner JSON document: a single `counts` map keyed by
 /// `"{recipient_peer_id_hex}:{hour_bucket}"` for JSON flatness.
+/// On-disk document version; see `push_token_store::DOC_VERSION`. Version 2
+/// keys counts by `<recipient hex>:<device id>:<hour>`, the older form is
+/// `<recipient hex>:<hour>` (device 1).
+const DOC_VERSION: u32 = 2;
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct StoreDoc {
+    #[serde(default)]
+    version: u32,
     counts: HashMap<String, u32>,
 }
 
@@ -105,19 +113,24 @@ impl BundleReqRateStore {
 
         let key = encrypted_file::load_or_create_key(&key_path, "bundle-req-rate")?;
 
+        let mut migrated = false;
         let counts = match fs::read(&path) {
             Ok(bytes) => {
                 let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
                     .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
                 let doc: StoreDoc =
                     serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                if doc.version < DOC_VERSION {
+                    encrypted_file::backup_before_migration(&path)?;
+                    migrated = true;
+                }
                 purge_stale(doc, current_hour)
             }
             Err(e) if e.kind() == ErrorKind::NotFound => HashMap::new(),
             Err(e) => return Err(e),
         };
 
-        Ok(BundleReqRateStore { path, key, counts, dirty: false })
+        Ok(BundleReqRateStore { path, key, counts, dirty: migrated })
     }
 
     /// Distinct live `(recipient, hour)` buckets. Drives the startup
@@ -164,9 +177,10 @@ impl BundleReqRateStore {
     /// Serialize the in-memory map, encrypt, atomically replace the
     /// file. The rename inside `write_atomic` is the commit point.
     fn persist(&self) -> io::Result<()> {
-        let mut doc = StoreDoc::default();
+        let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
         for ((recipient, hour), count) in &self.counts {
-            let composite = format!("{}:{}", encrypted_file::hex_encode(recipient), hour);
+            let Some(key_str) = devices::key_to_string(recipient) else { continue };
+            let composite = format!("{key_str}:{hour}");
             doc.counts.insert(composite, *count);
         }
         let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
@@ -240,7 +254,7 @@ fn purge_stale(doc: StoreDoc, current_hour: u64) -> HashMap<(Vec<u8>, u64), u32>
         if is_stale_bucket(hour, cutoff) {
             continue;
         }
-        let Some(recipient) = encrypted_file::hex_decode(recipient_hex) else {
+        let Some(recipient) = devices::key_from_string(recipient_hex) else {
             continue;
         };
         map.insert((recipient, hour), count);
@@ -272,7 +286,7 @@ mod tests {
         // The core F-S4-02 property: the per-(recipient, hour) count
         // survives a process restart.
         let dir = fresh_state_dir("persist");
-        let victim = vec![0xAA; 33];
+        let victim = devices::store_key(&[0xAA; 32], 1);
         let hour = 480_000u64;
         {
             let mut store = BundleReqRateStore::load_or_create(&dir, hour).unwrap();
@@ -290,7 +304,7 @@ mod tests {
     #[test]
     fn stale_buckets_purged_on_load() {
         let dir = fresh_state_dir("ttl");
-        let victim = vec![0xBB; 33];
+        let victim = devices::store_key(&[0xBB; 32], 1);
         let old_hour = 100u64;
         {
             let mut store = BundleReqRateStore::load_or_create(&dir, old_hour).unwrap();
@@ -308,7 +322,7 @@ mod tests {
     fn recent_bucket_kept_across_subhour_restart() {
         // A restart inside the retention window keeps the bucket.
         let dir = fresh_state_dir("recent");
-        let victim = vec![0xCC; 33];
+        let victim = devices::store_key(&[0xCC; 32], 1);
         let hour = 9000u64;
         {
             let mut store = BundleReqRateStore::load_or_create(&dir, hour).unwrap();
@@ -325,7 +339,7 @@ mod tests {
     #[test]
     fn gc_stale_drops_old_buckets() {
         let dir = fresh_state_dir("gc");
-        let victim = vec![0xDD; 33];
+        let victim = devices::store_key(&[0xDD; 32], 1);
         let mut store = BundleReqRateStore::load_or_create(&dir, 1000).unwrap();
         store.increment(victim.clone(), 1000).unwrap();
         store.increment(victim.clone(), 1001).unwrap();
@@ -352,7 +366,7 @@ mod tests {
         let dir = fresh_state_dir("tampered");
         {
             let mut store = BundleReqRateStore::load_or_create(&dir, 5).unwrap();
-            store.increment(vec![0x11; 33], 5).unwrap();
+            store.increment(devices::store_key(&[0x11; 32], 1), 5).unwrap();
         }
         let path = dir.join(FILE_NAME);
         let mut bytes = fs::read(&path).unwrap();
@@ -384,7 +398,7 @@ mod tests {
     fn increment_is_deferred_until_flush() {
         let dir = fresh_state_dir("debounce");
         let mut store = BundleReqRateStore::load_or_create(&dir, 1).unwrap();
-        store.increment(vec![0xAA; 33], 1).unwrap();
+        store.increment(devices::store_key(&[0xAA; 32], 1), 1).unwrap();
         // Pre-flush: the file hasn't been written yet (first increment,
         // so the snapshot file does not exist at all).
         assert!(
@@ -432,5 +446,26 @@ mod tests {
                 "current bucket (hour={current_hour}) must survive purge",
             );
         }
+    }
+
+    // ─── Protocol v4: per-device counters and migration ─────────────────
+
+    #[test]
+    fn legacy_state_dir_keeps_its_counter_for_device_one() {
+        let dir = devices::legacy_fixture_dir();
+        let original = fs::read(dir.path().join(FILE_NAME)).unwrap();
+        let d1 = devices::store_key(&[0x05; 33], 1);
+        {
+            let mut store = BundleReqRateStore::load_or_create(dir.path(), 480_000).unwrap();
+            assert_eq!(store.len(), 1);
+            // The fixture recorded 3; the next acceptance is the 4th.
+            assert_eq!(store.increment(d1.clone(), 480_000).unwrap(), 4);
+            // Device 2 of the same peer has its own budget.
+            assert_eq!(store.increment(devices::store_key(&[0x05; 33], 2), 480_000).unwrap(), 1);
+            assert_eq!(fs::read(dir.path().join("bundle_req_rate.bin.pre-v4")).unwrap(), original);
+        }
+        let mut store = BundleReqRateStore::load_or_create(dir.path(), 480_000).unwrap();
+        assert_eq!(store.increment(d1, 480_000).unwrap(), 5);
+        assert_eq!(store.increment(devices::store_key(&[0x05; 33], 2), 480_000).unwrap(), 2);
     }
 }

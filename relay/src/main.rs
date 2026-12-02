@@ -105,6 +105,7 @@
 mod apns;
 mod bundle_req_rate_store;
 mod chain_validator_store;
+mod devices;
 mod encrypted_file;
 mod pending_store;
 mod push_token_store;
@@ -188,7 +189,15 @@ impl RelayStatus {
     /// Serialize the response payload — see STATUS_RESPONSE wire
     /// format below. Caller wraps with the standard frame header
     /// (`write_frame`).
+    #[cfg(test)]
     fn encode_response(&self) -> Vec<u8> {
+        self.encode_response_for(PROTOCOL_VERSION)
+    }
+
+    /// Same as `encode_response`, reporting the protocol version of the
+    /// requesting connection (3 or 4), so a v3 client sees exactly the bytes
+    /// it always saw.
+    fn encode_response_for(&self, version: u8) -> Vec<u8> {
         let crate_version_bytes = self.crate_version.as_bytes();
         let git_sha_bytes = self.git_sha.as_bytes();
         let mut out = Vec::with_capacity(
@@ -200,7 +209,7 @@ impl RelayStatus {
         // every HELLO is signed against). Surfaced so the client
         // can refuse to operate against a relay running an older
         // protocol even if the .onion is reachable.
-        out.push(PROTOCOL_VERSION);
+        out.push(version);
         out.push(self.git_dirty);
         out.extend_from_slice(&(crate_version_bytes.len() as u16).to_be_bytes());
         out.extend_from_slice(crate_version_bytes);
@@ -305,6 +314,12 @@ const FRAME_RATE_REFILL_PER_SEC: f64 = 64.0;
 /// mail or DoS third-party token-bearing SENDs by registering a wrong
 /// verify_key.
 const PROTOCOL_VERSION: u8 = 3;
+/// Protocol v4 adds linked devices: HELLO carries a device id (inside the
+/// signed bytes, under its own tag) and every per-recipient piece of relay
+/// state is keyed by `(peer_id, device_id)`. The relay speaks v3 and v4 side
+/// by side; a v3 connection is device 1. Specified in docs/PROTOCOL.md
+/// sections 7.4a to 7.12a.
+const PROTOCOL_VERSION_V4: u8 = 4;
 /// Domain-separation tag baked into the HELLO signing payload. F-203:
 /// peer's IdentityKey signs `tag || peer_id || verify_key || ts_be ||
 /// nonce16`; relay verifies with the IdentityKey extracted from
@@ -319,6 +334,10 @@ const PROTOCOL_VERSION: u8 = 3;
 /// structurally impossible because a signature minted under `v3`
 /// simply doesn't verify against the `v2` verifier. 
 const HELLO_SIGNING_TAG: &[u8] = b"pizzini.hello.v3";
+/// HELLO v4 signing tag. A v3 signature never verifies as v4 and vice versa
+/// (different tag), so a captured HELLO cannot be replayed across versions or
+/// re-labelled with another device id.
+const HELLO_SIGNING_TAG_V4: &[u8] = b"pizzini.hello.v4";
 /// Maximum clock skew between client and relay accepted on a HELLO.
 /// Keeps the replay set bounded — a fresh HELLO past this window won't
 /// verify, so an attacker can't accumulate replay nonces forever.
@@ -572,7 +591,31 @@ const CHAIN_VALIDATOR_GC_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// crypto-core's DELIVERY_TOKEN_TTL_SECS plus a 5-minute clock-skew
 type PeerId = Vec<u8>;
 type Outbox = mpsc::UnboundedSender<Vec<u8>>;
-type Routes = Arc<Mutex<HashMap<PeerId, Outbox>>>;
+/// A live connection of one `(peer_id, device_id)`: its writer channel and the
+/// protocol version it speaks (frames are rendered for that version on the way
+/// out, see `devices::render_for_version`).
+struct Route {
+    tx: Outbox,
+    version: u8,
+}
+
+impl Route {
+    /// Hand a canonical (version 4 layout) frame to this connection, rendered
+    /// for its protocol version. On failure the frame is returned unchanged so
+    /// the caller can queue it.
+    fn deliver(&self, canonical: Vec<u8>) -> Result<(), Vec<u8>> {
+        let rendered = match devices::render_for_version(&canonical, self.version) {
+            Some(r) => r,
+            // Not an addressed frame shape: cannot happen for the types the
+            // relay forwards; queueing it would loop forever, so drop.
+            None => return Ok(()),
+        };
+        self.tx.send(rendered).map_err(|_| canonical)
+    }
+}
+
+/// Live routes keyed by `devices::store_key(peer_id, device_id)`.
+type Routes = Arc<Mutex<HashMap<Vec<u8>, Route>>>;
 /// Persistent push-token store. Lives across reconnects (the whole
 /// point: we look up the token when the recipient is *not* currently
 /// connected) AND across relay restarts (the recent fix: before this
@@ -875,7 +918,7 @@ async fn main() -> std::io::Result<()> {
         HELLO_READ_TIMEOUT.as_secs(),
         FRAME_READ_TIMEOUT.as_secs() / 60,
     );
-    println!("  protocol v{PROTOCOL_VERSION} — sealed-sender SEND/ACK, drop on TTL");
+    println!("  protocol v{PROTOCOL_VERSION} and v{PROTOCOL_VERSION_V4} (linked devices, up to {} per peer) — sealed-sender SEND/ACK, drop on TTL", devices::MAX_DEVICES_PER_PEER);
 
     let apns = match ApnsConfig::from_env() {
         Ok(Some(cfg)) => match ApnsClient::new(cfg) {
@@ -1311,6 +1354,11 @@ async fn handle_connection(
     }
     let peer_id = parsed_hello.peer_id;
     let verify_key = parsed_hello.verify_key;
+    let version = parsed_hello.version;
+    let device = parsed_hello.device_id;
+    // Every per-recipient table is keyed by this composite, never by the bare
+    // peer id: one connection per `(peer_id, device_id)`.
+    let route_key = devices::store_key(&peer_id, device);
     let peer_hex = hex(&peer_id);
     // Register / overwrite the recipient's verify key. Token-bearing
     // SENDs/ACKs to this peer get verified against the latest entry,
@@ -1351,8 +1399,8 @@ async fn handle_connection(
     let our_tx = out_tx.clone();
     {
         let mut map = routes.lock().await;
-        if let Some(prev) = map.insert(peer_id.clone(), out_tx) {
-            // Older connection for the same peer — drop it. The old
+        if let Some(prev) = map.insert(route_key.clone(), Route { tx: out_tx, version }) {
+            // Older connection for the same (peer, device) — drop it. The old
             // writer_task's `out_rx.recv()` will return None on the next
             // poll and the task will exit on its own.
             drop(prev);
@@ -1370,7 +1418,7 @@ async fn handle_connection(
         // owning `handle_connection` — it knows which entry was ours.
     });
 
-    drain_pending(&peer_id, &pending, &routes).await;
+    drain_pending(&route_key, &pending, &routes).await;
 
     let read_result = read_loop(
         &mut reader,
@@ -1384,6 +1432,8 @@ async fn handle_connection(
         apns.clone(),
         &push_gate,
         &peer_id,
+        device,
+        version,
         &our_tx,
         &status_snapshot,
     )
@@ -1396,11 +1446,11 @@ async fn handle_connection(
     {
         let mut map = routes.lock().await;
         let still_ours = map
-            .get(&peer_id)
-            .map(|e| e.same_channel(&our_tx))
+            .get(&route_key)
+            .map(|e| e.tx.same_channel(&our_tx))
             .unwrap_or(false);
         if still_ours {
-            map.remove(&peer_id);
+            map.remove(&route_key);
         }
     }
     // N-002: verify_keys[peer_id] is NOT eagerly removed on disconnect.
@@ -1479,9 +1529,14 @@ async fn read_loop(
     apns: Option<Arc<ApnsClient>>,
     push_gate: &Arc<PushGate>,
     self_id: &[u8],
+    self_device: u8,
+    version: u8,
     our_tx: &mpsc::UnboundedSender<Vec<u8>>,
     status_snapshot: &Arc<RelayStatus>,
 ) -> std::io::Result<()> {
+    // This connection's own composite key: push tokens, chain registrations
+    // and the dedupe namespace are all per `(peer_id, device_id)`.
+    let self_key = devices::store_key(self_id, self_device);
     // Connection-local set of distinct `to_id`s this connection has
     // targeted via CHAIN_SEED_DELIVERY. Bounds the no-token pipe's
     // `to_id` cardinality per source — see
@@ -1527,7 +1582,7 @@ async fn read_loop(
                 // and ignored. Response goes through the connection's
                 // own writer task so it travels back on the same
                 // Tor circuit the request arrived on.
-                let payload = status_snapshot.encode_response();
+                let payload = status_snapshot.encode_response_for(version);
                 if our_tx.send(payload).is_err() {
                     // Writer task already shut down — connection is
                     // closing. Nothing actionable; let the next
@@ -1585,7 +1640,7 @@ async fn read_loop(
                 match push_tokens
                     .lock()
                     .await
-                    .insert(self_id.to_vec(), token)
+                    .insert(self_key.clone(), token)
                 {
                     Ok(()) => dev_peer_log!(
                         "REGISTER_PUSH from {}: token recorded ({} bytes, persisted)",
@@ -1606,7 +1661,11 @@ async fn read_loop(
                         continue;
                     }
                 };
-                let outcome = match chain_validators.lock().await.register(reg) {
+                let outcome = match chain_validators
+                    .lock()
+                    .await
+                    .register_for(reg, self_device)
+                {
                     Ok(o) => o,
                     Err(e) => {
                         dev_peer_elog!(
@@ -1637,6 +1696,10 @@ async fn read_loop(
                         reg.length,
                         chain_validator_store::MAX_CHAIN_LENGTH,
                     ),
+                    chain_validator_store::RegisterOutcome::BadDevice => dev_peer_elog!(
+                        "REGISTER_CHAIN from {}: bad device id",
+                        short_hex(self_id),
+                    ),
                     chain_validator_store::RegisterOutcome::RejectedCap => dev_peer_elog!(
                         "REGISTER_CHAIN from {}: chain cap reached; refused (per-peer {} / global {})",
                         short_hex(self_id),
@@ -1659,7 +1722,7 @@ async fn read_loop(
                     );
                     continue;
                 }
-                match push_tokens.lock().await.remove(self_id) {
+                match push_tokens.lock().await.remove(&self_key) {
                     Ok(true) => dev_peer_log!(
                         "DEREGISTER_PUSH from {}: token dropped",
                         short_hex(self_id),
@@ -1675,13 +1738,21 @@ async fn read_loop(
                 }
             }
             FRAME_TYPE_SEND | FRAME_TYPE_ACK => {
-                let parsed = match parse_sealed(&frame[1..]) {
+                let parsed = match parse_sealed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
                         eprintln!("malformed sealed frame: {e}");
                         continue;
                     }
                 };
+                if !devices::is_valid_device(parsed.to_device) {
+                    dev_peer_elog!(
+                        "rejecting frame to {}: device id {} out of range",
+                        short_hex(&parsed.to_id),
+                        parsed.to_device,
+                    );
+                    continue;
+                }
                 if let Err(reason) =
                     check_delivery_token(&parsed, chain_validators).await
                 {
@@ -1723,7 +1794,7 @@ async fn read_loop(
                 // outbox cannot observe.
                 let body = &frame[1..];
                 let sealed = body.get(parsed.sealed_offset..).unwrap_or(&[]);
-                if dedupe_check_and_insert(send_dedupes, self_id, sealed).await {
+                if dedupe_check_and_insert(send_dedupes, &self_key, sealed).await {
                     dev_peer_log!(
                         "dedupe drop type={} from {} → {} ({} body bytes, {} sealed bytes): \
                          retry of an already-accepted SEND",
@@ -1737,20 +1808,26 @@ async fn read_loop(
                 }
                 let frame_type = frame[0];
                 let frame_len = frame.len();
+                // From here on the frame travels in the canonical (version 4)
+                // layout, whatever the sender spoke.
+                let Some(frame) = canonical_frame(frame, version, self_device) else {
+                    continue;
+                };
+                let to_key = devices::store_key(&parsed.to_id, parsed.to_device);
                 let map = routes.lock().await;
-                let to_queue: Option<Vec<u8>> = match map.get(&parsed.to_id) {
+                let to_queue: Option<Vec<u8>> = match map.get(&to_key) {
                     // Recipient online — hand the frame to its writer
                     // task. If the channel is closed the writer task has
                     // already exited (a half-dead route lingers in the
                     // table until the read side times out): recover the
                     // frame and fall through to the offline queue instead
                     // of silently dropping it.
-                    Some(target) => target.send(frame).err().map(|e| e.0),
+                    Some(target) => target.deliver(frame).err(),
                     None => Some(frame),
                 };
                 drop(map);
                 if let Some(frame) = to_queue {
-                    enqueue_pending(&parsed.to_id, frame, parsed.ttl_seconds, pending, PendingClass::Authorized).await;
+                    enqueue_pending(&to_key, frame, parsed.ttl_seconds, pending, PendingClass::Authorized).await;
                     // Close the HELLO-insert vs drain race: the recipient
                     // may have finished its reconnect drain between our
                     // offline check above and this enqueue. If it's online
@@ -1758,20 +1835,20 @@ async fn read_loop(
                     // concurrent HELLO drain can't double-forward) instead
                     // of stranding the frame until the next reconnect;
                     // otherwise wake it with a push.
-                    let now_online = route_is_live(routes, &parsed.to_id).await;
+                    let now_online = route_is_live(routes, &to_key).await;
                     if now_online {
                         dev_peer_log!(
                             "queued type={frame_type} → {} then re-drained (raced reconnect)",
                             short_hex(&parsed.to_id),
                         );
-                        drain_pending(&parsed.to_id, pending, routes).await;
+                        drain_pending(&to_key, pending, routes).await;
                     } else {
                         dev_peer_log!(
                             "queued type={frame_type} → {}: recipient offline or channel dead (ttl={}s)",
                             short_hex(&parsed.to_id),
                             parsed.ttl_seconds,
                         );
-                        maybe_send_push(&parsed.to_id, push_tokens, apns.as_ref(), push_gate)
+                        maybe_send_push(&to_key, push_tokens, apns.as_ref(), push_gate)
                             .await;
                     }
                 } else {
@@ -1784,14 +1861,17 @@ async fn read_loop(
             }
             FRAME_TYPE_BUNDLE_REQUEST => {
                 // BUNDLE_REQUEST = u16 to + u16 from + u64 hashcash.
-                let parsed = match parse_bundle_request(&frame[1..]) {
+                let parsed = match parse_bundle_request_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
                         eprintln!("malformed bundle request: {e}");
                         continue;
                     }
                 };
-                if parsed.from_id != self_id {
+                if !devices::is_valid_device(parsed.to_device) {
+                    continue;
+                }
+                if parsed.from_id != self_id || parsed.from_device != self_device {
                     dev_peer_elog!(
                         "rejecting bundle request with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -1818,7 +1898,7 @@ async fn read_loop(
                 let bucket = current_hour_bucket();
                 let over_cap = {
                     let mut store = bundle_req_rate.lock().await;
-                    match store.increment(parsed.to_id.clone(), bucket) {
+                    match store.increment(devices::store_key(&parsed.to_id, parsed.to_device), bucket) {
                         Ok(count) => count > BUNDLE_REQ_PER_RECIPIENT_PER_HOUR,
                         Err(e) => {
                             // The persistent counter could not be
@@ -1844,10 +1924,15 @@ async fn read_loop(
                     );
                     continue;
                 }
-                let map = routes.lock().await;
-                if let Some(target) = map.get(&parsed.to_id) {
+                let Some(frame) = canonical_frame(frame, version, self_device) else {
+                    continue;
+                };
+                let map = routes
+                    .lock()
+                    .await;
+                if let Some(target) = map.get(&devices::store_key(&parsed.to_id, parsed.to_device)) {
                     let frame_len = frame.len();
-                    let _ = target.send(frame);
+                    let _ = target.deliver(frame);
                     dev_peer_log!(
                         "forward bundle req {} → {} ({frame_len} bytes, pow ok)",
                         short_hex(&parsed.from_id),
@@ -1867,14 +1952,17 @@ async fn read_loop(
                 // wire level — first contact pre-dates a session, so
                 // the sealed-sender envelope can't yet be applied.
                 // Spoof check still meaningful here.
-                let parsed = match parse_routed(&frame[1..]) {
+                let parsed = match parse_routed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
                         eprintln!("malformed bundle frame: {e}");
                         continue;
                     }
                 };
-                if parsed.from_id != self_id {
+                if !devices::is_valid_device(parsed.to_device) {
+                    continue;
+                }
+                if parsed.from_id != self_id || parsed.from_device != self_device {
                     dev_peer_elog!(
                         "rejecting bundle frame with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -1882,11 +1970,14 @@ async fn read_loop(
                     );
                     continue;
                 }
+                let Some(frame) = canonical_frame(frame, version, self_device) else {
+                    continue;
+                };
                 let map = routes.lock().await;
-                if let Some(target) = map.get(&parsed.to_id) {
+                if let Some(target) = map.get(&devices::store_key(&parsed.to_id, parsed.to_device)) {
                     let frame_type = frame[0];
                     let frame_len = frame.len();
-                    let _ = target.send(frame);
+                    let _ = target.deliver(frame);
                     dev_peer_log!(
                         "forward bundle type={frame_type} {} → {} ({frame_len} bytes)",
                         short_hex(&parsed.from_id),
@@ -1908,14 +1999,17 @@ async fn read_loop(
                 // (chain seeds are useful whenever the recipient comes
                 // back, unlike bundle exchange which requires both
                 // online).
-                let parsed = match parse_routed(&frame[1..]) {
+                let parsed = match parse_routed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
                         eprintln!("malformed CHAIN_SEED_DELIVERY frame: {e}");
                         continue;
                     }
                 };
-                if parsed.from_id != self_id {
+                if !devices::is_valid_device(parsed.to_device) {
+                    continue;
+                }
+                if parsed.from_id != self_id || parsed.from_device != self_device {
                     dev_peer_elog!(
                         "rejecting CHAIN_SEED_DELIVERY with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -1932,7 +2026,8 @@ async fn read_loop(
                 // recipients is refused any further fresh `to_id` —
                 // an existing one still passes (and is still subject
                 // to the per-pair rate limit).
-                if !chain_seed_to_ids.contains(&parsed.to_id)
+                let to_key = devices::store_key(&parsed.to_id, parsed.to_device);
+                if !chain_seed_to_ids.contains(&to_key)
                     && chain_seed_to_ids.len() >= CHAIN_SEED_DELIVERY_MAX_DISTINCT_TO_IDS
                 {
                     dev_peer_elog!(
@@ -1965,7 +2060,7 @@ async fn read_loop(
                     // first minute after boot) instead of crashing.
                     let cutoff = now.checked_sub(CHAIN_SEED_DELIVERY_RATE_WINDOW).unwrap_or(now);
                     let mut map = chain_seed_rate.lock().await;
-                    let key = (parsed.from_id.clone(), parsed.to_id.clone());
+                    let key = (self_key.clone(), to_key.clone());
                     if !map.contains_key(&key) && map.len() >= CHAIN_SEED_RATE_MAX_ENTRIES {
                         RateOutcome::GlobalCardinalityCap
                     } else {
@@ -2009,14 +2104,17 @@ async fn read_loop(
                 }
                 // Frame accepted — record the (possibly new) `to_id`
                 // against this connection's distinct-to_id budget.
-                chain_seed_to_ids.insert(parsed.to_id.clone());
+                chain_seed_to_ids.insert(to_key.clone());
+                let Some(frame) = canonical_frame(frame, version, self_device) else {
+                    continue;
+                };
                 let frame_len = frame.len();
                 let map = routes.lock().await;
-                let to_queue: Option<Vec<u8>> = match map.get(&parsed.to_id) {
+                let to_queue: Option<Vec<u8>> = match map.get(&to_key) {
                     // Channel closed ⇒ recipient's writer task already
                     // exited; recover the frame and queue it rather than
                     // dropping a chain seed the recipient still needs.
-                    Some(target) => target.send(frame).err().map(|e| e.0),
+                    Some(target) => target.deliver(frame).err(),
                     None => Some(frame),
                 };
                 drop(map);
@@ -2026,7 +2124,7 @@ async fn read_loop(
                     // useful whenever the recipient drains, up to
                     // the same 7-day bound as offline SENDs.
                     enqueue_pending(
-                        &parsed.to_id,
+                        &to_key,
                         frame,
                         MAX_PENDING_TTL.as_secs() as u32,
                         pending,
@@ -2042,8 +2140,8 @@ async fn read_loop(
                     // the peer's queue against the same dead channel.
                     // This path has no push fallback, so a wrong answer
                     // here is a silent loss with nothing to soften it.
-                    if route_is_live(routes, &parsed.to_id).await {
-                        drain_pending(&parsed.to_id, pending, routes).await;
+                    if route_is_live(routes, &to_key).await {
+                        drain_pending(&to_key, pending, routes).await;
                     }
                     dev_peer_log!(
                         "queued CHAIN_SEED_DELIVERY {} → {}: recipient offline or channel dead",
@@ -2162,19 +2260,31 @@ fn clamp_ttl(ttl_seconds: u32) -> Duration {
 /// push wake-up. Testing `is_closed()` keeps the half-dead case on the
 /// queue-and-wake path while still detecting a genuine raced reconnect
 /// (a freshly installed sender reports `is_closed() == false`).
-async fn route_is_live(routes: &Routes, peer_id: &[u8]) -> bool {
+async fn route_is_live(routes: &Routes, route_key: &[u8]) -> bool {
     routes
         .lock()
         .await
-        .get(peer_id)
-        .map(|tx| !tx.is_closed())
+        .get(route_key)
+        .map(|r| !r.tx.is_closed())
         .unwrap_or(false)
 }
 
-async fn drain_pending(peer_id: &[u8], pending: &Pending, routes: &Routes) {
+/// Canonical (version 4 layout) form of a frame received from a connection
+/// speaking `version`. For a version 4 connection the frame already is
+/// canonical; a version 3 frame addresses device 1 and comes from
+/// `sender_device` (always 1 on a v3 connection).
+fn canonical_frame(frame: Vec<u8>, version: u8, sender_device: u8) -> Option<Vec<u8>> {
+    if version >= PROTOCOL_VERSION_V4 {
+        Some(frame)
+    } else {
+        devices::v3_to_canonical(&frame, sender_device)
+    }
+}
+
+async fn drain_pending(route_key: &[u8], pending: &Pending, routes: &Routes) {
     let queue = {
         let mut store = pending.lock().await;
-        match store.drain(peer_id) {
+        match store.drain(route_key) {
             Ok(q) => q,
             Err(e) => {
                 eprintln!("[pizzini-relay] warn: pending drain persist failed: {e}");
@@ -2191,10 +2301,10 @@ async fn drain_pending(peer_id: &[u8], pending: &Pending, routes: &Routes) {
         return;
     }
     let routes_map = routes.lock().await;
-    let Some(target) = routes_map.get(peer_id) else { return };
+    let Some(target) = routes_map.get(route_key) else { return };
     let mut forwarded = 0usize;
     for entry in queue {
-        if target.send(entry.bytes()).is_err() {
+        if target.deliver(entry.bytes()).is_err() {
             // Writer task is gone (race with disconnect). Stop draining
             // — the recipient effectively isn't connected anymore. Any
             // remaining entries are dropped because `drain` already
@@ -2207,7 +2317,7 @@ async fn drain_pending(peer_id: &[u8], pending: &Pending, routes: &Routes) {
     }
     dev_peer_log!(
         "drained pending for {}: forwarded={forwarded}",
-        short_hex(peer_id),
+        short_hex(route_key),
     );
 }
 
@@ -2231,7 +2341,7 @@ async fn check_delivery_token(
     let v2 = parse_v2_token(&parsed.token).map_err(|e| format!("v2 token malformed: {e}"))?;
     let mut store = chain_validators.lock().await;
     let outcome = store
-        .validate(&parsed.to_id, &v2.chain_id, v2.index, &v2.value)
+        .validate_for(&parsed.to_id, parsed.to_device, &v2.chain_id, v2.index, &v2.value)
         .map_err(|e| format!("chain-validator persist failed: {e}"))?;
     match outcome {
         chain_validator_store::ValidateOutcome::Accepted => Ok(()),
@@ -2537,6 +2647,11 @@ async fn maybe_send_push(
 
 #[derive(Debug)]
 struct ParsedHello {
+    /// 3 or 4.
+    version: u8,
+    /// Device id the connection is for: the `device_id` field of a v4 HELLO,
+    /// always 1 for v3.
+    device_id: u8,
     peer_id: Vec<u8>,
     verify_key: Vec<u8>,
     /// F-203: unix-time seconds at the moment the client signed the
@@ -2556,17 +2671,24 @@ struct ParsedHello {
 
 struct ParsedRouted {
     to_id: Vec<u8>,
+    /// Destination device (1 for a v3 frame).
+    to_device: u8,
     from_id: Vec<u8>,
+    /// Sender device as written in the frame (1 for a v3 frame).
+    from_device: u8,
 }
 
 struct ParsedBundleRequest {
     to_id: Vec<u8>,
+    to_device: u8,
     from_id: Vec<u8>,
+    from_device: u8,
     hashcash_nonce: u64,
 }
 
 struct ParsedSealed {
     to_id: Vec<u8>,
+    to_device: u8,
     ttl_seconds: u32,
     token: Vec<u8>,
     /// Byte offset of the sealed-ciphertext inside the FRAME BODY
@@ -2581,9 +2703,9 @@ struct ParsedSealed {
 fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
     let mut c = Cursor::new(body);
     let version = c.u8()?;
-    if version != PROTOCOL_VERSION {
+    if version != PROTOCOL_VERSION && version != PROTOCOL_VERSION_V4 {
         return Err(invalid(&format!(
-            "unsupported protocol version {version}; relay speaks {PROTOCOL_VERSION}"
+            "unsupported protocol version {version}; relay speaks {PROTOCOL_VERSION} and {PROTOCOL_VERSION_V4}"
         )));
     }
     let peer_id = c.u16_blob()?.to_vec();
@@ -2605,6 +2727,20 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
     }
     let mut nonce = [0u8; HELLO_NONCE_LEN];
     nonce.copy_from_slice(nonce_blob);
+    // v4 only: the device id sits between the nonce and the signature and is
+    // covered by the signature. A v3 HELLO has no such field and is device 1.
+    let device_id = if version == PROTOCOL_VERSION_V4 {
+        let d = c.u8()?;
+        if !devices::is_valid_device(d) {
+            return Err(invalid(&format!(
+                "HELLO device id {d} out of range 1..={}",
+                devices::MAX_DEVICES_PER_PEER
+            )));
+        }
+        d
+    } else {
+        devices::PRIMARY_DEVICE
+    };
     let signature = c.u16_blob()?.to_vec();
     if signature.len() != HELLO_SIG_LEN {
         return Err(invalid(&format!(
@@ -2616,6 +2752,8 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
         return Err(invalid("trailing bytes after HELLO"));
     }
     Ok(ParsedHello {
+        version,
+        device_id,
         peer_id,
         verify_key,
         timestamp_secs,
@@ -2653,6 +2791,29 @@ fn build_hello_signing_payload(
 
 /// F-203: validate the possession proof on a freshly-parsed HELLO.
 /// Returns Ok on accept, Err(reason) on any failure.
+/// HELLO v4 signed message:
+/// `u16_be(16) || "pizzini.hello.v4" || peer_id || verify_key ||
+///  u64_be(timestamp) || nonce || u8 device_id`.
+fn build_hello_signing_payload_v4(
+    peer_id: &[u8],
+    verify_key: &[u8],
+    timestamp_secs: u64,
+    nonce: &[u8],
+    device_id: u8,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(
+        2 + HELLO_SIGNING_TAG_V4.len() + peer_id.len() + verify_key.len() + 8 + nonce.len() + 1,
+    );
+    out.extend_from_slice(&(HELLO_SIGNING_TAG_V4.len() as u16).to_be_bytes());
+    out.extend_from_slice(HELLO_SIGNING_TAG_V4);
+    out.extend_from_slice(peer_id);
+    out.extend_from_slice(verify_key);
+    out.extend_from_slice(&timestamp_secs.to_be_bytes());
+    out.extend_from_slice(nonce);
+    out.push(device_id);
+    out
+}
+
 async fn verify_hello_possession_proof(
     h: &ParsedHello,
     hello_replays: &HelloReplays,
@@ -2681,8 +2842,17 @@ async fn verify_hello_possession_proof(
     // prefix + 32-byte point). Decode and verify.
     let identity_pub = libsignal_protocol::IdentityKey::decode(&h.peer_id)
         .map_err(|e| format!("peer_id is not a valid IdentityKey: {e}"))?;
-    let payload =
-        build_hello_signing_payload(&h.peer_id, &h.verify_key, h.timestamp_secs, &h.nonce);
+    let payload = if h.version == PROTOCOL_VERSION_V4 {
+        build_hello_signing_payload_v4(
+            &h.peer_id,
+            &h.verify_key,
+            h.timestamp_secs,
+            &h.nonce,
+            h.device_id,
+        )
+    } else {
+        build_hello_signing_payload(&h.peer_id, &h.verify_key, h.timestamp_secs, &h.nonce)
+    };
     if !identity_pub
         .public_key()
         .verify_signature(&payload, &h.signature)
@@ -2862,7 +3032,31 @@ fn parse_routed(body: &[u8]) -> std::io::Result<ParsedRouted> {
     let to_id = read_peer_id(&mut c)?;
     let from_id = read_peer_id(&mut c)?;
     // Anything after the routing prefix is opaque to the relay.
-    Ok(ParsedRouted { to_id, from_id })
+    Ok(ParsedRouted {
+        to_id,
+        to_device: devices::PRIMARY_DEVICE,
+        from_id,
+        from_device: devices::PRIMARY_DEVICE,
+    })
+}
+
+/// v4 layout of BUNDLE_RESPONSE and CHAIN_SEED_DELIVERY:
+/// `u16blob to_id, u8 to_device, u16blob from_id, u8 from_device, ...`.
+fn parse_routed_v4(body: &[u8]) -> std::io::Result<ParsedRouted> {
+    let mut c = Cursor::new(body);
+    let to_id = read_peer_id(&mut c)?;
+    let to_device = c.u8()?;
+    let from_id = read_peer_id(&mut c)?;
+    let from_device = c.u8()?;
+    Ok(ParsedRouted { to_id, to_device, from_id, from_device })
+}
+
+fn parse_routed_for(body: &[u8], version: u8) -> std::io::Result<ParsedRouted> {
+    if version >= PROTOCOL_VERSION_V4 {
+        parse_routed_v4(body)
+    } else {
+        parse_routed(body)
+    }
 }
 
 fn parse_bundle_request(body: &[u8]) -> std::io::Result<ParsedBundleRequest> {
@@ -2873,7 +3067,36 @@ fn parse_bundle_request(body: &[u8]) -> std::io::Result<ParsedBundleRequest> {
     if !c.is_empty() {
         return Err(invalid("trailing bytes after BUNDLE_REQUEST"));
     }
-    Ok(ParsedBundleRequest { to_id, from_id, hashcash_nonce })
+    Ok(ParsedBundleRequest {
+        to_id,
+        to_device: devices::PRIMARY_DEVICE,
+        from_id,
+        from_device: devices::PRIMARY_DEVICE,
+        hashcash_nonce,
+    })
+}
+
+/// v4 layout of BUNDLE_REQUEST:
+/// `u16blob to_id, u8 to_device, u16blob from_id, u8 from_device, u64 hashcash`.
+fn parse_bundle_request_v4(body: &[u8]) -> std::io::Result<ParsedBundleRequest> {
+    let mut c = Cursor::new(body);
+    let to_id = read_peer_id(&mut c)?;
+    let to_device = c.u8()?;
+    let from_id = read_peer_id(&mut c)?;
+    let from_device = c.u8()?;
+    let hashcash_nonce = c.u64()?;
+    if !c.is_empty() {
+        return Err(invalid("trailing bytes after BUNDLE_REQUEST"));
+    }
+    Ok(ParsedBundleRequest { to_id, to_device, from_id, from_device, hashcash_nonce })
+}
+
+fn parse_bundle_request_for(body: &[u8], version: u8) -> std::io::Result<ParsedBundleRequest> {
+    if version >= PROTOCOL_VERSION_V4 {
+        parse_bundle_request_v4(body)
+    } else {
+        parse_bundle_request(body)
+    }
 }
 
 /// Parse the SEND v2 / ACK header. The relay validates structure and
@@ -2890,7 +3113,34 @@ fn parse_sealed(body: &[u8]) -> std::io::Result<ParsedSealed> {
     let token = c.u16_blob()?.to_vec();
     // Remaining bytes are the sealed ciphertext — opaque to the relay.
     let sealed_offset = total_len - c.rest().len();
-    Ok(ParsedSealed { to_id, ttl_seconds, token, sealed_offset })
+    Ok(ParsedSealed {
+        to_id,
+        to_device: devices::PRIMARY_DEVICE,
+        ttl_seconds,
+        token,
+        sealed_offset,
+    })
+}
+
+/// v4 layout of SEND and ACK:
+/// `u16blob to_id, u8 to_device, u32 ttl, u16blob token, sealed...`.
+fn parse_sealed_v4(body: &[u8]) -> std::io::Result<ParsedSealed> {
+    let total_len = body.len();
+    let mut c = Cursor::new(body);
+    let to_id = read_peer_id(&mut c)?;
+    let to_device = c.u8()?;
+    let ttl_seconds = c.u32()?;
+    let token = c.u16_blob()?.to_vec();
+    let sealed_offset = total_len - c.rest().len();
+    Ok(ParsedSealed { to_id, to_device, ttl_seconds, token, sealed_offset })
+}
+
+fn parse_sealed_for(body: &[u8], version: u8) -> std::io::Result<ParsedSealed> {
+    if version >= PROTOCOL_VERSION_V4 {
+        parse_sealed_v4(body)
+    } else {
+        parse_sealed(body)
+    }
 }
 
 /// REGISTER_CHAIN body parser. The recipient's peer_id is taken from
@@ -3555,6 +3805,7 @@ mod tests {
 
         let parsed = ParsedSealed {
             to_id: to_id.clone(),
+            to_device: 1,
             ttl_seconds: 3600,
             token: token_wire.clone(),
             sealed_offset: 0,
@@ -3574,6 +3825,7 @@ mod tests {
         bad_wire.extend_from_slice(&[0xFFu8; 32]);
         let bad_parsed = ParsedSealed {
             to_id,
+            to_device: 1,
             ttl_seconds: 3600,
             token: bad_wire,
             sealed_offset: 0,
@@ -3661,6 +3913,7 @@ mod tests {
         observer_token_wire.extend_from_slice(&positions[(length - 1) as usize]);
         let observer_parsed = ParsedSealed {
             to_id: to_id.clone(),
+            to_device: 1,
             ttl_seconds: 3600,
             token: observer_token_wire,
             sealed_offset: 0,
@@ -3680,6 +3933,7 @@ mod tests {
         sibling_token_wire.extend_from_slice(&positions[(length - 1) as usize]);
         let sibling_parsed = ParsedSealed {
             to_id,
+            to_device: 1,
             ttl_seconds: 3600,
             token: sibling_token_wire,
             sealed_offset: 0,
@@ -3728,6 +3982,8 @@ mod tests {
             .calculate_signature(&payload, &mut rng)
             .expect("sign");
         ParsedHello {
+            version: PROTOCOL_VERSION,
+            device_id: 1,
             peer_id: peer_id.to_vec(),
             verify_key: verify_key.to_vec(),
             timestamp_secs: ts,
@@ -3813,6 +4069,8 @@ mod tests {
         let bad_peer = vec![0u8; 32]; // wrong length
         let vk = vec![7u8; VERIFY_KEY_LEN];
         let h = ParsedHello {
+            version: PROTOCOL_VERSION,
+            device_id: 1,
             peer_id: bad_peer,
             verify_key: vk,
             timestamp_secs: SystemTime::now()
@@ -3839,6 +4097,8 @@ mod tests {
         bad_peer[0] = 0xff; // not a valid IdentityKey type prefix
         let vk = vec![7u8; VERIFY_KEY_LEN];
         let h = ParsedHello {
+            version: PROTOCOL_VERSION,
+            device_id: 1,
             peer_id: bad_peer,
             verify_key: vk,
             timestamp_secs: SystemTime::now()
@@ -3970,7 +4230,7 @@ mod tests {
     #[tokio::test]
     async fn bundle_req_rate_cap_trips_at_cap_plus_one() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let recipient: PeerId = vec![0x77u8; 33];
+        let recipient: PeerId = devices::store_key(&[0x77u8; 32], 1);
         let bucket: u64 = 1_000_000;
         let rate: BundleReqRate = Arc::new(Mutex::new(
             BundleReqRateStore::load_or_create(tmp.path(), bucket).unwrap(),
@@ -4001,7 +4261,7 @@ mod tests {
         );
         // A different recipient in the same bucket has its own
         // counter and starts fresh.
-        let other: PeerId = vec![0x88u8; 33];
+        let other: PeerId = devices::store_key(&[0x88u8; 32], 1);
         let other_count = rate.lock().await.increment(other, bucket).unwrap();
         assert!(
             other_count <= BUNDLE_REQ_PER_RECIPIENT_PER_HOUR,
@@ -4359,7 +4619,7 @@ mod tests {
         // read_loop returns — up to FRAME_READ_TIMEOUT later).
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         drop(rx);
-        routes.lock().await.insert(peer.clone(), tx);
+        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION });
 
         // The bug this replaced: presence in the map says "online".
         assert!(
@@ -4380,7 +4640,7 @@ mod tests {
         // reconnect that raced our offline check — the case the
         // re-drain exists for. It must still drain.
         let (tx, _rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        routes.lock().await.insert(peer.clone(), tx);
+        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION });
         assert!(route_is_live(&routes, &peer).await);
     }
 
@@ -4502,5 +4762,289 @@ mod tests {
         // even at the cap (preserves the N-002 offline-delivery guarantee).
         assert!(admits_new_soft_state(true, 4, 4), "known key refreshes at cap");
         assert!(admits_new_soft_state(true, 99, 4), "known key refreshes over cap");
+    }
+
+    // =================================================================
+    // Protocol v4: linked devices
+    // =================================================================
+
+    /// Sign a v4 HELLO. `tag` and `signed_device` let a test produce a
+    /// signature that does not match the claimed `device_id`.
+    #[allow(clippy::too_many_arguments)]
+    fn signed_hello_v4(
+        peer_id: &[u8],
+        verify_key: &[u8],
+        kp: &libsignal_protocol::IdentityKeyPair,
+        now_offset_secs: i64,
+        nonce: [u8; HELLO_NONCE_LEN],
+        device_id: u8,
+        tag: &[u8],
+        signed_device: u8,
+    ) -> ParsedHello {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let ts = (now_secs + now_offset_secs).max(0) as u64;
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&(tag.len() as u16).to_be_bytes());
+        payload.extend_from_slice(tag);
+        payload.extend_from_slice(peer_id);
+        payload.extend_from_slice(verify_key);
+        payload.extend_from_slice(&ts.to_be_bytes());
+        payload.extend_from_slice(&nonce);
+        payload.push(signed_device);
+        let mut rng = rand::rngs::OsRng.unwrap_err();
+        let sig = kp
+            .private_key()
+            .calculate_signature(&payload, &mut rng)
+            .expect("sign");
+        ParsedHello {
+            version: PROTOCOL_VERSION_V4,
+            device_id,
+            peer_id: peer_id.to_vec(),
+            verify_key: verify_key.to_vec(),
+            timestamp_secs: ts,
+            nonce,
+            signature: sig.to_vec(),
+        }
+    }
+
+    fn v4_hello_wire(h: &ParsedHello) -> Vec<u8> {
+        let mut b = vec![PROTOCOL_VERSION_V4];
+        b.extend_from_slice(&(h.peer_id.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.peer_id);
+        b.extend_from_slice(&(h.verify_key.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.verify_key);
+        b.extend_from_slice(&h.timestamp_secs.to_be_bytes());
+        b.extend_from_slice(&(h.nonce.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.nonce);
+        b.push(h.device_id);
+        b.extend_from_slice(&(h.signature.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.signature);
+        b
+    }
+
+    #[test]
+    fn v3_hello_signing_payload_is_unchanged() {
+        // Golden bytes: u16_be(16) || "pizzini.hello.v3" || peer_id ||
+        // verify_key || u64_be(ts) || nonce. A v3 client's signature must keep
+        // verifying, so these bytes must never move.
+        let payload = build_hello_signing_payload(&[1, 2], &[3, 4], 0x0102030405060708, &[9, 9]);
+        let mut expected = vec![0x00, 0x10];
+        expected.extend_from_slice(b"pizzini.hello.v3");
+        expected.extend_from_slice(&[1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9]);
+        assert_eq!(payload, expected);
+    }
+
+    #[test]
+    fn v4_hello_signing_payload_layout_is_exact() {
+        let payload =
+            build_hello_signing_payload_v4(&[1, 2], &[3, 4], 0x0102030405060708, &[9, 9], 3);
+        let mut expected = vec![0x00, 0x10];
+        expected.extend_from_slice(b"pizzini.hello.v4");
+        expected.extend_from_slice(&[1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 3]);
+        assert_eq!(payload, expected);
+        assert_eq!(HELLO_SIGNING_TAG_V4.len(), 16);
+    }
+
+    #[test]
+    fn parse_hello_v4_round_trips_with_device_id() {
+        let (peer_id, kp) = fresh_identity();
+        let vk = vec![7u8; VERIFY_KEY_LEN];
+        let h = signed_hello_v4(&peer_id, &vk, &kp, 0, [1u8; HELLO_NONCE_LEN], 4, HELLO_SIGNING_TAG_V4, 4);
+        let parsed = parse_hello(&v4_hello_wire(&h)).expect("v4 hello parses");
+        assert_eq!(parsed.version, PROTOCOL_VERSION_V4);
+        assert_eq!(parsed.device_id, 4);
+        assert_eq!(parsed.peer_id, peer_id);
+        assert_eq!(parsed.signature, h.signature);
+        // A v3 HELLO parses as device 1.
+        let v3 = parse_hello(&build_v3_hello_body(&peer_id, &vk)).expect("v3 parses");
+        assert_eq!((v3.version, v3.device_id), (PROTOCOL_VERSION, devices::PRIMARY_DEVICE));
+    }
+
+    #[test]
+    fn parse_hello_v4_rejects_device_out_of_range_and_bad_shapes() {
+        let (peer_id, kp) = fresh_identity();
+        let vk = vec![7u8; VERIFY_KEY_LEN];
+        for bad in [0u8, 6, 7, 255] {
+            let h = signed_hello_v4(&peer_id, &vk, &kp, 0, [2u8; HELLO_NONCE_LEN], bad, HELLO_SIGNING_TAG_V4, bad);
+            assert!(parse_hello(&v4_hello_wire(&h)).is_err(), "device {bad}");
+        }
+        for ok in 1..=5u8 {
+            let h = signed_hello_v4(&peer_id, &vk, &kp, 0, [2u8; HELLO_NONCE_LEN], ok, HELLO_SIGNING_TAG_V4, ok);
+            assert!(parse_hello(&v4_hello_wire(&h)).is_ok(), "device {ok}");
+        }
+        let h = signed_hello_v4(&peer_id, &vk, &kp, 0, [2u8; HELLO_NONCE_LEN], 1, HELLO_SIGNING_TAG_V4, 1);
+        let wire = v4_hello_wire(&h);
+        // Trailing byte, truncation anywhere, and version 5 are all errors.
+        let mut trailing = wire.clone();
+        trailing.push(0);
+        assert!(parse_hello(&trailing).is_err());
+        for cut in 0..wire.len() {
+            assert!(parse_hello(&wire[..cut]).is_err(), "cut at {cut}");
+        }
+        let mut v5 = wire.clone();
+        v5[0] = 5;
+        assert!(parse_hello(&v5).is_err());
+    }
+
+    #[tokio::test]
+    async fn v4_hello_possession_proof_accepts_honest_and_rejects_forgeries() {
+        let (peer_id, kp) = fresh_identity();
+        let vk = vec![7u8; VERIFY_KEY_LEN];
+        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+
+        // Honest.
+        let honest = signed_hello_v4(&peer_id, &vk, &kp, 0, [0x31; HELLO_NONCE_LEN], 3, HELLO_SIGNING_TAG_V4, 3);
+        verify_hello_possession_proof(&honest, &replays).await.unwrap();
+        // Replay of the same (peer_id, nonce).
+        let err = verify_hello_possession_proof(&honest, &replays).await.unwrap_err();
+        assert!(err.contains("replay"), "{err}");
+
+        // Wrong tag: signed as v3 but presented as v4.
+        let wrong_tag = signed_hello_v4(&peer_id, &vk, &kp, 0, [0x32; HELLO_NONCE_LEN], 3, HELLO_SIGNING_TAG, 3);
+        assert!(verify_hello_possession_proof(&wrong_tag, &replays).await.is_err());
+        // Device id changed after signing.
+        let swapped = signed_hello_v4(&peer_id, &vk, &kp, 0, [0x33; HELLO_NONCE_LEN], 4, HELLO_SIGNING_TAG_V4, 3);
+        assert!(verify_hello_possession_proof(&swapped, &replays).await.is_err());
+        // A v3 signature relabelled as v4 with a device id added.
+        let v3 = signed_hello(&peer_id, &vk, &kp, 0, [0x34; HELLO_NONCE_LEN]);
+        let relabelled = ParsedHello { version: PROTOCOL_VERSION_V4, device_id: 1, ..v3 };
+        assert!(verify_hello_possession_proof(&relabelled, &replays).await.is_err());
+        // A v4 signature relabelled as v3 (device dropped).
+        let v4 = signed_hello_v4(&peer_id, &vk, &kp, 0, [0x35; HELLO_NONCE_LEN], 1, HELLO_SIGNING_TAG_V4, 1);
+        let as_v3 = ParsedHello { version: PROTOCOL_VERSION, device_id: 1, ..v4 };
+        assert!(verify_hello_possession_proof(&as_v3, &replays).await.is_err());
+        // Stale and future timestamps.
+        let stale = signed_hello_v4(&peer_id, &vk, &kp, -120, [0x36; HELLO_NONCE_LEN], 1, HELLO_SIGNING_TAG_V4, 1);
+        assert!(verify_hello_possession_proof(&stale, &replays).await.is_err());
+        let future = signed_hello_v4(&peer_id, &vk, &kp, 120, [0x37; HELLO_NONCE_LEN], 1, HELLO_SIGNING_TAG_V4, 1);
+        assert!(verify_hello_possession_proof(&future, &replays).await.is_err());
+        // Someone else's key.
+        let (_, other) = fresh_identity();
+        let squat = signed_hello_v4(&peer_id, &vk, &other, 0, [0x38; HELLO_NONCE_LEN], 1, HELLO_SIGNING_TAG_V4, 1);
+        assert!(verify_hello_possession_proof(&squat, &replays).await.is_err());
+        // The same nonce on another device of the same peer is still a replay:
+        // the replay key is (peer_id, nonce).
+        let other_device = signed_hello_v4(&peer_id, &vk, &kp, 0, [0x31; HELLO_NONCE_LEN], 4, HELLO_SIGNING_TAG_V4, 4);
+        assert!(verify_hello_possession_proof(&other_device, &replays).await.is_err());
+    }
+
+    #[test]
+    fn v4_frame_parsers_read_the_device_bytes() {
+        // SEND / ACK.
+        let mut body = Vec::new();
+        body.extend_from_slice(&33u16.to_be_bytes());
+        body.extend_from_slice(&[7u8; 33]);
+        body.push(4);
+        body.extend_from_slice(&600u32.to_be_bytes());
+        body.extend_from_slice(&52u16.to_be_bytes());
+        body.extend_from_slice(&[9u8; 52]);
+        body.extend_from_slice(b"sealed");
+        let p = parse_sealed_v4(&body).unwrap();
+        assert_eq!((p.to_device, p.ttl_seconds, p.token.len()), (4, 600, 52));
+        assert_eq!(&body[p.sealed_offset..], b"sealed");
+        // Routed.
+        let mut r = Vec::new();
+        r.extend_from_slice(&33u16.to_be_bytes());
+        r.extend_from_slice(&[7u8; 33]);
+        r.push(2);
+        r.extend_from_slice(&33u16.to_be_bytes());
+        r.extend_from_slice(&[8u8; 33]);
+        r.push(5);
+        r.extend_from_slice(b"rest");
+        let p = parse_routed_v4(&r).unwrap();
+        assert_eq!((p.to_device, p.from_device), (2, 5));
+        // Bundle request.
+        let mut q = r[..r.len() - 4].to_vec();
+        q.extend_from_slice(&77u64.to_be_bytes());
+        let p = parse_bundle_request_v4(&q).unwrap();
+        assert_eq!((p.to_device, p.from_device, p.hashcash_nonce), (2, 5, 77));
+        q.push(0);
+        assert!(parse_bundle_request_v4(&q).is_err());
+        // Truncations never panic.
+        for cut in 0..body.len().min(60) {
+            let _ = parse_sealed_v4(&body[..cut]);
+            let _ = parse_routed_v4(&r[..cut.min(r.len())]);
+        }
+        // Version dispatch.
+        assert!(parse_sealed_for(&body, PROTOCOL_VERSION_V4).is_ok());
+        let v3 = build_send_v2(&[7u8; 33], 600, &[9u8; 52], b"sealed");
+        assert_eq!(parse_sealed_for(&v3[1..], PROTOCOL_VERSION).unwrap().to_device, 1);
+    }
+
+    /// Parsing a v3 frame and converting it must agree with parsing the same
+    /// content written natively as v4.
+    #[test]
+    fn v3_frame_converted_to_canonical_parses_as_v4_with_device_one() {
+        let v3_send = build_send_v2(&[7u8; 33], 600, &[9u8; 52], b"sealed");
+        let canon = devices::v3_to_canonical(&v3_send, 1).unwrap();
+        let v4 = parse_sealed_v4(&canon[1..]).unwrap();
+        let v3 = parse_sealed(&v3_send[1..]).unwrap();
+        assert_eq!((v4.to_device, v4.ttl_seconds, &v4.token), (1, v3.ttl_seconds, &v3.token));
+        assert_eq!(&canon[1..][v4.sealed_offset..], b"sealed");
+        assert_eq!(canonical_frame(v3_send.clone(), PROTOCOL_VERSION, 1), Some(canon.clone()));
+        assert_eq!(canonical_frame(canon.clone(), PROTOCOL_VERSION_V4, 1), Some(canon));
+    }
+
+    #[tokio::test]
+    async fn route_renders_frames_for_the_connection_version() {
+        let v3_send = build_send_v2(&[7u8; 33], 600, &[9u8; 52], b"sealed");
+        let canon = devices::v3_to_canonical(&v3_send, 1).unwrap();
+        let (tx3, mut rx3) = mpsc::unbounded_channel();
+        let (tx4, mut rx4) = mpsc::unbounded_channel();
+        let r3 = Route { tx: tx3, version: PROTOCOL_VERSION };
+        let r4 = Route { tx: tx4, version: PROTOCOL_VERSION_V4 };
+        r3.deliver(canon.clone()).unwrap();
+        r4.deliver(canon.clone()).unwrap();
+        assert_eq!(rx3.recv().await.unwrap(), v3_send);
+        assert_eq!(rx4.recv().await.unwrap(), canon);
+        // A dead route hands the frame back unchanged for queueing.
+        drop(rx3);
+        assert_eq!(r3.deliver(canon.clone()).unwrap_err(), canon);
+    }
+
+    #[tokio::test]
+    async fn routes_for_two_devices_of_one_peer_are_independent() {
+        let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
+        let peer = [0x42u8; 33];
+        let (tx1, _rx1) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx2, rx2) = mpsc::unbounded_channel::<Vec<u8>>();
+        routes.lock().await.insert(devices::store_key(&peer, 1), Route { tx: tx1, version: 4 });
+        routes.lock().await.insert(devices::store_key(&peer, 2), Route { tx: tx2, version: 4 });
+        assert!(route_is_live(&routes, &devices::store_key(&peer, 1)).await);
+        assert!(route_is_live(&routes, &devices::store_key(&peer, 2)).await);
+        assert!(!route_is_live(&routes, &devices::store_key(&peer, 3)).await);
+        drop(rx2);
+        assert!(route_is_live(&routes, &devices::store_key(&peer, 1)).await);
+        assert!(!route_is_live(&routes, &devices::store_key(&peer, 2)).await, "device 2 died, device 1 did not");
+    }
+
+    /// One wake-up at a time per recipient device, but two devices of the same
+    /// peer are woken independently, and a SEND produces no more than one.
+    #[test]
+    fn push_gate_coalesces_per_device_not_per_peer() {
+        let gate = PushGate::new(8);
+        let peer = [0x43u8; 33];
+        let d1 = devices::store_key(&peer, 1);
+        let d2 = devices::store_key(&peer, 2);
+        let a1 = gate.try_admit(&d1).expect("device 1 admitted");
+        assert!(gate.try_admit(&d1).is_none(), "second wake-up for device 1 coalesces");
+        let a2 = gate.try_admit(&d2).expect("device 2 admitted independently");
+        assert_eq!(gate.in_flight_len(), 2);
+        drop((a1, a2));
+        assert_eq!(gate.in_flight_len(), 0);
+    }
+
+    #[test]
+    fn status_response_echoes_the_requested_version_and_keeps_v3_bytes() {
+        let st = make_status("1.0.0", "abc", 0, [3u8; 32]);
+        assert_eq!(st.encode_response(), st.encode_response_for(PROTOCOL_VERSION));
+        let v4 = st.encode_response_for(PROTOCOL_VERSION_V4);
+        let v3 = st.encode_response();
+        assert_eq!(v3[1], 3);
+        assert_eq!(v4[1], 4);
+        assert_eq!(v3[2..], v4[2..]);
     }
 }

@@ -50,6 +50,7 @@
 //! responsibility, propagated through the relay's normal route table
 //! once they reconnect.
 
+use crate::devices;
 use crate::encrypted_file;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -119,8 +120,21 @@ impl PendingFrame {
 /// Inner JSON document. A single `queues` map keyed by hex-encoded
 /// peer-id. Operator can decrypt-and-`jq` the file during dev for
 /// "what's queued for whom" debugging.
+/// On-disk document version. A document without the field (0) was written by a
+/// relay older than protocol version 4: its queues are keyed by `<peer hex>`
+/// (device 1) and its frames are in the version 3 wire layout. Version 2
+/// keys queues by `<peer hex>:<device id>` and stores every frame in the
+/// canonical version 4 layout (`devices.rs`). Loading a version 0 document
+/// converts it in memory (device 1, each frame spliced to the canonical
+/// layout, nothing dropped except a frame that is not a well-formed addressed
+/// frame), keeps a `pending.bin.pre-v4` copy and rewrites the file on the next
+/// flush.
+const DOC_VERSION: u32 = 2;
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct StoreDoc {
+    #[serde(default)]
+    version: u32,
     queues: HashMap<String, VecDeque<PendingFrame>>,
 }
 
@@ -216,6 +230,7 @@ impl PendingStore {
 
         let key = encrypted_file::load_or_create_key(&key_path, "pending-queue")?;
 
+        let mut migrated = false;
         let queues = match fs::read(&pending_path) {
             Ok(bytes) => {
                 // Domain-AAD decrypt with legacy-no-AAD fallback for
@@ -224,6 +239,10 @@ impl PendingStore {
                 let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
                     .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
                 let doc: StoreDoc = serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                if doc.version < DOC_VERSION {
+                    encrypted_file::backup_before_migration(&pending_path)?;
+                    migrated = true;
+                }
                 drop_expired(doc, encrypted_file::unix_now())
             }
             Err(e) if e.kind() == ErrorKind::NotFound => HashMap::new(),
@@ -238,7 +257,7 @@ impl PendingStore {
             max_distinct_peers,
             max_total_frames,
             max_total_bytes,
-            dirty: false,
+            dirty: migrated,
         })
     }
 
@@ -423,13 +442,13 @@ impl PendingStore {
     /// the file. Same shape as `PushTokenStore::persist` — the
     /// `encrypted_file::write_atomic` call is the commit point.
     fn persist(&self) -> io::Result<()> {
-        let mut doc = StoreDoc::default();
+        let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
         for (peer_id, queue) in &self.queues {
             if queue.is_empty() {
                 continue;
             }
-            doc.queues
-                .insert(encrypted_file::hex_encode(peer_id), queue.clone());
+            let Some(key_str) = devices::key_to_string(peer_id) else { continue };
+            doc.queues.insert(key_str, queue.clone());
         }
         let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
         let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
@@ -474,15 +493,28 @@ fn drop_expired(
     doc: StoreDoc,
     now: u64,
 ) -> HashMap<Vec<u8>, VecDeque<PendingFrame>> {
+    let legacy = doc.version < DOC_VERSION;
     let mut map = HashMap::with_capacity(doc.queues.len());
     for (peer_hex, queue) in doc.queues {
-        let peer_id = match encrypted_file::hex_decode(&peer_hex) {
+        let peer_id = match devices::key_from_string(&peer_hex) {
             Some(p) => p,
             None => continue,
         };
-        let live: VecDeque<PendingFrame> = queue.into_iter().filter(|f| !f.is_expired(now)).collect();
+        let live: VecDeque<PendingFrame> = queue
+            .into_iter()
+            .filter(|f| !f.is_expired(now))
+            .filter_map(|f| {
+                if !legacy {
+                    return Some(f);
+                }
+                // Version 3 frame for device 1. The sender's device is 1 too:
+                // a version 3 peer can only be device 1.
+                let canonical = devices::v3_to_canonical(&f.bytes(), devices::PRIMARY_DEVICE)?;
+                Some(PendingFrame::new(canonical, f.expires_at_unix))
+            })
+            .collect();
         if !live.is_empty() {
-            map.insert(peer_id, live);
+            map.entry(peer_id).or_insert_with(VecDeque::new).extend(live);
         }
     }
     map
@@ -532,8 +564,8 @@ mod tests {
     #[test]
     fn round_trip_persist_and_reload() {
         let dir = fresh_state_dir("roundtrip");
-        let alice = vec![0xAA; 33];
-        let bob = vec![0xBB; 33];
+        let alice = devices::store_key(&[0xAA; 32], 1);
+        let bob = devices::store_key(&[0xBB; 32], 1);
         {
             let mut store = open(&dir, TEST_CAP);
             store.enqueue(alice.clone(), frame_with_ttl(0x11, 3600)).unwrap();
@@ -557,7 +589,7 @@ mod tests {
     #[test]
     fn drain_removes_peer_queue_from_store() {
         let dir = fresh_state_dir("drainremoves");
-        let alice = vec![0x11; 33];
+        let alice = devices::store_key(&[0x11; 32], 1);
         let mut store = open(&dir, TEST_CAP);
         store.enqueue(alice.clone(), frame_with_ttl(1, 3600)).unwrap();
         assert_eq!(store.total_frames(), 1);
@@ -578,7 +610,7 @@ mod tests {
     #[test]
     fn per_peer_cap_evicts_oldest() {
         let dir = fresh_state_dir("cap");
-        let alice = vec![0xCC; 33];
+        let alice = devices::store_key(&[0xCC; 32], 1);
         let mut store = open(&dir, 3);
         for i in 0..6u8 {
             store
@@ -598,7 +630,7 @@ mod tests {
     #[test]
     fn expired_frames_dropped_on_load() {
         let dir = fresh_state_dir("expired");
-        let alice = vec![0xAA; 33];
+        let alice = devices::store_key(&[0xAA; 32], 1);
         {
             let mut store = open(&dir, TEST_CAP);
             // Fresh frame survives; "expired 1h ago" frame dropped.
@@ -622,8 +654,8 @@ mod tests {
     #[test]
     fn gc_expired_drops_in_place() {
         let dir = fresh_state_dir("gc");
-        let alice = vec![0xAA; 33];
-        let bob = vec![0xBB; 33];
+        let alice = devices::store_key(&[0xAA; 32], 1);
+        let bob = devices::store_key(&[0xBB; 32], 1);
         let mut store = open(&dir, TEST_CAP);
         let now = encrypted_file::unix_now();
         store.enqueue(alice.clone(), PendingFrame::new(vec![1; 8], now.saturating_sub(60))).unwrap();
@@ -659,7 +691,7 @@ mod tests {
         let dir = fresh_state_dir("tampered");
         {
             let mut store = open(&dir, TEST_CAP);
-            store.enqueue(vec![0x11; 33], frame_with_ttl(0xAA, 3600)).unwrap();
+            store.enqueue(devices::store_key(&[0x11; 32], 1), frame_with_ttl(0xAA, 3600)).unwrap();
         }
         let path = dir.join(PENDING_FILE_NAME);
         let mut bytes = fs::read(&path).unwrap();
@@ -703,7 +735,7 @@ mod tests {
         for i in 0..3u8 {
             assert_eq!(
                 store
-                    .enqueue(vec![i; 33], frame_with_ttl(i, 3600))
+                    .enqueue(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600))
                     .unwrap(),
                 EnqueueOutcome::Stored,
             );
@@ -711,7 +743,7 @@ mod tests {
         // 4th distinct peer is refused — fail closed, store unchanged.
         assert_eq!(
             store
-                .enqueue(vec![0xFF; 33], frame_with_ttl(0xFF, 3600))
+                .enqueue(devices::store_key(&[0xFF; 32], 1), frame_with_ttl(0xFF, 3600))
                 .unwrap(),
             EnqueueOutcome::RejectedGlobalCap,
         );
@@ -719,7 +751,7 @@ mod tests {
         // An already-known peer can still enqueue (up to its per-peer
         // cap) — the distinct-peer cap only gates *new* queues.
         assert_eq!(
-            store.enqueue(vec![0u8; 33], frame_with_ttl(1, 3600)).unwrap(),
+            store.enqueue(devices::store_key(&[0u8; 32], 1), frame_with_ttl(1, 3600)).unwrap(),
             EnqueueOutcome::Stored,
         );
         let _ = fs::remove_dir_all(&dir);
@@ -738,7 +770,7 @@ mod tests {
             for f in 0..2u8 {
                 assert_eq!(
                     store
-                        .enqueue(vec![p; 33], frame_with_ttl(f, 3600))
+                        .enqueue(devices::store_key(&[p; 32], 1), frame_with_ttl(f, 3600))
                         .unwrap(),
                     EnqueueOutcome::Stored,
                 );
@@ -748,7 +780,7 @@ mod tests {
         // One more frame to an existing peer (not at its per-peer
         // cap) is refused by the global frame-count cap.
         assert_eq!(
-            store.enqueue(vec![0u8; 33], frame_with_ttl(9, 3600)).unwrap(),
+            store.enqueue(devices::store_key(&[0u8; 32], 1), frame_with_ttl(9, 3600)).unwrap(),
             EnqueueOutcome::RejectedGlobalCap,
         );
         assert_eq!(store.total_frames(), 4);
@@ -768,7 +800,7 @@ mod tests {
         for i in 0..3u8 {
             assert_eq!(
                 store
-                    .enqueue(vec![i; 33], frame_with_ttl(i, 3600))
+                    .enqueue(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600))
                     .unwrap(),
                 EnqueueOutcome::Stored,
             );
@@ -777,7 +809,7 @@ mod tests {
         // bytes — refused.
         assert_eq!(
             store
-                .enqueue(vec![0xAB; 33], frame_with_ttl(0xAB, 3600))
+                .enqueue(devices::store_key(&[0xAB; 32], 1), frame_with_ttl(0xAB, 3600))
                 .unwrap(),
             EnqueueOutcome::RejectedGlobalCap,
         );
@@ -794,7 +826,7 @@ mod tests {
         // (2*64 + 33 = 161, PZ-L3) so the queue can sit full at the cap.
         let mut store =
             PendingStore::load_or_create(&dir, 2, TEST_MAX_PEERS, TEST_MAX_FRAMES, 161).unwrap();
-        let alice = vec![0xAA; 33];
+        let alice = devices::store_key(&[0xAA; 32], 1);
         assert_eq!(
             store.enqueue(alice.clone(), frame_with_ttl(1, 3600)).unwrap(),
             EnqueueOutcome::Stored,
@@ -832,8 +864,8 @@ mod tests {
         )
         .unwrap();
         // Two distinct 33-byte recipients, one 64-byte frame each.
-        store.enqueue(vec![1u8; 33], frame_with_ttl(1, 3600)).unwrap();
-        store.enqueue(vec![2u8; 33], frame_with_ttl(2, 3600)).unwrap();
+        store.enqueue(devices::store_key(&[1u8; 32], 1), frame_with_ttl(1, 3600)).unwrap();
+        store.enqueue(devices::store_key(&[2u8; 32], 1), frame_with_ttl(2, 3600)).unwrap();
         // 2 frames * 64 + 2 keys * 33 = 128 + 66 = 194.
         assert_eq!(
             store.total_bytes(),
@@ -842,7 +874,7 @@ mod tests {
         );
         // A second frame to an EXISTING recipient adds only frame bytes —
         // the key was already counted once.
-        store.enqueue(vec![1u8; 33], frame_with_ttl(3, 3600)).unwrap();
+        store.enqueue(devices::store_key(&[1u8; 32], 1), frame_with_ttl(3, 3600)).unwrap();
         assert_eq!(
             store.total_bytes(),
             194 + 64,
@@ -876,7 +908,7 @@ mod tests {
         // Attacker fills the seed share: 6 distinct fabricated to_ids.
         for i in 0..6u8 {
             assert_eq!(
-                store.enqueue_seed(vec![i; 33], frame_with_ttl(i, 3600)).unwrap(),
+                store.enqueue_seed(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600)).unwrap(),
                 EnqueueOutcome::Stored,
                 "seed {i} within the seed cap must be stored",
             );
@@ -884,19 +916,19 @@ mod tests {
         // The 7th distinct seed is refused — seeds are capped below the
         // global distinct-peer cap.
         assert_eq!(
-            store.enqueue_seed(vec![100; 33], frame_with_ttl(100, 3600)).unwrap(),
+            store.enqueue_seed(devices::store_key(&[100; 32], 1), frame_with_ttl(100, 3600)).unwrap(),
             EnqueueOutcome::RejectedGlobalCap,
             "a new seed queue past the seed cap must be refused",
         );
         // But a token-authorised SEND to a brand-new offline recipient
         // still gets a slot from the reserve.
         assert_eq!(
-            store.enqueue(vec![200; 33], frame_with_ttl(200, 3600)).unwrap(),
+            store.enqueue(devices::store_key(&[200; 32], 1), frame_with_ttl(200, 3600)).unwrap(),
             EnqueueOutcome::Stored,
             "authorised SEND must reach a new recipient despite the seed flood",
         );
         assert_eq!(
-            store.enqueue(vec![201; 33], frame_with_ttl(201, 3600)).unwrap(),
+            store.enqueue(devices::store_key(&[201; 32], 1), frame_with_ttl(201, 3600)).unwrap(),
             EnqueueOutcome::Stored,
             "the full distinct-peer cap (8) is available to authorised SENDs",
         );
@@ -904,7 +936,7 @@ mod tests {
         // Now the full cap (8) is reached — even an authorised SEND to
         // yet another new recipient is refused.
         assert_eq!(
-            store.enqueue(vec![202; 33], frame_with_ttl(202, 3600)).unwrap(),
+            store.enqueue(devices::store_key(&[202; 32], 1), frame_with_ttl(202, 3600)).unwrap(),
             EnqueueOutcome::RejectedGlobalCap,
         );
         let _ = fs::remove_dir_all(&dir);
@@ -919,12 +951,12 @@ mod tests {
             PendingStore::load_or_create(&dir, TEST_CAP, 8, TEST_MAX_FRAMES, TEST_MAX_BYTES)
                 .unwrap();
         for i in 0..6u8 {
-            store.enqueue_seed(vec![i; 33], frame_with_ttl(i, 3600)).unwrap();
+            store.enqueue_seed(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600)).unwrap();
         }
         // A second seed to an EXISTING queue (peer 0) still stores even
         // though we're at the seed distinct-peer cap.
         assert_eq!(
-            store.enqueue_seed(vec![0; 33], frame_with_ttl(0xEE, 3600)).unwrap(),
+            store.enqueue_seed(devices::store_key(&[0; 32], 1), frame_with_ttl(0xEE, 3600)).unwrap(),
             EnqueueOutcome::Stored,
         );
         let _ = fs::remove_dir_all(&dir);
@@ -937,7 +969,7 @@ mod tests {
     #[test]
     fn enqueue_is_deferred_until_flush() {
         let dir = fresh_state_dir("debounce");
-        let alice = vec![0xAA; 33];
+        let alice = devices::store_key(&[0xAA; 32], 1);
         let mut store = open(&dir, TEST_CAP);
         store
             .enqueue(alice.clone(), frame_with_ttl(0x77, 3600))
@@ -962,5 +994,137 @@ mod tests {
         // succeed without touching disk.
         store.flush().unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ─── Protocol v4: per-device queues and migration ───────────────────
+
+    fn legacy_send_frame() -> Vec<u8> {
+        let mut f = vec![2u8];
+        f.extend_from_slice(&33u16.to_be_bytes());
+        f.extend_from_slice(&[0x05; 33]);
+        f.extend_from_slice(&86400u32.to_be_bytes());
+        f.extend_from_slice(&52u16.to_be_bytes());
+        f.extend_from_slice(&[0x77; 52]);
+        f.extend_from_slice(b"sealed-one");
+        f
+    }
+
+    fn legacy_seed_frame() -> Vec<u8> {
+        let mut f = vec![13u8];
+        f.extend_from_slice(&33u16.to_be_bytes());
+        f.extend_from_slice(&[0x05; 33]);
+        f.extend_from_slice(&33u16.to_be_bytes());
+        f.extend_from_slice(&[0x06; 33]);
+        f.extend_from_slice(b"seed-sealed");
+        f
+    }
+
+    #[test]
+    fn legacy_state_dir_migrates_to_device_one_without_loss() {
+        let dir = devices::legacy_fixture_dir();
+        let original = fs::read(dir.path().join(PENDING_FILE_NAME)).unwrap();
+        let key = devices::store_key(&[0x05; 33], 1);
+        {
+            let mut store =
+                PendingStore::load_or_create(dir.path(), 100, 1024, 16_384, 64 << 20).unwrap();
+            assert_eq!(store.total_frames(), 2);
+            assert_eq!(store.peers_with_queues(), 1);
+            // The old file is kept once, byte for byte.
+            let backup = dir.path().join("pending.bin.pre-v4");
+            assert_eq!(fs::read(&backup).unwrap(), original);
+            // Nothing queued for any other device.
+            assert!(store.drain(&devices::store_key(&[0x05; 33], 2)).unwrap().is_empty());
+            // Persist the migrated state without draining: reload below.
+            store.flush().unwrap();
+        }
+        let mut store =
+            PendingStore::load_or_create(dir.path(), 100, 1024, 16_384, 64 << 20).unwrap();
+        assert_eq!(store.total_frames(), 2, "second load reads the rewritten v2 file");
+        let q = store.drain(&key).unwrap();
+        let canonical: Vec<Vec<u8>> = q.iter().map(|f| f.bytes()).collect();
+        // Frames are now in the canonical layout with device bytes...
+        assert_eq!(canonical[0], devices::v3_to_canonical(&legacy_send_frame(), 1).unwrap());
+        assert_eq!(canonical[1], devices::v3_to_canonical(&legacy_seed_frame(), 1).unwrap());
+        // ...and render back to exactly the bytes the old relay stored.
+        assert_eq!(devices::canonical_to_v3(&canonical[0]).unwrap(), legacy_send_frame());
+        assert_eq!(devices::canonical_to_v3(&canonical[1]).unwrap(), legacy_seed_frame());
+        // The backup was not overwritten by the rewrite.
+        assert_eq!(fs::read(dir.path().join("pending.bin.pre-v4")).unwrap(), original);
+    }
+
+    #[test]
+    fn legacy_migration_drops_only_frames_that_are_not_addressed_frames() {
+        // A legacy document whose second frame is garbage: the good frame
+        // survives, the garbage does not take the store down.
+        let dir = tempfile::tempdir().unwrap();
+        let key = encrypted_file::load_or_create_key(&dir.path().join(KEY_FILE_NAME), "pending").unwrap();
+        let far = encrypted_file::unix_now() + 1_000_000;
+        let mut doc = serde_json::json!({
+            "queues": { encrypted_file::hex_encode(&[0x05; 33]): [
+                { "bytes_hex": encrypted_file::hex_encode(&legacy_send_frame()), "expires_at_unix": far },
+                { "bytes_hex": "ff", "expires_at_unix": far },
+            ]}
+        });
+        assert!(doc.get("version").is_none(), "this is the old document shape");
+        let ct = encrypted_file::encrypt_with_aad(&key, doc.to_string().as_bytes(), AAD).unwrap();
+        encrypted_file::write_atomic(&dir.path().join(PENDING_FILE_NAME), &ct).unwrap();
+        doc = serde_json::Value::Null;
+        let _ = doc;
+        let store = PendingStore::load_or_create(dir.path(), 100, 1024, 16_384, 64 << 20).unwrap();
+        assert_eq!(store.total_frames(), 1);
+    }
+
+    #[test]
+    fn queues_are_separate_per_device_and_capped_per_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = PendingStore::load_or_create(dir.path(), 3, 1024, 16_384, 64 << 20).unwrap();
+        let peer = [0x21u8; 33];
+        let (d1, d2) = (devices::store_key(&peer, 1), devices::store_key(&peer, 2));
+        for i in 0..4u8 {
+            store.enqueue(d1.clone(), frame_with_ttl(i, 3600)).unwrap();
+        }
+        store.enqueue(d2.clone(), frame_with_ttl(0x80, 3600)).unwrap();
+        // Device 1 hit its own cap of 3 and evicted its oldest; device 2 is untouched.
+        let q1: Vec<u8> = store.drain(&d1).unwrap().iter().map(|f| f.bytes()[0]).collect();
+        assert_eq!(q1, vec![1, 2, 3]);
+        let q2: Vec<u8> = store.drain(&d2).unwrap().iter().map(|f| f.bytes()[0]).collect();
+        assert_eq!(q2, vec![0x80]);
+    }
+
+    #[test]
+    fn distinct_queue_cap_counts_devices_and_one_device_drain_keeps_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = PendingStore::load_or_create(dir.path(), 5, 2, 16_384, 64 << 20).unwrap();
+        let peer = [0x22u8; 33];
+        let key = |d| devices::store_key(&peer, d);
+        assert_eq!(store.enqueue(key(1), frame_with_ttl(1, 3600)).unwrap(), EnqueueOutcome::Stored);
+        assert_eq!(store.enqueue(key(2), frame_with_ttl(2, 3600)).unwrap(), EnqueueOutcome::Stored);
+        assert_eq!(
+            store.enqueue(key(3), frame_with_ttl(3, 3600)).unwrap(),
+            EnqueueOutcome::RejectedGlobalCap,
+            "a third device queue is a third distinct queue",
+        );
+        store.drain(&key(1)).unwrap();
+        assert_eq!(store.peers_with_queues(), 1);
+        assert_eq!(store.enqueue(key(3), frame_with_ttl(3, 3600)).unwrap(), EnqueueOutcome::Stored);
+    }
+
+    #[test]
+    fn per_device_queues_round_trip_through_persistence() {
+        let dir = tempfile::tempdir().unwrap();
+        let peer = [0x23u8; 33];
+        let key = |d| devices::store_key(&peer, d);
+        {
+            let mut store = PendingStore::load_or_create(dir.path(), 5, 100, 16_384, 64 << 20).unwrap();
+            store.enqueue(key(1), frame_with_ttl(1, 3600)).unwrap();
+            store.enqueue(key(4), frame_with_ttl(4, 3600)).unwrap();
+        }
+        let mut store = PendingStore::load_or_create(dir.path(), 5, 100, 16_384, 64 << 20).unwrap();
+        assert_eq!(store.peers_with_queues(), 2);
+        assert_eq!(store.drain(&key(4)).unwrap().len(), 1);
+        assert_eq!(store.drain(&key(1)).unwrap().len(), 1);
+        assert!(store.drain(&key(2)).unwrap().is_empty());
+        // A fresh v2 file is not "legacy": no backup is produced for it.
+        assert!(!dir.path().join("pending.bin.pre-v4").exists());
     }
 }
