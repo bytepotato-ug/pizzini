@@ -24,7 +24,7 @@ mod tor_ffi;
 pub mod tor;
 pub use hashcash::{hashcash_compute, hashcash_verify, HASHCASH_DEFAULT_BITS};
 pub use store::{
-    extract_bundle_verify_key, DeviceStore, SealReceiveError, SealReceived,
+    extract_bundle_verify_key, peer_ref, split_peer, DeviceStore, SealReceiveError, SealReceived, MAX_DEVICES,
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
     DELIVERY_TOKEN_VERIFY_KEY_LEN,
 };
@@ -398,6 +398,80 @@ pub unsafe extern "C" fn pizzini_store_forget_peer(
     let peer = unsafe { std::slice::from_raw_parts(peer_identity, peer_identity_len) };
     s.forget_peer(peer);
     PIZZINI_OK
+}
+
+/// Set this install's device id (1 = primary, at most 5). Called once when a
+/// linked device is provisioned, before any session exists; a store that
+/// already holds device sessions or sender keys refuses (INVALID_ARG).
+///
+/// # Safety
+/// `store` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_local_device(
+    store: *mut DeviceStore,
+    device: u8,
+) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: handle asserted live.
+    let s = unsafe { &mut *store };
+    match s.set_local_device(device) {
+        Ok(()) => PIZZINI_OK,
+        Err(_) => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Reads this install's device id into `*out_device`.
+///
+/// # Safety
+/// `store` must be a live handle and `out_device` one writable byte.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_local_device(
+    store: *mut DeviceStore,
+    out_device: *mut u8,
+) -> i32 {
+    if store.is_null() || out_device.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    unsafe { *out_device = (&*store).local_device() };
+    PIZZINI_OK
+}
+
+/// Replace the receive gate of `identity` (33 bytes): only the listed devices
+/// (`devices`, `devices_len` at most 5, each 1 to 5, no duplicates) may open
+/// envelopes for it. An identity that was never set accepts device 1 only. The
+/// host calls this with the device list it has verified, for every contact and
+/// for our own identity (the list of our OTHER devices, so a sibling's
+/// `sentTranscript` is accepted; our own device id is always refused).
+///
+/// # Safety
+/// `store` live; `identity` and `devices` valid for their lengths (`devices`
+/// may be NULL when `devices_len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_peer_devices(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    devices: *const u8,
+    devices_len: usize,
+) -> i32 {
+    if store.is_null() || identity.is_null() || (devices.is_null() && devices_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &mut *store };
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    let devs: &[u8] = if devices_len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(devices, devices_len) }
+    };
+    match s.set_peer_devices(id, devs) {
+        Ok(()) => PIZZINI_OK,
+        Err(_) => PIZZINI_ERR_INVALID_ARG,
+    }
 }
 
 /// Writes the recipient's published delivery-token verify key (33 bytes:
@@ -1431,8 +1505,11 @@ unsafe fn seal_receive_impl(
     let mut received = match s.seal_receive(sealed_bytes) {
         Ok(r) => r,
         Err(SealReceiveError::BadSignature(_)) => return PIZZINI_ERR_BAD_SIGNATURE,
+        // A device the gate does not accept: dropped like a forged sender.
+        Err(SealReceiveError::UnknownDevice) => return PIZZINI_ERR_BAD_SIGNATURE,
         Err(SealReceiveError::Internal(_)) => return PIZZINI_ERR_INTERNAL,
-        Err(SealReceiveError::Ratchet { sender, .. }) => {
+        Err(SealReceiveError::Ratchet { sender, sender_device, .. }) => {
+            let sender = store::peer_ref(&sender, sender_device);
             // The peek above already proved `out_sender_cap >= sender_upper`
             // (the same 33 bytes), but check again: a hard bound, not an assert.
             if sender.len() > out_sender_cap {
@@ -1447,7 +1524,8 @@ unsafe fn seal_receive_impl(
             return PIZZINI_ERR_RATCHET;
         }
     };
-    let sender_len = received.sender_identity_pub.len();
+    let sender_ref = received.sender_ref();
+    let sender_len = sender_ref.len();
     let plaintext_len = received.plaintext.len();
     // PZ-M3: hard runtime bound, not a `debug_assert!`. `debug_assert!`
     // is compiled out of release builds, and release builds ship to
@@ -1467,11 +1545,7 @@ unsafe fn seal_receive_impl(
     }
     // SAFETY: caps verified by the peek and the hard check above; pointers asserted valid.
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            received.sender_identity_pub.as_ptr(),
-            out_sender,
-            sender_len,
-        );
+        std::ptr::copy_nonoverlapping(sender_ref.as_ptr(), out_sender, sender_len);
         *out_sender_len = sender_len;
         std::ptr::copy_nonoverlapping(received.message_id.as_ptr(), out_message_id_16, 16);
         std::ptr::copy_nonoverlapping(

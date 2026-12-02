@@ -63,6 +63,29 @@
 //!     u32 record_len + bytes  (libsignal SenderKeyRecord.serialize())
 //! ```
 //!
+//! `store_version = 4` appends a linked-devices trailer after the sender-key
+//! list (everything above is unchanged and keeps describing device 1):
+//!
+//! ```text
+//! u8  local_device                      (1 = primary)
+//! u32 device_session_count              (sessions of peer devices other than 1)
+//!   for each: u16 peer_identity_pub_len + bytes, u8 device, u32 record_len + bytes
+//! u32 device_sender_key_count           (sender keys of peer devices other than 1)
+//!   for each: u16 sender_identity_len + bytes, u8 device, [16] distribution_id,
+//!             u32 record_len + bytes
+//! u32 device_gate_count                 (receive gate: accepted devices per identity)
+//!   for each: u16 identity_len + bytes, u8 n, n x u8 device
+//! ```
+//!
+//! # Device-qualified peer references
+//!
+//! Every FFI entry point that takes a peer identity also accepts a 34-byte
+//! device-qualified reference: the 33-byte identity followed by one device
+//! byte (2 to 5). A plain 33-byte identity means device 1, so a caller that
+//! knows nothing about linked devices behaves exactly as before. Functions
+//! that return a sender identity return the 34-byte form when, and only when,
+//! the sender is a device other than 1.
+//!
 //! v1 blobs (no trailing sender-certificate) deserialize by treating
 //! both the cert and the sender-key list as absent — the cert is
 //! mintable on demand, the sender keys are rebuilt as the host
@@ -218,8 +241,11 @@ const BUNDLE_VERSION: u8 = 3;
 /// SenderKey state list for libsignal group messaging (Phase 6 group
 /// chat). All older versions deserialize transparently — sender-key
 /// state defaults to empty and is rebuilt as group operations arrive.
-const STORE_VERSION: u8 = 3;
+const STORE_VERSION: u8 = 4;
+/// Device id of the primary device; the only device a version 3 peer has.
 const DEVICE_ID: u8 = 1;
+/// Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
+pub const MAX_DEVICES: u8 = 5;
 /// Distribution-id wire size in our FFI: a 16-byte raw UUID (no hyphen
 /// formatting). Group ID derives directly from this — we feed the bytes
 /// straight into `Uuid::from_bytes`.
@@ -286,7 +312,19 @@ pub struct DeviceStore {
     /// (our own group enrolment), and the implicit re-stores libsignal
     /// performs on every `group_encrypt` / `group_decrypt`. Used at
     /// `serialize` time to enumerate persisted records.
-    sender_key_index: Vec<(Vec<u8>, [u8; SENDER_KEY_DISTRIBUTION_ID_LEN])>,
+    sender_key_index: Vec<(Vec<u8>, u8, [u8; SENDER_KEY_DISTRIBUTION_ID_LEN])>,
+    /// Device id of THIS install (1 = primary). Used for the local protocol
+    /// address, the sender certificate and the bundle.
+    local_device: u8,
+    /// `(identity, device)` of every session with a peer device other than 1
+    /// (device 1 is implied by `peers`). Same role as `peers`: libsignal's
+    /// session store has no iterator.
+    session_devices: Vec<(Vec<u8>, u8)>,
+    /// Receive gate: for an identity listed here only the listed devices may
+    /// open envelopes; an identity not listed accepts device 1 only (what a
+    /// version 3 contact is). Set by the host from the newest verified device
+    /// list (`set_peer_devices`).
+    device_gate: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 /// Result of `seal_receive`: the claimed sender's identity_pub (verified
@@ -303,6 +341,8 @@ pub struct DeviceStore {
 #[derive(Debug)]
 pub struct SealReceived {
     pub sender_identity_pub: Vec<u8>,
+    /// Device of the sender (1 = primary), from the sender certificate.
+    pub sender_device: u8,
     pub message_id: [u8; 16],
     pub plaintext: Vec<u8>,
     pub is_duplicate: bool,
@@ -328,6 +368,12 @@ pub struct SealReceived {
 pub enum SealReceiveError {
     /// Cert-validation failure or unknown-sender contact-gate rejection.
     BadSignature(SignalProtocolError),
+    /// The envelope verified (known contact, valid certificate) but names a
+    /// device the receive gate does not accept for that identity (a device
+    /// absent from the newest device list, or our own device id). Nothing
+    /// was decrypted and no ratchet state changed. The FFI reports it as
+    /// `PIZZINI_ERR_BAD_SIGNATURE`: the host drops the frame silently.
+    UnknownDevice,
     /// Any other failure — indistinguishable from a benign internal error.
     Internal(SignalProtocolError),
     /// The outer sealed-sender layer verified (known contact, valid
@@ -339,8 +385,17 @@ pub enum SealReceiveError {
     /// malformed envelope or a changed identity key.
     Ratchet {
         sender: Vec<u8>,
+        sender_device: u8,
         source: SignalProtocolError,
     },
+}
+
+impl SealReceived {
+    /// Sender as a device-qualified peer reference (33 bytes for device 1,
+    /// else 34 bytes: identity then device).
+    pub fn sender_ref(&self) -> Vec<u8> {
+        peer_ref(&self.sender_identity_pub, self.sender_device)
+    }
 }
 
 impl From<SignalProtocolError> for SealReceiveError {
@@ -362,6 +417,9 @@ impl DeviceStore {
             peers: Vec::new(),
             sender_certificate: None,
             sender_key_index: Vec::new(),
+            local_device: DEVICE_ID,
+            session_devices: Vec::new(),
+            device_gate: Vec::new(),
         })
     }
 
@@ -381,6 +439,9 @@ impl DeviceStore {
             peers: Vec::new(),
             sender_certificate: None,
             sender_key_index: Vec::new(),
+            local_device: DEVICE_ID,
+            session_devices: Vec::new(),
+            device_gate: Vec::new(),
         })
     }
 
@@ -532,7 +593,7 @@ impl DeviceStore {
 
         Ok(encode_bundle(
             self.registration_id(),
-            DEVICE_ID as u32,
+            self.local_device as u32,
             (pre_id, &pre_kp.public_key),
             signed_id,
             &signed_kp.public_key,
@@ -560,8 +621,22 @@ impl DeviceStore {
                 "peer identity does not match bundle identity_key".into(),
             ));
         }
-        let peer_addr = address_for(peer_identity);
-        let local_addr = address_for(&self.identity_public_bytes());
+        // The session lives at the device the bundle names (device 1 for a
+        // version 3 peer). A device-qualified `peer_identity` must agree.
+        let (peer_identity, requested_device) = split_peer(peer_identity);
+        let bundle_device: u8 = bundle.device_id()?.into();
+        if bundle_device == 0 || bundle_device > MAX_DEVICES {
+            return Err(SignalProtocolError::InvalidArgument(
+                "bundle device id out of range".into(),
+            ));
+        }
+        if requested_device != DEVICE_ID && requested_device != bundle_device {
+            return Err(SignalProtocolError::InvalidArgument(
+                "bundle device does not match the requested device".into(),
+            ));
+        }
+        let peer_addr = address_for_device(peer_identity, bundle_device)?;
+        let local_addr = self.local_address();
         process_prekey_bundle(
             &peer_addr,
             &local_addr,
@@ -574,6 +649,7 @@ impl DeviceStore {
         .now_or_never()
         .expect("in-mem store is sync")?;
         self.register_peer(peer_identity);
+        self.note_session_device(peer_identity, bundle_device);
         // Phase 3 stores `decoded.delivery_token_verify_key` per-peer for
         // out-of-band sanity checks; for Phase 1 we just verified it
         // decoded to the right size.
@@ -601,16 +677,126 @@ impl DeviceStore {
         }
     }
 
-    pub fn forget_peer(&mut self, peer_identity: &[u8]) {
+    pub fn forget_peer(&mut self, peer: &[u8]) {
+        let (peer_identity, device) = split_peer(peer);
+        let qualified = peer.len() == PEER_REF_QUALIFIED_LEN;
+        if qualified {
+            // One device only: its session and sender keys go, the contact stays.
+            self.forget_device_state(peer_identity, device);
+            return;
+        }
         self.peers.retain(|p| p.as_slice() != peer_identity);
+        self.device_gate.retain(|(i, _)| i.as_slice() != peer_identity);
         // Also drop the libsignal session and known-identity entry so a
         // future inbound message can't silently resume the chat.
-        let addr = address_for(peer_identity);
-        let _ = self
-            .inner
-            .session_store
-            .store_session(&addr, &SessionRecord::new_fresh())
-            .now_or_never();
+        let mut devices: Vec<u8> = vec![DEVICE_ID];
+        devices.extend(
+            self.session_devices
+                .iter()
+                .filter(|(i, _)| i.as_slice() == peer_identity)
+                .map(|(_, d)| *d),
+        );
+        for d in devices {
+            self.forget_device_state(peer_identity, d);
+        }
+    }
+
+    fn forget_device_state(&mut self, peer_identity: &[u8], device: u8) {
+        if let Ok(addr) = address_for_device(peer_identity, device) {
+            let _ = self
+                .inner
+                .session_store
+                .store_session(&addr, &SessionRecord::new_fresh())
+                .now_or_never();
+        }
+        self.session_devices
+            .retain(|(i, d)| !(i.as_slice() == peer_identity && *d == device));
+        self.sender_key_index
+            .retain(|(i, d, _)| !(i.as_slice() == peer_identity && *d == device && device != DEVICE_ID));
+    }
+
+    /// Address of this install (identity, local device).
+    fn local_address(&self) -> ProtocolAddress {
+        address_for_device(&self.identity_public_bytes(), self.local_device)
+            .expect("local device id is validated at set time")
+    }
+
+    /// Set this install's device id (1 = primary, at most `MAX_DEVICES`).
+    /// Called once when a linked device is provisioned; changing it later
+    /// would orphan every session, so a store that already holds sessions or
+    /// sender keys refuses.
+    pub fn set_local_device(&mut self, device: u8) -> Result<(), SignalProtocolError> {
+        if device == 0 || device > MAX_DEVICES {
+            return Err(SignalProtocolError::InvalidArgument(
+                "device id out of range".into(),
+            ));
+        }
+        if device == self.local_device {
+            return Ok(());
+        }
+        if !self.sender_key_index.is_empty() || !self.session_devices.is_empty() {
+            return Err(SignalProtocolError::InvalidArgument(
+                "local device id cannot change once sessions exist".into(),
+            ));
+        }
+        self.sender_certificate = None;
+        self.local_device = device;
+        Ok(())
+    }
+
+    pub fn local_device(&self) -> u8 {
+        self.local_device
+    }
+
+    /// Replace the receive gate of `identity`: only these devices may open
+    /// envelopes for it. An empty list keeps the identity a contact but
+    /// accepts nothing; an identity never set accepts device 1 only. Also
+    /// registers the identity as a peer. A list longer than `MAX_DEVICES`,
+    /// with a device out of range or with a duplicate is rejected whole.
+    pub fn set_peer_devices(
+        &mut self,
+        identity: &[u8],
+        devices: &[u8],
+    ) -> Result<(), SignalProtocolError> {
+        if identity.len() != 33 || devices.len() > MAX_DEVICES as usize {
+            return Err(SignalProtocolError::InvalidArgument(
+                "bad device gate arguments".into(),
+            ));
+        }
+        for (i, d) in devices.iter().enumerate() {
+            if *d == 0 || *d > MAX_DEVICES || devices[..i].contains(d) {
+                return Err(SignalProtocolError::InvalidArgument(
+                    "device gate holds an invalid or duplicate device".into(),
+                ));
+            }
+        }
+        self.register_peer(identity);
+        match self.device_gate.iter_mut().find(|(i, _)| i.as_slice() == identity) {
+            Some(entry) => entry.1 = devices.to_vec(),
+            None => self.device_gate.push((identity.to_vec(), devices.to_vec())),
+        }
+        Ok(())
+    }
+
+    /// Devices the gate currently accepts for `identity` (device 1 if never set).
+    pub fn peer_devices(&self, identity: &[u8]) -> Vec<u8> {
+        match self.device_gate.iter().find(|(i, _)| i.as_slice() == identity) {
+            Some((_, d)) => d.clone(),
+            None => vec![DEVICE_ID],
+        }
+    }
+
+    fn note_session_device(&mut self, identity: &[u8], device: u8) {
+        if device == DEVICE_ID || identity.len() > u16::MAX as usize {
+            return;
+        }
+        if !self
+            .session_devices
+            .iter()
+            .any(|(i, d)| i.as_slice() == identity && *d == device)
+        {
+            self.session_devices.push((identity.to_vec(), device));
+        }
     }
 
     // ───── Sender Keys (libsignal group messaging) ───────────────────
@@ -644,7 +830,7 @@ impl DeviceStore {
         distribution_id: [u8; SENDER_KEY_DISTRIBUTION_ID_LEN],
     ) -> Result<Vec<u8>, SignalProtocolError> {
         let mut rng = OsRng.unwrap_err();
-        let local_addr = address_for(&self.identity_public_bytes());
+        let local_addr = self.local_address();
         let uuid = Uuid::from_bytes(distribution_id);
         let skdm = create_sender_key_distribution_message(
             &local_addr,
@@ -654,7 +840,7 @@ impl DeviceStore {
         )
         .now_or_never()
         .expect("in-mem store is sync")?;
-        self.note_sender_key(&self.identity_public_bytes(), distribution_id);
+        self.note_sender_key(&self.identity_public_bytes(), self.local_device, distribution_id);
         Ok(skdm.serialized().to_vec())
     }
 
@@ -665,12 +851,13 @@ impl DeviceStore {
     /// the same group.
     pub fn sender_key_distribution_process(
         &mut self,
-        sender_identity: &[u8],
+        sender_ref: &[u8],
         skdm_bytes: &[u8],
     ) -> Result<[u8; SENDER_KEY_DISTRIBUTION_ID_LEN], SignalProtocolError> {
         let skdm = SenderKeyDistributionMessage::try_from(skdm_bytes)?;
         let distribution_id = skdm.distribution_id()?;
-        let sender_addr = address_for(sender_identity);
+        let (sender_identity, sender_device) = split_peer(sender_ref);
+        let sender_addr = address_for_device(sender_identity, sender_device)?;
         process_sender_key_distribution_message(
             &sender_addr,
             &skdm,
@@ -679,7 +866,7 @@ impl DeviceStore {
         .now_or_never()
         .expect("in-mem store is sync")?;
         let dist_bytes: [u8; SENDER_KEY_DISTRIBUTION_ID_LEN] = *distribution_id.as_bytes();
-        self.note_sender_key(sender_identity, dist_bytes);
+        self.note_sender_key(sender_identity, sender_device, dist_bytes);
         Ok(dist_bytes)
     }
 
@@ -695,7 +882,7 @@ impl DeviceStore {
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SignalProtocolError> {
         let mut rng = OsRng.unwrap_err();
-        let local_addr = address_for(&self.identity_public_bytes());
+        let local_addr = self.local_address();
         let uuid = Uuid::from_bytes(distribution_id);
         let skm = libsignal_group_encrypt(
             &mut self.inner.sender_key_store,
@@ -714,10 +901,11 @@ impl DeviceStore {
     /// up against the SKDM previously processed for this sender.
     pub fn group_decrypt(
         &mut self,
-        sender_identity: &[u8],
+        sender_ref: &[u8],
         ciphertext: &[u8],
     ) -> Result<Vec<u8>, SignalProtocolError> {
-        let sender_addr = address_for(sender_identity);
+        let (sender_identity, sender_device) = split_peer(sender_ref);
+        let sender_addr = address_for_device(sender_identity, sender_device)?;
         // Surface the distribution_id parsed from the SKM so callers
         // can audit / cross-check against the inner-envelope group_id.
         let skm = SenderKeyMessage::try_from(ciphertext)?;
@@ -731,13 +919,14 @@ impl DeviceStore {
         // sender_key_distribution_process, so noting is a no-op for
         // this hot path. Belt-and-suspenders: re-record so a hand-
         // tampered store stays consistent.
-        self.note_sender_key(sender_identity, dist_bytes);
+        self.note_sender_key(sender_identity, sender_device, dist_bytes);
         Ok(plaintext)
     }
 
     fn note_sender_key(
         &mut self,
         sender_identity: &[u8],
+        sender_device: u8,
         distribution_id: [u8; SENDER_KEY_DISTRIBUTION_ID_LEN],
     ) {
         // Same u16 length-prefix guard as `register_peer`: a sender
@@ -748,10 +937,12 @@ impl DeviceStore {
         let already = self
             .sender_key_index
             .iter()
-            .any(|(s, d)| s.as_slice() == sender_identity && *d == distribution_id);
+            .any(|(s, dev, d)| {
+                s.as_slice() == sender_identity && *dev == sender_device && *d == distribution_id
+            });
         if !already {
             self.sender_key_index
-                .push((sender_identity.to_vec(), distribution_id));
+                .push((sender_identity.to_vec(), sender_device, distribution_id));
         }
     }
 
@@ -796,7 +987,7 @@ impl DeviceStore {
                 hex_lower(&self.identity_public_bytes()),
                 None,
                 id_pub,
-                DeviceId::new(DEVICE_ID).expect("device id non-zero"),
+                DeviceId::new(self.local_device).expect("device id non-zero"),
                 expiration,
                 server_cert,
                 id_priv,
@@ -834,8 +1025,9 @@ impl DeviceStore {
         // re-borrow the cert struct so we drop the &-borrow eagerly.
         let cert = self.ensure_sender_certificate_inner()?.clone();
         let mut rng = OsRng.unwrap_err();
-        let peer_addr = address_for(peer_identity);
-        let local_addr = address_for(&self.identity_public_bytes());
+        let (peer_identity, peer_device) = split_peer(peer_identity);
+        let peer_addr = address_for_device(peer_identity, peer_device)?;
+        let local_addr = self.local_address();
         // Bucket-pad the plaintext BEFORE handing it to the
         // ratchet. The resulting libsignal ciphertext (and therefore
         // the sealed-sender envelope, and therefore the SEND-frame
@@ -904,7 +1096,11 @@ impl DeviceStore {
             .now_or_never()
             .expect("in-mem store is sync")?;
         let claimed_pub = usmc.sender()?.key()?;
-        let sender_len = IdentityKey::new(claimed_pub).serialize().len();
+        let mut sender_len = IdentityKey::new(claimed_pub).serialize().len();
+        let device: u8 = usmc.sender()?.sender_device_id()?.into();
+        if device != DEVICE_ID {
+            sender_len += 1;
+        }
         // Prefer `checked_sub` over `saturating_sub`. With
         // saturating, a 17-byte USMC contents produces a 0-byte upper
         // bound that passes any non-zero cap check; if the
@@ -991,6 +1187,27 @@ impl DeviceStore {
             ));
         }
 
+        // Device gate (docs/PROTOCOL.md 11.9): the certificate is self-signed
+        // by the identity, so it proves the identity but not the device. Only
+        // devices in the newest verified device list are accepted, and never
+        // our own device id. Refused before any ratchet state is touched.
+        let sender_device: u8 = usmc.sender()?.sender_device_id()?.into();
+        if sender_device == 0 || sender_device > MAX_DEVICES {
+            return Err(SealReceiveError::UnknownDevice);
+        }
+        let own_identity = self.identity_public_bytes();
+        let is_own = ct_byte_eq(&claimed_bytes, &own_identity) == 1;
+        if is_own && sender_device == self.local_device {
+            return Err(SealReceiveError::UnknownDevice);
+        }
+        if !self.peer_devices(&claimed_bytes).contains(&sender_device) {
+            crypto_diag!(
+                "seal_receive: device {sender_device} of {} is not in the accepted list",
+                hex_lower(&claimed_bytes)
+            );
+            return Err(SealReceiveError::UnknownDevice);
+        }
+
         let inner_bytes = usmc.contents()?;
         // Tightened from `< 17` (header alone) to `< 18` (header + at least
         // one byte of ratchet ciphertext). At exactly 17 bytes the ratchet
@@ -1036,8 +1253,8 @@ impl DeviceStore {
             CiphertextMessage::SignalMessage(SignalMessage::try_from(ratchet)?)
         };
         let mut rng = OsRng.unwrap_err();
-        let sender_addr = address_for(&claimed_bytes);
-        let local_addr = address_for(&self.identity_public_bytes());
+        let sender_addr = address_for_device(&claimed_bytes, sender_device)?;
+        let local_addr = self.local_address();
         let pt = match message_decrypt(
             &parsed,
             &sender_addr,
@@ -1080,6 +1297,7 @@ impl DeviceStore {
                 );
                 return Ok(SealReceived {
                     sender_identity_pub: claimed_bytes,
+                    sender_device,
                     message_id,
                     plaintext: Vec::new(),
                     is_duplicate: true,
@@ -1116,13 +1334,16 @@ impl DeviceStore {
                 }
                 return Err(SealReceiveError::Ratchet {
                     sender: claimed_bytes,
+                    sender_device,
                     source: e,
                 });
             }
         };
 
+        self.note_session_device(&claimed_bytes, sender_device);
         Ok(SealReceived {
             sender_identity_pub: claimed_bytes,
+            sender_device,
             message_id,
             plaintext: pt,
             is_duplicate: false,
@@ -1239,7 +1460,10 @@ impl DeviceStore {
         // path — InMemSenderKeyStore exposes no enumerator.
         let mut sender_key_entries: Vec<(Vec<u8>, [u8; SENDER_KEY_DISTRIBUTION_ID_LEN], Vec<u8>)> =
             Vec::with_capacity(self.sender_key_index.len());
-        for (sender_identity, dist_bytes) in &self.sender_key_index {
+        for (sender_identity, sender_device, dist_bytes) in &self.sender_key_index {
+            if *sender_device != DEVICE_ID {
+                continue;
+            }
             let addr = address_for(sender_identity);
             let uuid = Uuid::from_bytes(*dist_bytes);
             if let Some(record) = self
@@ -1262,6 +1486,70 @@ impl DeviceStore {
             write_u32_blob(&mut out, record_bytes);
         }
 
+        // Linked-devices trailer (v4+), see the module documentation.
+        out.push(self.local_device);
+        let mut device_sessions: Vec<(Vec<u8>, u8, Vec<u8>)> = Vec::new();
+        for (peer, device) in &self.session_devices {
+            let addr = address_for_device(peer, *device)?;
+            if let Some(session) = self
+                .inner
+                .session_store
+                .load_session(&addr)
+                .now_or_never()
+                .expect("in-mem store is sync")?
+            {
+                let bytes = session.serialize()?;
+                if !bytes.is_empty() {
+                    device_sessions.push((peer.clone(), *device, bytes));
+                }
+            }
+        }
+        out.extend_from_slice(&(device_sessions.len() as u32).to_be_bytes());
+        for (peer, device, bytes) in &device_sessions {
+            write_u16_blob(&mut out, peer);
+            out.push(*device);
+            write_u32_blob(&mut out, bytes);
+        }
+        let mut device_keys: Vec<(Vec<u8>, u8, [u8; SENDER_KEY_DISTRIBUTION_ID_LEN], Vec<u8>)> =
+            Vec::new();
+        for (sender_identity, sender_device, dist_bytes) in &self.sender_key_index {
+            if *sender_device == DEVICE_ID {
+                continue;
+            }
+            let addr = address_for_device(sender_identity, *sender_device)?;
+            let uuid = Uuid::from_bytes(*dist_bytes);
+            if let Some(record) = self
+                .inner
+                .sender_key_store
+                .load_sender_key(&addr, uuid)
+                .now_or_never()
+                .expect("in-mem store is sync")?
+            {
+                let record_bytes = record.serialize()?;
+                if !record_bytes.is_empty() {
+                    device_keys.push((
+                        sender_identity.clone(),
+                        *sender_device,
+                        *dist_bytes,
+                        record_bytes,
+                    ));
+                }
+            }
+        }
+        out.extend_from_slice(&(device_keys.len() as u32).to_be_bytes());
+        for (sender_identity, sender_device, dist_bytes, record_bytes) in &device_keys {
+            write_u16_blob(&mut out, sender_identity);
+            out.push(*sender_device);
+            out.extend_from_slice(dist_bytes);
+            write_u32_blob(&mut out, record_bytes);
+        }
+        out.extend_from_slice(&(self.device_gate.len() as u32).to_be_bytes());
+        for (identity, devices) in &self.device_gate {
+            write_u16_blob(&mut out, identity);
+            out.push(devices.len() as u8);
+            out.extend_from_slice(devices);
+        }
+
         Ok(out)
     }
 
@@ -1274,7 +1562,7 @@ impl DeviceStore {
         // demand. v2 blobs add the sender-cert field; v3 blobs add the
         // sender-key state list. Anything past v3 is genuinely from-
         // the-future and refuses to load.
-        if version != STORE_VERSION && version != 2 && version != 1 {
+        if version != STORE_VERSION && version != 3 && version != 2 && version != 1 {
             return Err(SignalProtocolError::InvalidArgument(format!(
                 "unknown store version {version}"
             )));
@@ -1427,7 +1715,8 @@ impl DeviceStore {
         // Sender-key state (v3+). Older blobs deserialize with an empty
         // index; the host repopulates by re-processing peers' SKDMs as
         // they arrive over the existing 1:1 channels.
-        let mut sender_key_index: Vec<(Vec<u8>, [u8; SENDER_KEY_DISTRIBUTION_ID_LEN])> = Vec::new();
+        let mut sender_key_index: Vec<(Vec<u8>, u8, [u8; SENDER_KEY_DISTRIBUTION_ID_LEN])> =
+            Vec::new();
         if version >= 3 && !r.is_empty() {
             let count = r.read_count()?;
             for _ in 0..count {
@@ -1444,7 +1733,84 @@ impl DeviceStore {
                     .store_sender_key(&addr, uuid, &record)
                     .now_or_never()
                     .expect("in-mem store is sync")?;
-                sender_key_index.push((sender_identity, dist_bytes));
+                sender_key_index.push((sender_identity, DEVICE_ID, dist_bytes));
+            }
+        }
+
+        // Linked-devices trailer (v4+). A v1 to v3 blob is a single-device
+        // store: local device 1, no device sessions, gate empty.
+        let mut local_device = DEVICE_ID;
+        let mut session_devices: Vec<(Vec<u8>, u8)> = Vec::new();
+        let mut device_gate: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        if version >= 4 {
+            local_device = r.u8()?;
+            if local_device == 0 || local_device > MAX_DEVICES {
+                return Err(SignalProtocolError::InvalidArgument(
+                    "stored local device id out of range".into(),
+                ));
+            }
+            let n_sessions = r.read_count()?;
+            for _ in 0..n_sessions {
+                let peer = r.u16_blob()?.to_vec();
+                let device = r.u8()?;
+                let session_bytes = r.u32_blob()?;
+                // Same skip-and-continue tolerance as the device 1 sessions.
+                let Ok(addr) = address_for_device(&peer, device) else {
+                    continue;
+                };
+                let Ok(record) = SessionRecord::deserialize(session_bytes) else {
+                    continue;
+                };
+                let Ok(identity) = IdentityKey::decode(&peer) else {
+                    continue;
+                };
+                if store
+                    .session_store
+                    .store_session(&addr, &record)
+                    .now_or_never()
+                    .expect("in-mem store is sync")
+                    .is_err()
+                {
+                    continue;
+                }
+                if store
+                    .identity_store
+                    .save_identity(&addr, &identity)
+                    .now_or_never()
+                    .expect("in-mem store is sync")
+                    .is_err()
+                {
+                    continue;
+                }
+                session_devices.push((peer, device));
+            }
+            let n_keys = r.read_count()?;
+            for _ in 0..n_keys {
+                let sender_identity = r.u16_blob()?.to_vec();
+                let device = r.u8()?;
+                let dist_id_slice = r.take(SENDER_KEY_DISTRIBUTION_ID_LEN)?;
+                let mut dist_bytes = [0u8; SENDER_KEY_DISTRIBUTION_ID_LEN];
+                dist_bytes.copy_from_slice(dist_id_slice);
+                let record = SenderKeyRecord::deserialize(r.u32_blob()?)?;
+                let addr = address_for_device(&sender_identity, device)?;
+                store
+                    .sender_key_store
+                    .store_sender_key(&addr, Uuid::from_bytes(dist_bytes), &record)
+                    .now_or_never()
+                    .expect("in-mem store is sync")?;
+                sender_key_index.push((sender_identity, device, dist_bytes));
+            }
+            let n_gate = r.read_count()?;
+            for _ in 0..n_gate {
+                let identity = r.u16_blob()?.to_vec();
+                let n = r.u8()? as usize;
+                let devices = r.take(n)?.to_vec();
+                if n > MAX_DEVICES as usize || devices.iter().any(|d| *d == 0 || *d > MAX_DEVICES) {
+                    return Err(SignalProtocolError::InvalidArgument(
+                        "stored device gate out of range".into(),
+                    ));
+                }
+                device_gate.push((identity, devices));
             }
         }
 
@@ -1456,6 +1822,9 @@ impl DeviceStore {
             peers,
             sender_certificate,
             sender_key_index,
+            local_device,
+            session_devices,
+            device_gate,
         })
     }
 }
@@ -1495,6 +1864,46 @@ fn address_for(identity_public: &[u8]) -> ProtocolAddress {
         hex_lower(identity_public),
         DeviceId::new(DEVICE_ID).expect("device id non-zero"),
     )
+}
+
+/// Length of a plain peer reference (the 33-byte identity, device 1).
+pub const PEER_REF_PLAIN_LEN: usize = 33;
+/// Length of a device-qualified peer reference (identity, then one device byte).
+pub const PEER_REF_QUALIFIED_LEN: usize = 34;
+
+/// Split a peer reference into identity and device. A 34-byte reference
+/// carries its device in the last byte; anything else is device 1.
+pub fn split_peer(peer: &[u8]) -> (&[u8], u8) {
+    if peer.len() == PEER_REF_QUALIFIED_LEN {
+        (&peer[..PEER_REF_PLAIN_LEN], peer[PEER_REF_PLAIN_LEN])
+    } else {
+        (peer, DEVICE_ID)
+    }
+}
+
+/// Build the peer reference for `(identity, device)`: plain for device 1.
+pub fn peer_ref(identity: &[u8], device: u8) -> Vec<u8> {
+    let mut v = identity.to_vec();
+    if device != DEVICE_ID {
+        v.push(device);
+    }
+    v
+}
+
+/// Protocol address of `(identity, device)`; the device must be in `1..=MAX_DEVICES`.
+fn address_for_device(
+    identity_public: &[u8],
+    device: u8,
+) -> Result<ProtocolAddress, SignalProtocolError> {
+    if device == 0 || device > MAX_DEVICES {
+        return Err(SignalProtocolError::InvalidArgument(
+            "device id out of range".into(),
+        ));
+    }
+    Ok(ProtocolAddress::new(
+        hex_lower(identity_public),
+        DeviceId::new(device).expect("range checked above"),
+    ))
 }
 
 fn hex_lower(bytes: &[u8]) -> String {

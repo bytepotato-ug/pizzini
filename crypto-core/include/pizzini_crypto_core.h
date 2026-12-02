@@ -139,6 +139,11 @@
 #define HASHCASH_DEFAULT_BITS 22
 
 /**
+ * Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
+ */
+#define MAX_DEVICES 5
+
+/**
  * Distribution-id wire size in our FFI: a 16-byte raw UUID (no hyphen
  * formatting). Group ID derives directly from this — we feed the bytes
  * straight into `Uuid::from_bytes`.
@@ -171,6 +176,16 @@
  * than a month can still use their stash without a refill round trip.
  */
 #define DELIVERY_TOKEN_TTL_SECS (((30 * 24) * 60) * 60)
+
+/**
+ * Length of a plain peer reference (the 33-byte identity, device 1).
+ */
+#define PEER_REF_PLAIN_LEN 33
+
+/**
+ * Length of a device-qualified peer reference (identity, then one device byte).
+ */
+#define PEER_REF_QUALIFIED_LEN 34
 
 typedef struct DeviceStore DeviceStore;
 
@@ -325,6 +340,42 @@ int32_t pizzini_store_register_peer(struct DeviceStore *store,
 int32_t pizzini_store_forget_peer(struct DeviceStore *store,
                                   const uint8_t *peer_identity,
                                   uintptr_t peer_identity_len);
+
+/**
+ * Set this install's device id (1 = primary, at most 5). Called once when a
+ * linked device is provisioned, before any session exists; a store that
+ * already holds device sessions or sender keys refuses (INVALID_ARG).
+ *
+ * # Safety
+ * `store` must be a live handle.
+ */
+int32_t pizzini_store_set_local_device(struct DeviceStore *store, uint8_t device);
+
+/**
+ * Reads this install's device id into `*out_device`.
+ *
+ * # Safety
+ * `store` must be a live handle and `out_device` one writable byte.
+ */
+int32_t pizzini_store_local_device(struct DeviceStore *store, uint8_t *out_device);
+
+/**
+ * Replace the receive gate of `identity` (33 bytes): only the listed devices
+ * (`devices`, `devices_len` at most 5, each 1 to 5, no duplicates) may open
+ * envelopes for it. An identity that was never set accepts device 1 only. The
+ * host calls this with the device list it has verified, for every contact and
+ * for our own identity (the list of our OTHER devices, so a sibling's
+ * `sentTranscript` is accepted; our own device id is always refused).
+ *
+ * # Safety
+ * `store` live; `identity` and `devices` valid for their lengths (`devices`
+ * may be NULL when `devices_len` is 0).
+ */
+int32_t pizzini_store_set_peer_devices(struct DeviceStore *store,
+                                       const uint8_t *identity,
+                                       uintptr_t identity_len,
+                                       const uint8_t *devices,
+                                       uintptr_t devices_len);
 
 /**
  * Writes the recipient's published delivery-token verify key (33 bytes:
