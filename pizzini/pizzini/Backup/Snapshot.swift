@@ -29,6 +29,8 @@ import PizziniDB
 nonisolated enum SnapshotKind: UInt8, Equatable, Sendable {
     case transfer = 1
     case backup = 2
+    /// The provisioning of a new linked device (docs/PROTOCOL.md 21.5).
+    case linkedDevice = 3
 }
 
 nonisolated enum SnapshotError: Error, Equatable {
@@ -340,7 +342,7 @@ nonisolated enum SnapshotExporter {
     /// Read the database (one transaction, so the tables agree with each
     /// other) and stat the attachment files. Throws if the database cannot be
     /// read; attachment files that no longer exist are simply not included.
-    static func plan(db: Database, kind: SnapshotKind, attachmentsRoot: URL?, now: Date = Date()) throws -> SnapshotPlan {
+    static func plan(db: Database, kind: SnapshotKind, attachmentsRoot: URL?, now: Date = Date(), provisioning: LinkProvisioning? = nil) throws -> SnapshotPlan {
         var memory = Data()
         var attachmentPaths: [String] = []
         memory.append(SnapshotTrailer.magic)
@@ -351,7 +353,9 @@ nonisolated enum SnapshotExporter {
 
         try db.transaction { tx in
             for table in SnapshotRules.tables {
-                let stmt = try tx.prepare("SELECT * FROM \(table.name);")
+                let sql = provisioning?.selectSQL(for: table.name, now: now) ?? "SELECT * FROM \(table.name);"
+                let overrides = table.overrides.merging(provisioning?.extraOverrides(for: table.name) ?? [:]) { _, new in new }
+                let stmt = try tx.prepare(sql)
                 var columns: [String] = []
                 var rows = Data()
                 var rowCount: UInt32 = 0
@@ -365,7 +369,7 @@ nonisolated enum SnapshotExporter {
                     }
                     for i in 0..<stmt.columnCount {
                         let name = columns[Int(i)]
-                        if let o = table.overrides[name] {
+                        if let o = overrides[name] {
                             switch o {
                             case .null: rows.append(0x00)
                             case .int(let v): rows.append(0x01); rows.appendBE(v)
@@ -391,6 +395,21 @@ nonisolated enum SnapshotExporter {
                     // No rows: take the column names from the schema.
                     let info = try tx.prepare("SELECT name FROM pragma_table_info('\(table.name)');")
                     while try info.step() { columns.append(info.columnText(0) ?? "") }
+                }
+                // Rows a provisioning adds itself (in the column order of the table).
+                for row in provisioning?.syntheticRows(for: table.name, now: now) ?? [] {
+                    guard row.count == columns.count else { throw SnapshotError.malformed("provisioning row shape") }
+                    for cell in row {
+                        switch cell {
+                        case .int(let v): rows.append(0x01); rows.appendBE(v)
+                        case .text(let t):
+                            let bytes = Data(t.utf8)
+                            rows.append(0x02); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
+                        case .blob(let b):
+                            rows.append(0x03); rows.appendBE(UInt32(b.count)); rows.append(b)
+                        }
+                    }
+                    rowCount += 1
                 }
                 memory.append(SnapshotTag.table)
                 memory.appendBE(UInt16(table.name.utf8.count)); memory.append(Data(table.name.utf8))

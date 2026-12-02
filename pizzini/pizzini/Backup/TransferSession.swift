@@ -126,6 +126,7 @@ nonisolated enum TransferSession {
         progress: @escaping (Double) -> Void,
         importing: @escaping () -> Void,
         availableSpace: () -> UInt64? = { SnapshotImporter.volumeAvailableBytes(at: FileManager.default.temporaryDirectory) },
+        expectedKind: SnapshotKind? = nil,
         apply: @MainActor (SnapshotChunkSource, SnapshotSummary) throws -> Void,
     ) async throws {
         var committed = false
@@ -136,7 +137,7 @@ nonisolated enum TransferSession {
             }
             guard count >= 1, count <= maximumChunks, total >= 1, total <= SnapshotRules.maximumTotalLength,
                   UInt64(count) == (total + UInt64(BackupHeader.chunkSize) - 1) / UInt64(BackupHeader.chunkSize),
-                  SnapshotKind(rawValue: kindRaw) != nil
+                  let announced = SnapshotKind(rawValue: kindRaw), expectedKind == nil || announced == expectedKind
             else { throw TransferError.malformedFrame }
             // Refuse before the first byte is stored if the phone cannot hold it.
             if let free = availableSpace(), free < SnapshotImporter.requiredSpace(forSnapshotOf: total) {

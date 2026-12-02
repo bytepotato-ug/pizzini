@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// Shared check-number view: both phones show the same six digits and the user
 /// confirms they match before any data moves.
-private struct CheckNumberView: View {
+struct CheckNumberView: View {
     let number: String
     let note: String
     let confirmTitle: String
@@ -43,7 +43,7 @@ private struct CheckNumberView: View {
     }
 }
 
-private struct FailureView: View {
+struct FailureView: View {
     let failure: TransferFailure
     let retryTitle: String
     let onRetry: () -> Void
@@ -322,16 +322,22 @@ struct TransferToNewPhoneView: View {
 /// Onboarding, Transfer from my old phone. Shows the code, waits for the old
 /// phone, imports. The listener lives only while this screen is open.
 struct TransferFromOldPhoneView: View {
+    /// `.transfer` (default) or `.linkedDevice`: this device becomes one more device of an account.
+    var kind: SnapshotKind = .transfer
     let onFinished: () -> Void
     let onCancel: () -> Void
     @State private var flow = TransferReceiveFlow()
+
+    private var isLinking: Bool { kind == .linkedDevice }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
                 switch flow.phase {
                 case .idle, .waiting:
-                    Text(verbatim: String(localized: "On your old phone open Settings, then Transfer to a new phone, and scan this code.", comment: "Instruction above the transfer QR code on the new phone"))
+                    Text(verbatim: isLinking
+                         ? String(localized: "On your main iPhone open Settings, then Linked devices, then Link a new device, and scan this code.", comment: "Instruction above the QR code on a device that is being linked to an existing account")
+                         : String(localized: "On your old phone open Settings, then Transfer to a new phone, and scan this code.", comment: "Instruction above the transfer QR code on the new phone"))
                         .multilineTextAlignment(.center)
                     if let text = flow.qrText { TransferQRCodeView(text: text).frame(maxWidth: 300) }
                     Text(verbatim: String(localized: "Keep both phones unlocked, close together and on the same Wi-Fi. Nothing goes over the internet.", comment: "Hint below the transfer QR code"))
@@ -352,7 +358,9 @@ struct TransferFromOldPhoneView: View {
                     Text(verbatim: String(localized: "Checking and setting up your data.", comment: "Status on the new phone while the received data is verified and imported"))
                 case .finished:
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
-                    Text(verbatim: String(localized: "Your chats and contacts are here. The old phone is being erased.", comment: "Message on the new phone after a successful device transfer"))
+                    Text(verbatim: isLinking
+                         ? String(localized: "This device is linked. Your contacts are here. Your main iPhone keeps working. Messages from your contacts reach this device once they have seen the update, which can take a moment.", comment: "Message on a device that was just linked to an existing account")
+                         : String(localized: "Your chats and contacts are here. The old phone is being erased.", comment: "Message on the new phone after a successful device transfer"))
                         .multilineTextAlignment(.center)
                     Button {
                         onFinished()
@@ -375,7 +383,9 @@ struct TransferFromOldPhoneView: View {
                 Spacer()
             }
             .padding(24)
-            .navigationTitle(Text(verbatim: String(localized: "Transfer from my old phone", comment: "Title of the device transfer screen on the new phone")))
+            .navigationTitle(Text(verbatim: isLinking
+                ? String(localized: "Link to my iPhone", comment: "Title of the screen on a device that is being linked to an existing account")
+                : String(localized: "Transfer from my old phone", comment: "Title of the device transfer screen on the new phone")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if flow.phase != .finished, flow.phase != .committedUnconfirmed {
@@ -389,7 +399,7 @@ struct TransferFromOldPhoneView: View {
             }
         }
         .interactiveDismissDisabled(true)
-        .onAppear { flow.start() }
+        .onAppear { flow.kind = kind; flow.start() }
         .onDisappear { flow.stop() }
     }
 }

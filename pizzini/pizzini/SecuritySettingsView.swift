@@ -25,6 +25,7 @@ struct SecuritySettingsView: View {
     // Passcode sheet presentation state.
     @State private var settingPasscode = false
     @State private var settingDuressPasscode = false
+    @State private var confirmRemoveOtherDevices = false
     @State private var passcodeChangeAuthShown = false
     @State private var duressAuthShown = false
     /// True when the user is in the "change passcode" flow and the
@@ -164,10 +165,26 @@ struct SecuritySettingsView: View {
                 }
                 .disabled(!hasPasscode)
             }
+            if store.myDeviceID == 1, store.devices.ownDevices.count > 1 {
+                Button(String(localized: "Remove all other devices", comment: "Button in the duress passcode section that removes every linked device except this one"), role: .destructive) {
+                    confirmRemoveOtherDevices = true
+                }
+            }
         } header: {
             Text("Duress passcode")
         } footer: {
             Text(duressFooter)
+        }
+        .confirmationDialog(
+            Text(verbatim: String(localized: "Remove all other devices?", comment: "Title of the confirmation before removing every linked device")),
+            isPresented: $confirmRemoveOtherDevices,
+            titleVisibility: .visible,
+        ) {
+            Button(String(localized: "Remove all other devices", comment: "Destructive confirmation button that removes every linked device except this one"), role: .destructive) {
+                store.removeAllOtherDevices()
+            }
+        } message: {
+            Text(verbatim: String(localized: "Only this device keeps your account.", comment: "Message of the confirmation before removing every linked device"))
         }
     }
 
@@ -184,6 +201,14 @@ struct SecuritySettingsView: View {
     }
 
     private var duressFooter: String {
+        let linked = store.devices.ownDevices.count > 1 || store.myDeviceID != 1
+        let suffix = linked
+            ? " " + String(localized: "It wipes only this device. Your other linked devices keep working and keep your account: use Remove all other devices to take them out, or remove them in Settings, Linked devices.", comment: "Sentence appended to the duress passcode footer when other devices are linked to the account")
+            : ""
+        return duressFooterBase + suffix
+    }
+
+    private var duressFooterBase: String {
         if !hasPasscode {
             return String(localized: "Set an app passcode first. The duress passcode is checked alongside it — without a real passcode there's no path to enter either one.", comment: "Footer text under the Duress passcode section in Security settings when no app passcode exists yet")
         }

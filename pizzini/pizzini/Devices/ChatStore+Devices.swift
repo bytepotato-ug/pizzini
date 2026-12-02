@@ -510,7 +510,7 @@ extension ChatStore {
     /// device of ours (old and new, so a removed device learns it was removed).
     @discardableResult
     @MainActor
-    func publishOwnDeviceList(adding: (id: UInt8, name: String)? = nil, removing: Set<UInt8> = []) -> Bool {
+    func publishOwnDeviceList(adding: (id: UInt8, name: String)? = nil, removing: Set<UInt8> = [], preSigned: SignedDeviceList? = nil) -> Bool {
         guard myDeviceID == 1, let session, let own = myIdentityPublicCached else { return false }
         let current = devices.lists[own]?.list ?? DeviceList.primaryOnly(counter: 0, addedAt: UInt64(Date().timeIntervalSince1970))
         var entries = current.devices.filter { !removing.contains($0.id) || $0.id == 1 }
@@ -519,7 +519,14 @@ extension ChatStore {
             entries.append(.init(id: adding.id, addedAt: UInt64(Date().timeIntervalSince1970)))
         }
         let list = DeviceList(counter: current.counter + 1, devices: entries.sorted { $0.id < $1.id })
-        guard let signed = try? SignedDeviceList.sign(list, with: session), signed.verify(identity: own) else { return false }
+        let signedFresh = preSigned ?? (try? SignedDeviceList.sign(list, with: session))
+        // A list signed earlier (the one the new device already holds) is published
+        // byte for byte, but only if it is still the next one and names what we add.
+        if let preSigned {
+            guard preSigned.list.counter == list.counter,
+                  Set(preSigned.list.deviceIDs) == Set(list.deviceIDs) else { return false }
+        }
+        guard let signed = signedFresh, signed.verify(identity: own) else { return false }
         let oldIDs = Set(devices.devices(of: own))
         guard Storage.saveDeviceList(signed, for: own) else { return false }
         devices.lists[own] = signed

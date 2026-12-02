@@ -3953,14 +3953,23 @@ final class ChatStore: NSObject {
         state = Storage.loadAppState()
         outbox = Storage.loadOutbox()
         actionLedger = Storage.loadActionLedger()
+        devices = Storage.loadDeviceDirectory()
+        deviceBundleRequestedAt.removeAll()
         initError = nil
         do {
             let s = try Storage.loadOrCreateSession()
             session = s
             myIdentityPublicCached = try s.identityPublic()
+            applyDeviceGates()
         } catch {
             initError = String(describing: error)
             return
+        }
+        if kind == .linkedDevice {
+            // The group chains of the main device are not ours: forget them, a
+            // new chain is made and distributed for this device when it first sends.
+            invalidateRestoredGroupChains()
+            persistSession()
         }
         if kind == .backup, !invalidateRestoredSessions() {
             // Fail closed: without a persisted drop the restored ratchet state
@@ -3968,7 +3977,7 @@ final class ChatStore: NSObject {
             initError = String(localized: "Pizzini could not renew the secure sessions after the restore. Restart the app and try again.", comment: "Error shown after restoring a backup when the old secure sessions could not be removed")
             return
         }
-        UserDefaults.standard.set(kind == .transfer ? "transfer" : "restore", forKey: Self.postImportTaskDefaultsKey)
+        UserDefaults.standard.set(kind == .transfer ? "transfer" : (kind == .linkedDevice ? "link" : "restore"), forKey: Self.postImportTaskDefaultsKey)
         connectRelay()
         refreshAppBadge()
     }
@@ -4029,6 +4038,8 @@ final class ChatStore: NSObject {
                 if let idx = self.contactIndex(forIdentity: peer), !self.isIdentityBlocked(peer) {
                     if task == "transfer" {
                         self.reshipDeliveryChain(toPeer: peer, via: relay)
+                    } else if task == "link" {
+                        self.establishSessionsAfterLinking(forContactAt: idx)
                     } else {
                         self.startSessionRefresh(forContactAt: idx, reshipChain: true)
                     }
@@ -4036,6 +4047,7 @@ final class ChatStore: NSObject {
                 }
             }
             guard let self else { return }
+            if task == "link" { self.establishSiblingSessionsAfterLinking() }
             UserDefaults.standard.removeObject(forKey: Self.postImportTaskDefaultsKey)
             self.postImportRunning = false
         }

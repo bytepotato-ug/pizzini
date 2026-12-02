@@ -71,7 +71,7 @@ enum TransferFailure: Equatable {
 }
 
 /// A one-shot user decision that can be made before or after someone waits for it.
-private final class Decision: @unchecked Sendable {
+final class Decision: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Bool?
     private var waiter: CheckedContinuation<Bool, Never>?
@@ -193,6 +193,9 @@ final class TransferReceiveFlow {
 
     private(set) var phase: Phase = .idle
     private(set) var qrText: String?
+    /// `.transfer` (this phone replaces the old one) or `.linkedDevice` (this
+    /// phone becomes one more device of the account, the primary stays).
+    var kind: SnapshotKind = .transfer
 
     private var listener: TransferNetwork.Listener?
     private var task: Task<Void, Never>?
@@ -285,6 +288,7 @@ final class TransferReceiveFlow {
                 over: channel, spool: spool,
                 progress: { p in Task { @MainActor in self.phase = .receiving(progress: p) } },
                 importing: { Task { @MainActor in self.phase = .importing } },
+                expectedKind: kind,
                 apply: { source, summary in
                     guard let store = SQLiteStorage.shared else { throw SnapshotError.storage("not bootstrapped") }
                     let root = try AttachmentSandbox.root()
@@ -295,8 +299,8 @@ final class TransferReceiveFlow {
                     // Committed. From here this phone holds the identity: remember
                     // it durably BEFORE anything can fail, and stay off the relays.
                     self.committedHash = summary.hash
-                    ChatStore.shared.markTransferInDoubt(.newPhone)
-                    ChatStore.shared.adoptImportedSnapshot(kind: .transfer)
+                    if self.kind == .transfer { ChatStore.shared.markTransferInDoubt(.newPhone) }
+                    ChatStore.shared.adoptImportedSnapshot(kind: self.kind)
                     BackupManager.shared.reload()
                 },
             )
@@ -307,17 +311,30 @@ final class TransferReceiveFlow {
             phase = .finished
         } catch TransferError.confirmationNotSent {
             channel.close()
-            enterCommittedUnconfirmed()
+            if kind == .linkedDevice { abandonUnconfirmedLink() } else { enterCommittedUnconfirmed() }
         } catch {
             channel.close()
             if committedHash != nil {
                 // The import committed and something after it threw: the same state.
-                enterCommittedUnconfirmed()
+                if kind == .linkedDevice { abandonUnconfirmedLink() } else { enterCommittedUnconfirmed() }
             } else {
                 fail(TransferFailure.from(error))
             }
         }
         task = nil
+    }
+
+    /// Linking only: the data was imported but the main device was not told, so
+    /// it will not publish this device. This device never went online; it erases
+    /// its copy and the user starts again.
+    private func abandonUnconfirmedLink() {
+        stop()
+        committedHash = nil
+        ChatStore.shared.duressWipe()
+        BackupManager.shared.reload()
+        qrText = nil
+        phase = .failed(.connectionLost)
+        ChatStore.shared.releaseRelays(.transferIn)
     }
 
     // MARK: Committed, old phone not told
