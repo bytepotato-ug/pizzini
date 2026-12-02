@@ -29,7 +29,7 @@ Missing for a flagship:
 | Area | Gap |
 | --- | --- |
 | Platforms | iOS only. No Android, no Mac. |
-| Everyday features | No voice notes, replies, edits, delete for everyone. Reactions only partly. |
+| Everyday features | Voice notes, replies, edits, delete for everyone and reactions are built (Phase 2, item 1; `docs/PROTOCOL.md` 11.7). Open: verification on real devices and on a second phone. |
 | Devices | No linked devices, no encrypted backup or device transfer. |
 | Calls | None. |
 | Offline | No transport without internet. |
@@ -94,7 +94,7 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
 
 ### Phase 2: everyday messenger
 
-1. Voice notes (Opus), replies, edits, delete for everyone, reactions complete.
+1. Voice notes (Opus), replies, edits, delete for everyone, reactions complete. Built in code with tests; still to do before it counts as done: a test on real devices (microphone, screenshot shield, context menus) and the 23 translations.
 2. Encrypted backup and device transfer (QR-initiated, local network or Tor).
 3. Linked devices (iPhone + iPad + Mac), following Signal's Sesame model.
 

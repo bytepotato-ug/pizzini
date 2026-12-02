@@ -92,6 +92,13 @@ public final class Database {
         let opening: [(String, String)] = [
             ("cipher_memory_security", "ON"),
             ("foreign_keys", "ON"),
+            // Overwrite deleted content with zeros instead of leaving it
+            // in freed pages (a deleted message, an erased reaction).
+            // The file stays encrypted either way; this limits what an
+            // examiner with the key could still read from free space.
+            // Pages already in the WAL are zeroed when the WAL is
+            // checkpointed into the main file.
+            ("secure_delete", "ON"),
             ("journal_mode", "WAL"),
             ("synchronous", "FULL"),
             ("busy_timeout", "5000"),

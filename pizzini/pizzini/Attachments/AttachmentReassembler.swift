@@ -118,6 +118,23 @@ final class AttachmentReassembler {
     /// bytes behind a chat row the user already accepted.
     private var completedAttachmentIds: [Data: Date] = [:]
 
+    /// Part of every on-disk directory name, so the 1:1 and the group
+    /// reassembler never share a directory even for the same sender.
+    private let namespace: Data
+
+    init(namespace: Data = Data()) {
+        self.namespace = namespace
+    }
+
+    /// On-disk directory of one (peer, attachment id). The wire id is
+    /// chosen by the sender, so the directory is namespaced by the
+    /// authenticated peer: two senders (two members of one group) that
+    /// reuse an id get separate directories and cannot overwrite or erase
+    /// each other's file.
+    private func directory(peer: Data, attachmentId: Data) throws -> URL {
+        try AttachmentSandbox.inboundDirectory(forAttachmentId: attachmentId, owner: namespace + peer)
+    }
+
     /// Map key: `peer + attachmentId` (49 bytes for a libsignal IdentityKey).
     /// Don't key on attachmentId alone: a malicious paired peer A could
     /// otherwise try to confuse a separate peer B's reassembly by
@@ -177,7 +194,7 @@ final class AttachmentReassembler {
             )
             pending[key] = entry
             // Ensure the dir exists.
-            _ = try? AttachmentSandbox.inboundDirectory(forAttachmentId: envelope.attachmentId)
+            _ = try? directory(peer: peer, attachmentId: envelope.attachmentId)
         }
 
         guard var entry = pending[key] else {
@@ -231,7 +248,7 @@ final class AttachmentReassembler {
 
         // Persist this chunk to its index file.
         guard let chunkURL = chunkFileURL(
-            attachmentId: envelope.attachmentId, index: envelope.chunkIndex
+            peer: peer, attachmentId: envelope.attachmentId, index: envelope.chunkIndex
         ) else {
             return .rejected(.writeFailed)
         }
@@ -266,9 +283,7 @@ final class AttachmentReassembler {
                 // a re-send from the peer (rare, but a relay queue
                 // re-drain could re-send) doesn't compound the issue.
                 pending.removeValue(forKey: key)
-                if let dir = try? AttachmentSandbox.inboundDirectory(
-                    forAttachmentId: entry.attachmentId
-                ) {
+                if let dir = try? directory(peer: entry.peer, attachmentId: entry.attachmentId) {
                     try? FileManager.default.removeItem(at: dir)
                 }
                 return .rejected(reason)
@@ -296,7 +311,7 @@ final class AttachmentReassembler {
     func discard(peer: Data, attachmentId: Data) {
         let key = peer + attachmentId
         pending.removeValue(forKey: key)
-        if let dir = try? AttachmentSandbox.inboundDirectory(forAttachmentId: attachmentId) {
+        if let dir = try? directory(peer: peer, attachmentId: attachmentId) {
             try? FileManager.default.removeItem(at: dir)
         }
     }
@@ -306,7 +321,7 @@ final class AttachmentReassembler {
     private func finalize(_ entry: Pending) -> Result<Completion, Reason> {
         let dir: URL
         do {
-            dir = try AttachmentSandbox.inboundDirectory(forAttachmentId: entry.attachmentId)
+            dir = try directory(peer: entry.peer, attachmentId: entry.attachmentId)
         } catch {
             return .failure(.writeFailed)
         }
@@ -343,7 +358,7 @@ final class AttachmentReassembler {
 
         var written: UInt64 = 0
         for i in 0..<entry.chunkCount {
-            guard let cu = chunkFileURL(attachmentId: entry.attachmentId, index: i) else {
+            guard let cu = chunkFileURL(peer: entry.peer, attachmentId: entry.attachmentId, index: i) else {
                 return .failure(.writeFailed)
             }
             do {
@@ -363,7 +378,7 @@ final class AttachmentReassembler {
         // Wipe the per-chunk staging files now that they're all
         // concatenated. The assembled file stays.
         for i in 0..<entry.chunkCount {
-            if let cu = chunkFileURL(attachmentId: entry.attachmentId, index: i) {
+            if let cu = chunkFileURL(peer: entry.peer, attachmentId: entry.attachmentId, index: i) {
                 try? FileManager.default.removeItem(at: cu)
             }
         }
@@ -378,8 +393,8 @@ final class AttachmentReassembler {
         ))
     }
 
-    private func chunkFileURL(attachmentId: Data, index: UInt32) -> URL? {
-        guard let dir = try? AttachmentSandbox.inboundDirectory(forAttachmentId: attachmentId)
+    private func chunkFileURL(peer: Data, attachmentId: Data, index: UInt32) -> URL? {
+        guard let dir = try? directory(peer: peer, attachmentId: attachmentId)
         else { return nil }
         let url = dir.appending(
             path: String(format: "chunk-%05u.bin", index),

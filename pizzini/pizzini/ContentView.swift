@@ -73,7 +73,9 @@ struct ContentView: View {
         // content peek through during the transition.
         ZStack {
             Group {
-                if let err = store.initError {
+                if store.dataNewerThanApp {
+                    dataNewerThanAppState
+                } else if let err = store.initError {
                     errorState(err)
                 } else {
                     tabSurface
@@ -313,6 +315,31 @@ struct ContentView: View {
     private func resetPending() {
         pendingCard = nil
         pendingName = ""
+    }
+
+    /// The saved data belongs to a newer Pizzini than the installed one
+    /// (a downgrade). Nothing is deleted; the only way forward is the
+    /// current version.
+    private var dataNewerThanAppState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "arrow.down.app")
+                .font(.largeTitle)
+                .foregroundStyle(.orange)
+            Text(verbatim: String(localized: "Update Pizzini", comment: "Headline of the screen shown when the saved data was written by a newer version of Pizzini than the one installed"))
+                .font(.headline)
+            Text(ChatStore.dataNewerThanAppText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+            Text(verbatim: String(localized: "Your messages and keys have not been touched.", comment: "Reassurance on the screen shown when the saved data was written by a newer version of Pizzini than the one installed"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func errorState(_ msg: String) -> some View {

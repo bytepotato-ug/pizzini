@@ -225,6 +225,29 @@ public final class RelayClient: @unchecked Sendable {
         /// so the reactive path fires roughly once a year per
         /// contact at normal volume.
         case chainRefreshRequest = 0x0C
+        /// Reply (Phase 2). Body: `[16] target_id || utf8 text`. Shown as
+        /// a normal message that quotes the target. Sealed like chat and
+        /// acknowledged like chat. Pre-Phase-2 peers show an unknown
+        /// envelope row.
+        case reply = 0x0D
+        /// Edit (Phase 2). Body: `[16] target_id || utf8 new text`.
+        /// Receivers accept it only from the author of the target, within
+        /// 48 hours of the original.
+        case edit = 0x0E
+        /// Delete for everyone (Phase 2). Body: `[16] target_id`. Same
+        /// author and window rules as edit; the target becomes a
+        /// tombstone and its attachment bytes are erased.
+        case deleteForEveryone = 0x0F
+        /// Reaction (Phase 2). Body: `[16] target_id || u8 len || utf8
+        /// emoji`. `len == 0` removes the sender's reaction.
+        case reaction = 0x10
+        /// Group message action (Phase 2). Body: `groupId(16) ‖
+        /// SenderKeyMessage` whose plaintext is a versioned action tag
+        /// (see `MessageActionCodec.encodeGroupPlaintext` in the app).
+        /// A separate kind rather than a tag inside `groupChat`
+        /// plaintext, which has no type byte and would show a tagged
+        /// action as garbage text on an older client.
+        case groupAction = 0x11
     }
     private static let frameTypeHello: UInt8 = 1
     private static let frameTypeSend: UInt8 = 2

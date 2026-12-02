@@ -33,6 +33,12 @@ struct ChatView: View {
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
     @State private var attachmentDraft: AttachmentDraft?
+    /// Reply or edit in progress (at most one of the two is set).
+    @State private var replyTarget: PersistedMessage?
+    @State private var editTarget: PersistedMessage?
+    /// What the composer held before an edit replaced it.
+    @State private var draftBeforeEdit = ""
+    private let voice = VoiceNoteRecorder.shared
     /// Presents the symmetric safety-number comparison sheet. Driven
     /// either from the ⋯ menu's "Safety number" entry or from a tap on
     /// the `VerificationBanner` shown above the message list whenever
@@ -211,6 +217,7 @@ struct ChatView: View {
             .toolbar(.hidden, for: .tabBar)
             .onAppear {
                 store.activeSurface = .oneOnOne(peerIdentity: contact.identityPub)
+                voice.onFinished = { url, _ in sendVoiceNote(url) }
                 store.markRead(contactID: contactID)
                 applyInitialFocusIfNeeded(contact: contact)
                 // Seed the log-count mirror so the first
@@ -248,6 +255,8 @@ struct ChatView: View {
                 }
             }
             .onDisappear {
+                voice.leaveScreen()
+                voice.onFinished = nil
                 if store.activeSurface == .oneOnOne(peerIdentity: contact.identityPub) {
                     store.activeSurface = .none
                 }
@@ -649,6 +658,8 @@ struct ChatView: View {
                         // restores the eye without reissuing
                         // anything on the wire.
                         showReadReceipts: showReads,
+                        quote: quote(for: entry, in: contact),
+                        actions: rowActions(for: entry, contact: contact),
                     ).id(entry.id)
                 }
             }
@@ -795,7 +806,89 @@ struct ChatView: View {
                 Button("Cancel", role: .cancel) {}
             },
             focused: $composerFocused,
+            banner: composerBanner(contact: contact),
+            onCancelBanner: { cancelBanner() },
+            voice: voice,
         )
+    }
+
+    // MARK: - Message actions
+
+    private func quote(for entry: PersistedMessage, in contact: Contact) -> ReplyQuote? {
+        guard let target = entry.replyTo, entry.deletedAt == nil else { return nil }
+        return ReplyQuoteResolver.resolve(target, in: contact.log, repliedAt: entry.timestamp) { row in
+            row.side == .me
+                ? String(localized: "You", comment: "Name shown for the user's own message in the quote above a reply")
+                : contact.displayName
+        }
+    }
+
+    private func rowActions(for entry: PersistedMessage, contact: Contact) -> MessageRowActions? {
+        guard entry.kind != .system else { return nil }
+        var a = MessageRowActions()
+        a.deleteUnconfirmed = entry.deletedAt != nil && store.isDeleteUnconfirmed(rowId: entry.id)
+        if entry.deletedAt == nil, contact.sessionEstablished {
+            a.onReply = {
+                editTarget = nil
+                replyTarget = entry
+                composerFocused = true
+            }
+            a.onReact = { emoji in _ = store.react(emoji, to: entry, contact: contact) }
+            a.onEdit = {
+                if editTarget == nil { draftBeforeEdit = draft }
+                replyTarget = nil
+                editTarget = entry
+                draft = entry.text
+                composerFocused = true
+            }
+            a.onDeleteForEveryone = { _ = store.deleteForEveryone(entry, contact: contact) }
+        }
+        a.onDeleteForMe = { store.deleteForMe(entry, contact: contact) }
+        return a
+    }
+
+    private func composerBanner(contact: Contact) -> ComposerBanner? {
+        if let edit = editTarget {
+            return ComposerBanner(
+                kind: .edit,
+                title: String(localized: "Editing message", comment: "Title of the banner above the message field while the user edits a sent message"),
+                preview: ReplyQuoteResolver.snippet(of: edit),
+            )
+        }
+        if let reply = replyTarget {
+            let name = reply.side == .me
+                ? String(localized: "yourself", comment: "Used in the reply banner when the user replies to their own message: Replying to yourself")
+                : contact.displayName
+            return ComposerBanner(
+                kind: .reply,
+                title: String(localized: "Replying to \(name)", comment: "Title of the banner above the message field while the user writes a reply. The placeholder is the name of the person being replied to"),
+                preview: ReplyQuoteResolver.snippet(of: reply),
+            )
+        }
+        return nil
+    }
+
+    private func cancelBanner() {
+        if editTarget != nil { draft = draftBeforeEdit; draftBeforeEdit = "" }
+        editTarget = nil
+        replyTarget = nil
+    }
+
+    /// The recorder hands over a finished recording. Returns true only
+    /// when the send pipeline accepted it; on false the recorder keeps the
+    /// recording as a draft, so a voice message is never lost silently.
+    private func sendVoiceNote(_ url: URL) -> Bool {
+        guard let contact, store.canSendFileNow(to: contact),
+              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+              // Fail closed here, while the recording can still be kept.
+              (try? MetadataStripper.stripped(data, filename: VoiceNote.filename, mimeType: VoiceNote.mime)) != nil,
+              store.sendFile(
+                  url, to: contact, caption: nil,
+                  prefetched: data, mimeOverride: VoiceNote.mime,
+              )
+        else { return false }
+        jumpToBottomOnSend()
+        return true
     }
 
     /// Send is enabled if there's an attachment OR a non-blank caption.
@@ -1005,6 +1098,16 @@ struct ChatView: View {
         // the caption into a paired sealed `.chat` envelope so the
         // receiver also sees it; flagged for the maintainer.
         let captionText = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let edit = editTarget {
+            // Unchanged text is just a cancel. A failed edit keeps the
+            // banner and the text so nothing is lost.
+            if captionText == edit.text || store.editMessage(edit, newText: captionText, contact: contact) {
+                editTarget = nil
+                draft = draftBeforeEdit
+                draftBeforeEdit = ""
+            }
+            return
+        }
         if let pending = attachmentDraft {
             store.sendFile(pending.url, to: contact, caption: captionText)
             try? FileManager.default.removeItem(at: pending.url)
@@ -1014,6 +1117,14 @@ struct ChatView: View {
             return
         }
         guard !captionText.isEmpty else { return }
+        if let reply = replyTarget {
+            if store.sendReply(captionText, to: reply, contact: contact) {
+                replyTarget = nil
+                draft = ""
+                jumpToBottomOnSend()
+            }
+            return
+        }
         store.send(draft, to: contact)
         draft = ""
         jumpToBottomOnSend()
@@ -1226,6 +1337,10 @@ struct ChatRow: View {
     /// `readAt` is preserved so re-enabling restores the eye
     /// without re-running the wire exchange.
     let showReadReceipts: Bool
+    /// Resolved quote for a reply row; nil for ordinary rows.
+    let quote: ReplyQuote?
+    /// Long-press actions; nil disables the menu (previews, tests).
+    let actions: MessageRowActions?
 
     init(
         entry: PersistedMessage,
@@ -1239,7 +1354,9 @@ struct ChatRow: View {
         onInfoTap: ((FAQSection) -> Void)? = nil,
         highlightQuery: String? = nil,
         isFocusedMatch: Bool = false,
-        showReadReceipts: Bool = false
+        showReadReceipts: Bool = false,
+        quote: ReplyQuote? = nil,
+        actions: MessageRowActions? = nil
     ) {
         self.entry = entry
         self.status = status
@@ -1253,6 +1370,8 @@ struct ChatRow: View {
         self.highlightQuery = highlightQuery
         self.isFocusedMatch = isFocusedMatch
         self.showReadReceipts = showReadReceipts
+        self.quote = quote
+        self.actions = actions
     }
 
     var body: some View {
@@ -1263,26 +1382,63 @@ struct ChatRow: View {
             // anchored to the leading edge).
             if entry.side == .me { Spacer(minLength: 32) }
             VStack(alignment: entry.side == .me ? .trailing : .leading, spacing: 4) {
-                if entry.kind == .attachment, let info = entry.attachment {
-                    AttachmentRowCard(
-                        info: info,
-                        side: entry.side,
-                        bubbleColor: bubbleColor,
-                        resolveURL: resolveURL,
-                        captionText: entry.text,
-                        previewMode: previewMode,
-                        onInfoTap: onInfoTap,
-                        sendProgress: attachmentProgress,
-                        progressTint: fullStatus == .failed ? .red : .accentColor,
-                    )
-                    .overlay(focusedMatchRing)
-                } else {
-                    bubbleText
+                if entry.deletedAt != nil {
+                    DeletedMessageContent(mine: entry.side == .me, unconfirmed: actions?.deleteUnconfirmed ?? false)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(bubbleColor)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(focusedMatchRing)
+                        .messageContextMenu(row: entry, actions: actions)
+                } else if entry.kind == .attachment, let info = entry.attachment {
+                    VStack(alignment: entry.side == .me ? .trailing : .leading, spacing: 4) {
+                        if let quote {
+                            ReplyQuoteView(quote: quote)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(bubbleColor.opacity(0.6))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        if VoiceNote.allowsInProcessPlayback(info, mode: previewMode) {
+                            VoiceNoteBubble(
+                                rowId: entry.id,
+                                info: info,
+                                bubbleColor: bubbleColor,
+                                resolveURL: resolveURL,
+                            )
+                            .overlay(focusedMatchRing)
+                        } else {
+                            AttachmentRowCard(
+                                info: info,
+                                side: entry.side,
+                                bubbleColor: bubbleColor,
+                                resolveURL: resolveURL,
+                                captionText: entry.text,
+                                previewMode: previewMode,
+                                onInfoTap: onInfoTap,
+                                sendProgress: attachmentProgress,
+                                progressTint: fullStatus == .failed ? .red : .accentColor,
+                            )
+                            .overlay(focusedMatchRing)
+                        }
+                    }
+                    .messageContextMenu(row: entry, actions: actions)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let quote {
+                            ReplyQuoteView(quote: quote)
+                        }
+                        bubbleText
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(bubbleColor)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(focusedMatchRing)
+                    .messageContextMenu(row: entry, actions: actions)
+                }
+                if entry.kind != .system, !entry.reactions.visible.isEmpty {
+                    ReactionsRow(reactions: entry.reactions.visible) { emoji in
+                        actions?.onReact?(emoji)
+                    }
                 }
                 if entry.side == .me, fullStatus == .expired, entry.kind != .system {
                     expiredBanner
@@ -1348,6 +1504,10 @@ struct ChatRow: View {
             if entry.kind != .system {
                 Text(timestampText)
                     .foregroundStyle(.secondary)
+                if entry.editedAt != nil, entry.deletedAt == nil {
+                    Text("edited")
+                        .foregroundStyle(.secondary)
+                }
             }
             if entry.side == .me, let status, entry.kind != .system {
                 // The eye glyph requires BOTH a stamped `readAt`

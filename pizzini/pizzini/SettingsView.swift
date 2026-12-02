@@ -172,7 +172,7 @@ struct SettingsView: View {
             } header: {
                 Text("Chats")
             } footer: {
-                Text("Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC in Pizzini's process on tap — trades some parser hardening for convenience.")
+                Text("Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC and plays received voice messages in Pizzini's process on tap — trades some parser hardening for convenience.")
             }
 
             if store.state.qrBlockEffective == false {

@@ -44,6 +44,11 @@ struct GroupChatView: View {
     @State private var showPhotoPicker = false
     @State private var showDocumentPicker = false
     @State private var attachmentDraft: AttachmentDraft?
+    /// Reply or edit in progress (at most one of the two is set).
+    @State private var replyTarget: PersistedMessage?
+    @State private var editTarget: PersistedMessage?
+    @State private var draftBeforeEdit = ""
+    private let voice = VoiceNoteRecorder.shared
     @State private var faqAnchor: FAQSection?
     @FocusState private var composerFocused: Bool
     /// In-chat find-bar state. Mirrors `ChatView`'s shape exactly —
@@ -227,6 +232,7 @@ struct GroupChatView: View {
                 return
             }
             store.activeSurface = .group(groupId: groupID)
+            voice.onFinished = { url, _ in sendVoiceNote(url) }
             // `markGroupRead` stamps lastSeenAt + emits 0x04 read
             // receipts to each member who's a 1:1 contact with
             // receipts toggled on. Same parity with `ChatView`'s
@@ -249,6 +255,8 @@ struct GroupChatView: View {
             }
         }
         .onDisappear {
+            voice.leaveScreen()
+            voice.onFinished = nil
             if store.activeSurface == .group(groupId: groupID) {
                 store.activeSurface = .none
             }
@@ -345,6 +353,8 @@ struct GroupChatView: View {
                             // `readByAll` was true from earlier
                             // stamps.
                             showReadReceipts: store.state.defaultReadReceiptsEnabled,
+                            quote: quote(for: row, in: group),
+                            actions: rowActions(for: row, group: group),
                         )
                         .id(row.id)
                     }
@@ -725,7 +735,92 @@ struct GroupChatView: View {
                 Button("Cancel", role: .cancel) {}
             },
             focused: $composerFocused,
+            banner: composerBanner(),
+            onCancelBanner: { cancelBanner() },
+            voice: voice,
         )
+    }
+
+    // MARK: - Message actions
+
+    private func authorName(_ row: PersistedMessage, in group: ChatGroup) -> String {
+        if row.side == .me {
+            return String(localized: "You", comment: "Name shown for the user's own message in the quote above a reply")
+        }
+        if let peer = row.senderPeerId { return store.memberDisplayName(peer, in: group) }
+        return ""
+    }
+
+    private func quote(for row: PersistedMessage, in group: ChatGroup) -> ReplyQuote? {
+        guard let target = row.replyTo, row.deletedAt == nil else { return nil }
+        return ReplyQuoteResolver.resolve(target, in: group.log, repliedAt: row.timestamp) { authorName($0, in: group) }
+    }
+
+    private func rowActions(for row: PersistedMessage, group: ChatGroup) -> MessageRowActions? {
+        guard row.kind != .system else { return nil }
+        var a = MessageRowActions()
+        a.deleteUnconfirmed = row.deletedAt != nil && store.isDeleteUnconfirmed(rowId: row.id)
+        if row.deletedAt == nil, canSend {
+            a.onReply = {
+                editTarget = nil
+                replyTarget = row
+                composerFocused = true
+            }
+            a.onReact = { emoji in _ = store.reactInGroup(emoji, to: row, groupId: groupID) }
+            a.onEdit = {
+                if editTarget == nil { draftBeforeEdit = draft }
+                replyTarget = nil
+                editTarget = row
+                draft = row.text
+                composerFocused = true
+            }
+            a.onDeleteForEveryone = { _ = store.deleteGroupMessageForEveryone(row, groupId: groupID) }
+        }
+        a.onDeleteForMe = { store.deleteGroupMessageForMe(row, groupId: groupID) }
+        return a
+    }
+
+    private func composerBanner() -> ComposerBanner? {
+        guard let group else { return nil }
+        if let edit = editTarget {
+            return ComposerBanner(
+                kind: .edit,
+                title: String(localized: "Editing message", comment: "Title of the banner above the message field while the user edits a sent message"),
+                preview: ReplyQuoteResolver.snippet(of: edit),
+            )
+        }
+        if let reply = replyTarget {
+            let name = reply.side == .me
+                ? String(localized: "yourself", comment: "Used in the reply banner when the user replies to their own message: Replying to yourself")
+                : authorName(reply, in: group)
+            return ComposerBanner(
+                kind: .reply,
+                title: String(localized: "Replying to \(name)", comment: "Title of the banner above the message field while the user writes a reply. The placeholder is the name of the person being replied to"),
+                preview: ReplyQuoteResolver.snippet(of: reply),
+            )
+        }
+        return nil
+    }
+
+    private func cancelBanner() {
+        if editTarget != nil { draft = draftBeforeEdit; draftBeforeEdit = "" }
+        editTarget = nil
+        replyTarget = nil
+    }
+
+    /// Returns true only when the send pipeline accepted the recording;
+    /// on false the recorder keeps it as a draft (never lost silently).
+    private func sendVoiceNote(_ url: URL) -> Bool {
+        guard store.canSendGroupFileNow(groupId: groupID),
+              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
+              (try? MetadataStripper.stripped(data, filename: VoiceNote.filename, mimeType: VoiceNote.mime)) != nil,
+              store.sendGroupAttachment(
+                  groupId: groupID, attachmentURL: url, caption: nil,
+                  prefetched: data, mimeOverride: VoiceNote.mime,
+              )
+        else { return false }
+        jumpToBottomOnSend()
+        return true
     }
 
     /// True when the local user is still an active member of this
@@ -749,6 +844,14 @@ struct GroupChatView: View {
 
     private func send() {
         let captionText = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let edit = editTarget {
+            if captionText == edit.text || store.editGroupMessage(edit, newText: captionText, groupId: groupID) {
+                editTarget = nil
+                draft = draftBeforeEdit
+                draftBeforeEdit = ""
+            }
+            return
+        }
         if let pending = attachmentDraft {
             store.sendGroupAttachment(
                 groupId: groupID,
@@ -762,6 +865,14 @@ struct GroupChatView: View {
             return
         }
         guard !captionText.isEmpty else { return }
+        if let reply = replyTarget {
+            if store.sendGroupReply(captionText, to: reply, groupId: groupID) {
+                replyTarget = nil
+                draft = ""
+                jumpToBottomOnSend()
+            }
+            return
+        }
         if store.sendGroupMessage(groupId: groupID, text: captionText) {
             draft = ""
             jumpToBottomOnSend()
@@ -910,6 +1021,8 @@ private struct GroupChatBubble: View {
     /// re-enabling restores the eye without reissuing on the
     /// wire.
     let showReadReceipts: Bool
+    let quote: ReplyQuote?
+    let actions: MessageRowActions?
 
     var body: some View {
         HStack(alignment: .top) {
@@ -924,6 +1037,7 @@ private struct GroupChatBubble: View {
                     Spacer(minLength: 40)
                     VStack(alignment: .trailing, spacing: 4) {
                         bubbleContent(bubbleColor: Color(.systemFill))
+                        reactions
                         metadata
                     }
                 } else {
@@ -935,6 +1049,7 @@ private struct GroupChatBubble: View {
                                 .padding(.leading, 10)
                         }
                         bubbleContent(bubbleColor: Color(.secondarySystemFill))
+                        reactions
                         metadata
                     }
                     Spacer(minLength: 40)
@@ -951,6 +1066,10 @@ private struct GroupChatBubble: View {
         HStack(spacing: 6) {
             Text(message.timestamp.formatted(date: .omitted, time: .shortened))
                 .foregroundStyle(.secondary)
+            if message.editedAt != nil, message.deletedAt == nil {
+                Text("edited")
+                    .foregroundStyle(.secondary)
+            }
             if message.side == .me, let status {
                 // Live render gate: the eye glyph only lights when
                 // the user CURRENTLY honours receipts (global
@@ -968,26 +1087,67 @@ private struct GroupChatBubble: View {
     }
 
     @ViewBuilder
+    private var reactions: some View {
+        if !message.reactions.visible.isEmpty {
+            ReactionsRow(reactions: message.reactions.visible) { emoji in
+                actions?.onReact?(emoji)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func bubbleContent(bubbleColor: Color) -> some View {
-        if message.kind == .attachment, let info = message.attachment {
-            AttachmentRowCard(
-                info: info,
-                side: message.side,
-                bubbleColor: bubbleColor,
-                resolveURL: resolveURL,
-                captionText: message.text,
-                previewMode: previewMode,
-                onInfoTap: onInfoTap,
-            )
-            .overlay(focusedMatchRing)
-        } else {
-            bubbleText
+        if message.deletedAt != nil {
+            DeletedMessageContent(mine: message.side == .me, unconfirmed: actions?.deleteUnconfirmed ?? false)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .textSelection(.enabled)
                 .background(bubbleColor)
                 .cornerRadius(12)
-                .overlay(focusedMatchRing)
+                .messageContextMenu(row: message, actions: actions)
+        } else if message.kind == .attachment, let info = message.attachment {
+            VStack(alignment: message.side == .me ? .trailing : .leading, spacing: 4) {
+                if let quote {
+                    ReplyQuoteView(quote: quote)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(bubbleColor.opacity(0.6))
+                        .cornerRadius(10)
+                }
+                if VoiceNote.allowsInProcessPlayback(info, mode: previewMode) {
+                    VoiceNoteBubble(
+                        rowId: message.id,
+                        info: info,
+                        bubbleColor: bubbleColor,
+                        resolveURL: resolveURL,
+                    )
+                    .overlay(focusedMatchRing)
+                } else {
+                    AttachmentRowCard(
+                        info: info,
+                        side: message.side,
+                        bubbleColor: bubbleColor,
+                        resolveURL: resolveURL,
+                        captionText: message.text,
+                        previewMode: previewMode,
+                        onInfoTap: onInfoTap,
+                    )
+                    .overlay(focusedMatchRing)
+                }
+            }
+            .messageContextMenu(row: message, actions: actions)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                if let quote {
+                    ReplyQuoteView(quote: quote)
+                }
+                bubbleText
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .textSelection(.enabled)
+            .background(bubbleColor)
+            .cornerRadius(12)
+            .overlay(focusedMatchRing)
+            .messageContextMenu(row: message, actions: actions)
         }
     }
 

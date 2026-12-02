@@ -1,6 +1,589 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Voice messages: press and hold the microphone next to the message field, slide left to cancel, let go to send. A voice message lasts at most five minutes. When the limit is reached, or when a voice message cannot be sent right now, it is kept as a draft above the keyboard until you send or discard it; it is never sent on its own. It is recorded only while you hold the button, kept in a temporary file inside Pizzini until it is sent or discarded, and never saved to Photos, Files or iCloud. A recording is thrown away if Pizzini leaves the screen or you leave the chat. A voice message you sent stays in the app for up to 7 days.\n\nPlaying a voice message needs a tap, and it follows your attachment preview setting. With Off, Pizzini does not decode received audio: you save the file to Files. With QuickLook, Apple's previewer plays it. Only with Inline thumbnail does Pizzini play it itself, and only after checking that the file looks like a short voice note.\n\nReplies, reactions, edits and deleting for everyone are sent as ordinary encrypted messages. The relay learns nothing more than it does for a chat message.\n\n• Reply quotes the message you answer. If the original is gone, the quote says so. If the original was edited after your reply, the quote says \"edited\".\n• React with an emoji. Each person has one reaction per message; a new one replaces the old one.\n• Edit your own text messages for 48 hours. The new text replaces the old one and the message shows \"edited\". No earlier version is kept.\n• Delete for everyone removes your own message from the other phone for 48 hours after you sent it, leaves a note that it was deleted, and erases an attached file. Your own message shows \"Deleting…\" until the other phone confirms.\n\nWhat to keep in mind:\n• These are requests. Pizzini on the other phone carries them out, but nothing can make a person forget what they already read, copied or photographed, and a modified app can ignore them. The other person may have read your message before you deleted it.\n• Only the person who wrote a message can edit it or delete it for everyone. Nobody else can change your messages.\n• A contact on an older version of Pizzini sees \"Received an unknown envelope\" and the message stays as it was.\n• If an edit or a deletion reaches a phone before the message it is about, the phone keeps it for up to a few days and applies it when the message arrives. If the message is delivered again after it was deleted, it stays deleted.\n• \"Delete for me\" only removes the message from this phone. Deleted content is overwritten in Pizzini's encrypted database; that is not a promise against every forensic copy, for example an older copy in a device backup." : {
+      "comment" : "Answer text of the FAQ section titled Voice messages, replies, reactions, edits in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice messages: press and hold the microphone next to the message field, slide left to cancel, let go to send. A voice message lasts at most five minutes. When the limit is reached, or when a voice message cannot be sent right now, it is kept as a draft above the keyboard until you send or discard it; it is never sent on its own. It is recorded only while you hold the button, kept in a temporary file inside Pizzini until it is sent or discarded, and never saved to Photos, Files or iCloud. A recording is thrown away if Pizzini leaves the screen or you leave the chat. A voice message you sent stays in the app for up to 7 days.\n\nPlaying a voice message needs a tap, and it follows your attachment preview setting. With Off, Pizzini does not decode received audio: you save the file to Files. With QuickLook, Apple's previewer plays it. Only with Inline thumbnail does Pizzini play it itself, and only after checking that the file looks like a short voice note.\n\nReplies, reactions, edits and deleting for everyone are sent as ordinary encrypted messages. The relay learns nothing more than it does for a chat message.\n\n• Reply quotes the message you answer. If the original is gone, the quote says so. If the original was edited after your reply, the quote says \"edited\".\n• React with an emoji. Each person has one reaction per message; a new one replaces the old one.\n• Edit your own text messages for 48 hours. The new text replaces the old one and the message shows \"edited\". No earlier version is kept.\n• Delete for everyone removes your own message from the other phone for 48 hours after you sent it, leaves a note that it was deleted, and erases an attached file. Your own message shows \"Deleting…\" until the other phone confirms.\n\nWhat to keep in mind:\n• These are requests. Pizzini on the other phone carries them out, but nothing can make a person forget what they already read, copied or photographed, and a modified app can ignore them. The other person may have read your message before you deleted it.\n• Only the person who wrote a message can edit it or delete it for everyone. Nobody else can change your messages.\n• A contact on an older version of Pizzini sees \"Received an unknown envelope\" and the message stays as it was.\n• If an edit or a deletion reaches a phone before the message it is about, the phone keeps it for up to a few days and applies it when the message arrives. If the message is delivered again after it was deleted, it stays deleted.\n• \"Delete for me\" only removes the message from this phone. Deleted content is overwritten in Pizzini's encrypted database; that is not a promise against every forensic copy, for example an older copy in a device backup."
+          }
+        }
+      }
+    },
+    "This version of Pizzini is older than your data. Install the current version from the App Store or TestFlight." : {
+      "comment" : "Message on the startup failure screen when the saved data was written by a newer version of Pizzini than the one installed. Nothing has been deleted",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version of Pizzini is older than your data. Install the current version from the App Store or TestFlight."
+          }
+        }
+      }
+    },
+    "Update Pizzini" : {
+      "comment" : "Headline of the screen shown when the saved data was written by a newer version of Pizzini than the one installed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Pizzini"
+          }
+        }
+      }
+    },
+    "Your messages and keys have not been touched." : {
+      "comment" : "Reassurance on the screen shown when the saved data was written by a newer version of Pizzini than the one installed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages and keys have not been touched."
+          }
+        }
+      }
+    },
+    "Voice message %@" : {
+      "comment" : "Label of a recorded voice message that waits to be sent, in the message field. The placeholder is its length, for example 0:42",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice message %@"
+          }
+        }
+      }
+    },
+    "The five minute limit was reached. Send the voice message or discard it." : {
+      "comment" : "Hint above the message field after a voice message recording stopped at the five minute limit",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The five minute limit was reached. Send the voice message or discard it."
+          }
+        }
+      }
+    },
+    "Couldn't send the voice message. It is kept here until you send or discard it." : {
+      "comment" : "Hint above the message field when a recorded voice message could not be sent right now and waits as a draft",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't send the voice message. It is kept here until you send or discard it."
+          }
+        }
+      }
+    },
+    "Discard voice message" : {
+      "comment" : "VoiceOver label of the button that throws away a recorded voice message that was not sent yet",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard voice message"
+          }
+        }
+      }
+    },
+    "Deleting…" : {
+      "comment" : "Shown in place of a message the user deleted for everyone, until the other phone has confirmed the deletion",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleting…"
+          }
+        }
+      }
+    },
+    "You deleted this message" : {
+      "comment" : "Shown in place of a message the user deleted for everyone, after the deletion was confirmed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You deleted this message"
+          }
+        }
+      }
+    },
+    "It is replaced by a note that it was deleted. The other person may already have read or copied it, and a contact with an older version of Pizzini may keep seeing it." : {
+      "comment" : "Explanation in the confirmation dialog for deleting a message for everyone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is replaced by a note that it was deleted. The other person may already have read or copied it, and a contact with an older version of Pizzini may keep seeing it."
+          }
+        }
+      }
+    },
+    "Reply to %@: %@. The original was edited after this reply." : {
+      "comment" : "VoiceOver label of the quoted message above a reply when the original message was edited after the reply was sent. Placeholders: author name, quoted text",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply to %@: %@. The original was edited after this reply."
+          }
+        }
+      }
+    },
+    "Couldn't change this message. It may be too old or already deleted." : {
+      "comment" : "System line shown inside a chat when an edit, deletion or reaction was refused because the message is too old, already deleted or not yours to change",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't change this message. It may be too old or already deleted."
+          }
+        }
+      }
+    },
+    "Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC and plays received voice messages in Pizzini's process on tap — trades some parser hardening for convenience." : {
+      "comment" : "Footer under the Chats settings",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC and plays received voice messages in Pizzini's process on tap — trades some parser hardening for convenience."
+          }
+        }
+      }
+    },
+    "Voice message" : {
+      "comment" : "Short description of a voice message, used in the quote above a reply and in the reply banner above the composer",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice message"
+          }
+        }
+      }
+    },
+    "Reply to %@: %@" : {
+      "comment" : "VoiceOver label of the quoted message above a reply. Placeholders: author name, quoted text",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply to %@: %@"
+          }
+        }
+      }
+    },
+    "Original message not available" : {
+      "comment" : "Shown in place of the quoted message above a reply when the original message is missing or was deleted",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original message not available"
+          }
+        }
+      }
+    },
+    "This message was deleted" : {
+      "comment" : "Text of a message bubble whose content was deleted by the sender for everyone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message was deleted"
+          }
+        }
+      }
+    },
+    "%@, %lld, including you. Double tap to remove your reaction." : {
+      "comment" : "VoiceOver label of a reaction under a message that includes the user's own reaction. Placeholders: emoji, number of people",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %lld, including you. Double tap to remove your reaction."
+          }
+        }
+      }
+    },
+    "%@, %lld. Double tap to react the same way." : {
+      "comment" : "VoiceOver label of a reaction under a message. Placeholders: emoji, number of people",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %lld. Double tap to react the same way."
+          }
+        }
+      }
+    },
+    "Reply" : {
+      "comment" : "Menu item on a message: reply to this message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply"
+          }
+        }
+      }
+    },
+    "React" : {
+      "comment" : "Menu item on a message: react with an emoji. Also the title of the emoji picker",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "React"
+          }
+        }
+      }
+    },
+    "More emoji" : {
+      "comment" : "Menu item that opens a larger choice of emoji for a reaction",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More emoji"
+          }
+        }
+      }
+    },
+    "Edit" : {
+      "comment" : "Menu item on a message: edit this message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        }
+      }
+    },
+    "Delete for everyone" : {
+      "comment" : "Menu item and button: delete this message on this phone and ask the other phone to delete it too",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete for everyone"
+          }
+        }
+      }
+    },
+    "Delete for me" : {
+      "comment" : "Menu item on a message: remove this message from this phone only",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete for me"
+          }
+        }
+      }
+    },
+    "Delete this message for everyone?" : {
+      "comment" : "Title of the confirmation shown before deleting a message for everyone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this message for everyone?"
+          }
+        }
+      }
+    },
+    "It is replaced by a note that it was deleted. A contact with an older version of Pizzini may keep seeing it." : {
+      "comment" : "Explanation in the confirmation shown before deleting a message for everyone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is replaced by a note that it was deleted. A contact with an older version of Pizzini may keep seeing it."
+          }
+        }
+      }
+    },
+    "React with thumbs up" : {
+      "comment" : "VoiceOver action on a message: react with a thumbs up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "React with thumbs up"
+          }
+        }
+      }
+    },
+    "React with heart" : {
+      "comment" : "VoiceOver action on a message: react with a heart",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "React with heart"
+          }
+        }
+      }
+    },
+    "Cancel reply" : {
+      "comment" : "VoiceOver label of the button that closes the reply banner above the message field",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel reply"
+          }
+        }
+      }
+    },
+    "Cancel editing" : {
+      "comment" : "VoiceOver label of the button that closes the edit banner above the message field",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel editing"
+          }
+        }
+      }
+    },
+    "edited" : {
+      "comment" : "Small label next to the time of a message whose text was edited by its author",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "edited"
+          }
+        }
+      }
+    },
+    "You" : {
+      "comment" : "Name shown for the user's own message in the quote above a reply",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        }
+      }
+    },
+    "yourself" : {
+      "comment" : "Used in the reply banner when the user replies to their own message: Replying to yourself",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yourself"
+          }
+        }
+      }
+    },
+    "Replying to %@" : {
+      "comment" : "Title of the banner above the message field while the user writes a reply. The placeholder is the name of the person being replied to",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying to %@"
+          }
+        }
+      }
+    },
+    "Editing message" : {
+      "comment" : "Title of the banner above the message field while the user edits a sent message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editing message"
+          }
+        }
+      }
+    },
+    "Couldn't send this right now. Try again in a moment." : {
+      "comment" : "System line shown inside a chat when a reply, edit, deletion or reaction could not be sent because the connection or the secure state was not ready",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't send this right now. Try again in a moment."
+          }
+        }
+      }
+    },
+    "Pause voice message" : {
+      "comment" : "VoiceOver label of the pause button on a voice message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause voice message"
+          }
+        }
+      }
+    },
+    "Play voice message" : {
+      "comment" : "VoiceOver label of the play button on a voice message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play voice message"
+          }
+        }
+      }
+    },
+    "Can't play this voice message" : {
+      "comment" : "Shown under a voice message that could not be played",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't play this voice message"
+          }
+        }
+      }
+    },
+    "Audio is no longer on this phone" : {
+      "comment" : "Shown under a voice message whose audio file was already removed from this phone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio is no longer on this phone"
+          }
+        }
+      }
+    },
+    "Release to cancel" : {
+      "comment" : "Shown while recording a voice message when the finger has slid far enough to cancel",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release to cancel"
+          }
+        }
+      }
+    },
+    "Slide to cancel" : {
+      "comment" : "Hint shown while recording a voice message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slide to cancel"
+          }
+        }
+      }
+    },
+    "Recording, %@" : {
+      "comment" : "VoiceOver label while a voice message is being recorded. The placeholder is the elapsed time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording, %@"
+          }
+        }
+      }
+    },
+    "Record a voice message" : {
+      "comment" : "VoiceOver label of the microphone button in the message field",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record a voice message"
+          }
+        }
+      }
+    },
+    "Touch and hold to record, slide left to cancel" : {
+      "comment" : "VoiceOver hint of the microphone button in the message field",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch and hold to record, slide left to cancel"
+          }
+        }
+      }
+    },
+    "Microphone access is off. Turn it on in Settings to record voice messages." : {
+      "comment" : "Hint above the message field when microphone access was denied",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone access is off. Turn it on in Settings to record voice messages."
+          }
+        }
+      }
+    },
+    "Touch and hold the microphone to record." : {
+      "comment" : "Hint shown when a voice message was too short",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch and hold the microphone to record."
+          }
+        }
+      }
+    },
+    "Save edit" : {
+      "comment" : "VoiceOver label of the button that saves an edited message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save edit"
+          }
+        }
+      }
+    },
+    "Voice messages, replies, reactions, edits" : {
+      "comment" : "Title of an FAQ section in Settings, Help, FAQ",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice messages, replies, reactions, edits"
+          }
+        }
+      }
+    },
+    "Voice messages: press and hold the microphone next to the message field, slide left to cancel, let go to send. A voice message lasts at most five minutes and travels like any other attachment. It is recorded only while you hold the button, kept in a temporary file inside Pizzini until it is sent or cancelled, and never saved to Photos, Files or iCloud. Recording stops and is thrown away if Pizzini leaves the screen. Playing a voice message needs a tap; nothing is played or opened on its own.\n\nReplies, reactions, edits and deleting for everyone are sent as ordinary encrypted messages. The relay learns nothing more than it does for a chat message.\n\n• Reply quotes the message you answer. If the original is gone, the quote says so.\n• React with an emoji. Each person has one reaction per message; a new one replaces the old one.\n• Edit your own text messages for 48 hours. The new text replaces the old one and the message shows \"edited\". No earlier version is kept.\n• Delete for everyone removes your own message from the other phone for 48 hours after you sent it, leaves a note that it was deleted, and erases an attached file.\n\nWhat to keep in mind:\n• These are requests. Pizzini on the other phone carries them out, but nothing can make a person forget what they already read, copied or photographed, and a modified app can ignore them.\n• Only the person who wrote a message can edit it or delete it for everyone. Nobody else can change your messages.\n• A contact on an older version of Pizzini sees \"Received an unknown envelope\" and the message stays as it was.\n• If a request reaches a phone before the message it is about, it is ignored.\n• \"Delete for me\" only removes the message from this phone." : {
+      "comment" : "Answer text of the FAQ section titled Voice messages, replies, reactions, edits in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice messages: press and hold the microphone next to the message field, slide left to cancel, let go to send. A voice message lasts at most five minutes and travels like any other attachment. It is recorded only while you hold the button, kept in a temporary file inside Pizzini until it is sent or cancelled, and never saved to Photos, Files or iCloud. Recording stops and is thrown away if Pizzini leaves the screen. Playing a voice message needs a tap; nothing is played or opened on its own.\n\nReplies, reactions, edits and deleting for everyone are sent as ordinary encrypted messages. The relay learns nothing more than it does for a chat message.\n\n• Reply quotes the message you answer. If the original is gone, the quote says so.\n• React with an emoji. Each person has one reaction per message; a new one replaces the old one.\n• Edit your own text messages for 48 hours. The new text replaces the old one and the message shows \"edited\". No earlier version is kept.\n• Delete for everyone removes your own message from the other phone for 48 hours after you sent it, leaves a note that it was deleted, and erases an attached file.\n\nWhat to keep in mind:\n• These are requests. Pizzini on the other phone carries them out, but nothing can make a person forget what they already read, copied or photographed, and a modified app can ignore them.\n• Only the person who wrote a message can edit it or delete it for everyone. Nobody else can change your messages.\n• A contact on an older version of Pizzini sees \"Received an unknown envelope\" and the message stays as it was.\n• If a request reaches a phone before the message it is about, it is ignored.\n• \"Delete for me\" only removes the message from this phone."
+          }
+        }
+      }
+    },
+    "Pizzini offers four levels of delete:\n\n• Delete chat (per-contact ⋯ menu) — wipes that contact's message log only. The contact and the encryption session stay. You can keep chatting; you'll just have an empty chat with them.\n• Delete contact (per-contact ⋯ menu) — drops the contact and the encryption session. To talk again, both of you scan again.\n• Delete all chats (Settings → Advanced) — wipes every contact's message log at once. Contacts and sessions stay.\n• Reset identity (Settings → Advanced) — generates a fresh keypair and wipes everything. Everyone you talk to needs to scan you again. Your relay host, app-lock setting, and onboarding state are preserved — those aren't identity-derived.\n\nTo remove a single message, press and hold it. \"Delete for me\" removes it from this phone only. \"Delete for everyone\" asks the other phone to remove it too; see \"Voice messages, replies, reactions, edits\" for what that does and does not do.\n\nNone of these are recoverable. There is no \"undelete\"." : {
+      "comment" : "Answer text of the FAQ section titled Deleting your data in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini offers four levels of delete:\n\n• Delete chat (per-contact ⋯ menu) — wipes that contact's message log only. The contact and the encryption session stay. You can keep chatting; you'll just have an empty chat with them.\n• Delete contact (per-contact ⋯ menu) — drops the contact and the encryption session. To talk again, both of you scan again.\n• Delete all chats (Settings → Advanced) — wipes every contact's message log at once. Contacts and sessions stay.\n• Reset identity (Settings → Advanced) — generates a fresh keypair and wipes everything. Everyone you talk to needs to scan you again. Your relay host, app-lock setting, and onboarding state are preserved — those aren't identity-derived.\n\nTo remove a single message, press and hold it. \"Delete for me\" removes it from this phone only. \"Delete for everyone\" asks the other phone to remove it too; see \"Voice messages, replies, reactions, edits\" for what that does and does not do.\n\nNone of these are recoverable. There is no \"undelete\"."
+          }
+        }
+      }
+    },
     "%@ is too large (%lld bytes; max %lld)." : {
       "comment" : "System line shown inside a one-to-one chat conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes | System line shown inside a group conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes",
       "localizations" : {

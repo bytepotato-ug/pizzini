@@ -44,7 +44,9 @@ struct AttachmentInfo: Codable, Sendable, Equatable {
 struct PersistedMessage: Codable, Identifiable, Sendable {
     let id: UUID
     let side: ChatBubbleSide
-    let text: String
+    /// Mutable since message actions: an edit replaces it, a delete
+    /// for everyone clears it (see `MessageActionRules`).
+    var text: String
     let kind: ChatMessageKind
     let bytes: Int
     let timestamp: Date
@@ -74,6 +76,20 @@ struct PersistedMessage: Codable, Identifiable, Sendable {
     /// `OutboxStore.groupMessageStatus(forId:)`. Nil for 1:1 rows,
     /// `.peer` rows in groups, and `.system` rows.
     let groupMessageId: Data?
+    /// Reference id of the message this one replies to (1:1 message id,
+    /// group reference id or attachment id). Resolved at render time; nil
+    /// for ordinary messages.
+    var replyTo: Data?
+    /// Set when the sender replaced the text with an edit.
+    var editedAt: Date?
+    /// Set when the message was deleted for everyone. The row stays as a
+    /// tombstone; text, attachment, reply link and reactions are cleared.
+    var deletedAt: Date?
+    /// Reactions, newest per reactor. Persisted in `message_reactions`.
+    var reactions: [MessageReaction] = []
+    /// Group-wide reference id (hash of the SenderKeyMessage, see
+    /// `MessageActionCodec.groupReferenceId`). Nil for 1:1 rows.
+    var refId: Data?
 
     init(
         id: UUID = UUID(),
@@ -86,7 +102,9 @@ struct PersistedMessage: Codable, Identifiable, Sendable {
         readAt: Date? = nil,
         attachment: AttachmentInfo? = nil,
         senderPeerId: Data? = nil,
-        groupMessageId: Data? = nil
+        groupMessageId: Data? = nil,
+        replyTo: Data? = nil,
+        refId: Data? = nil
     ) {
         self.id = id
         self.side = side
@@ -99,11 +117,14 @@ struct PersistedMessage: Codable, Identifiable, Sendable {
         self.attachment = attachment
         self.senderPeerId = senderPeerId
         self.groupMessageId = groupMessageId
+        self.replyTo = replyTo
+        self.refId = refId
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, side, text, kind, bytes, timestamp, messageId, readAt, attachment
         case senderPeerId, groupMessageId
+        case replyTo, editedAt, deletedAt, reactions, refId
     }
 
     init(from decoder: Decoder) throws {
@@ -119,6 +140,11 @@ struct PersistedMessage: Codable, Identifiable, Sendable {
         self.attachment = try c.decodeIfPresent(AttachmentInfo.self, forKey: .attachment)
         self.senderPeerId = try c.decodeIfPresent(Data.self, forKey: .senderPeerId)
         self.groupMessageId = try c.decodeIfPresent(Data.self, forKey: .groupMessageId)
+        self.replyTo = try c.decodeIfPresent(Data.self, forKey: .replyTo)
+        self.editedAt = try c.decodeIfPresent(Date.self, forKey: .editedAt)
+        self.deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
+        self.reactions = try c.decodeIfPresent([MessageReaction].self, forKey: .reactions) ?? []
+        self.refId = try c.decodeIfPresent(Data.self, forKey: .refId)
     }
 }
 

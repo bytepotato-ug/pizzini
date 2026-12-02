@@ -45,6 +45,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         } catch {
             pushLog.fault("Storage.bootstrap failed: \(String(describing: error), privacy: .private)")
         }
+        // A crash or a force quit can leave a half-recorded voice message
+        // in the temporary folder; remove any at launch.
+        VoiceNoteRecorder.purgeTemporaryFiles()
         // Tor bootstrap is owned by RelayClient.startTorConnection on
         // ChatStore.init → connectRelay. We don't kick it earlier
         // here: cold-launch correctness comes from
