@@ -70,11 +70,21 @@ struct OutboxEntry: Codable, Sendable {
     /// user's `readReceiptsEnabled` toggle is ON for that contact.
     var readAt: Date?
 
+    // MARK: - Linked devices (docs/PROTOCOL.md 11.9)
+    /// Device of `recipientPeerId` the primary envelope (`sealedCiphertext`)
+    /// is for; nil is device 1 (every entry written before linked devices).
+    var recipientDevice: UInt8?
+    /// The same message sealed for the recipient's OTHER devices, one envelope
+    /// each (own ratchet, own delivery token). Retries re-send them with the
+    /// primary. Nil when the recipient has a single device.
+    var companions: [OutboxCompanion]?
+
     private enum CodingKeys: String, CodingKey {
         case messageId, recipientPeerId, sealedCiphertext, token, ttl, sentAt
         case retries, deliveredAt, failedAt, relayedAt
         case attachmentId, chunkIndex, chunkCount
         case groupMessageId, readAt
+        case recipientDevice, companions
     }
 
     init(
@@ -92,7 +102,9 @@ struct OutboxEntry: Codable, Sendable {
         chunkIndex: UInt32? = nil,
         chunkCount: UInt32? = nil,
         groupMessageId: Data? = nil,
-        readAt: Date? = nil
+        readAt: Date? = nil,
+        recipientDevice: UInt8? = nil,
+        companions: [OutboxCompanion]? = nil
     ) {
         self.messageId = messageId
         self.recipientPeerId = recipientPeerId
@@ -109,6 +121,8 @@ struct OutboxEntry: Codable, Sendable {
         self.chunkCount = chunkCount
         self.groupMessageId = groupMessageId
         self.readAt = readAt
+        self.recipientDevice = recipientDevice
+        self.companions = companions
     }
 
     init(from decoder: Decoder) throws {
@@ -128,6 +142,53 @@ struct OutboxEntry: Codable, Sendable {
         self.chunkCount = try c.decodeIfPresent(UInt32.self, forKey: .chunkCount)
         self.groupMessageId = try c.decodeIfPresent(Data.self, forKey: .groupMessageId)
         self.readAt = try c.decodeIfPresent(Date.self, forKey: .readAt)
+        self.recipientDevice = try c.decodeIfPresent(UInt8.self, forKey: .recipientDevice)
+        self.companions = try c.decodeIfPresent([OutboxCompanion].self, forKey: .companions)
+    }
+}
+
+/// One more device's copy of an outbox message (see `OutboxEntry.companions`).
+struct OutboxCompanion: Codable, Equatable, Sendable {
+    let device: UInt8
+    let sealedCiphertext: Data
+    /// Base delivery token minted from THAT device's chain; scrubbed with the
+    /// primary's once the entry is relayed (F-505).
+    var token: Data
+
+    /// Compact binary form for the `outbox.companions` column:
+    /// `u8 n || n x (u8 device || u32 sealed_len || sealed || u16 token_len || token)`.
+    nonisolated static func encodeList(_ list: [OutboxCompanion]?) -> Data? {
+        guard let list, !list.isEmpty else { return nil }
+        var d = Data([UInt8(list.count)])
+        for c in list {
+            d.append(c.device)
+            d.append(contentsOf: withUnsafeBytes(of: UInt32(c.sealedCiphertext.count).bigEndian) { Array($0) })
+            d.append(c.sealedCiphertext)
+            d.append(contentsOf: withUnsafeBytes(of: UInt16(c.token.count).bigEndian) { Array($0) })
+            d.append(c.token)
+        }
+        return d
+    }
+
+    /// Strict inverse; a malformed value decodes to nil (the entry then has no
+    /// companions: the primary envelope is still sent, nothing crashes).
+    nonisolated static func decodeList(_ data: Data?) -> [OutboxCompanion]? {
+        guard let data, let n = data.first, n >= 1, n <= 4 else { return nil }
+        let b = [UInt8](data)
+        var pos = 1
+        var out: [OutboxCompanion] = []
+        for _ in 0..<Int(n) {
+            guard pos + 5 <= b.count else { return nil }
+            let device = b[pos]; pos += 1
+            let sl = b[pos..<(pos + 4)].reduce(0) { ($0 << 8) | Int($1) }; pos += 4
+            guard pos + sl + 2 <= b.count else { return nil }
+            let sealed = Data(b[pos..<(pos + sl)]); pos += sl
+            let tl = (Int(b[pos]) << 8) | Int(b[pos + 1]); pos += 2
+            guard pos + tl <= b.count else { return nil }
+            let token = Data(b[pos..<(pos + tl)]); pos += tl
+            out.append(OutboxCompanion(device: device, sealedCiphertext: sealed, token: token))
+        }
+        return pos == b.count ? out : nil
     }
 }
 

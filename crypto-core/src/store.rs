@@ -612,6 +612,7 @@ impl DeviceStore {
         bundle_bytes: &[u8],
     ) -> Result<(), SignalProtocolError> {
         let mut rng = OsRng.unwrap_err();
+        let (peer_identity, requested_device) = split_peer(peer_identity);
         let decoded = decode_bundle(bundle_bytes)?;
         let bundle = &decoded.bundle;
         let bundle_identity = bundle.identity_key()?;
@@ -623,7 +624,6 @@ impl DeviceStore {
         }
         // The session lives at the device the bundle names (device 1 for a
         // version 3 peer). A device-qualified `peer_identity` must agree.
-        let (peer_identity, requested_device) = split_peer(peer_identity);
         let bundle_device: u8 = bundle.device_id()?.into();
         if bundle_device == 0 || bundle_device > MAX_DEVICES {
             return Err(SignalProtocolError::InvalidArgument(

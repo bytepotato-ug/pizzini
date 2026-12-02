@@ -1208,7 +1208,8 @@ final class SQLiteStorage {
         let stmt = try db.prepare("""
             SELECT message_id, recipient_peer_id, sealed_ciphertext, token,
                    ttl, sent_at, retries, delivered_at, failed_at, relayed_at,
-                   attachment_id, chunk_index, chunk_count, group_message_id, read_at
+                   attachment_id, chunk_index, chunk_count, group_message_id, read_at,
+                   recipient_device, companions
             FROM outbox ORDER BY sent_at ASC;
         """)
         var store = OutboxStore()
@@ -1230,6 +1231,8 @@ final class SQLiteStorage {
                 chunkCount: stmt.columnOptionalInt64(12).map { UInt32($0) },
                 groupMessageId: stmt.columnBlob(13),
                 readAt: stmt.columnOptionalInt64(14).map { $0.dateFromEpochMs },
+                recipientDevice: stmt.columnOptionalInt64(15).flatMap { UInt8(exactly: $0) },
+                companions: OutboxCompanion.decodeList(stmt.columnBlob(16)),
             )
             store.entries[mid] = entry
         }
@@ -1252,8 +1255,9 @@ final class SQLiteStorage {
             INSERT INTO outbox (
                 message_id, recipient_peer_id, sealed_ciphertext, token,
                 ttl, sent_at, retries, delivered_at, failed_at, relayed_at,
-                attachment_id, chunk_index, chunk_count, group_message_id, read_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                attachment_id, chunk_index, chunk_count, group_message_id, read_at,
+                recipient_device, companions
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(message_id) DO UPDATE SET
                 recipient_peer_id = excluded.recipient_peer_id,
                 sealed_ciphertext = excluded.sealed_ciphertext,
@@ -1268,7 +1272,9 @@ final class SQLiteStorage {
                 chunk_index = excluded.chunk_index,
                 chunk_count = excluded.chunk_count,
                 group_message_id = excluded.group_message_id,
-                read_at = excluded.read_at;
+                read_at = excluded.read_at,
+                recipient_device = excluded.recipient_device,
+                companions = excluded.companions;
         """)
         try stmt
             .bind(e.messageId, at: 1)
@@ -1286,6 +1292,8 @@ final class SQLiteStorage {
             .bind(e.chunkCount.map { Int($0) }, at: 13)
             .bind(e.groupMessageId, at: 14)
             .bind(e.readAt, at: 15)
+            .bind(e.recipientDevice.map { Int($0) }, at: 16)
+            .bind(OutboxCompanion.encodeList(e.companions), at: 17)
             .run()
     }
 
@@ -1352,6 +1360,6 @@ private extension Data {
     }
 }
 
-private extension Int64 {
+extension Int64 {
     var dateFromEpochMs: Date { Date(timeIntervalSince1970: Double(self) / 1000.0) }
 }

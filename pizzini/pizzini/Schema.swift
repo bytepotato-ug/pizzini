@@ -22,7 +22,7 @@ enum Schema {
     /// Current schema version — read by SQLiteStorage at open time
     /// to decide whether the migration runner needs to fire. Bump
     /// when adding a new migration; never decrease.
-    static let currentVersion: Int32 = 5
+    static let currentVersion: Int32 = 6
 
     /// All migrations, ordered. Index `i` is `from version i`.
     /// Migration 0 → 1 is the initial schema; subsequent entries
@@ -40,7 +40,68 @@ enum Schema {
         Migration(from: 2, to: 3, sql: v3ActionLedger),
         Migration(from: 3, to: 4, sql: v4SessionRefreshLog),
         Migration(from: 4, to: 5, sql: v5HeldMessages),
+        Migration(from: 5, to: 6, sql: v6LinkedDevices),
     ]
+
+    /// v6: linked devices (docs/DEVICES-AND-BACKUP.md section 3). Forward-only and
+    /// additive: no existing row changes meaning. An account that never links a
+    /// device keeps these tables empty, and every contact without a row in
+    /// `device_lists` is a single-device contact (device 1).
+    ///
+    /// - `device_lists`: the newest verified signed device list per identity (a
+    ///   contact's, or our own). `signed_list` is the wire form
+    ///   (`SignedDeviceList.encode()`) and is verified again when loaded.
+    /// - `linked_devices`: our own devices with the name the user sees; exactly
+    ///   one row has `is_local = 1`. Empty on an account that never linked a
+    ///   device (device 1, no names).
+    /// - `device_peers`: per (identity, device) channel state that
+    ///   `contacts` holds for device 1 of a contact: session, the delivery-token
+    ///   chain we send with, serve timestamps. Rows for our own other devices use
+    ///   our own identity. The chain cursor and the serve timestamps are local
+    ///   relay state and are not carried by a transfer (`SnapshotRules`).
+    /// - `device_backlog`: copies a device is owed (it has no session or chain
+    ///   yet) and that are sent once it has; pruned after 7 days.
+    /// - `outbox.recipient_device` (NULL = device 1) and `outbox.companions`
+    ///   (the envelopes of the other devices of one message, `OutboxCompanion`).
+    static let v6LinkedDevices = """
+    CREATE TABLE device_lists (
+        identity_pub BLOB    PRIMARY KEY NOT NULL,
+        counter      INTEGER NOT NULL,
+        signed_list  BLOB    NOT NULL,
+        received_at  INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE linked_devices (
+        device_id INTEGER PRIMARY KEY NOT NULL CHECK (device_id BETWEEN 1 AND 5),
+        name      TEXT    NOT NULL,
+        added_at  INTEGER NOT NULL,
+        is_local  INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE device_peers (
+        peer_identity         BLOB    NOT NULL,
+        device                INTEGER NOT NULL CHECK (device BETWEEN 1 AND 5),
+        session_established   INTEGER NOT NULL DEFAULT 0,
+        outbound_token_chain  BLOB,
+        last_chain_served_at  INTEGER,
+        last_bundle_served_at INTEGER,
+        PRIMARY KEY (peer_identity, device)
+    ) STRICT;
+
+    CREATE TABLE device_backlog (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        peer_identity BLOB    NOT NULL,
+        device        INTEGER NOT NULL CHECK (device BETWEEN 1 AND 5),
+        message_id    BLOB    NOT NULL,
+        inner         BLOB    NOT NULL,
+        ttl           INTEGER NOT NULL,
+        created_at    INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX idx_device_backlog_peer ON device_backlog(peer_identity, device);
+
+    ALTER TABLE outbox ADD COLUMN recipient_device INTEGER;
+    ALTER TABLE outbox ADD COLUMN companions       BLOB;
+    """
 
     /// v5: messages typed while no secure session can carry them (after a
     /// restore: a new session with the contact, or a new sender-key chain for

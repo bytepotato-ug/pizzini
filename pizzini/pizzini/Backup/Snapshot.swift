@@ -116,6 +116,13 @@ nonisolated enum SnapshotRules {
         Table(name: "message_reactions", overrides: [:]),
         Table(name: "outbox", overrides: [:]),
         Table(name: "held_messages", overrides: [:]),
+        // Linked devices. A device other than 1 of a contact keeps its session
+        // but, like device 1 above, loses the relay-bound chain state.
+        Table(name: "device_lists", overrides: [:]),
+        Table(name: "linked_devices", overrides: [:]),
+        Table(name: "device_peers", overrides: [
+            "outbound_token_chain": .null, "last_chain_served_at": .null, "last_bundle_served_at": .null,
+        ]),
         Table(name: "action_tombstones", overrides: [:], expiryColumn: "expires_at"),
         Table(name: "action_pending", overrides: [:], expiryColumn: "expires_at"),
     ]
