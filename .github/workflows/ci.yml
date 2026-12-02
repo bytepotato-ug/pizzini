@@ -249,8 +249,10 @@ jobs:
     # schedule, concurrency cancels superseded runs (top of this file), 60
     # minute ceiling.
     name: macOS app builds and unit tests pass
-    # The app is developed with Xcode 27; macos-15 images carry Xcode 16.4,
-    # which cannot compile it (measured 2026-12-02, first CI run of this job).
+    # The app is developed with Xcode 27. macos-15 images carry Xcode 16.4,
+    # which cannot compile it; macos-26 images carry Xcode 26.0 to 26.5 and
+    # no Xcode 27 yet (both measured 2026-12-02). Use the newest Xcode the
+    # image has, Xcode 27 as soon as it appears there.
     runs-on: macos-26
     timeout-minutes: 60
     needs: cargo-test
@@ -259,11 +261,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Select the newest Xcode 27 on the runner
+      - name: Select the newest Xcode on the runner
         run: |
-          ls -d /Applications/Xcode*.app
-          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$x" ]; then echo "::error::no Xcode 27 on this runner image"; exit 1; fi
+          x=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$x" ]; then echo "::error::no Xcode 26 or newer on this runner image"; exit 1; fi
           sudo xcode-select -s "$x/Contents/Developer"
           xcodebuild -version
       - name: Install Rust toolchain

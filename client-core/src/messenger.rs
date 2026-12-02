@@ -165,6 +165,8 @@ pub enum MessengerEvent {
     StateChanged,
     /// A line for the host's diagnostic log (no key material, no content).
     Diag(String),
+    /// The answer to `PizziniClient::request_status` on one relay link.
+    RelayStatus { relay: String, status: crate::wire::RelayStatus },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -671,12 +673,16 @@ impl Messenger {
         match ev {
             Event::State { state: LinkState::Connected, .. } => self.tick().await,
             Event::State { .. } | Event::HelloV4EndedWithoutAnyFrame { .. } => {}
-            Event::Frame { frame, .. } => match frame {
+            Event::Frame { relay, frame } => match frame {
                 Incoming::Send { sealed } | Incoming::Ack { sealed } => self.handle_sealed(&sealed).await,
                 Incoming::ChainSeed { sealed, .. } => self.handle_chain_seed_frame(&sealed).await,
                 Incoming::BundleRequest { from, from_device } => self.handle_bundle_request(&from, from_device).await,
                 Incoming::BundleResponse { from, bundle, .. } => self.handle_bundle_response(&from, &bundle).await,
-                Incoming::Status(_) => {}
+                // The relay's self report. The host compares the binary hash with the transparency log (the
+                // iOS RelayAttestationView). It is also proof that the relay has processed this connection's
+                // HELLO and registered the route: frames on one connection are handled in order (relay
+                // main.rs registers the route before its frame loop).
+                Incoming::Status(status) => self.emit(MessengerEvent::RelayStatus { relay, status }).await,
             },
         }
     }

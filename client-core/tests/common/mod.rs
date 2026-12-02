@@ -259,6 +259,21 @@ impl TestClient {
                 up.insert(relay);
             }
         }
+        // "Connected" means the HELLO is written, not that the relay has registered the route: a frame for this
+        // client sent by another client in that window is dropped (bundle requests are not queued). The relay
+        // handles one connection's frames in order and registers the route before its frame loop, so a STATUS
+        // answer proves registration.
+        for link in self.client.links() {
+            link.request_status().await;
+        }
+        let mut answered = std::collections::HashSet::new();
+        while answered.len() < n {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let ev = tokio::time::timeout(left, self.events.recv()).await.expect("status timed out").expect("event channel closed");
+            if let Event::Frame { relay, frame: Incoming::Status(_) } = ev {
+                answered.insert(relay);
+            }
+        }
     }
 
     /// The next event satisfying `pick`, discarding the others; panics after `secs`.

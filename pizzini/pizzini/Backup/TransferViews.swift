@@ -416,6 +416,11 @@ struct RestoreFromBackupView: View {
     @State private var keyText = ""
     @FocusState private var keyFocused: Bool
 
+    private var restoreIsDone: Bool {
+        if case .done = flow.phase { return true }
+        return false
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -443,7 +448,9 @@ struct RestoreFromBackupView: View {
             .navigationTitle(Text(verbatim: String(localized: "Restore from backup", comment: "Title of the screen where a backup is restored")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if case .done = flow.phase {} else {
+                // A plain Bool condition: Xcode 26's ToolbarContentBuilder
+                // rejects an `if case ... {} else {}` with an empty branch.
+                if !restoreIsDone {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "Cancel", comment: "Cancel button on the restore screen")) { onCancel() }
                             .disabled(flow.phase == .working)

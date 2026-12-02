@@ -116,7 +116,7 @@ fn the_list_inside_the_padding_never_changes_the_envelope_size() {
 
 #[test]
 fn a_list_key_fingerprint_from_the_card_closes_the_first_list_window() {
-    let mut a = DeviceStore::fresh().unwrap();
+    let a = DeviceStore::fresh().unwrap();
     let a_id = a.identity_public_bytes();
     let mut b = DeviceStore::fresh().unwrap();
     b.register_peer(&a_id);

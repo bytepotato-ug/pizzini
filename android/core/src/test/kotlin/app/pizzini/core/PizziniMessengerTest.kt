@@ -146,6 +146,10 @@ class PizziniMessengerTest {
             assertTrue("relay did not connect", System.nanoTime() < t)
             Thread.sleep(20)
         }
+        // Connected only means the HELLO is written; a relay status answer proves the relay registered the route,
+        // so a bundle request from the other peer cannot fall into that window and be dropped.
+        runBlocking { m.requestRelayStatus() }
+        events.next("relay status") { it as? MessengerEventRecord.RelayStatus }
         return Peer(store, m, events, saved)
     }
 

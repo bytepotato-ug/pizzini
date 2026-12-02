@@ -91,6 +91,8 @@ pub enum MessengerEventRecord {
     /// Contacts, outbox or refresh log changed.
     StateChanged,
     Diag { line: String },
+    /// The relay's self report on one link; compare `binary_sha256` with the transparency log.
+    RelayStatus { relay: String, status: crate::client::RelayStatusRecord },
 }
 
 /// Called once per event, in order, from a blocking thread.
@@ -173,6 +175,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         },
         MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
         MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
+        MessengerEvent::RelayStatus { relay, status } => MessengerEventRecord::RelayStatus { relay, status: status.into() },
     }
 }
 
@@ -315,6 +318,21 @@ impl PizziniMessenger {
     /// How many relays are connected right now.
     pub fn connected_relays(&self) -> u32 {
         self.client.connected_links().len() as u32
+    }
+
+    /// Ask every relay for its self report. Each answer arrives as `MessengerEventRecord::RelayStatus`: the app
+    /// compares `binary_sha256` with the transparency log, and an answer also proves that the relay has registered
+    /// this connection (connected only means the HELLO is written).
+    pub async fn request_relay_status(&self) {
+        let client = self.client.clone();
+        let _ = self
+            .handle
+            .spawn(async move {
+                for link in client.links() {
+                    link.request_status().await;
+                }
+            })
+            .await;
     }
 
     /// Add a contact from a scanned or pasted card text and start the first contact (bundle request with hashcash).

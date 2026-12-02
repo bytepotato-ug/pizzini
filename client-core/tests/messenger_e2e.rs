@@ -100,11 +100,25 @@ fn make_peer(relays: &[(String, u16)], store: DeviceStore, tick: Option<Duration
 }
 
 impl Peer {
-    async fn connected(&self) {
+    async fn connected(&mut self) {
         let t = Instant::now() + Duration::from_secs(20);
         while self.client.connected_links().len() < self.client.links().len() {
             assert!(Instant::now() < t, "relays did not connect");
             tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // Connected only means the HELLO is written. A STATUS answer proves each relay registered the route
+        // (common/mod.rs, connect_and_wait); without it a bundle request sent in that window is dropped.
+        let n = self.client.links().len();
+        for link in self.client.links() {
+            link.request_status().await;
+        }
+        let mut answered = std::collections::HashSet::new();
+        while answered.len() < n {
+            let relay = self.wait(20, "relay status", |e| match e {
+                MessengerEvent::RelayStatus { relay, .. } => Some(relay.clone()),
+                _ => None,
+            }).await;
+            answered.insert(relay);
         }
     }
 
@@ -261,7 +275,7 @@ async fn nothing_goes_on_the_wire_when_the_ratchet_cannot_be_saved() {
 #[tokio::test]
 async fn unknown_requester_gets_a_decoy_and_a_blocked_one_gets_silence() {
     let (_r1, _r2, relays) = two_relays();
-    let a = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
+    let mut a = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
     let mut stranger = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
     a.connected().await;
     stranger.connected().await;
