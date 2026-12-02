@@ -1,0 +1,476 @@
+//! Device authentication for HELLO version 4 (docs/PROTOCOL.md 7.13.2).
+//!
+//! Before this store, a v4 HELLO was signed only by the identity key, which every
+//! device of an account holds (a removed or stolen one too) and the device id was
+//! self-declared: a removed device could connect as device 1, drain that device's
+//! queue (the relay deletes frames on delivery), replace its push token and fill
+//! its chain cap. The relay now binds each `(peer id, device id)` to a device key.
+//!
+//! What it keeps per peer id (everything bounded, see the constants):
+//!
+//! * the **list key**, pinned the first time the relay sees a valid signed device
+//!   list for the peer (trust on first use, exactly like a client's contact),
+//!   with the counter and the device keys of the newest list seen under that key;
+//! * the **device key** pinned for each device id on first sight.
+//!
+//! Admission of a HELLO v4 for `(peer, device, K)`:
+//!
+//! 1. A list that came with the HELLO (identity and list signatures verified by the
+//!    caller with the shared `pizzini-device-list` code, counter not absurdly
+//!    far ahead) is adopted if the peer has no pinned list key yet, or if it is
+//!    signed by the pinned list key and its counter is strictly greater. A list under
+//!    another key, or with an older or equal counter, is ignored (replay, older list).
+//! 2. If the peer has a pinned list: the device must be named in the newest list with
+//!    exactly the key `K`. A device absent from it, or named with another key, is refused.
+//!    This is the only way a different key for the same `(peer, device)` is accepted:
+//!    together with a newer list, signed by the pinned list key, that names it.
+//! 3. If the peer has no pinned list: device 1 is pinned trust on first use (a different
+//!    key for it is refused), every other device is refused (it can only exist with a list).
+//!
+//! A HELLO v3 (no device key) is refused for a peer whose device 1 has a pinned key:
+//! otherwise the version byte would be a way around all of this.
+//!
+//! Persistence: encrypted file like the other stores, flushed with them (every few
+//! seconds). A pin lost to a crash in that window is pinned again on the next HELLO.
+
+use crate::encrypted_file;
+use pizzini_device_list::SignedList;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+const FILE_NAME: &str = "device_auth.bin";
+const KEY_FILE_NAME: &str = "device_auth.key";
+const AAD: &[u8] = b"pizzini.relay.device-auth.v1";
+
+/// At most this many peer ids are tracked. A peer needs a valid identity signature
+/// to get a record, and a record is a few hundred bytes (at most about 700 bytes
+/// of JSON), so memory and disk stay under 40 MB. At the cap a NEW peer id cannot
+/// use HELLO v4 until a record ages out; peers that already have a record are unaffected.
+pub const MAX_PEERS: usize = 50_000;
+/// A record not touched for this long is dropped (the pins are re-learned on the next HELLO).
+pub const MAX_AGE_SECS: u64 = 180 * 24 * 60 * 60;
+/// Longest signed list the relay reads from a HELLO: 5 devices, see `pizzini-device-list`.
+pub const MAX_LIST_BYTES: usize = 6 + 33 + 5 * 42 + 4 + 2 * 64;
+pub const MAX_DEVICES: u8 = 5;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedList {
+    pub list_pub: Vec<u8>,
+    pub counter: u32,
+    /// `(device id, device public key)` of the newest list, ascending ids.
+    pub devices: Vec<(u8, Vec<u8>)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PeerAuth {
+    pub list: Option<PinnedList>,
+    /// Pinned device key per device id (index `id - 1`).
+    pub keys: [Option<Vec<u8>>; MAX_DEVICES as usize],
+    pub last_seen: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The device is not named in the newest list of the peer.
+    NotListed,
+    /// The device is named in the list, but with another key than the HELLO's.
+    WrongDeviceKey,
+    /// Device 1 has another pinned key and no newer list vouches for the new one.
+    PinnedKeyDiffers,
+    /// A device other than 1 without any pinned list.
+    NeedsList,
+    /// The table of peers is full and this peer is new.
+    TableFull,
+    /// HELLO v3 for a peer that has a pinned device key for device 1.
+    V3ForPinnedPeer,
+}
+
+impl Refusal {
+    pub fn text(&self) -> &'static str {
+        match self {
+            Refusal::NotListed => "device is not in the newest device list of this peer",
+            Refusal::WrongDeviceKey => "device key differs from the one the newest device list names",
+            Refusal::PinnedKeyDiffers => "device key differs from the pinned one and no newer list names it",
+            Refusal::NeedsList => "a device other than 1 needs a device list",
+            Refusal::TableFull => "device-auth table full",
+            Refusal::V3ForPinnedPeer => "this peer uses device keys: HELLO v3 refused",
+        }
+    }
+}
+
+/// Outcome of an admitted HELLO: the devices that the list change took out (the
+/// caller drops their live routes and push tokens).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Admitted {
+    pub removed_devices: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct DocEntry {
+    list_pub: Option<String>,
+    counter: u32,
+    devices: Vec<(u8, String)>,
+    keys: Vec<(u8, String)>,
+    last_seen: u64,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Doc {
+    version: u32,
+    peers: HashMap<String, DocEntry>,
+}
+
+pub struct DeviceAuthStore {
+    path: Option<PathBuf>,
+    key: [u8; encrypted_file::KEY_LEN],
+    peers: HashMap<Vec<u8>, PeerAuth>,
+    dirty: bool,
+}
+
+impl std::fmt::Debug for DeviceAuthStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceAuthStore").field("peers", &self.peers.len()).finish()
+    }
+}
+
+impl DeviceAuthStore {
+    #[cfg(test)]
+    pub fn in_memory() -> Self {
+        DeviceAuthStore { path: None, key: [0u8; encrypted_file::KEY_LEN], peers: HashMap::new(), dirty: false }
+    }
+
+    pub fn load_or_create(state_dir: &Path) -> io::Result<Self> {
+        fs::create_dir_all(state_dir)?;
+        encrypted_file::restrict_permissions(state_dir, 0o700);
+        let path = state_dir.join(FILE_NAME);
+        let key = encrypted_file::load_or_create_key(&state_dir.join(KEY_FILE_NAME), "device-auth")?;
+        let mut peers = HashMap::new();
+        match fs::read(&path) {
+            Ok(bytes) => {
+                let plain = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)?;
+                let doc: Doc = serde_json::from_slice(&plain).map_err(io::Error::other)?;
+                let cutoff = encrypted_file::unix_now().saturating_sub(MAX_AGE_SECS);
+                for (peer_hex, e) in doc.peers {
+                    let Some(peer) = encrypted_file::hex_decode(&peer_hex) else { continue };
+                    if e.last_seen <= cutoff || peers.len() >= MAX_PEERS {
+                        continue;
+                    }
+                    if let Some(a) = decode_entry(e) {
+                        peers.insert(peer, a);
+                    }
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        Ok(DeviceAuthStore { path: Some(path), key, peers, dirty: false })
+    }
+
+    pub fn len(&self) -> usize {
+        self.peers.len()
+    }
+
+    #[cfg(test)]
+    pub fn peer(&self, peer_id: &[u8]) -> Option<&PeerAuth> {
+        self.peers.get(peer_id)
+    }
+
+    /// HELLO v3 (no device key): refused for a peer whose device 1 has a pinned key.
+    pub fn admit_v3(&self, peer_id: &[u8]) -> Result<(), Refusal> {
+        match self.peers.get(peer_id) {
+            Some(p) if p.keys[0].is_some() => Err(Refusal::V3ForPinnedPeer),
+            _ => Ok(()),
+        }
+    }
+
+    /// HELLO v4. `list` has been verified by the caller (both signatures, counter
+    /// bound); `device_pub` is the key whose signature over the HELLO was verified.
+    pub fn admit_v4(
+        &mut self,
+        peer_id: &[u8],
+        device: u8,
+        device_pub: &[u8],
+        list: Option<&SignedList>,
+        now: u64,
+    ) -> Result<Admitted, Refusal> {
+        if !self.peers.contains_key(peer_id) && self.peers.len() >= MAX_PEERS {
+            return Err(Refusal::TableFull);
+        }
+        // Work on a copy: nothing is stored unless the HELLO is admitted.
+        let mut rec = self.peers.get(peer_id).cloned().unwrap_or_default();
+        let mut removed = Vec::new();
+
+        if let Some(l) = list {
+            match &rec.list {
+                None => {
+                    // First list for this peer (trust on first use). One that contradicts a
+                    // device key already pinned for the peer is not adopted: whoever pinned
+                    // that key first is the device the account has used so far.
+                    let contradicts = l.body.entries.iter().any(|e| {
+                        matches!(&rec.keys[(e.id - 1) as usize], Some(k) if *k != e.device_pub)
+                    });
+                    if !contradicts {
+                        rec.list = Some(PinnedList {
+                        list_pub: l.body.list_pub.clone(),
+                        counter: l.body.counter,
+                            devices: l.body.entries.iter().map(|e| (e.id, e.device_pub.clone())).collect(),
+                        });
+                    }
+                }
+                Some(p) if p.list_pub == l.body.list_pub && l.body.counter > p.counter => {
+                    for (id, _) in &p.devices {
+                        if !l.body.entries.iter().any(|e| e.id == *id) {
+                            removed.push(*id);
+                        }
+                    }
+                    rec.list = Some(PinnedList {
+                        list_pub: l.body.list_pub.clone(),
+                        counter: l.body.counter,
+                        devices: l.body.entries.iter().map(|e| (e.id, e.device_pub.clone())).collect(),
+                    });
+                }
+                // Another list key, or not newer: ignored. The HELLO is judged against what is pinned.
+                Some(_) => {}
+            }
+        }
+
+        let slot = (device - 1) as usize;
+        match &rec.list {
+            Some(p) => match p.devices.iter().find(|(id, _)| *id == device) {
+                None => return Err(Refusal::NotListed),
+                Some((_, k)) if k.as_slice() != device_pub => return Err(Refusal::WrongDeviceKey),
+                Some(_) => {}
+            },
+            None => {
+                if device != 1 {
+                    return Err(Refusal::NeedsList);
+                }
+                if let Some(k) = &rec.keys[slot] {
+                    if k.as_slice() != device_pub {
+                        return Err(Refusal::PinnedKeyDiffers);
+                    }
+                }
+            }
+        }
+        // Admitted: pin the device key (a list that names it is the authority for a change).
+        rec.keys[slot] = Some(device_pub.to_vec());
+        // Keys of devices the list no longer names are forgotten.
+        if let Some(p) = &rec.list {
+            for (i, k) in rec.keys.iter_mut().enumerate() {
+                if k.is_some() && !p.devices.iter().any(|(id, _)| *id as usize == i + 1) {
+                    *k = None;
+                }
+            }
+        }
+        rec.last_seen = now;
+        let changed = self.peers.get(peer_id) != Some(&rec);
+        self.peers.insert(peer_id.to_vec(), rec);
+        if changed {
+            self.dirty = true;
+        }
+        Ok(Admitted { removed_devices: removed })
+    }
+
+    /// Drop records not seen for `MAX_AGE_SECS`. Returns how many.
+    pub fn gc(&mut self, now: u64) -> usize {
+        let cutoff = now.saturating_sub(MAX_AGE_SECS);
+        let before = self.peers.len();
+        self.peers.retain(|_, p| p.last_seen > cutoff);
+        let n = before - self.peers.len();
+        if n > 0 {
+            self.dirty = true;
+        }
+        n
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        let Some(path) = &self.path else { return Ok(()) };
+        let mut doc = Doc { version: 1, peers: HashMap::new() };
+        for (peer, a) in &self.peers {
+            let (list_pub, counter, devices) = match &a.list {
+                Some(l) => (
+                    Some(encrypted_file::hex_encode(&l.list_pub)),
+                    l.counter,
+                    l.devices.iter().map(|(i, k)| (*i, encrypted_file::hex_encode(k))).collect(),
+                ),
+                None => (None, 0, Vec::new()),
+            };
+            let keys = a
+                .keys
+                .iter()
+                .enumerate()
+                .filter_map(|(i, k)| k.as_ref().map(|k| ((i + 1) as u8, encrypted_file::hex_encode(k))))
+                .collect();
+            doc.peers.insert(
+                encrypted_file::hex_encode(peer),
+                DocEntry { list_pub, counter, devices, keys, last_seen: a.last_seen },
+            );
+        }
+        let plain = serde_json::to_vec(&doc).map_err(io::Error::other)?;
+        let cipher = encrypted_file::encrypt_with_aad(&self.key, &plain, AAD)?;
+        encrypted_file::write_atomic(path, &cipher)
+    }
+
+    pub fn flush(&mut self) -> io::Result<()> {
+        if !self.dirty {
+            return Ok(());
+        }
+        self.persist()?;
+        self.dirty = false;
+        Ok(())
+    }
+}
+
+impl Drop for DeviceAuthStore {
+    fn drop(&mut self) {
+        if self.dirty {
+            if let Err(e) = self.persist() {
+                eprintln!("[pizzini-relay] warn: DeviceAuthStore drop-flush failed: {e}");
+            }
+        }
+    }
+}
+
+fn decode_entry(e: DocEntry) -> Option<PeerAuth> {
+    let mut a = PeerAuth { last_seen: e.last_seen, ..PeerAuth::default() };
+    if let Some(lp) = e.list_pub {
+        let list_pub = encrypted_file::hex_decode(&lp)?;
+        if e.devices.is_empty() || e.devices.len() > MAX_DEVICES as usize {
+            return None;
+        }
+        let mut devices = Vec::new();
+        for (id, k) in e.devices {
+            if id == 0 || id > MAX_DEVICES {
+                return None;
+            }
+            devices.push((id, encrypted_file::hex_decode(&k)?));
+        }
+        a.list = Some(PinnedList { list_pub, counter: e.counter, devices });
+    }
+    for (id, k) in e.keys {
+        if id == 0 || id > MAX_DEVICES {
+            return None;
+        }
+        a.keys[(id - 1) as usize] = Some(encrypted_file::hex_decode(&k)?);
+    }
+    Some(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use libsignal_protocol::{IdentityKeyPair, KeyPair};
+    use pizzini_device_list::{encode_signed, signing_input, verify_signed, ListBody, ListEntry, TAG_IDENTITY, TAG_LIST};
+    use rand::TryRngCore;
+
+    struct Acct {
+        id: IdentityKeyPair,
+        list: KeyPair,
+        devs: Vec<KeyPair>,
+    }
+    fn acct() -> Acct {
+        let mut rng = rand::rngs::OsRng.unwrap_err();
+        Acct {
+            id: IdentityKeyPair::generate(&mut rng),
+            list: KeyPair::generate(&mut rng),
+            devs: (0..5).map(|_| KeyPair::generate(&mut rng)).collect(),
+        }
+    }
+    impl Acct {
+        fn id_bytes(&self) -> Vec<u8> {
+            self.id.identity_key().serialize().to_vec()
+        }
+        fn dev(&self, d: u8) -> Vec<u8> {
+            self.devs[(d - 1) as usize].public_key.serialize().to_vec()
+        }
+        fn signed(&self, ids: &[u8], counter: u32) -> SignedList {
+            let body = ListBody {
+                counter,
+                list_pub: self.list.public_key.serialize().to_vec(),
+                entries: ids.iter().map(|i| ListEntry { id: *i, added_at: 1, device_pub: self.dev(*i) }).collect(),
+            }
+            .encode();
+            let mut rng = rand::rngs::OsRng.unwrap_err();
+            let i = self.id.private_key().calculate_signature(&signing_input(TAG_IDENTITY, &body), &mut rng).unwrap();
+            let l = self.list.private_key.calculate_signature(&signing_input(TAG_LIST, &body), &mut rng).unwrap();
+            verify_signed(&self.id_bytes(), &encode_signed(&body, &i, &l), 5).unwrap()
+        }
+    }
+
+    #[test]
+    fn pins_the_list_and_refuses_everything_that_does_not_match() {
+        let (a, mut st) = (acct(), DeviceAuthStore::in_memory());
+        let id = a.id_bytes();
+        let l1 = a.signed(&[1, 2], 10);
+        st.admit_v4(&id, 1, &a.dev(1), Some(&l1), 100).unwrap();
+        st.admit_v4(&id, 2, &a.dev(2), Some(&l1), 100).unwrap();
+        // Wrong key for a listed device, a device that is not listed, no list for a new device.
+        assert_eq!(st.admit_v4(&id, 2, &a.dev(3), None, 101).unwrap_err(), Refusal::WrongDeviceKey);
+        assert_eq!(st.admit_v4(&id, 3, &a.dev(3), None, 101).unwrap_err(), Refusal::NotListed);
+        // v3 is refused once device 1 is pinned.
+        assert_eq!(st.admit_v3(&id).unwrap_err(), Refusal::V3ForPinnedPeer);
+        // A list under another list key cannot replace the pinned one, whatever its counter.
+        let mut thief = acct();
+        thief.id = IdentityKeyPair::try_from(a.id.serialize().as_ref()).unwrap();
+        let forged = thief.signed(&[1], 99_999);
+        assert_eq!(st.admit_v4(&id, 1, &thief.dev(1), Some(&forged), 102).unwrap_err(), Refusal::WrongDeviceKey);
+        // A newer list that drops device 2 reports it removed; the older one cannot bring it back.
+        let l2 = a.signed(&[1], 20);
+        let ok = st.admit_v4(&id, 1, &a.dev(1), Some(&l2), 103).unwrap();
+        assert_eq!(ok.removed_devices, vec![2]);
+        assert_eq!(st.admit_v4(&id, 2, &a.dev(2), Some(&l1), 104).unwrap_err(), Refusal::NotListed);
+        assert_eq!(st.peer(&id).unwrap().list.as_ref().unwrap().counter, 20);
+    }
+
+    #[test]
+    fn a_first_list_cannot_contradict_a_pinned_device_key() {
+        let (a, mut st) = (acct(), DeviceAuthStore::in_memory());
+        let id = a.id_bytes();
+        // Device 1 is pinned without a list. A list naming another key for it is not adopted.
+        st.admit_v4(&id, 1, &a.dev(1), None, 1).unwrap();
+        let mut thief = acct();
+        thief.id = IdentityKeyPair::try_from(a.id.serialize().as_ref()).unwrap();
+        let forged = thief.signed(&[1], 7);
+        assert_eq!(st.admit_v4(&id, 1, &thief.dev(1), Some(&forged), 2).unwrap_err(), Refusal::PinnedKeyDiffers);
+        assert!(st.peer(&id).unwrap().list.is_none());
+        // Without a list only device 1 gets in.
+        assert_eq!(st.admit_v4(&id, 2, &a.dev(2), None, 3).unwrap_err(), Refusal::NeedsList);
+    }
+
+    #[test]
+    fn the_table_is_bounded_and_ages_out() {
+        let mut st = DeviceAuthStore::in_memory();
+        for i in 0..MAX_PEERS {
+            st.peers.insert(i.to_be_bytes().to_vec(), PeerAuth { last_seen: 1_000, ..PeerAuth::default() });
+        }
+        let a = acct();
+        assert_eq!(st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 2_000).unwrap_err(), Refusal::TableFull);
+        assert_eq!(st.len(), MAX_PEERS);
+        // Known peers are not affected, and aged records free the table.
+        st.peers.insert(a.id_bytes(), PeerAuth { last_seen: 1_000, ..PeerAuth::default() });
+        let n = st.gc(1_000 + MAX_AGE_SECS + 1);
+        assert_eq!(n, MAX_PEERS + 1);
+        assert!(st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 1_000 + MAX_AGE_SECS + 2).is_ok());
+    }
+
+    #[test]
+    fn persists_and_reloads_encrypted() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = acct();
+        {
+            let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+            let l = a.signed(&[1, 2], 10);
+            st.admit_v4(&a.id_bytes(), 1, &a.dev(1), Some(&l), encrypted_file::unix_now()).unwrap();
+            st.flush().unwrap();
+        }
+        let bytes = std::fs::read(dir.path().join(FILE_NAME)).unwrap();
+        assert!(!bytes.windows(8).any(|w| w == b"list_pub"), "the file is encrypted");
+        let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.len(), 1);
+        assert_eq!(st.admit_v3(&a.id_bytes()).unwrap_err(), Refusal::V3ForPinnedPeer);
+        assert_eq!(st.admit_v4(&a.id_bytes(), 2, &a.dev(3), None, encrypted_file::unix_now()).unwrap_err(), Refusal::WrongDeviceKey);
+    }
+}
