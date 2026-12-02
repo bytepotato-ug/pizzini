@@ -6,9 +6,10 @@
 //! `PIZZINI_ERR_UNSUPPORTED`. The implementation lives in `tor/` (feature
 //! gated); nothing in that module carries `#[no_mangle]`.
 
-use crate::{
-    PIZZINI_ERR_BUFFER_TOO_SMALL, PIZZINI_ERR_INTERNAL, PIZZINI_ERR_INVALID_ARG, PIZZINI_OK,
-};
+use crate::{PIZZINI_ERR_BUFFER_TOO_SMALL, PIZZINI_ERR_INVALID_ARG, PIZZINI_OK};
+// Only the Arti implementation can fail internally.
+#[cfg(feature = "arti")]
+use crate::PIZZINI_ERR_INTERNAL;
 
 #[cfg(feature = "arti")]
 mod imp {
@@ -45,8 +46,6 @@ mod imp {
 
 #[cfg(not(feature = "arti"))]
 mod imp {
-    use super::*;
-
     pub fn start(_: &str, _: &str, _: &str) -> i32 {
         crate::PIZZINI_ERR_UNSUPPORTED
     }
