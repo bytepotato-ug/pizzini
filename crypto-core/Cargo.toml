@@ -13,6 +13,7 @@ rust-version.workspace = true
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
+pizzini-device-list = { path = "../device-list" }
 # Pinned by tag; Cargo.lock records the resolved commit.
 # `mlkem1024` enables libsignal's FIPS-203 ML-KEM-1024 KEM variant
 # (KeyType::MLKEM1024). We select it over the always-on draft `Kyber1024`

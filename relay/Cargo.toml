@@ -13,6 +13,7 @@ name = "pizzini-relay"
 path = "src/main.rs"
 
 [dependencies]
+pizzini-device-list = { path = "../device-list" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "signal", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls", "json"] }
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }

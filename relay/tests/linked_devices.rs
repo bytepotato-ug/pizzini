@@ -11,7 +11,8 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use libsignal_protocol::IdentityKeyPair;
+use libsignal_protocol::{IdentityKeyPair, KeyPair};
+use pizzini_device_list::{encode_signed, signing_input, ListBody, ListEntry, TAG_IDENTITY, TAG_LIST};
 use rand::TryRngCore;
 
 const T_HELLO: u8 = 1;
@@ -51,22 +52,56 @@ impl Relay {
         r
     }
 
+    /// Start the relay and wait until THIS process has bound its port.
+    ///
+    /// The port is picked by binding port 0 and releasing it, so another test
+    /// running in parallel can take it before our relay binds. A plain
+    /// "can I connect?" probe then succeeds against the other test's relay
+    /// while ours has already exited, and the test fails later with
+    /// "connection refused" once that other relay stops. So we wait for our
+    /// own child's "listening on" line (printed only after a successful
+    /// bind) and, if the child exits first, retry on a fresh port. A restart
+    /// keeps the port as long as it is still free.
     fn spawn(&mut self) {
-        let child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
-            .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
-            .env("PIZZINI_RELAY_HEALTH_BIND", "off")
-            .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn relay");
-        self.child = Some(child);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < deadline {
-            if TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
-                return;
+        for attempt in 0..5 {
+            if attempt > 0 {
+                let l = TcpListener::bind("127.0.0.1:0").unwrap();
+                self.port = l.local_addr().unwrap().port();
             }
-            std::thread::sleep(Duration::from_millis(50));
+            let mut child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
+                .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
+                .env("PIZZINI_RELAY_HEALTH_BIND", "off")
+                .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn relay");
+            let stdout = child.stdout.take().expect("relay stdout");
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                let mut tx = Some(tx);
+                for line in std::io::BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if line.contains(" listening on ") {
+                        if let Some(tx) = tx.take() {
+                            let _ = tx.send(());
+                        }
+                    }
+                    // Keep draining so the relay never blocks on a full pipe.
+                }
+            });
+            match rx.recv_timeout(Duration::from_secs(20)) {
+                Ok(()) => {
+                    self.child = Some(child);
+                    return;
+                }
+                Err(_) => {
+                    // EOF before the line (bind failed) or no line in time.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
         }
         panic!("relay did not start listening");
     }
@@ -113,6 +148,10 @@ fn now_secs() -> u64 {
 struct Identity {
     kp: IdentityKeyPair,
     id: Vec<u8>,
+    /// One device key pair per device id 1..=5 (index `id - 1`).
+    devs: Vec<KeyPair>,
+    /// The account's list key pair.
+    list_kp: KeyPair,
 }
 
 impl Identity {
@@ -120,7 +159,39 @@ impl Identity {
         let mut rng = rand::rngs::OsRng.unwrap_err();
         let kp = IdentityKeyPair::generate(&mut rng);
         let id = kp.identity_key().serialize().to_vec();
-        Identity { kp, id }
+        let devs = (0..5).map(|_| KeyPair::generate(&mut rng)).collect();
+        let list_kp = KeyPair::generate(&mut rng);
+        Identity { kp, id, devs, list_kp }
+    }
+
+    fn dev_pub(&self, device: u8) -> Vec<u8> {
+        self.devs[(device.clamp(1, 5) - 1) as usize].public_key.serialize().to_vec()
+    }
+
+    /// A signed device list (identity key and `list_kp`) naming `ids` with the keys of `devs`.
+    fn list(&self, ids: &[u8], counter: u32) -> Vec<u8> {
+        self.list_with_key(&self.list_kp, ids, counter)
+    }
+
+    fn list_with_key(&self, list_kp: &KeyPair, ids: &[u8], counter: u32) -> Vec<u8> {
+        let body = ListBody {
+            counter,
+            list_pub: list_kp.public_key.serialize().to_vec(),
+            entries: ids
+                .iter()
+                .map(|i| ListEntry { id: *i, added_at: 1, device_pub: self.dev_pub(*i) })
+                .collect(),
+        }
+        .encode();
+        let mut rng = rand::rngs::OsRng.unwrap_err();
+        let isig = self.kp.private_key().calculate_signature(&signing_input(TAG_IDENTITY, &body), &mut rng).unwrap();
+        let lsig = list_kp.private_key.calculate_signature(&signing_input(TAG_LIST, &body), &mut rng).unwrap();
+        encode_signed(&body, &isig, &lsig)
+    }
+
+    /// The list every test HELLO presents unless it says otherwise: all five devices, counter 1000.
+    fn default_list(&self) -> Vec<u8> {
+        self.list(&[1, 2, 3, 4, 5], 1000)
     }
 
     fn sign(&self, msg: &[u8]) -> Vec<u8> {
@@ -149,8 +220,9 @@ impl Identity {
         f
     }
 
-    /// HELLO v4, section 7.4a. `tag` and `signed_device` are parameters so
-    /// tests can produce deliberately wrong signatures.
+    /// HELLO v4, section 7.13.2. `tag` and `signed_device` are parameters so
+    /// tests can produce deliberately wrong signatures. Announces this
+    /// identity's own key for the device and presents the default list.
     fn hello_v4_custom(
         &self,
         device: u8,
@@ -159,7 +231,24 @@ impl Identity {
         ts: u64,
         nonce: [u8; 16],
     ) -> Vec<u8> {
+        let dk = &self.devs[(device.clamp(1, 5) - 1) as usize];
+        self.hello_v4_full(device, dk, &self.default_list(), tag, signed_device, ts, nonce)
+    }
+
+    /// HELLO v4 announcing `device_kp` and presenting `list` (may be empty).
+    #[allow(clippy::too_many_arguments)]
+    fn hello_v4_full(
+        &self,
+        device: u8,
+        device_kp: &KeyPair,
+        list: &[u8],
+        tag: &[u8],
+        signed_device: u8,
+        ts: u64,
+        nonce: [u8; 16],
+    ) -> Vec<u8> {
         let vk = [7u8; 33];
+        let device_pub = device_kp.public_key.serialize().to_vec();
         let mut signed = Vec::new();
         signed.extend_from_slice(&(tag.len() as u16).to_be_bytes());
         signed.extend_from_slice(tag);
@@ -168,18 +257,32 @@ impl Identity {
         signed.extend_from_slice(&ts.to_be_bytes());
         signed.extend_from_slice(&nonce);
         signed.push(signed_device);
+        signed.extend_from_slice(&device_pub);
+        signed.extend_from_slice(&(list.len() as u16).to_be_bytes());
+        signed.extend_from_slice(list);
+        let mut rng = rand::rngs::OsRng.unwrap_err();
+        let dsig = device_kp.private_key.calculate_signature(&signed, &mut rng).unwrap().to_vec();
         let mut f = vec![T_HELLO, 4];
         blob(&mut f, &self.id);
         blob(&mut f, &vk);
         f.extend_from_slice(&ts.to_be_bytes());
         blob(&mut f, &nonce);
         f.push(device);
+        blob(&mut f, &device_pub);
+        blob(&mut f, list);
         blob(&mut f, &self.sign(&signed));
+        blob(&mut f, &dsig);
         f
     }
 
     fn hello_v4(&self, device: u8) -> Vec<u8> {
         self.hello_v4_custom(device, b"pizzini.hello.v4", device, now_secs(), rand::random())
+    }
+
+    /// HELLO v4 for `device` with the identity's own device key and a given list.
+    fn hello_v4_list(&self, device: u8, list: &[u8]) -> Vec<u8> {
+        let dk = &self.devs[(device.clamp(1, 5) - 1) as usize];
+        self.hello_v4_full(device, dk, list, b"pizzini.hello.v4", device, now_secs(), rand::random())
     }
 }
 
@@ -498,8 +601,9 @@ fn v4_hello_rejects_bad_device_ids_tags_and_replays() {
     assert!(c.is_closed(), "stale timestamp");
     // Truncated: no device byte.
     let mut h = a.hello_v4(1);
-    let sig_len = 2 + 64;
-    let dev_pos = h.len() - sig_len - 1;
+    // type, version, peer blob, verify-key blob, timestamp, nonce blob: the device byte is next.
+    let dev_pos = 1 + 1 + (2 + 33) + (2 + 33) + 8 + (2 + 16);
+    assert_eq!(h[dev_pos], 1);
     h.remove(dev_pos);
     let mut c = Client::open(&relay, &h);
     assert!(c.is_closed(), "missing device byte");
@@ -530,6 +634,7 @@ fn hello_signatures_do_not_cross_versions() {
     as_v4[1] = 4;
     let at = as_v4.len() - 66;
     as_v4.insert(at, 1);
+    // (a v4 HELLO also carries a device key and a list; the relabelled one has neither and is malformed)
     let mut c = Client::open(&relay, &as_v4);
     assert!(c.is_closed());
 }
@@ -684,17 +789,14 @@ fn new_hello_replaces_only_the_same_device() {
     assert!(b1_old.take().is_empty(), "the replaced connection receives nothing");
     assert_eq!(b2.take(), vec![f2], "device 2 was not disturbed");
 
-    // A v3 HELLO is device 1 as well and replaces the v4 connection.
-    let mut b1_v3 = online(&relay, &b.hello_v3());
+    // A v3 HELLO would be device 1 as well, but b uses device keys: it is refused and the
+    // v4 connection stays (see `a_removed_device_cannot_take_over_a_route`).
+    let mut b1_v3 = Client::open(&relay, &b.hello_v3());
+    assert!(b1_v3.is_closed());
     let sealed = unique("n3");
     a1.send(&send_v4(T_SEND, &b.id, 1, 600, &chain_b1.token(2), &sealed));
     a1.barrier();
-    // Rendered for the v3 connection: no device byte.
-    assert_eq!(
-        b1_v3.take(),
-        vec![send_v3(T_SEND, &b.id, 600, &chain_b1.token(2), &sealed)],
-    );
-    assert!(b1_new.take().is_empty());
+    assert_eq!(b1_new.take(), vec![send_v4(T_SEND, &b.id, 1, 600, &chain_b1.token(2), &sealed)]);
 }
 
 #[test]
@@ -848,4 +950,135 @@ fn push_frames_are_accepted_per_device() {
     b2.send(&[T_DEREGISTER_PUSH]);
     assert_eq!(b1.barrier()[0], T_STATUS_RESPONSE);
     assert_eq!(b2.barrier()[0], T_STATUS_RESPONSE);
+}
+
+// =====================================================================
+// Device authentication (second review, finding 1): the identity key is
+// held by every device of the account, so a HELLO signed by it alone must
+// not be enough to take over a device's route.
+// =====================================================================
+
+/// Primary B1 (device 1) and its linked device B2 connect with a list naming both.
+/// A removed or stolen copy of the identity key then tries every way in.
+#[test]
+fn a_removed_device_cannot_take_over_a_route() {
+    let mut relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let chain_b1 = Chain::new(0xA1, 16);
+    let l1 = b.list(&[1, 2], 1000);
+
+    let mut b1 = online(&relay, &b.hello_v4_list(1, &l1));
+    b1.send(&chain_b1.register_frame());
+    b1.barrier();
+    drop(b1);
+    std::thread::sleep(Duration::from_millis(300));
+
+    // A message for device 1 waits in its queue.
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    let queued = send_v4(T_SEND, &b.id, 1, 3600, &chain_b1.token(1), &unique("for-the-primary"));
+    a1.send(&queued);
+    a1.barrier();
+
+    // The thief holds the identity key and its own device key. It claims device 1:
+    let mut rng = rand::rngs::OsRng.unwrap_err();
+    let thief_dev = KeyPair::generate(&mut rng);
+    let thief_list_key = KeyPair::generate(&mut rng);
+    let now = now_secs();
+    let hello = |list: &[u8], dev: &KeyPair| {
+        b.hello_v4_full(1, dev, list, b"pizzini.hello.v4", 1, now, rand::random())
+    };
+    // (1) with no list, a device key that is not the pinned one;
+    assert!(Client::open(&relay, &hello(&[], &thief_dev)).is_closed(), "wrong device key, no list");
+    // (2) with the genuine list (replayed), but its own device key;
+    assert!(Client::open(&relay, &hello(&l1, &thief_dev)).is_closed(), "replayed genuine list, wrong key");
+    // (3) with a list of its own under a list key of its own (a newer counter),
+    //     naming its key as device 1;
+    let mut forged = b.list_with_key(&thief_list_key, &[1], 5000);
+    assert!(Client::open(&relay, &hello(&forged, &thief_dev)).is_closed(), "list under another list key");
+    // (4) with the version 3 HELLO, which has no device key at all.
+    assert!(Client::open(&relay, &b.hello_v3()).is_closed(), "HELLO v3 for a peer with pinned keys");
+    forged.clear();
+
+    // None of that touched the queue, the push token or the chain: the real primary,
+    // reconnecting, receives exactly what waited for it.
+    let mut b1 = online(&relay, &b.hello_v4_list(1, &l1));
+    assert_eq!(b1.take(), vec![queued], "the queue was not drained by the thief");
+    drop(b1);
+
+    // The pins survive a restart of the relay (they are flushed with the other stores).
+    std::thread::sleep(Duration::from_secs(6));
+    relay.restart();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(Client::open(&relay, &hello(&[], &thief_dev)).is_closed(), "pins survive a restart");
+    assert!(Client::open(&relay, &b.hello_v3()).is_closed(), "v3 stays refused after a restart");
+    let mut b1 = online(&relay, &b.hello_v4_list(1, &l1));
+    assert_eq!(b1.barrier()[0], T_STATUS_RESPONSE);
+}
+
+/// Device 2 is removed by a newer list. Its old HELLO (old list, its old key) is refused,
+/// an older list cannot bring it back, and its live connection is dropped.
+#[test]
+fn a_removed_device_is_refused_and_an_older_list_does_not_bring_it_back() {
+    let relay = Relay::start();
+    let b = Identity::new();
+    let l1 = b.list(&[1, 2], 1000);
+    let l2 = b.list(&[1], 2000);
+
+    let mut b2 = online(&relay, &b.hello_v4_list(2, &l1));
+    let mut b1 = online(&relay, &b.hello_v4_list(1, &l1));
+    assert_eq!(b1.barrier()[0], T_STATUS_RESPONSE);
+    // The primary reconnects with the newer list: device 2 is no longer listed.
+    drop(b1);
+    std::thread::sleep(Duration::from_millis(200));
+    let mut b1 = online(&relay, &b.hello_v4_list(1, &l2));
+    assert_eq!(b1.barrier()[0], T_STATUS_RESPONSE);
+    assert!(b2.is_closed(), "the removed device's live route is dropped when the list that removes it arrives");
+    // Device 2 is refused, with the list it knows and without any.
+    assert!(Client::open(&relay, &b.hello_v4_list(2, &l1)).is_closed(), "older list is ignored");
+    assert!(Client::open(&relay, &b.hello_v4_list(2, &l2)).is_closed(), "not in the newest list");
+    assert!(Client::open(&relay, &b.hello_v4_list(2, &[])).is_closed(), "no list at all");
+    // A device that was never listed cannot appear either.
+    assert!(Client::open(&relay, &b.hello_v4_list(3, &l1)).is_closed());
+    // The relinked device 2 (a NEW key under a newer list) is accepted, with that list.
+    let mut rng = rand::rngs::OsRng.unwrap_err();
+    let mut b_new = Identity { kp: IdentityKeyPair::try_from(b.kp.serialize().as_ref()).unwrap(), id: b.id.clone(), devs: Vec::new(), list_kp: KeyPair::new(b.list_kp.public_key, b.list_kp.private_key) };
+    b_new.devs = (0..5).map(|i| if i == 1 { KeyPair::generate(&mut rng) } else { KeyPair::new(b.devs[i].public_key, b.devs[i].private_key) }).collect();
+    let l3 = b_new.list(&[1, 2], 3000);
+    let mut b2_new = Client::open(&relay, &b_new.hello_v4_list(2, &l3));
+    assert_eq!(b2_new.barrier()[0], T_STATUS_RESPONSE);
+    // ... and the old key of device 2 is then refused even with the list it knew.
+    assert!(Client::open(&relay, &b.hello_v4_list(2, &l1)).is_closed());
+    assert!(Client::open(&relay, &b.hello_v4_list(2, &l3)).is_closed(), "list names the new key");
+}
+
+/// A linked device cannot be the first thing the relay sees: without a list only device 1
+/// is accepted, and a device announces its key with its HELLO, signed by that key.
+#[test]
+fn a_hello_needs_the_device_signature() {
+    let relay = Relay::start();
+    let b = Identity::new();
+    let l1 = b.list(&[1, 2], 1000);
+    // Device 2 with no list at all: refused.
+    assert!(Client::open(&relay, &b.hello_v4_list(2, &[])).is_closed());
+    // A device signature made by another key: refused.
+    let mut hello = b.hello_v4_list(1, &l1);
+    let n = hello.len();
+    hello[n - 1] ^= 0x55;
+    assert!(Client::open(&relay, &hello).is_closed(), "device signature must verify");
+    // The honest one is accepted.
+    let mut ok = online(&relay, &b.hello_v4_list(1, &l1));
+    assert_eq!(ok.barrier()[0], T_STATUS_RESPONSE);
+}
+
+/// A peer that never used device keys keeps working with HELLO v3 (byte for byte).
+#[test]
+fn a_peer_without_device_keys_still_uses_hello_v3() {
+    let relay = Relay::start();
+    let c = Identity::new();
+    let mut c1 = online(&relay, &c.hello_v3());
+    assert_eq!(c1.barrier()[0], T_STATUS_RESPONSE);
+    drop(c1);
+    std::thread::sleep(Duration::from_millis(200));
+    let mut c1 = online(&relay, &c.hello_v3());
+    assert_eq!(c1.barrier()[0], T_STATUS_RESPONSE);
 }

@@ -81,6 +81,7 @@ struct SettingsView: View {
             }
 
             BackupAndTransferSection(store: store)
+            LinkedDevicesSection(store: store)
 
             Section {
                 Toggle(isOn: Binding(

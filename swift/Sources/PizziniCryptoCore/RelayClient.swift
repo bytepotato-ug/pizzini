@@ -77,12 +77,32 @@ public protocol RelayClientDelegate: AnyObject, Sendable {
         didReceiveChainSeedFrom fromPeer: Data,
         sealedCiphertext: Data
     )
+    /// Version 4 forms of the three callbacks above that name the sending
+    /// device (docs/PROTOCOL.md 7.13.3). On a version 3 connection `fromDevice`
+    /// is 1. The defaults forward to the callbacks without a device.
+    func relayClient(_ client: RelayClient, didReceiveBundleRequestFrom fromPeer: Data, fromDevice: UInt8)
+    func relayClient(_ client: RelayClient, didReceiveBundleFrom fromPeer: Data, fromDevice: UInt8, bundle: Data)
+    func relayClient(_ client: RelayClient, didReceiveChainSeedFrom fromPeer: Data, fromDevice: UInt8, sealedCiphertext: Data)
+    /// A connection that had sent a version 4 HELLO ended before the relay sent
+    /// one single frame. A relay that only speaks version 3 behaves exactly
+    /// like this, and so does a refused HELLO of any other kind (7.13.10).
+    func relayClient(_ client: RelayClient, helloV4EndedWithoutAnyFrame: Bool)
 }
 
 /// Default no-op so existing delegate implementations don't have
 /// to handle the new STATUS callback until they're ready. The
 /// host can override to surface the snapshot in Settings.
 public extension RelayClientDelegate {
+    func relayClient(_ client: RelayClient, didReceiveBundleRequestFrom fromPeer: Data, fromDevice: UInt8) {
+        relayClient(client, didReceiveBundleRequestFrom: fromPeer)
+    }
+    func relayClient(_ client: RelayClient, didReceiveBundleFrom fromPeer: Data, fromDevice: UInt8, bundle: Data) {
+        relayClient(client, didReceiveBundleFrom: fromPeer, bundle: bundle)
+    }
+    func relayClient(_ client: RelayClient, didReceiveChainSeedFrom fromPeer: Data, fromDevice: UInt8, sealedCiphertext: Data) {
+        relayClient(client, didReceiveChainSeedFrom: fromPeer, sealedCiphertext: sealedCiphertext)
+    }
+    func relayClient(_ client: RelayClient, helloV4EndedWithoutAnyFrame: Bool) {}
     func relayClient(_ client: RelayClient, didReceiveStatus status: RelayStatus) {}
     func relayClient(
         _ client: RelayClient,
@@ -255,6 +275,16 @@ public final class RelayClient: @unchecked Sendable {
         /// travels on the no-token chain-seed frame. A receiver only acts on
         /// it when it arrived as a PreKey message.
         case sessionRefresh = 0x12
+        /// Signed device list of the sender's account (docs/PROTOCOL.md 11.9).
+        /// Accepted only from the owner's device 1.
+        case deviceList = 0x13
+        /// Copy of a message another device of OUR account sent (11.9).
+        case sentTranscript = 0x14
+        /// "Read up to here" from another device of our account (11.9).
+        case readSync = 0x15
+        /// A change of account level state made on another device of our own
+        /// account: contact, block, chat cleared, group decision, settings (11.9).
+        case accountSync = 0x16
     }
     private static let frameTypeHello: UInt8 = 1
     private static let frameTypeSend: UInt8 = 2
@@ -359,6 +389,15 @@ public final class RelayClient: @unchecked Sendable {
             queue.async {
                 delegate?.relayClient(client, didChange: snapshot)
             }
+            // A version 4 HELLO that was never answered by a single frame and
+            // then ended the connection: possibly a version 3 relay (7.13.10).
+            if oldValue == .connected, wireVersion == 4, framesSinceHello == 0 {
+                switch snapshot {
+                case .idle, .failed:
+                    queue.async { delegate?.relayClient(client, helloV4EndedWithoutAnyFrame: true) }
+                default: break
+                }
+            }
             // Pacing pass: cover-traffic timer follows
             // connection state. Started when we transition into
             // `.connected`, torn down on any other state so the
@@ -389,11 +428,37 @@ public final class RelayClient: @unchecked Sendable {
     /// substitution + keeps `Sendable` inference simple). In production
     /// it's `{ try? session.identitySign($0) }`.
     public typealias HelloSigner = @Sendable (Data) -> Data?
+    /// Signer that is told which HELLO tag to sign under (version 3 and
+    /// version 4 use different tags, `RelayWire.helloTag(version:)`).
+    public typealias TaggedHelloSigner = @Sendable (_ payload: Data, _ tag: Data) -> Data?
 
     private let queue = DispatchQueue(label: "app.pizzini.relay")
     private let myIdentity: Data
     private let myDeliveryTokenVerifyKey: Data
-    private let signer: HelloSigner
+    private let signer: TaggedHelloSigner
+    /// What a version 4 HELLO needs besides the identity signature: this device's public key, the
+    /// newest device list and a signer with the device key (docs/PROTOCOL.md 7.13.2). Read each
+    /// time a HELLO is sent, because the list changes.
+    public struct DeviceHelloAuth: Sendable {
+        public let devicePublic: Data
+        public let list: Data
+        public let sign: @Sendable (Data, Data) -> Data?
+        public init(devicePublic: Data, list: Data, sign: @escaping @Sendable (Data, Data) -> Data?) {
+            self.devicePublic = devicePublic; self.list = list; self.sign = sign
+        }
+    }
+    /// Provider of `DeviceHelloAuth`; without one a version 4 HELLO cannot be sent.
+    public var deviceAuth: (@Sendable () -> DeviceHelloAuth?)?
+    /// This install's device id (1 = primary). Announced in a version 4 HELLO.
+    public let deviceID: UInt8
+    /// HELLO version the NEXT connection will use (3 or 4). The host sets it
+    /// before `connect(to:port:)`; see `RelayWireDecision`.
+    public var helloVersion: UInt8 = 3
+    /// Version of the HELLO of the current connection (the layout of every
+    /// addressed frame on it).
+    public private(set) var wireVersion: UInt8 = 3
+    /// Frames received since the current connection's HELLO was sent.
+    private var framesSinceHello = 0
     private var connection: NWConnection?
     private var readBuffer = Data()
     /// Wall-clock of the last outgoing frame (real OR
@@ -463,6 +528,7 @@ public final class RelayClient: @unchecked Sendable {
     /// all state mutation stays on the one serial queue.
     private var dialDeadlineTimer: DispatchSourceTimer?
 
+    /// Version 3 only: the signer signs under the version 3 tag.
     public init(
         myIdentity: Data,
         myDeliveryTokenVerifyKey: Data,
@@ -470,7 +536,29 @@ public final class RelayClient: @unchecked Sendable {
     ) {
         self.myIdentity = myIdentity
         self.myDeliveryTokenVerifyKey = myDeliveryTokenVerifyKey
-        self.signer = signer
+        self.signer = { payload, _ in signer(payload) }
+        self.deviceID = 1
+    }
+
+    /// Linked-devices form: `deviceID` is announced in a version 4 HELLO and the
+    /// signer receives the tag to sign under.
+    public init(
+        myIdentity: Data,
+        myDeliveryTokenVerifyKey: Data,
+        deviceID: UInt8,
+        taggedSigner: @escaping TaggedHelloSigner
+    ) {
+        precondition(RelayWire.deviceRange.contains(deviceID), "device id out of range")
+        self.myIdentity = myIdentity
+        self.myDeliveryTokenVerifyKey = myDeliveryTokenVerifyKey
+        self.signer = taggedSigner
+        self.deviceID = deviceID
+    }
+
+    /// True when this connection can address `device` (version 4 relays
+    /// only; a version 3 connection reaches device 1).
+    public func canAddress(device: UInt8) -> Bool {
+        device == 1 || (wireVersion == 4 && RelayWire.deviceRange.contains(device))
     }
 
     public func connect(to host: String, port: UInt16) {
@@ -652,6 +740,43 @@ public final class RelayClient: @unchecked Sendable {
     /// timing data in the same shape `tor.lifecycle` does. Reader
     /// pasting an `app.pizzini.*` filter into Console.app sees one
     /// continuous timeline across the two subsystems.
+    #if DEBUG
+    /// TEST SEAM, compiled into Debug builds only: connect to a relay on the
+    /// loopback interface over plain TCP, without Tor, to exercise HELLO and
+    /// the addressed frames against a locally started relay binary. Any host
+    /// other than 127.0.0.1 is refused, so even a Debug build keeps the rule
+    /// that no relay traffic leaves the device outside Tor (F-TOR-01).
+    public func connectLoopbackForTesting(host: String = "127.0.0.1", port: UInt16) {
+        disconnect()
+        guard host == "127.0.0.1", let nwPort = NWEndpoint.Port(rawValue: port) else {
+            state = .failed("Loopback test seam only connects to 127.0.0.1.")
+            return
+        }
+        lastTargetHost = host
+        deliveryTokenNamespace = Self.deliveryTokenNamespace(host: host, port: port)
+        state = .connecting
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        self.connection = conn
+        conn.stateUpdateHandler = { [weak self] s in
+            guard let self else { return }
+            switch s {
+            case .ready:
+                guard self.sendHello() else { return }
+                if let token = self.pushToken { self.sendRegisterPush(token: token) }
+                self.state = .connected
+                self.scheduleRead()
+            case .failed(let err):
+                self.state = .failed("loopback: \(err)")
+            case .cancelled:
+                self.state = .idle
+            default:
+                break
+            }
+        }
+        conn.start(queue: queue)
+    }
+    #endif
+
     private static func fmtElapsed(from start: Date) -> String {
         String(format: "%.2fs", Date().timeIntervalSince(start))
     }
@@ -839,7 +964,7 @@ public final class RelayClient: @unchecked Sendable {
                         self.readBuffer.append(trailing)
                     }
                     relayLog.info("socks: REP=0x00 success — sending HELLO")
-                    self.sendHello()
+                    guard self.sendHello() else { return }
                     if let token = self.pushToken {
                         self.sendRegisterPush(token: token)
                     }
@@ -951,12 +1076,14 @@ public final class RelayClient: @unchecked Sendable {
     /// at the wire level; it's inside the cert in the sealed envelope.
     public func sendSealed(
         toPeer to: Data,
+        toDevice: UInt8 = 1,
         sealedCiphertext: Data,
         ttlSeconds: UInt32,
         token: Data = Data()
     ) {
         writeRoutedSealed(
             frameType: Self.frameTypeSend,
+            toDevice: toDevice,
             toPeer: to,
             sealedCiphertext: sealedCiphertext,
             ttlSeconds: ttlSeconds,
@@ -968,12 +1095,14 @@ public final class RelayClient: @unchecked Sendable {
     /// plaintext should be `RelayClient.ackMarker || message_id`.
     public func sendAck(
         toPeer to: Data,
+        toDevice: UInt8 = 1,
         sealedCiphertext: Data,
         ttlSeconds: UInt32,
         token: Data = Data()
     ) {
         writeRoutedSealed(
             frameType: Self.frameTypeAck,
+            toDevice: toDevice,
             toPeer: to,
             sealedCiphertext: sealedCiphertext,
             ttlSeconds: ttlSeconds,
@@ -983,41 +1112,36 @@ public final class RelayClient: @unchecked Sendable {
 
     private func writeRoutedSealed(
         frameType: UInt8,
+        toDevice: UInt8,
         toPeer to: Data,
         sealedCiphertext: Data,
         ttlSeconds: UInt32,
         token: Data,
     ) {
-        guard let connection, state == .connected else { return }
+        guard let connection, state == .connected, canAddress(device: toDevice) else { return }
         let ttl = min(ttlSeconds, Self.maxTTLSeconds)
-        var payload = Data()
-        payload.append(frameType)
-        appendU16Blob(&payload, to)
-        var ttlBE = ttl.bigEndian
-        withUnsafeBytes(of: &ttlBE) { payload.append(contentsOf: $0) }
-        appendU16Blob(&payload, token)
-        payload.append(sealedCiphertext)
+        let payload = RelayWire.routed(
+            frameType: frameType, version: wireVersion, to: to, toDevice: toDevice,
+            ttl: ttl, token: token, sealed: sealedCiphertext,
+        )
         writeFrame(payload, on: connection)
     }
 
-    public func requestBundle(fromPeer to: Data, hashcashNonce: UInt64) {
-        guard let connection, state == .connected else { return }
-        var payload = Data()
-        payload.append(Self.frameTypeBundleRequest)
-        appendU16Blob(&payload, to)
-        appendU16Blob(&payload, myIdentity)
-        var nonceBE = hashcashNonce.bigEndian
-        withUnsafeBytes(of: &nonceBE) { payload.append(contentsOf: $0) }
+    public func requestBundle(fromPeer to: Data, toDevice: UInt8 = 1, hashcashNonce: UInt64) {
+        guard let connection, state == .connected, canAddress(device: toDevice) else { return }
+        let payload = RelayWire.bundleRequest(
+            version: wireVersion, to: to, toDevice: toDevice,
+            from: myIdentity, fromDevice: deviceID, hashcashNonce: hashcashNonce,
+        )
         writeFrame(payload, on: connection)
     }
 
-    public func sendBundle(toPeer to: Data, bundle: Data) {
-        guard let connection, state == .connected else { return }
-        var payload = Data()
-        payload.append(Self.frameTypeBundleResponse)
-        appendU16Blob(&payload, to)
-        appendU16Blob(&payload, myIdentity)
-        payload.append(bundle)
+    public func sendBundle(toPeer to: Data, toDevice: UInt8 = 1, bundle: Data) {
+        guard let connection, state == .connected, canAddress(device: toDevice) else { return }
+        let payload = RelayWire.fromAddressed(
+            frameType: RelayWire.frameBundleResponse, version: wireVersion, to: to, toDevice: toDevice,
+            from: myIdentity, fromDevice: deviceID, rest: bundle,
+        )
         writeFrame(payload, on: connection)
     }
 
@@ -1028,13 +1152,12 @@ public final class RelayClient: @unchecked Sendable {
     /// a per-(from, to) rate limit instead. The recipient verifies
     /// the sealed inner kind is `chainSeedDelivery` and that the
     /// sender is in their contacts before installing the chain.
-    public func sendChainSeedFrame(toPeer to: Data, sealedCiphertext: Data) {
-        guard let connection, state == .connected else { return }
-        var payload = Data()
-        payload.append(Self.frameTypeChainSeedDelivery)
-        appendU16Blob(&payload, to)
-        appendU16Blob(&payload, myIdentity)
-        payload.append(sealedCiphertext)
+    public func sendChainSeedFrame(toPeer to: Data, toDevice: UInt8 = 1, sealedCiphertext: Data) {
+        guard let connection, state == .connected, canAddress(device: toDevice) else { return }
+        let payload = RelayWire.fromAddressed(
+            frameType: RelayWire.frameChainSeedDelivery, version: wireVersion, to: to, toDevice: toDevice,
+            from: myIdentity, fromDevice: deviceID, rest: sealedCiphertext,
+        )
         writeFrame(payload, on: connection)
     }
 
@@ -1127,8 +1250,9 @@ public final class RelayClient: @unchecked Sendable {
         writeFrame(payload, on: connection)
     }
 
-    private func sendHello() {
-        guard let connection else { return }
+    /// Returns false when no HELLO went out (the state is then `.failed`).
+    private func sendHello() -> Bool {
+        guard let connection else { return false }
         // F-203: build the possession-proof payload and sign with the
         // IdentityKey private half before assembling the wire frame.
         let timestampSecs = UInt64(Date().timeIntervalSince1970)
@@ -1140,29 +1264,50 @@ public final class RelayClient: @unchecked Sendable {
         // separated v2 FFI, which prepends `u16_be(tag_len) || tag`
         // to the payload internally. The relay's verify reconstructs
         // the same bytes via `build_hello_signing_payload`.
-        var signingPayload = Data()
-        signingPayload.append(myIdentity)
-        signingPayload.append(myDeliveryTokenVerifyKey)
-        var tsBE = timestampSecs.bigEndian
-        withUnsafeBytes(of: &tsBE) { signingPayload.append(contentsOf: $0) }
-        signingPayload.append(nonce)
-        guard let signature = signer(signingPayload), signature.count == 64 else {
+        let version: UInt8 = (helloVersion == 4 && RelayWire.deviceRange.contains(deviceID)) ? 4 : 3
+        // Version 3 reaches device 1 only; a device other than 1 never speaks it.
+        guard version == 4 || deviceID == 1 else {
+            state = .failed("This relay is too old for linked devices.")
+            return false
+        }
+        var auth: DeviceHelloAuth?
+        if version == 4 {
+            auth = deviceAuth?()
+            guard let a = auth, a.devicePublic.count == 33, a.list.count <= 400 else {
+                state = .failed("Couldn't sign in to this relay (device key unavailable).")
+                return false
+            }
+        }
+        let signingPayload = RelayWire.helloSigningPayload(
+            version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
+            timestamp: timestampSecs, nonce: nonce, deviceID: deviceID,
+            devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(),
+        )
+        var deviceSignature = Data()
+        if let a = auth {
+            guard let ds = a.sign(signingPayload, RelayWire.helloTag(version: version)), ds.count == 64 else {
+                state = .failed("Couldn't sign in to this relay (device key unavailable).")
+                return false
+            }
+            deviceSignature = ds
+        }
+        guard let signature = signer(signingPayload, RelayWire.helloTag(version: version)), signature.count == 64 else {
             // Without a valid signature the relay will drop the HELLO,
             // and a half-open TCP connection is worse than a clean
             // failure. Mark .failed so the UI surfaces the error.
             state = .failed("Couldn't sign in to this relay (identity key unavailable).")
-            return
+            return false
         }
 
-        var payload = Data()
-        payload.append(Self.frameTypeHello)
-        payload.append(Self.protocolVersion)
-        appendU16Blob(&payload, myIdentity)
-        appendU16Blob(&payload, myDeliveryTokenVerifyKey)
-        withUnsafeBytes(of: &tsBE) { payload.append(contentsOf: $0) }
-        appendU16Blob(&payload, nonce)
-        appendU16Blob(&payload, signature)
+        wireVersion = version
+        framesSinceHello = 0
+        let payload = RelayWire.hello(
+            version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
+            timestamp: timestampSecs, nonce: nonce, deviceID: deviceID, signature: signature,
+            devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(), deviceSignature: deviceSignature,
+        )
         writeFrame(payload, on: connection)
+        return true
     }
 
     private func writeFrame(_ payload: Data, on connection: NWConnection) {
@@ -1335,6 +1480,10 @@ public final class RelayClient: @unchecked Sendable {
 
     private func handleFrame(_ payload: Data) {
         guard let type = payload.first else { return }
+        framesSinceHello += 1
+        // Version 4 connections receive the addressed frames in the version 4
+        // layout (7.13.3); everything else is identical in both versions.
+        if wireVersion == 4, handleV4Addressed(type: type, body: Data(payload.dropFirst())) { return }
         var cursor = Cursor(payload.dropFirst())
         let delegate = self.delegate
         let client = self
@@ -1362,14 +1511,14 @@ public final class RelayClient: @unchecked Sendable {
             guard cursor.u16Blob() != nil else { return }
             guard let from = cursor.u16Blob() else { return }
             DispatchQueue.main.async {
-                delegate?.relayClient(client, didReceiveBundleRequestFrom: from)
+                delegate?.relayClient(client, didReceiveBundleRequestFrom: from, fromDevice: 1)
             }
         case Self.frameTypeBundleResponse:
             guard cursor.u16Blob() != nil else { return }
             guard let from = cursor.u16Blob() else { return }
             let bundle = Data(cursor.rest())
             DispatchQueue.main.async {
-                delegate?.relayClient(client, didReceiveBundleFrom: from, bundle: bundle)
+                delegate?.relayClient(client, didReceiveBundleFrom: from, fromDevice: 1, bundle: bundle)
             }
         case Self.frameTypeChainSeedDelivery:
             // Wire body: u16 to + u16 from + sealed envelope bytes.
@@ -1383,6 +1532,7 @@ public final class RelayClient: @unchecked Sendable {
                 delegate?.relayClient(
                     client,
                     didReceiveChainSeedFrom: from,
+                    fromDevice: 1,
                     sealedCiphertext: sealed,
                 )
             }
@@ -1415,6 +1565,45 @@ public final class RelayClient: @unchecked Sendable {
             }
         default:
             break
+        }
+    }
+
+    /// Version 4 receive for the five addressed frame types. Returns false for
+    /// any other type (handled by the common switch); a malformed addressed
+    /// frame is consumed and dropped, as a version 3 one is.
+    private func handleV4Addressed(type: UInt8, body: Data) -> Bool {
+        let delegate = self.delegate
+        let client = self
+        switch type {
+        case Self.frameTypeSend, Self.frameTypeAck:
+            guard let parsed = RelayWire.parseRouted(version: 4, body: body) else { return true }
+            let sealed = parsed.sealed
+            if type == Self.frameTypeSend {
+                DispatchQueue.main.async { delegate?.relayClient(client, didReceiveSealedSend: sealed) }
+            } else {
+                DispatchQueue.main.async { delegate?.relayClient(client, didReceiveAck: sealed) }
+            }
+            return true
+        case Self.frameTypeBundleRequest:
+            guard let parsed = RelayWire.parseBundleRequest(version: 4, body: body) else { return true }
+            DispatchQueue.main.async {
+                delegate?.relayClient(client, didReceiveBundleRequestFrom: parsed.from, fromDevice: parsed.fromDevice)
+            }
+            return true
+        case Self.frameTypeBundleResponse:
+            guard let parsed = RelayWire.parseFromAddressed(version: 4, body: body) else { return true }
+            DispatchQueue.main.async {
+                delegate?.relayClient(client, didReceiveBundleFrom: parsed.from, fromDevice: parsed.fromDevice, bundle: parsed.rest)
+            }
+            return true
+        case Self.frameTypeChainSeedDelivery:
+            guard let parsed = RelayWire.parseFromAddressed(version: 4, body: body) else { return true }
+            DispatchQueue.main.async {
+                delegate?.relayClient(client, didReceiveChainSeedFrom: parsed.from, fromDevice: parsed.fromDevice, sealedCiphertext: parsed.rest)
+            }
+            return true
+        default:
+            return false
         }
     }
 

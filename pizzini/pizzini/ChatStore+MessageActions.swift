@@ -84,6 +84,8 @@ extension ChatStore {
         let ttl = state.contacts[idx].ttlSeconds
         let now = Date()
         let wireToken = HashChainToken.encode(v2Token)
+        // The same message for the contact's other devices (none for a single-device contact).
+        let companions = sealCompanions(forContactAt: idx, messageId: messageId, inner: inner, ttl: ttl)
         var entry = OutboxEntry(
             messageId: messageId,
             recipientPeerId: contact.identityPub,
@@ -95,6 +97,7 @@ extension ChatStore {
             deliveredAt: nil,
             failedAt: nil,
             relayedAt: nil,
+            companions: companions.isEmpty ? nil : companions,
         )
         outbox.entries[messageId] = entry
         Storage.upsertOutboxEntry(entry)
@@ -114,9 +117,13 @@ extension ChatStore {
             ttlSeconds: ttl,
             baseToken: wireToken,
         )
+        sendCompanions(toPeer: contact.identityPub, companions: companions, ttl: ttl)
+        // Our other devices show the same reply, edit, deletion or reaction.
+        sendTranscripts(recipient: contact.identityPub, messageId: messageId, sentAt: now, inner: inner)
         if readyCount > 0 {
             entry.relayedAt = now
             entry.token = Data()
+            entry.companions = entry.companions?.map { var c = $0; c.token = Data(); return c }
         }
         outbox.entries[messageId] = entry
         Storage.upsertOutboxEntry(entry)
@@ -247,7 +254,7 @@ extension ChatStore {
     /// If the original message is still waiting in the outbox, cancel it
     /// instead of letting it arrive after its own deletion.
     @MainActor
-    private func withdrawUndeliveredOriginal(of row: PersistedMessage) {
+    func withdrawUndeliveredOriginal(of row: PersistedMessage) {
         let ids = outbox.entries.values.filter { e in
             e.deliveredAt == nil && (
                 (row.messageId != nil && e.messageId == row.messageId)
@@ -264,7 +271,7 @@ extension ChatStore {
     // MARK: - Persisting a result
 
     @MainActor
-    private func persistActionResult(_ result: MessageActionResult, contactAt idx: Int) {
+    func persistActionResult(_ result: MessageActionResult, contactAt idx: Int) {
         guard result.outcome == .applied, let rowId = result.changedRowId,
               let row = state.contacts[idx].log.first(where: { $0.id == rowId })
         else { return }
@@ -275,7 +282,7 @@ extension ChatStore {
     }
 
     @MainActor
-    private func persistActionResult(_ result: MessageActionResult, groupAt gIdx: Int) {
+    func persistActionResult(_ result: MessageActionResult, groupAt gIdx: Int) {
         guard result.outcome == .applied, let rowId = result.changedRowId,
               let row = state.groups[gIdx].log.first(where: { $0.id == rowId })
         else { return }
@@ -348,7 +355,7 @@ extension ChatStore {
     /// Remember a message deleted for everyone so a retransmission of it
     /// cannot bring it back.
     @MainActor
-    private func registerTombstone(
+    func registerTombstone(
         scope: Data, author: Data, row: PersistedMessage, removed: AttachmentInfo?, queueTTL: TimeInterval,
     ) {
         var refs = MessageActionRules.references(of: row)
@@ -361,7 +368,7 @@ extension ChatStore {
     /// a delete leaves a tombstone, an edit or delete whose target is not
     /// here yet is kept until the target arrives.
     @MainActor
-    private func recordPeerAction(
+    func recordPeerAction(
         _ action: MessageAction, result: MessageActionResult, log: [PersistedMessage],
         scope: Data, author: Data, sentAt: Date, queueTTL: TimeInterval,
     ) {
@@ -463,6 +470,10 @@ extension ChatStore {
         let removed = state.contacts[idx].log.remove(at: pos)
         Storage.deleteMessage(id: removed.id)
         if let a = removed.attachment { eraseAttachmentFile(of: a) }
+        // Our other devices drop the same message.
+        if let ref = MessageActionRules.referenceId(of: removed) {
+            sendAccountSync(.messageRemoved(scope: state.contacts[idx].identityPub, reference: ref))
+        }
     }
 
     @MainActor
@@ -473,6 +484,9 @@ extension ChatStore {
         let removed = state.groups[gIdx].log.remove(at: pos)
         Storage.deleteMessage(id: removed.id)
         if let a = removed.attachment { eraseAttachmentFile(of: a) }
+        if let ref = MessageActionRules.referenceId(of: removed) {
+            sendAccountSync(.messageRemoved(scope: state.groups[gIdx].id, reference: ref))
+        }
     }
 
     // MARK: - 1:1 receiving

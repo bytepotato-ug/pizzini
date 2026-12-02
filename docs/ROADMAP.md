@@ -30,7 +30,7 @@ Missing for a flagship:
 | --- | --- |
 | Platforms | iOS only. No Android, no Mac. |
 | Everyday features | Voice notes, replies, edits, delete for everyone and reactions are built (Phase 2, item 1; `docs/PROTOCOL.md` 11.7). Open: verification on real devices and on a second phone. |
-| Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. No linked devices yet. |
+| Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. Linked devices are built on the client (`docs/DEVICES-AND-BACKUP.md` section 3, `docs/PROTOCOL.md` 7.13, 11.9, 21.5); open: a real run with two devices against a relay that speaks protocol 4 (the live relays still speak 3), and the translations of the new strings. |
 | Calls | None. |
 | Offline | No transport without internet. |
 | Metadata | Relays see recipient address, timing, size. One operator runs all relays. |

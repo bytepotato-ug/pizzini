@@ -15,6 +15,7 @@ use rand::TryRngCore;
 use rand::rngs::OsRng;
 use zeroize::Zeroize;
 
+pub mod device_list;
 mod hashcash;
 mod store;
 mod tor_ffi;
@@ -24,9 +25,9 @@ mod tor_ffi;
 pub mod tor;
 pub use hashcash::{hashcash_compute, hashcash_verify, HASHCASH_DEFAULT_BITS};
 pub use store::{
-    extract_bundle_verify_key, DeviceStore, SealReceiveError, SealReceived,
+    extract_bundle_verify_key, peer_ref, split_peer, DeviceStore, SealReceiveError, SealReceived, MAX_DEVICES,
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
-    DELIVERY_TOKEN_VERIFY_KEY_LEN,
+    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof,
 };
 
 // ───── Error codes ─────────────────────────────────────────────────────
@@ -52,6 +53,19 @@ pub const PIZZINI_ERR_UNSUPPORTED: i32 = -5;
 /// so the host can start a session refresh (docs/PROTOCOL.md 11.8). Never
 /// returned by `pizzini_store_seal_receive`, which maps it to `PIZZINI_ERR_INTERNAL`.
 pub const PIZZINI_ERR_RATCHET: i32 = -6;
+/// `pizzini_store_seal_receive*` only: the envelope verified as coming from a
+/// known contact, but the device gate refused it: the device is not in the
+/// contact's device list, or it is listed and sent no valid proof by its device
+/// key. Nothing was decrypted. The host may hold the sealed bytes for a short
+/// while: the list that makes it acceptable may still be on its way.
+pub const PIZZINI_ERR_DEVICE_GATE: i32 = -7;
+/// `pizzini_store_apply_device_list`: not newer than the list already accepted.
+pub const PIZZINI_ERR_LIST_STALE: i32 = -8;
+/// `pizzini_store_apply_device_list`: signed by a list key other than the one
+/// pinned for that account.
+pub const PIZZINI_ERR_LIST_KEY: i32 = -9;
+/// `pizzini_store_apply_device_list`: counter further in the future than two days.
+pub const PIZZINI_ERR_LIST_FUTURE: i32 = -10;
 
 // ───── Version ─────────────────────────────────────────────────────────
 
@@ -268,6 +282,517 @@ pub unsafe extern "C" fn pizzini_store_initiate_session(
     }
 }
 
+
+/// Like `pizzini_store_publish_bundle`, for one requester (33-byte identity,
+/// optionally device-qualified): when we hold the requester's device list the
+/// bundle carries this device's proof behind it (see `DeviceStore::publish_bundle_for`).
+///
+/// # Safety
+/// `store` live; `requester` readable for its length; out buffer as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_publish_bundle_for(
+    store: *mut DeviceStore,
+    requester: *const u8,
+    requester_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || requester.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &mut *store };
+    let who = unsafe { std::slice::from_raw_parts(requester, requester_len) };
+    let bytes = match s.publish_bundle_for(who) {
+        Ok(b) => b,
+        Err(_) => return PIZZINI_ERR_INTERNAL,
+    };
+    unsafe { copy_or_size_out(&bytes, out_buf, out_buf_cap, out_len) }
+}
+
+/// This device's public key (33 bytes).
+///
+/// # Safety
+/// As `pizzini_store_identity_public`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_device_public(
+    store: *mut DeviceStore,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    unsafe { write_blob(store, out_buf, out_buf_cap, out_len, |s| s.device_public_bytes()) }
+}
+
+/// This device's private key (32 bytes). Only for carrying the key of a NEW
+/// device from its throw-away store into the store the main device provisioned.
+///
+/// # Safety
+/// As `pizzini_store_identity_public`. The caller must scrub the buffer.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_device_private(
+    store: *mut DeviceStore,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    unsafe { write_blob(store, out_buf, out_buf_cap, out_len, |s| s.device_private_bytes()) }
+}
+
+/// Install a device private key (32 bytes) carried over by the host.
+///
+/// # Safety
+/// `store` live, `key` readable for `key_len`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_device_private(
+    store: *mut DeviceStore,
+    key: *const u8,
+    key_len: usize,
+) -> i32 {
+    if store.is_null() || key.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &mut *store };
+    let k = unsafe { std::slice::from_raw_parts(key, key_len) };
+    match s.set_device_private(k) {
+        Ok(()) => PIZZINI_OK,
+        Err(_) => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// The account's list public key (33 bytes) when this store holds the list key;
+/// `PIZZINI_ERR_INVALID_ARG` otherwise (a linked device).
+///
+/// # Safety
+/// As `pizzini_store_identity_public`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_list_public(
+    store: *mut DeviceStore,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    match s.list_public_bytes() {
+        Some(b) => unsafe { copy_or_size_out(&b, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// The blob for a backup or a device transfer: `pizzini_store_serialize`
+/// without this device's own device key.
+///
+/// # Safety
+/// As `pizzini_store_serialize`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_serialize_export(
+    store: *mut DeviceStore,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &mut *store };
+    let mut bytes = match s.serialize_export() {
+        Ok(b) => b,
+        Err(_) => return PIZZINI_ERR_INTERNAL,
+    };
+    let rc = unsafe { copy_or_size_out(&bytes, out_buf, out_buf_cap, out_len) };
+    bytes.zeroize();
+    rc
+}
+
+/// Sign a device list as device 1. `entries` is `entry_count` records of
+/// `u8 device_id || u64_be added_at || [33] device_pub`.
+///
+/// # Safety
+/// `store` live; `entries` readable for `entry_count * 42` bytes; out as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_sign_device_list(
+    store: *mut DeviceStore,
+    counter: u32,
+    entries: *const u8,
+    entry_count: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || entries.is_null() || out_buf.is_null() || out_len.is_null() || entry_count == 0 || entry_count > 5 {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let raw = unsafe { std::slice::from_raw_parts(entries, entry_count * 42) };
+    let list: Vec<(u8, u64, Vec<u8>)> = raw
+        .chunks_exact(42)
+        .map(|c| {
+            let mut at = [0u8; 8];
+            at.copy_from_slice(&c[1..9]);
+            (c[0], u64::from_be_bytes(at), c[9..42].to_vec())
+        })
+        .collect();
+    match s.sign_device_list(counter, &list) {
+        Ok(b) => unsafe { copy_or_size_out(&b, out_buf, out_buf_cap, out_len) },
+        Err(_) => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Verify and adopt a signed device list for `owner`. Returns `PIZZINI_OK`, or:
+/// `INVALID_ARG` malformed or unknown owner, `BAD_SIGNATURE`, `LIST_STALE`,
+/// `LIST_KEY` (pinned list key differs), `LIST_FUTURE`. `now_secs` is unix seconds.
+///
+/// # Safety
+/// `store` live; `owner` and `signed` readable for their lengths.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_apply_device_list(
+    store: *mut DeviceStore,
+    owner: *const u8,
+    owner_len: usize,
+    signed: *const u8,
+    signed_len: usize,
+    now_secs: u64,
+) -> i32 {
+    use device_list::ListError;
+    if store.is_null() || owner.is_null() || signed.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &mut *store };
+    let o = unsafe { std::slice::from_raw_parts(owner, owner_len) };
+    let b = unsafe { std::slice::from_raw_parts(signed, signed_len) };
+    match s.apply_device_list(o, b, now_secs) {
+        Ok(_) => PIZZINI_OK,
+        Err(ListError::Malformed) | Err(ListError::UnknownOwner) | Err(ListError::CannotSign) => PIZZINI_ERR_INVALID_ARG,
+        Err(ListError::BadIdentitySignature) | Err(ListError::BadListSignature) => PIZZINI_ERR_BAD_SIGNATURE,
+        Err(ListError::Stale) => PIZZINI_ERR_LIST_STALE,
+        Err(ListError::ListKeyMismatch) => PIZZINI_ERR_LIST_KEY,
+        Err(ListError::CounterTooFar) => PIZZINI_ERR_LIST_FUTURE,
+    }
+}
+
+/// Counter of the newest accepted list of `identity`: `*out_has` is 1 and
+/// `*out_counter` set when there is one.
+///
+/// # Safety
+/// `store` live; `identity` readable; out pointers valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peer_list_counter(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out_has: *mut u8,
+    out_counter: *mut u32,
+) -> i32 {
+    if store.is_null() || identity.is_null() || out_has.is_null() || out_counter.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    match s.peer_list_counter(id) {
+        Some(c) => unsafe {
+            *out_has = 1;
+            *out_counter = c;
+        },
+        None => unsafe {
+            *out_has = 0;
+            *out_counter = 0;
+        },
+    }
+    PIZZINI_OK
+}
+
+/// The newest accepted list of `identity` exactly as accepted (the signed wire
+/// form), or `PIZZINI_ERR_INVALID_ARG` when there is none. The host persists it
+/// after an envelope may have carried a newer list than the one it holds.
+///
+/// # Safety
+/// `store` live; `identity` readable; out buffer as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peer_list_wire(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || identity.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    match s.peer_list(id) {
+        Some(l) => unsafe { copy_or_size_out(&l.wire, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// `*out` = 1 iff `identity` is known to run an app that understands device keys.
+///
+/// # Safety
+/// `store` live; `identity` readable; `out` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peer_understands_device_keys(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out: *mut u8,
+) -> i32 {
+    if store.is_null() || identity.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    unsafe { *out = (&*store).peer_understands_device_keys(id) as u8 };
+    PIZZINI_OK
+}
+
+/// `max(last published + 1, now_secs)` for the next list of this account.
+///
+/// # Safety
+/// `store` live; `out_counter` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_next_list_counter(
+    store: *mut DeviceStore,
+    now_secs: u64,
+    out_counter: *mut u32,
+) -> i32 {
+    if store.is_null() || out_counter.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out_counter = (&*store).next_list_counter(now_secs) };
+    PIZZINI_OK
+}
+
+/// `*out_listed` = 1 iff our own accepted list names this device with its current key.
+///
+/// # Safety
+/// `store` live; `out_listed` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_own_device_key_listed(
+    store: *mut DeviceStore,
+    out_listed: *mut u8,
+) -> i32 {
+    if store.is_null() || out_listed.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out_listed = (&*store).own_device_key_listed() as u8 };
+    PIZZINI_OK
+}
+
+/// Lowest device id 2..=5 never assigned and not in `in_use`; `*out_id` is 0 when none is left.
+///
+/// # Safety
+/// `store` live; `in_use` readable for `in_use_len` (may be NULL when 0).
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_next_free_device_id(
+    store: *mut DeviceStore,
+    in_use: *const u8,
+    in_use_len: usize,
+    out_id: *mut u8,
+) -> i32 {
+    if store.is_null() || out_id.is_null() || (in_use.is_null() && in_use_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let used: &[u8] = if in_use_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(in_use, in_use_len) } };
+    unsafe { *out_id = (&*store).next_free_device_id(used).unwrap_or(0) };
+    PIZZINI_OK
+}
+
+/// Remember that `id` was assigned to a device: it is never handed out again.
+///
+/// # Safety
+/// `store` live.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_mark_device_assigned(store: *mut DeviceStore, id: u8) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { (&mut *store).mark_device_assigned(id) };
+    PIZZINI_OK
+}
+
+/// Pin the 16-byte list-key fingerprint a contact card carried (docs/PROTOCOL.md
+/// 11.9). `*out_pinned` = 1 if pinned, 0 if refused (not a contact, or a list
+/// under another key is already accepted).
+///
+/// # Safety
+/// `store` live; `identity` readable for `identity_len`; `fp` readable for 16; `out_pinned` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pin_list_fingerprint(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    fp: *const u8,
+    out_pinned: *mut u8,
+) -> i32 {
+    if store.is_null() || identity.is_null() || fp.is_null() || out_pinned.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    let mut f = [0u8; 16];
+    f.copy_from_slice(unsafe { std::slice::from_raw_parts(fp, 16) });
+    unsafe { *out_pinned = (&mut *store).pin_list_fingerprint(id, &f) as u8 };
+    PIZZINI_OK
+}
+
+/// Fingerprint (16 bytes) of the list key of `identity` (a contact), or of our own
+/// account when `identity_len` is 0. `*out_from_list` = 1 when it comes from an
+/// accepted list, 0 when it is only the one pinned from a card. Returns
+/// `PIZZINI_ERR_INVALID_ARG` when there is none.
+///
+/// # Safety
+/// `store` live; `identity` readable for `identity_len` (NULL when 0); `out_fp` 16 bytes; `out_from_list` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_list_fingerprint(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out_fp: *mut u8,
+    out_from_list: *mut u8,
+) -> i32 {
+    if store.is_null() || out_fp.is_null() || out_from_list.is_null() || (identity.is_null() && identity_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let found = if identity_len == 0 {
+        s.own_list_fingerprint().map(|f| (f, true))
+    } else {
+        let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+        s.list_fingerprint(id)
+    };
+    match found {
+        Some((f, from_list)) => {
+            unsafe {
+                std::ptr::copy_nonoverlapping(f.as_ptr(), out_fp, 16);
+                *out_from_list = from_list as u8;
+            }
+            PIZZINI_OK
+        }
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Fingerprint of an arbitrary list public key (33 bytes), the same function the
+/// contact card uses.
+///
+/// # Safety
+/// `list_pub` readable for `len`; `out_fp` writable for 16.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_list_key_fingerprint(list_pub: *const u8, len: usize, out_fp: *mut u8) -> i32 {
+    if list_pub.is_null() || out_fp.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(list_pub, len) };
+    let f = device_list::list_key_fingerprint(b);
+    unsafe { std::ptr::copy_nonoverlapping(f.as_ptr(), out_fp, 16) };
+    PIZZINI_OK
+}
+
+/// 1 if loading this serialized store gives a primary WITHOUT its list key (a
+/// blob older than version 5), else 0. The restore flow asks this before it
+/// restores, to explain what that does to contacts that pinned the old key.
+///
+/// # Safety
+/// `blob` readable for `len`; `out` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_blob_lacks_list_key(blob: *const u8, len: usize, out: *mut u8) -> i32 {
+    if blob.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(blob, len) };
+    unsafe { *out = DeviceStore::blob_lacks_list_key(b) as u8 };
+    PIZZINI_OK
+}
+
+/// Make this primary's list key if it has none. `*out_made` = 1 if one was made.
+/// Never called implicitly: loading a store does not make one.
+///
+/// # Safety
+/// `store` live; `out_made` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_generate_list_key(store: *mut DeviceStore, out_made: *mut u8) -> i32 {
+    if store.is_null() || out_made.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out_made = (&mut *store).generate_list_key() as u8 };
+    PIZZINI_OK
+}
+
+/// The identity (33 bytes) a sealed envelope claims to come from, read without changing any state.
+///
+/// # Safety
+/// `store` live; `sealed` readable for `sealed_len`; out as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peek_sealed_sender(
+    store: *mut DeviceStore,
+    sealed: *const u8,
+    sealed_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || sealed.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(sealed, sealed_len) };
+    match unsafe { &*store }.peek_sealed_sender(b) {
+        Some(id) => unsafe { copy_or_size_out(&id, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// `*out` = 1 if device id `id` was assigned to a device at some point.
+///
+/// # Safety
+/// `store` live; `out` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_device_id_ever_assigned(store: *mut DeviceStore, id: u8, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out = (&*store).device_id_ever_assigned(id) as u8 };
+    PIZZINI_OK
+}
+
+/// Never hand out a device id at or below `max_id` again.
+///
+/// # Safety
+/// `store` live.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_raise_assigned_watermark(store: *mut DeviceStore, max_id: u8) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { (&mut *store).raise_assigned_watermark(max_id) };
+    PIZZINI_OK
+}
+
+/// Sign `msg` with this device's key (64 bytes). Used for the second signature of HELLO v4.
+///
+/// # Safety
+/// `store` live; `msg` readable for `msg_len`; out as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_device_sign(
+    store: *mut DeviceStore,
+    msg: *const u8,
+    msg_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || msg.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let m = unsafe { std::slice::from_raw_parts(msg, msg_len) };
+    match unsafe { &*store }.device_sign(m) {
+        Ok(sig) => unsafe { copy_or_size_out(&sig, out_buf, out_buf_cap, out_len) },
+        Err(_) => PIZZINI_ERR_INTERNAL,
+    }
+}
+
 /// Shared "copy bytes into caller buffer or report required size" tail.
 ///
 /// # Safety
@@ -398,6 +923,80 @@ pub unsafe extern "C" fn pizzini_store_forget_peer(
     let peer = unsafe { std::slice::from_raw_parts(peer_identity, peer_identity_len) };
     s.forget_peer(peer);
     PIZZINI_OK
+}
+
+/// Set this install's device id (1 = primary, at most 5). Called once when a
+/// linked device is provisioned, before any session exists; a store that
+/// already holds device sessions or sender keys refuses (INVALID_ARG).
+///
+/// # Safety
+/// `store` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_local_device(
+    store: *mut DeviceStore,
+    device: u8,
+) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: handle asserted live.
+    let s = unsafe { &mut *store };
+    match s.set_local_device(device) {
+        Ok(()) => PIZZINI_OK,
+        Err(_) => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Reads this install's device id into `*out_device`.
+///
+/// # Safety
+/// `store` must be a live handle and `out_device` one writable byte.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_local_device(
+    store: *mut DeviceStore,
+    out_device: *mut u8,
+) -> i32 {
+    if store.is_null() || out_device.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    unsafe { *out_device = (&*store).local_device() };
+    PIZZINI_OK
+}
+
+/// Replace the receive gate of `identity` (33 bytes): only the listed devices
+/// (`devices`, `devices_len` at most 5, each 1 to 5, no duplicates) may open
+/// envelopes for it. An identity that was never set accepts device 1 only. The
+/// host calls this with the device list it has verified, for every contact and
+/// for our own identity (the list of our OTHER devices, so a sibling's
+/// `sentTranscript` is accepted; our own device id is always refused).
+///
+/// # Safety
+/// `store` live; `identity` and `devices` valid for their lengths (`devices`
+/// may be NULL when `devices_len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_peer_devices(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    devices: *const u8,
+    devices_len: usize,
+) -> i32 {
+    if store.is_null() || identity.is_null() || (devices.is_null() && devices_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &mut *store };
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    let devs: &[u8] = if devices_len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(devices, devices_len) }
+    };
+    match s.set_peer_devices(id, devs) {
+        Ok(()) => PIZZINI_OK,
+        Err(_) => PIZZINI_ERR_INVALID_ARG,
+    }
 }
 
 /// Writes the recipient's published delivery-token verify key (33 bytes:
@@ -1431,8 +2030,13 @@ unsafe fn seal_receive_impl(
     let mut received = match s.seal_receive(sealed_bytes) {
         Ok(r) => r,
         Err(SealReceiveError::BadSignature(_)) => return PIZZINI_ERR_BAD_SIGNATURE,
+        // A device the gate does not accept: dropped like a forged sender.
+        Err(SealReceiveError::UnknownDevice) | Err(SealReceiveError::DeviceProof) => {
+            return PIZZINI_ERR_DEVICE_GATE
+        }
         Err(SealReceiveError::Internal(_)) => return PIZZINI_ERR_INTERNAL,
-        Err(SealReceiveError::Ratchet { sender, .. }) => {
+        Err(SealReceiveError::Ratchet { sender, sender_device, .. }) => {
+            let sender = store::peer_ref(&sender, sender_device);
             // The peek above already proved `out_sender_cap >= sender_upper`
             // (the same 33 bytes), but check again: a hard bound, not an assert.
             if sender.len() > out_sender_cap {
@@ -1447,7 +2051,8 @@ unsafe fn seal_receive_impl(
             return PIZZINI_ERR_RATCHET;
         }
     };
-    let sender_len = received.sender_identity_pub.len();
+    let sender_ref = received.sender_ref();
+    let sender_len = sender_ref.len();
     let plaintext_len = received.plaintext.len();
     // PZ-M3: hard runtime bound, not a `debug_assert!`. `debug_assert!`
     // is compiled out of release builds, and release builds ship to
@@ -1467,11 +2072,7 @@ unsafe fn seal_receive_impl(
     }
     // SAFETY: caps verified by the peek and the hard check above; pointers asserted valid.
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            received.sender_identity_pub.as_ptr(),
-            out_sender,
-            sender_len,
-        );
+        std::ptr::copy_nonoverlapping(sender_ref.as_ptr(), out_sender, sender_len);
         *out_sender_len = sender_len;
         std::ptr::copy_nonoverlapping(received.message_id.as_ptr(), out_message_id_16, 16);
         std::ptr::copy_nonoverlapping(

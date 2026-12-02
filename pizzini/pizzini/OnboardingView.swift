@@ -46,7 +46,7 @@ struct OnboardingView: View {
     @State private var restoreSheet: RestoreSheet?
 
     private enum RestoreSheet: String, Identifiable {
-        case transfer, backup
+        case transfer, backup, link
         var id: String { rawValue }
     }
 
@@ -78,6 +78,12 @@ struct OnboardingView: View {
             switch sheet {
             case .transfer:
                 TransferFromOldPhoneView(
+                    onFinished: { restoreSheet = nil; step = .notifications },
+                    onCancel: { restoreSheet = nil },
+                )
+            case .link:
+                TransferFromOldPhoneView(
+                    kind: .linkedDevice,
                     onFinished: { restoreSheet = nil; step = .notifications },
                     onCancel: { restoreSheet = nil },
                 )
@@ -246,6 +252,13 @@ struct OnboardingView: View {
                     restoreSheet = .transfer
                 } label: {
                     Text(verbatim: String(localized: "Transfer from my old phone", comment: "Button on the first onboarding screen that moves Pizzini over from an old phone"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                Button {
+                    restoreSheet = .link
+                } label: {
+                    Text(verbatim: String(localized: "Link to my iPhone", comment: "Button on the first onboarding screen that links this device to the user's existing Pizzini account as an additional device"))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }

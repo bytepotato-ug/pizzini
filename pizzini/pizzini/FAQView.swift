@@ -197,6 +197,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case messageActions
     case duressPasscode
     case backupAndTransfer
+    case linkedDevices
     case transparencyLog
     case notYetShipped
     // ── Advanced-only (no deep-links) ─────────────────────────────
@@ -219,7 +220,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .noPreview, .mediaStripping, .prnu, .documentMetadata,
              .blockedTypes, .executableWarning:
             return .filesAndMedia
-        case .panicMode, .duressPasscode, .deviceIntegrity, .backupAndTransfer:
+        case .panicMode, .duressPasscode, .deviceIntegrity, .backupAndTransfer, .linkedDevices:
             return .safetyFeatures
         case .notYetShipped, .threatModelLimits:
             return .knownLimits
@@ -261,6 +262,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .duressPasscode:    return String(localized: "The duress passcode (silent wipe)", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .deviceIntegrity:   return String(localized: "Device-integrity warnings", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .backupAndTransfer: return String(localized: "New phone and backups", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .linkedDevices:     return String(localized: "Using Pizzini on more than one device", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .notYetShipped:     return String(localized: "What Pizzini doesn't do yet", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .cryptoPrimitives:  return String(localized: "Cryptography primitives", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .tokenChains:       return String(localized: "Hash-chain delivery tokens", comment: "Title of an FAQ section in Settings, Help, FAQ")
@@ -717,6 +719,133 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             """, comment: "Answer text of the FAQ section titled New phone and backups in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
 
+        case .linkedDevices:
+            return String(localized: """
+            You can use one Pizzini account on up to five devices, for \
+            example an iPhone and an iPad. Settings, Linked devices, \
+            Link a new device, then scan the code the new device shows \
+            (on the new device choose Link to my iPhone). The two \
+            devices talk to each other over your local network, not \
+            over the internet, and both show a number you compare \
+            before anything moves.
+
+            What changes:
+
+            \u{2022} Your contacts send every message once to each of \
+            your devices. Your safety number does not change.
+            \u{2022} A device you link can only talk to contacts who have \
+            updated Pizzini. Contacts on an older version still reach \
+            your main iPhone only, and get none of the protection \
+            described below: they cannot tell your devices apart and \
+            do not check which device sends.
+
+            What your devices share:
+
+            \u{2022} Everything you do in a chat shows on all your devices: \
+            messages, replies, edits, deletions, reactions, voice notes \
+            and files, in chats and in groups. So do delete for me, \
+            delete chat and what you have read.
+            \u{2022} Contacts: a contact you add, rename, verify, mute, \
+            block, unblock or delete, and the message timer and read \
+            receipt choice of a chat, change on all your devices. \
+            Whether read receipts are on by default is shared too.
+            \u{2022} Groups: a group you create, a group invitation you \
+            accept or decline, leaving a group and every change made as \
+            an admin apply on all your devices. Each device has its own \
+            group key, and every member's devices get it, so each of \
+            your devices can write in the group and read it.
+
+            What stays on each device:
+
+            \u{2022} Your app passcode, duress passcode, Face ID or Touch \
+            ID choice, notification, appearance and haptics settings, \
+            panic mode and the choice about automatic media and previews. \
+            A file you receive is treated by each device by its own \
+            setting; a file you sent yourself shows on your other \
+            devices like on the one you sent it from.
+            \u{2022} Older messages. A new device starts with an empty \
+            history, or the text of the last days if you chose that \
+            while linking. A message, a file or a change made while \
+            another device of yours was offline for days, or not yet \
+            linked, does not reach it later: a file only reaches a \
+            device that is reachable while you send it.
+            \u{2022} A group you are invited to shows as an invitation on \
+            every device; if one device missed the invitation when you \
+            accepted on another, accept there too.
+
+            Security, plainly:
+
+            \u{2022} EVERY linked device holds your identity key, and \
+            each device also has a key of its own that never leaves \
+            it. Your main iPhone holds one more key, the one that \
+            signs the list of your devices. Your contacts accept a \
+            message only from a device that proves it holds the key \
+            listed for it, and accept a new list of devices only \
+            when your main iPhone signed it.
+            \u{2022} A device you link can read your new messages and \
+            write as you until you remove it. Link only devices you \
+            own and keep locked.
+            \u{2022} Remove a device in Settings, Linked devices, on your \
+            main iPhone. Your contacts stop sending to it as soon as \
+            they receive the new list, and from then on it can no \
+            longer write as you, sign a device list or read new \
+            messages, because it lacks the keys for that. It erases \
+            itself when it connects and receives the list.
+            \u{2022} What removal cannot do: a removed device that stays \
+            offline keeps a copy of your identity key and everything \
+            it already received, and whoever holds it can read that. \
+            A contact who has not received your new list yet still \
+            sends to it. A copy of a device that is still listed \
+            stays valid until you remove it. If you need to be sure \
+            that no old copy can ever act as you again, start a new \
+            identity; your safety number then changes.
+            \u{2022} A contact trusts the first device list it receives \
+            from you and pins the key that signed it. Your main \
+            iPhone publishes that first list before you link anything. \
+            Your QR code also carries a short fingerprint of that key, \
+            so a contact who scanned it in person already knows which \
+            key to expect. The Safety number screen of a chat shows \
+            this fingerprint as a second line: compare it too. If \
+            the contact scanned an older card, or your contact has no \
+            device list yet, the screen says so.
+            \u{2022} Until you remove it, a device that is still on your \
+            list is you: a stolen one can delete chats, mark them read \
+            and change contacts and blocks on all your devices. Remove \
+            it at once in Settings, Linked devices.
+            \u{2022} If you lose your main iPhone and have no backup, \
+            nothing can sign a new device list: a linked device cannot \
+            take over. You start with a new identity, your safety \
+            number changes and your contacts add you again.
+            \u{2022} Restoring a backup on your main iPhone: the backup \
+            has the device list as it was then. If you linked a device \
+            afterwards, your restored iPhone first waits a few minutes \
+            for the newest list from that device, so as not to remove \
+            it by mistake. A device linked after a backup that knew no \
+            linked device does not know your restored iPhone and \
+            erases itself; link it again. A backup made before this \
+            version of Pizzini cannot bring back the key that signs \
+            your device list. Pizzini then tells you before it \
+            restores: use a newer backup, or restore it anyway, after \
+            which contacts who saved your old key ignore your device \
+            lists until you add each other again with a new QR code.
+            \u{2022} A relay can refuse your linked devices, so that they \
+            cannot connect through it. It cannot read anything, and a \
+            device on another relay still works.
+            \u{2022} The duress passcode wipes ONLY the device it is entered \
+            on. On a linked device, your main iPhone keeps your \
+            account and can remove it. On your main iPhone, remove \
+            the other devices first (Settings offers Remove all other \
+            devices next to the duress passcode): a wiped main iPhone \
+            can no longer remove them until you restore it from a \
+            backup.
+            \u{2022} Because every device gets its own copy, a relay you \
+            use can see that your messages go to more than one \
+            device, and it sees the copies for your own devices \
+            leave right after you send. It cannot read them.
+            \u{2022} Your devices and when you linked them are visible in \
+            Settings, and every change shows as a line in all your chats.
+            """, comment: "Answer text of the FAQ section titled Using Pizzini on more than one device in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
         case .panicMode:
             return String(localized: """
             Panic mode is OFF by default. Turn it on in Settings → \
@@ -1109,6 +1238,54 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             laptop, a cloud folder). They stay encrypted, but only the \
             recovery key protects them. See "New phone and backups".
             """, comment: "Answer text of the FAQ section titled The duress passcode (silent wipe) in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
+        case .linkedDevices:
+            return String(localized: """
+            Every device has its own device number (1 to 5), its own \
+            sessions with every contact device and its own device key \
+            pair, which never leaves it (it is not in backups or \
+            transfers); the identity key is shared. Your list of \
+            devices names each device with its key, is signed with \
+            the identity key and with a list key that only device 1 \
+            holds, carries a counter derived from the clock and is \
+            sent to every contact that understands it. A contact \
+            trusts the list key of the first list it accepts and \
+            afterwards accepts only lists under that key. Every \
+            message carries a proof by the sending device's key; a \
+            contact accepts it only from a device in the newest list \
+            it holds, and only with a valid proof, before anything is \
+            decrypted. A contact without a list is a single-device \
+            contact. What you do on one device reaches the others as \
+            sealed messages between your own devices: a copy of each \
+            message, edit, deletion, reaction and file chunk you send \
+            (a transcript), what you have read, and changes to \
+            contacts, blocks, group invitations and settings. A device \
+            accepts them only from another device in your own list, \
+            and applies a change once; of two changes to one value the \
+            newer wins. In a group every device of a member has its \
+            own sender key; a device other than the main one changes \
+            its key without a signed group operation. A device you \
+            remove cannot write as you or sign \
+            a list any more, but a copy that stays offline keeps what \
+            it already has. A device list that rides along with a \
+            message sits inside the padding, so the size of a message \
+            does not show it. Each device also signs its login to a \
+            relay, and a relay pins the device keys and the list key \
+            of an account: a removed device cannot take over a \
+            route, and a relay that refuses version 4 makes linked \
+            devices unusable but reads nothing. Your contact card \
+            carries a fingerprint of the list key, which a scanning \
+            contact pins. A restored main device waits for the \
+            newest list from its devices before it publishes its own. \
+            Group operations are signed with the identity key only, \
+            so a removed device that keeps a copy of it could still \
+            sign them. A contact whose clock is more than two days \
+            behind refuses your device lists until the clock is right. \
+            The relay sees that more than one device \
+            receives your messages, and when the copies for your own \
+            devices leave, never what is in them. Protocol details \
+            are in docs/PROTOCOL.md, sections 7.13 and 11.9.
+            """, comment: "Answer text of the FAQ section titled Using Pizzini on more than one device in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .backupAndTransfer:
             return String(localized: """

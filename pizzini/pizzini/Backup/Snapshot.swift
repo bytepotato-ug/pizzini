@@ -29,6 +29,8 @@ import PizziniDB
 nonisolated enum SnapshotKind: UInt8, Equatable, Sendable {
     case transfer = 1
     case backup = 2
+    /// The provisioning of a new linked device (docs/PROTOCOL.md 21.5).
+    case linkedDevice = 3
 }
 
 nonisolated enum SnapshotError: Error, Equatable {
@@ -42,6 +44,9 @@ nonisolated enum SnapshotError: Error, Equatable {
     case chunkOrderViolation
     case storage(String)
     case notEnoughSpace
+    /// The backup was made before devices had keys: restoring it cannot bring back the list key
+    /// that contacts pinned. Nothing was restored; the user decides (docs/DEVICES-AND-BACKUP.md 3).
+    case listKeyWouldBeRenewed
 }
 
 /// What is copied, in dependency order, and what is rewritten on the way.
@@ -110,12 +115,20 @@ nonisolated enum SnapshotRules {
         Table(name: "blocked_identities", overrides: [:]),
         Table(name: "groups", overrides: [:]),
         Table(name: "group_members", overrides: [:]),
+        Table(name: "group_device_chains", overrides: [:]),
         Table(name: "group_pending_ops", overrides: [:]),
         Table(name: "group_op_digests", overrides: [:]),
         Table(name: "messages", overrides: [:]),
         Table(name: "message_reactions", overrides: [:]),
         Table(name: "outbox", overrides: [:]),
         Table(name: "held_messages", overrides: [:]),
+        // Linked devices. A device other than 1 of a contact keeps its session
+        // but, like device 1 above, loses the relay-bound chain state.
+        Table(name: "device_lists", overrides: [:]),
+        Table(name: "linked_devices", overrides: [:]),
+        Table(name: "device_peers", overrides: [
+            "outbound_token_chain": .null, "last_chain_served_at": .null, "last_bundle_served_at": .null,
+        ]),
         Table(name: "action_tombstones", overrides: [:], expiryColumn: "expires_at"),
         Table(name: "action_pending", overrides: [:], expiryColumn: "expires_at"),
     ]
@@ -333,7 +346,7 @@ nonisolated enum SnapshotExporter {
     /// Read the database (one transaction, so the tables agree with each
     /// other) and stat the attachment files. Throws if the database cannot be
     /// read; attachment files that no longer exist are simply not included.
-    static func plan(db: Database, kind: SnapshotKind, attachmentsRoot: URL?, now: Date = Date()) throws -> SnapshotPlan {
+    static func plan(db: Database, kind: SnapshotKind, attachmentsRoot: URL?, now: Date = Date(), provisioning: LinkProvisioning? = nil) throws -> SnapshotPlan {
         var memory = Data()
         var attachmentPaths: [String] = []
         memory.append(SnapshotTrailer.magic)
@@ -344,7 +357,9 @@ nonisolated enum SnapshotExporter {
 
         try db.transaction { tx in
             for table in SnapshotRules.tables {
-                let stmt = try tx.prepare("SELECT * FROM \(table.name);")
+                let sql = provisioning?.selectSQL(for: table.name, now: now) ?? "SELECT * FROM \(table.name);"
+                let overrides = table.overrides.merging(provisioning?.extraOverrides(for: table.name) ?? [:]) { _, new in new }
+                let stmt = try tx.prepare(sql)
                 var columns: [String] = []
                 var rows = Data()
                 var rowCount: UInt32 = 0
@@ -358,7 +373,7 @@ nonisolated enum SnapshotExporter {
                     }
                     for i in 0..<stmt.columnCount {
                         let name = columns[Int(i)]
-                        if let o = table.overrides[name] {
+                        if let o = overrides[name] {
                             switch o {
                             case .null: rows.append(0x00)
                             case .int(let v): rows.append(0x01); rows.appendBE(v)
@@ -373,7 +388,14 @@ nonisolated enum SnapshotExporter {
                             let bytes = Data((stmt.columnText(i) ?? "").utf8)
                             rows.append(0x02); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
                         case .blob:
-                            let bytes = stmt.columnBlob(i) ?? Data()
+                            var bytes = stmt.columnBlob(i) ?? Data()
+                            // The libsignal store leaves this device without its own device
+                            // key (docs/DEVICES-AND-BACKUP.md section 3): the new install
+                            // makes one. The list key stays (a restored primary keeps publishing).
+                            if table.name == "device_store", name == "blob" {
+                                guard let exported = try? Session.exportBlob(bytes) else { throw SnapshotError.storage("device store export") }
+                                bytes = exported
+                            }
                             rows.append(0x03); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
                         }
                     }
@@ -384,6 +406,21 @@ nonisolated enum SnapshotExporter {
                     // No rows: take the column names from the schema.
                     let info = try tx.prepare("SELECT name FROM pragma_table_info('\(table.name)');")
                     while try info.step() { columns.append(info.columnText(0) ?? "") }
+                }
+                // Rows a provisioning adds itself (in the column order of the table).
+                for row in provisioning?.syntheticRows(for: table.name, now: now) ?? [] {
+                    guard row.count == columns.count else { throw SnapshotError.malformed("provisioning row shape") }
+                    for cell in row {
+                        switch cell {
+                        case .int(let v): rows.append(0x01); rows.appendBE(v)
+                        case .text(let t):
+                            let bytes = Data(t.utf8)
+                            rows.append(0x02); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
+                        case .blob(let b):
+                            rows.append(0x03); rows.appendBE(UInt32(b.count)); rows.append(b)
+                        }
+                    }
+                    rowCount += 1
                 }
                 memory.append(SnapshotTag.table)
                 memory.appendBE(UInt16(table.name.utf8.count)); memory.append(Data(table.name.utf8))
@@ -537,6 +574,13 @@ nonisolated enum SnapshotImporter {
     ///
     /// The target must be an empty install (no contacts, groups or messages).
     @discardableResult
+    /// True if the imported `device_store` row is a store older than device keys.
+    private static func deviceStoreLacksListKey(_ db: Database) throws -> Bool {
+        let s = try db.prepare("SELECT blob FROM device_store LIMIT 1;")
+        guard try s.step(), let blob = s.columnBlob(0) else { return false }
+        return Session.blobLacksListKey(blob)
+    }
+
     static func apply(
         _ source: SnapshotChunkSource,
         verified summary: SnapshotSummary,
@@ -545,6 +589,7 @@ nonisolated enum SnapshotImporter {
         stagingParent: URL,
         now: Date = Date(),
         availableBytes: (URL) -> UInt64? = SnapshotImporter.volumeAvailableBytes(at:),
+        acceptNewListKey: Bool = false,
     ) throws -> SnapshotSummary {
         guard summary.schemaVersion <= Schema.currentVersion.asUInt32 else {
             throw SnapshotError.newerThanApp(snapshot: summary.schemaVersion, app: Schema.currentVersion.asUInt32)
@@ -601,6 +646,10 @@ nonisolated enum SnapshotImporter {
                     lastIndex = idx
                     try importTable(rule, from: reader, into: db, now: now)
                 }
+                // A backup from before device keys has no list key. Restoring it makes a NEW one, and
+                // every contact that pinned the old one then ignores this account's lists. That is
+                // never done silently: the whole import is rolled back unless the user said yes.
+                if !acceptNewListKey, try deviceStoreLacksListKey(db) { throw SnapshotError.listKeyWouldBeRenewed }
 
                 guard try reader.u8() == SnapshotTag.files else { throw SnapshotError.malformed("files tag") }
                 let fileCount = Int(try reader.u32())

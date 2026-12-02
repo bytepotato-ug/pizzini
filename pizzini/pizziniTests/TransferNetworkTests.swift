@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import PizziniCryptoCore
 import Testing
 @testable import pizzini
 
@@ -43,7 +44,7 @@ struct TransferNetworkTests {
                                        stagingParent: f.newRoot.deletingLastPathComponent())
         })
         try await sent
-        #expect(try f.new.loadDeviceStore() == (try f.old.loadDeviceStore()))
+        #expect(try f.new.loadDeviceStore() == (try Session.exportBlob(try #require(try f.old.loadDeviceStore()))), "the device store leaves without its device key")
         #expect(try f.new.loadContacts().count == 1)
         #expect(try Data(contentsOf: f.newRoot.appendingPathComponent("incoming/abc123/photo.jpg")) == f.attachmentBytes)
     }

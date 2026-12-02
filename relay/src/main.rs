@@ -105,6 +105,7 @@
 mod apns;
 mod bundle_req_rate_store;
 mod chain_validator_store;
+mod device_auth_store;
 mod devices;
 mod encrypted_file;
 mod pending_store;
@@ -597,6 +598,8 @@ type Outbox = mpsc::UnboundedSender<Vec<u8>>;
 struct Route {
     tx: Outbox,
     version: u8,
+    /// Wakes the connection's task so it ends (a newer device list removed the device).
+    kill: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Route {
@@ -625,6 +628,8 @@ type Routes = Arc<Mutex<HashMap<Vec<u8>, Route>>>;
 /// `push_token_store.rs` for the threat-model framing of the
 /// encryption-at-rest + TTL guard-rails.
 type PushTokens = Arc<Mutex<PushTokenStore>>;
+/// Pinned device lists and device keys per peer id (HELLO v4 admission).
+type DeviceAuth = Arc<Mutex<device_auth_store::DeviceAuthStore>>;
 /// Per-recipient delivery-token verify key. Populated by the
 /// recipient's HELLO and refreshed on every successful
 /// `check_delivery_token` lookup. The value's `Instant` is the last
@@ -1055,6 +1060,20 @@ async fn main() -> std::io::Result<()> {
         chain_validator_inst.len(),
     );
     let chain_validators: ChainValidators = Arc::new(Mutex::new(chain_validator_inst));
+    // Device keys and device lists pinned per peer id (HELLO v4 admission).
+    let device_auth_inst = device_auth_store::DeviceAuthStore::load_or_create(&state_dir).map_err(|e| {
+        eprintln!(
+            "[pizzini-relay] FATAL: could not open device-auth store at {}: {e}",
+            state_dir.display(),
+        );
+        e
+    })?;
+    println!(
+        "  device-auth store: {} ({} peers with pinned device keys)",
+        state_dir.display(),
+        device_auth_inst.len(),
+    );
+    let device_auth: DeviceAuth = Arc::new(Mutex::new(device_auth_inst));
 
     spawn_pending_gc(pending.clone());
     spawn_chain_validator_gc(chain_validators.clone());
@@ -1066,6 +1085,7 @@ async fn main() -> std::io::Result<()> {
     spawn_send_dedupe_gc(send_dedupes.clone());
     // PZ-H2: periodic flush of the three debounced stores. Mutations
     // now just mark dirty; this loop is what actually writes them out.
+    spawn_device_auth_maintenance(device_auth.clone());
     spawn_store_flush(pending.clone(), bundle_req_rate.clone(), push_tokens.clone());
 
     // Health endpoint — separate listener on `PIZZINI_RELAY_HEALTH_BIND`
@@ -1143,6 +1163,7 @@ async fn main() -> std::io::Result<()> {
                 let bundle_req_rate_h = bundle_req_rate.clone();
                 let chain_seed_rate_h = chain_seed_rate.clone();
                 let send_dedupes_h = send_dedupes.clone();
+                let device_auth_h = device_auth.clone();
                 let apns = apns.clone();
                 let push_gate_h = push_gate.clone();
                 let status_snapshot = status_snapshot.clone();
@@ -1163,6 +1184,7 @@ async fn main() -> std::io::Result<()> {
                         bundle_req_rate_h,
                         chain_seed_rate_h,
                         send_dedupes_h,
+                        device_auth_h,
                         apns,
                         push_gate_h,
                         status_snapshot,
@@ -1315,6 +1337,7 @@ async fn handle_connection(
     bundle_req_rate: BundleReqRate,
     chain_seed_rate: ChainSeedRate,
     send_dedupes: SendDedupes,
+    device_auth: DeviceAuth,
     apns: Option<Arc<ApnsClient>>,
     push_gate: Arc<PushGate>,
     status_snapshot: Arc<RelayStatus>,
@@ -1352,10 +1375,32 @@ async fn handle_connection(
         eprintln!("[{peer_addr}] HELLO possession proof rejected: {e}");
         return Err(invalid(&format!("HELLO possession proof failed: {e}")));
     }
+    // Device authentication (docs/PROTOCOL.md 7.13.2): the identity key is held by
+    // every device of the account, so a HELLO proves the account and not the
+    // device. v4 binds `(peer, device)` to a pinned device key and device list;
+    // v3 (no device key) is refused for a peer that already uses device keys.
+    let removed_devices = match admit_hello_devices(&parsed_hello, &device_auth).await {
+        Ok(r) => r,
+        Err(why) => {
+            eprintln!("[{peer_addr}] HELLO refused by device authentication: {why}");
+            return Err(invalid(&format!("HELLO refused: {why}")));
+        }
+    };
     let peer_id = parsed_hello.peer_id;
     let verify_key = parsed_hello.verify_key;
     let version = parsed_hello.version;
     let device = parsed_hello.device_id;
+    // A newer list that no longer names a device takes its live route and push
+    // token away; a connection it already had does not outlive its removal.
+    for gone in removed_devices {
+        let k = devices::store_key(&peer_id, gone);
+        if let Some(route) = routes.lock().await.remove(&k) {
+            if let Some(n) = route.kill {
+                n.notify_one();
+            }
+        }
+        let _ = push_tokens.lock().await.remove(&k);
+    }
     // Every per-recipient table is keyed by this composite, never by the bare
     // peer id: one connection per `(peer_id, device_id)`.
     let route_key = devices::store_key(&peer_id, device);
@@ -1392,6 +1437,7 @@ async fn handle_connection(
     // can run debug builds.
     dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified, verify key registered)", short_hex(&peer_id));
 
+    let kill = Arc::new(tokio::sync::Notify::new());
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Hold a clone so we can identify "is the entry in the map still ours?"
     // on cleanup via `same_channel`. The map gets the original; the clone
@@ -1399,7 +1445,7 @@ async fn handle_connection(
     let our_tx = out_tx.clone();
     {
         let mut map = routes.lock().await;
-        if let Some(prev) = map.insert(route_key.clone(), Route { tx: out_tx, version }) {
+        if let Some(prev) = map.insert(route_key.clone(), Route { tx: out_tx, version, kill: Some(kill.clone()) }) {
             // Older connection for the same (peer, device) — drop it. The old
             // writer_task's `out_rx.recv()` will return None on the next
             // poll and the task will exit on its own.
@@ -1420,7 +1466,8 @@ async fn handle_connection(
 
     drain_pending(&route_key, &pending, &routes).await;
 
-    let read_result = read_loop(
+    let read_result = tokio::select! {
+        r = read_loop(
         &mut reader,
         &routes,
         &push_tokens,
@@ -1436,8 +1483,9 @@ async fn handle_connection(
         version,
         &our_tx,
         &status_snapshot,
-    )
-    .await;
+    ) => r,
+        _ = kill.notified() => Err(invalid("device removed from the account's device list")),
+    };
 
     // Read side closed → this connection is done. Remove our route entry
     // *if* it still belongs to us (a newer HELLO from the same peer would
@@ -2363,6 +2411,53 @@ async fn check_delivery_token(
 /// so a relay that stayed up for months accumulated every token ever
 /// registered. Periodic in-memory GC matches the documented 30-day
 /// TTL on a 1-hour tick.
+/// Judge a verified HELLO against the pinned device keys and lists. Returns the
+/// device ids a newer list removed.
+async fn admit_hello_devices(h: &ParsedHello, auth: &DeviceAuth) -> Result<Vec<u8>, String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if h.version != PROTOCOL_VERSION_V4 {
+        return auth.lock().await.admit_v3(&h.peer_id).map(|_| Vec::new()).map_err(|r| r.text().to_string());
+    }
+    // The list is verified with the code the clients use (identity and list signatures),
+    // before the store sees it. A bad list is ignored, it does not refuse the HELLO by itself.
+    let list = if h.list.is_empty() {
+        None
+    } else {
+        match pizzini_device_list::verify_signed(&h.peer_id, &h.list, device_auth_store::MAX_DEVICES) {
+            Ok(l) if (l.body.counter as u64) <= now.saturating_add(pizzini_device_list::MAX_COUNTER_SKEW_SECS) => Some(l),
+            _ => None,
+        }
+    };
+    auth.lock()
+        .await
+        .admit_v4(&h.peer_id, h.device_id, &h.device_pub, list.as_ref(), now)
+        .map(|a| a.removed_devices)
+        .map_err(|r| r.text().to_string())
+}
+
+/// Flush the device-auth store and age out records unseen for six months.
+fn spawn_device_auth_maintenance(auth: DeviceAuth) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(STORE_FLUSH_INTERVAL);
+        let mut last_gc = Instant::now();
+        loop {
+            tick.tick().await;
+            let mut store = auth.lock().await;
+            if last_gc.elapsed() >= Duration::from_secs(60 * 60) {
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let n = store.gc(now);
+                if n > 0 {
+                    println!("device-auth GC: pruned {n} → {}", store.len());
+                }
+                last_gc = Instant::now();
+            }
+            if let Err(e) = store.flush() {
+                eprintln!("[pizzini-relay] warn: device-auth flush failed: {e}");
+            }
+        }
+    });
+}
+
 fn spawn_push_tokens_gc(push_tokens: PushTokens) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
@@ -2667,6 +2762,13 @@ struct ParsedHello {
     /// nonce`, computed by the client's IdentityKey private half.
     /// Relay verifies against the IdentityKey extracted from `peer_id`.
     signature: Vec<u8>,
+    /// v4 only: the 33-byte public key of the connecting device. Empty for v3.
+    device_pub: Vec<u8>,
+    /// v4 only: the signed device list the device presents (0 bytes if none).
+    list: Vec<u8>,
+    /// v4 only: signature by `device_pub` over the same bytes the identity key
+    /// signed. Empty for v3.
+    device_signature: Vec<u8>,
 }
 
 struct ParsedRouted {
@@ -2741,6 +2843,21 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
     } else {
         devices::PRIMARY_DEVICE
     };
+    // v4 only: the device key and the device list sit between the device id and
+    // the signatures, so that both signatures cover them.
+    let (device_pub, list) = if version == PROTOCOL_VERSION_V4 {
+        let k = c.u16_blob()?.to_vec();
+        if k.len() != VERIFY_KEY_LEN {
+            return Err(invalid(&format!("HELLO device key must be {VERIFY_KEY_LEN} bytes, got {}", k.len())));
+        }
+        let l = c.u16_blob()?.to_vec();
+        if l.len() > device_auth_store::MAX_LIST_BYTES {
+            return Err(invalid("HELLO device list too long"));
+        }
+        (k, l)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let signature = c.u16_blob()?.to_vec();
     if signature.len() != HELLO_SIG_LEN {
         return Err(invalid(&format!(
@@ -2748,6 +2865,18 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
             signature.len()
         )));
     }
+    let device_signature = if version == PROTOCOL_VERSION_V4 {
+        let ds = c.u16_blob()?.to_vec();
+        if ds.len() != HELLO_SIG_LEN {
+            return Err(invalid(&format!(
+                "HELLO device signature must be {HELLO_SIG_LEN} bytes, got {}",
+                ds.len()
+            )));
+        }
+        ds
+    } else {
+        Vec::new()
+    };
     if !c.is_empty() {
         return Err(invalid("trailing bytes after HELLO"));
     }
@@ -2759,6 +2888,9 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
         timestamp_secs,
         nonce,
         signature,
+        device_pub,
+        list,
+        device_signature,
     })
 }
 
@@ -2791,18 +2923,21 @@ fn build_hello_signing_payload(
 
 /// F-203: validate the possession proof on a freshly-parsed HELLO.
 /// Returns Ok on accept, Err(reason) on any failure.
-/// HELLO v4 signed message:
+/// HELLO v4 signed message (signed twice: by the identity key and by the device key):
 /// `u16_be(16) || "pizzini.hello.v4" || peer_id || verify_key ||
-///  u64_be(timestamp) || nonce || u8 device_id`.
+///  u64_be(timestamp) || nonce || u8 device_id || device_pub || u16_be(len(list)) || list`.
 fn build_hello_signing_payload_v4(
     peer_id: &[u8],
     verify_key: &[u8],
     timestamp_secs: u64,
     nonce: &[u8],
     device_id: u8,
+    device_pub: &[u8],
+    list: &[u8],
 ) -> Vec<u8> {
     let mut out = Vec::with_capacity(
-        2 + HELLO_SIGNING_TAG_V4.len() + peer_id.len() + verify_key.len() + 8 + nonce.len() + 1,
+        2 + HELLO_SIGNING_TAG_V4.len() + peer_id.len() + verify_key.len() + 8 + nonce.len() + 1
+            + device_pub.len() + 2 + list.len(),
     );
     out.extend_from_slice(&(HELLO_SIGNING_TAG_V4.len() as u16).to_be_bytes());
     out.extend_from_slice(HELLO_SIGNING_TAG_V4);
@@ -2811,6 +2946,9 @@ fn build_hello_signing_payload_v4(
     out.extend_from_slice(&timestamp_secs.to_be_bytes());
     out.extend_from_slice(nonce);
     out.push(device_id);
+    out.extend_from_slice(device_pub);
+    out.extend_from_slice(&(list.len() as u16).to_be_bytes());
+    out.extend_from_slice(list);
     out
 }
 
@@ -2849,6 +2987,8 @@ async fn verify_hello_possession_proof(
             h.timestamp_secs,
             &h.nonce,
             h.device_id,
+            &h.device_pub,
+            &h.list,
         )
     } else {
         build_hello_signing_payload(&h.peer_id, &h.verify_key, h.timestamp_secs, &h.nonce)
@@ -2858,6 +2998,17 @@ async fn verify_hello_possession_proof(
         .verify_signature(&payload, &h.signature)
     {
         return Err("signature does not validate against peer_id's IdentityKey".into());
+    }
+    // v4: the connecting device proves it holds the device key it announces. The
+    // identity key is held by every device of the account (a removed one too), so
+    // this second signature, together with the pinned device list, is what tells
+    // devices apart (docs/PROTOCOL.md 7.13.2).
+    if h.version == PROTOCOL_VERSION_V4 {
+        let device_key = libsignal_protocol::PublicKey::deserialize(&h.device_pub)
+            .map_err(|e| format!("device key is not a valid public key: {e}"))?;
+        if !device_key.verify_signature(&payload, &h.device_signature) {
+            return Err("device signature does not validate against the announced device key".into());
+        }
     }
     // (peer_id, nonce) replay check, AFTER signature verify so a
     // failing signature doesn't burn a nonce slot.
@@ -3989,6 +4140,9 @@ mod tests {
             timestamp_secs: ts,
             nonce,
             signature: sig.to_vec(),
+            device_pub: Vec::new(),
+            list: Vec::new(),
+            device_signature: Vec::new(),
         }
     }
 
@@ -4079,6 +4233,9 @@ mod tests {
                 .unwrap_or(0),
             nonce: [0xEEu8; HELLO_NONCE_LEN],
             signature: vec![0u8; HELLO_SIG_LEN],
+            device_pub: Vec::new(),
+            list: Vec::new(),
+            device_signature: Vec::new(),
         };
         let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
         let err = verify_hello_possession_proof(&h, &replays).await.unwrap_err();
@@ -4107,6 +4264,9 @@ mod tests {
                 .unwrap_or(0),
             nonce: [0xEFu8; HELLO_NONCE_LEN],
             signature: vec![0u8; HELLO_SIG_LEN],
+            device_pub: Vec::new(),
+            list: Vec::new(),
+            device_signature: Vec::new(),
         };
         let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
         // We don't strictly require the prefix to be rejected; either
@@ -4619,7 +4779,7 @@ mod tests {
         // read_loop returns — up to FRAME_READ_TIMEOUT later).
         let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
         drop(rx);
-        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION });
+        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION, kill: None });
 
         // The bug this replaced: presence in the map says "online".
         assert!(
@@ -4640,7 +4800,7 @@ mod tests {
         // reconnect that raced our offline check — the case the
         // re-drain exists for. It must still drain.
         let (tx, _rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION });
+        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION, kill: None });
         assert!(route_is_live(&routes, &peer).await);
     }
 
@@ -4781,11 +4941,34 @@ mod tests {
         tag: &[u8],
         signed_device: u8,
     ) -> ParsedHello {
+        let mut rng = rand::rngs::OsRng.unwrap_err();
+        let dk = libsignal_protocol::KeyPair::generate(&mut rng);
+        signed_hello_v4_with(
+            peer_id, verify_key, kp, now_offset_secs, nonce, device_id, tag, signed_device, &dk, &[],
+        )
+    }
+
+    /// A v4 HELLO announcing `device_kp` and presenting `list`, signed by the identity
+    /// key AND the device key.
+    #[allow(clippy::too_many_arguments)]
+    fn signed_hello_v4_with(
+        peer_id: &[u8],
+        verify_key: &[u8],
+        kp: &libsignal_protocol::IdentityKeyPair,
+        now_offset_secs: i64,
+        nonce: [u8; HELLO_NONCE_LEN],
+        device_id: u8,
+        tag: &[u8],
+        signed_device: u8,
+        device_kp: &libsignal_protocol::KeyPair,
+        list: &[u8],
+    ) -> ParsedHello {
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let ts = (now_secs + now_offset_secs).max(0) as u64;
+        let device_pub = device_kp.public_key.serialize().to_vec();
         let mut payload = Vec::new();
         payload.extend_from_slice(&(tag.len() as u16).to_be_bytes());
         payload.extend_from_slice(tag);
@@ -4794,11 +4977,18 @@ mod tests {
         payload.extend_from_slice(&ts.to_be_bytes());
         payload.extend_from_slice(&nonce);
         payload.push(signed_device);
+        payload.extend_from_slice(&device_pub);
+        payload.extend_from_slice(&(list.len() as u16).to_be_bytes());
+        payload.extend_from_slice(list);
         let mut rng = rand::rngs::OsRng.unwrap_err();
         let sig = kp
             .private_key()
             .calculate_signature(&payload, &mut rng)
             .expect("sign");
+        let dsig = device_kp
+            .private_key
+            .calculate_signature(&payload, &mut rng)
+            .expect("device sign");
         ParsedHello {
             version: PROTOCOL_VERSION_V4,
             device_id,
@@ -4807,6 +4997,9 @@ mod tests {
             timestamp_secs: ts,
             nonce,
             signature: sig.to_vec(),
+            device_pub,
+            list: list.to_vec(),
+            device_signature: dsig.to_vec(),
         }
     }
 
@@ -4820,8 +5013,14 @@ mod tests {
         b.extend_from_slice(&(h.nonce.len() as u16).to_be_bytes());
         b.extend_from_slice(&h.nonce);
         b.push(h.device_id);
+        b.extend_from_slice(&(h.device_pub.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.device_pub);
+        b.extend_from_slice(&(h.list.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.list);
         b.extend_from_slice(&(h.signature.len() as u16).to_be_bytes());
         b.extend_from_slice(&h.signature);
+        b.extend_from_slice(&(h.device_signature.len() as u16).to_be_bytes());
+        b.extend_from_slice(&h.device_signature);
         b
     }
 
@@ -4839,11 +5038,13 @@ mod tests {
 
     #[test]
     fn v4_hello_signing_payload_layout_is_exact() {
-        let payload =
-            build_hello_signing_payload_v4(&[1, 2], &[3, 4], 0x0102030405060708, &[9, 9], 3);
+        let payload = build_hello_signing_payload_v4(
+            &[1, 2], &[3, 4], 0x0102030405060708, &[9, 9], 3, &[0xAA, 0xBB], &[0xCC, 0xDD, 0xEE],
+        );
         let mut expected = vec![0x00, 0x10];
         expected.extend_from_slice(b"pizzini.hello.v4");
         expected.extend_from_slice(&[1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 3]);
+        expected.extend_from_slice(&[0xAA, 0xBB, 0x00, 0x03, 0xCC, 0xDD, 0xEE]);
         assert_eq!(payload, expected);
         assert_eq!(HELLO_SIGNING_TAG_V4.len(), 16);
     }
@@ -4994,8 +5195,8 @@ mod tests {
         let canon = devices::v3_to_canonical(&v3_send, 1).unwrap();
         let (tx3, mut rx3) = mpsc::unbounded_channel();
         let (tx4, mut rx4) = mpsc::unbounded_channel();
-        let r3 = Route { tx: tx3, version: PROTOCOL_VERSION };
-        let r4 = Route { tx: tx4, version: PROTOCOL_VERSION_V4 };
+        let r3 = Route { tx: tx3, version: PROTOCOL_VERSION, kill: None };
+        let r4 = Route { tx: tx4, version: PROTOCOL_VERSION_V4, kill: None };
         r3.deliver(canon.clone()).unwrap();
         r4.deliver(canon.clone()).unwrap();
         assert_eq!(rx3.recv().await.unwrap(), v3_send);
@@ -5011,8 +5212,8 @@ mod tests {
         let peer = [0x42u8; 33];
         let (tx1, _rx1) = mpsc::unbounded_channel::<Vec<u8>>();
         let (tx2, rx2) = mpsc::unbounded_channel::<Vec<u8>>();
-        routes.lock().await.insert(devices::store_key(&peer, 1), Route { tx: tx1, version: 4 });
-        routes.lock().await.insert(devices::store_key(&peer, 2), Route { tx: tx2, version: 4 });
+        routes.lock().await.insert(devices::store_key(&peer, 1), Route { tx: tx1, version: 4, kill: None });
+        routes.lock().await.insert(devices::store_key(&peer, 2), Route { tx: tx2, version: 4, kill: None });
         assert!(route_is_live(&routes, &devices::store_key(&peer, 1)).await);
         assert!(route_is_live(&routes, &devices::store_key(&peer, 2)).await);
         assert!(!route_is_live(&routes, &devices::store_key(&peer, 3)).await);

@@ -7,19 +7,26 @@ import UIKit
 /// host. The bundle itself rides over the relay (BUNDLE_REQUEST /
 /// BUNDLE_RESPONSE) — see relay/src/main.rs.
 ///
-/// Format: `pizzini1://<peerIdHex>@<host>:<port>`. URL-shaped so iOS QR
+/// Format: `pizzini1://<peerIdHex>@<host>:<port>` and, since devices got keys,
+/// optionally `?l=<32 hex>` after the port: the first 16 bytes of the hash of the
+/// account's device-list key. The scanner pins it, which closes the window in which
+/// the first device list a contact sees could be a thief's (docs/PROTOCOL.md 11.9).
+/// A card without it (an older app made it) still parses. URL-shaped so iOS QR
 /// scanners and other tooling can recognise it, but parsing is hand-rolled.
 struct ContactCard: Equatable, Identifiable {
     let peerId: Data
     let host: String
     let port: UInt16
+    /// 16 bytes, or nil for a card from an app that has no device-list key to share.
+    var listFingerprint: Data? = nil
 
     /// peerId is unique per identity, so it doubles as the SwiftUI id.
     var id: Data { peerId }
 
     var encoded: String {
         let hex = peerId.map { String(format: "%02x", $0) }.joined()
-        return "pizzini1://\(hex)@\(host):\(port)"
+        let query = listFingerprint.map { "?l=" + $0.map { String(format: "%02x", $0) }.joined() } ?? ""
+        return "pizzini1://\(hex)@\(host):\(port)\(query)"
     }
 
     var fingerprintShort: String {
@@ -128,7 +135,18 @@ struct ContactCard: Equatable, Identifiable {
             throw ContactCardDecodeError(reason: String(localized: "The contact card is missing the :port suffix.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         let host = String(hostPort[hostPort.startIndex..<colon])
-        let portStr = String(hostPort[hostPort.index(after: colon)...])
+        var portStr = String(hostPort[hostPort.index(after: colon)...])
+        // 5b. Optional `?l=<32 hex>`: the fingerprint of the account's device-list key.
+        var listFingerprint: Data?
+        if let q = portStr.firstIndex(of: "?") {
+            let query = portStr[portStr.index(after: q)...]
+            portStr = String(portStr[portStr.startIndex..<q])
+            guard query.hasPrefix("l="), query.count == 2 + 32,
+                  let fp = Self.hexData(String(query.dropFirst(2))) else {
+                throw ContactCardDecodeError(reason: String(localized: "The contact card has an unreadable device list key.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
+            }
+            listFingerprint = fp
+        }
         guard !host.contains(":") else {
             throw ContactCardDecodeError(reason: String(localized: "The contact card has too many : separators.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
@@ -177,7 +195,21 @@ struct ContactCard: Equatable, Identifiable {
                 reason: String(localized: "The contact card has an invalid port (\(shownPort)).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid. The placeholder is the offending port text or the word missing")
             )
         }
-        return ContactCard(peerId: bytes, host: host, port: port)
+        return ContactCard(peerId: bytes, host: host, port: port, listFingerprint: listFingerprint)
+    }
+
+    /// Lowercase or uppercase hex to bytes; nil on any other character or an odd length.
+    private static func hexData(_ s: String) -> Data? {
+        guard s.count % 2 == 0 else { return nil }
+        var out = Data(capacity: s.count / 2)
+        var idx = s.startIndex
+        while idx < s.endIndex {
+            let next = s.index(idx, offsetBy: 2)
+            guard let b = UInt8(s[idx..<next], radix: 16) else { return nil }
+            out.append(b)
+            idx = next
+        }
+        return out
     }
 }
 
@@ -246,6 +278,9 @@ struct ContactCardDetails: View {
         VStack(alignment: .leading, spacing: 8) {
             row(label: "Relay", value: "\(card.host):\(card.port)")
             row(label: "Fingerprint", value: card.fingerprintShort)
+            if let fp = card.listFingerprint {
+                row(label: "List key", value: fp.prefix(4).map { String(format: "%02x", $0) }.joined() + "…")
+            }
         }
         .font(.caption.monospaced())
     }

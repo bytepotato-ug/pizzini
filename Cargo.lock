@@ -3404,6 +3404,7 @@ dependencies = [
  "futures-util",
  "hkdf 0.12.4",
  "libsignal-protocol",
+ "pizzini-device-list",
  "rand 0.9.5",
  "rustls",
  "sha2 0.10.9",
@@ -3415,6 +3416,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pizzini-device-list"
+version = "1.0.0"
+dependencies = [
+ "libsignal-protocol",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "pizzini-relay"
 version = "1.0.0"
 dependencies = [
@@ -3422,6 +3431,7 @@ dependencies = [
  "chacha20poly1305",
  "jsonwebtoken",
  "libsignal-protocol",
+ "pizzini-device-list",
  "rand 0.9.5",
  "reqwest",
  "serde",

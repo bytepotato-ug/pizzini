@@ -108,7 +108,7 @@ enum Storage {
     /// returned defaults because the store genuinely had no rows /
     /// was not bootstrapped (the latter is the F-K02 path, surfaced
     /// separately via `unrecoverableKeyMaterialFailure`).
-    private(set) static var lastColdLoadError: String?
+    static var lastColdLoadError: String?
 
     /// Assemble the in-memory `AppState` from the normalised tables.
     /// Settings + every contact (with their messages + token queue) +

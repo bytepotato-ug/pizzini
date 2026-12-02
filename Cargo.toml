@@ -1,5 +1,5 @@
 [workspace]
-members = ["crypto-core", "relay"]
+members = ["crypto-core", "relay", "device-list"]
 resolver = "2"
 
 # Arti's tor-memquota needs only the total memory from `sysinfo`, and

@@ -2,9 +2,11 @@
 
 Status: sections 1 and 2 are **implemented** (2026-12-02, see "Implementation
 status" below, wire formats in `docs/PROTOCOL.md` 11.8 and 21). Section 3 (linked
-devices) is still design only. Roadmap Phase 2, items 2 and 3. Each part lists the
-wire changes, so `docs/PROTOCOL.md` can be updated in the same change that
-implements it.
+devices) is **implemented on the client** (2026-12-02, see "Implementation status
+and deviations (section 3)" at the end, wire formats in `docs/PROTOCOL.md` 7.13,
+11.9 and 21.5; the relay side was done before). Roadmap Phase 2, items 2 and 3.
+Each part lists the wire changes, so `docs/PROTOCOL.md` can be updated in the same
+change that implements it.
 
 The three features build on each other, so they ship in this order:
 
@@ -183,21 +185,84 @@ Wire change: none besides section 1.
 
 ### Model
 
-The Signal model: every device of an account shares the account's identity key
-pair, and each device has its own device id (1 = primary) and its own libsignal
-sessions. A peer encrypts each message once per device of the recipient. The
-safety number stays the same no matter how many devices are linked.
+Every device of an account shares the account's identity key pair (the safety
+number stays the same no matter how many devices are linked) and has its own
+device id (1 = primary), its own libsignal sessions, and, since the review of
+2026-12-02, **its own device key pair**. A peer encrypts each message once per
+device of the recipient.
+
+The first design (shared identity key only) could not enforce removal: there is
+no server with per-device accounts as in Signal, so any holder of the identity
+key, including a removed, stolen or half-linked device, could sign a sender
+certificate for any device id, open fresh pre-key sessions as device 1, publish
+a device list, and lock every later removal out with a huge counter. The model
+now has three keys, each with one job:
+
+| Key | Held by | Job |
+|---|---|---|
+| Identity key | all devices | the account: safety number, certificate, pre-key signatures, first signature of a list |
+| Device key | one device, never leaves it (not in backups, transfers or provisioning) | proves that THIS device sent an envelope or published a bundle |
+| List key | device 1 only, plus its encrypted backup and transfer snapshot | signs every device list |
+
+What this guarantees, exactly: a device that is not in the list a contact holds,
+or that holds only the identity key, cannot send to that contact as the account
+or as any device id, cannot publish a bundle for any id, and cannot publish or
+block a device list. What it does not: it does not erase what a removed device
+already holds (identity key, sessions it had, messages it received), it does
+not help a contact that has not received the new list, a stolen device that is
+still listed stays valid until it is removed, and the first list a contact ever
+sees is trusted (see "The TOFU window").
 
 ### Device list
 
-- Signed device list: `u8 version=1 || u32 counter || u8 n || n × (u8 device_id ||
-  u64 added_at)`, XEd25519 over `u16_be(len(tag)) || "pizzini.device-list.v1" ||
-  list`, signed with the identity key. The counter strictly increases; a peer
-  keeps the highest list it has seen.
-- Distributed to every contact in a new inner kind `deviceList` and included in
-  the bundle response. Maximum 5 devices.
-- A peer accepts sealed envelopes only from `(identity, device_id)` pairs in the
-  newest list it holds for that contact.
+- Signed list, format version 2 (docs/PROTOCOL.md 11.9): `u8 version=2 || u32
+  counter || [33] list_pub || u8 n || n x (u8 device_id || u64 added_at || [33]
+  device_pub)`, followed by two XEd25519 signatures over that body, with context
+  tags: one by the identity key, one by the list key named in `list_pub`.
+- **List key.** The account has one list key pair, made with the account and
+  held by device 1. The first list an account ever publishes carries the list
+  public key and both signatures; every later list names the same key. A
+  contact **pins the list key of the first list it accepts** and afterwards
+  accepts lists only under that key. Every list carries `list_pub` (a list is
+  self-contained; the design said "the first list" only). The primary publishes
+  its first list (device 1 only) before any device is linked, and includes it
+  with the first envelopes to every contact that understands device keys.
+- **Counter** = `max(last_published + 1, unix seconds)`. A receiver accepts a
+  strictly greater counter and refuses one more than two days ahead of its own
+  clock. A primary restored from a backup (its own copy of the list is behind
+  the contacts') still publishes above what contacts hold.
+- **The TOFU window.** A contact pins the first valid list that reaches it. An
+  attacker who holds the identity key (a stolen or copied device) and reaches a
+  contact BEFORE the account's real first list can pin a list key of its own for
+  that contact. The window is closed for a contact once it accepted one list;
+  the safety number comparison is the only remedy for a contact that never got
+  the real one. It is why the first list is published before the first link.
+- Distributed in the sealed inner kind `deviceList` to contacts that have shown
+  they understand device keys, and attached to the first three envelopes to each
+  recipient after a change (a restored primary or a new device reaches a contact
+  that has not seen its list). Maximum 5 devices.
+- A peer accepts sealed envelopes from `(identity, device_id)` only if the
+  newest list it holds names that device AND the envelope carries a valid proof
+  by the device key the list names.
+
+### Sender authentication per device
+
+- The sealed-sender certificate stays as it was (self-signed by the identity
+  key). A certificate cannot carry the device proof, because whoever holds the
+  identity key mints certificates. The proof is a signature by the device key
+  over (sender identity, sender device, recipient identity, recipient device,
+  the sealed contents), carried in the sealed-sender `group_id` field, which
+  older apps ignore. Deviation from "extend the certificate": a proof bound to
+  the contents also stops a device that sees a valid envelope (for instance the
+  transcripts a primary sends to its own devices) from replaying it as another
+  recipient's or reusing its certificate.
+- The receive gate checks the proof against the stored list before any ratchet
+  state changes. An accounts without a list (older app, single device) keeps
+  today's behaviour: device 1, no proof demanded.
+- A bundle of device `d` carries a proof by `d`'s device key (appended, `u16 64
+  || sig`) for requesters known to understand device keys; a contact refuses a
+  bundle for a listed identity without a valid proof, so a removed device cannot
+  publish bundles for any id. Other requesters get the unchanged bundle.
 
 ### Relay changes (protocol version 4)
 
@@ -212,36 +277,234 @@ safety number stays the same no matter how many devices are linked.
 
 - To a contact: one sealed envelope per device in the contact's list.
 - To yourself: a new inner kind `sentTranscript` (`[16] message_id || u64 sent_at
-  || u16blob recipient_peer || body of the original kind`) to each of your own
-  other devices, so every device shows the full conversation. Read state syncs
-  the same way (`readSync`).
-- Groups: sender-key distribution messages go to every device of every member;
-  group messages themselves stay one sender-key ciphertext per sending device,
-  fanned out pairwise as today.
+  || u16blob recipient || inner plaintext of the original kind`) to each of your own
+  other devices, so every device shows the full conversation: text, replies, edits,
+  deletions, reactions, voice notes and files, in chats and in groups (3.6). Read state
+  syncs the same way (`readSync`), and changes to contacts, blocks, group decisions and
+  one setting travel as `accountSync` (kind `0x16`).
+- Groups: every device has its own sender-key chain; sender-key distribution messages go
+  to every device of every member, group messages stay one sender-key ciphertext per
+  sending device, fanned out pairwise to every device of every member (PROTOCOL 13.9).
+
+### 3.6 What your devices share (own-device sync)
+
+The rule of thumb: what you DO on one device shows on all of them; how one device is
+set up stays on that device. Decided as follows, and the FAQ says the same in plain words.
+
+| Synchronised | Wire |
+|---|---|
+| Messages you send in a chat or a group: text, replies | `sentTranscript` |
+| Edits, deletions for everyone, reactions (and taking a reaction back) | `sentTranscript`, same ordering rules as a peer's action |
+| Voice notes and files (while the other device is reachable) | `sentTranscript`, one per chunk |
+| Delete for me, delete chat | `accountSync` messageRemoved, chatCleared |
+| What you have read (contacts and groups) | `readSync` |
+| A contact added, renamed, verified (safety number), muted, deleted; message timer; read receipt mode of a chat; block and unblock | `accountSync` contactAdded, contactChanged, contactRemoved, blockChanged |
+| A group you create, add to, remove from, rename, change roles in | the signed group operation, mirrored (PROTOCOL 13.9) |
+| An invitation accepted or declined, a group left | `accountSync` groupDecision |
+| Send read receipts by default | `accountSync` settings |
+
+| Not synchronised, and why |
+|---|
+| App passcode, duress passcode and Face ID or Touch ID: a device with its own lock is a security decision of that device, and the duress passcode wipes only the device it is entered on. |
+| Notification, badge, appearance, haptics, panic mode, relay choice: how a device behaves, not what the account has. |
+| The "no automatic media" and preview setting: a looser setting on one device must not loosen the other. A file you sent yourself is shown on your other devices like the sender's copy; a file you receive is judged by each device's own setting. |
+| Sessions, ratchets, delivery chains, sender keys: every device has its own (11.9). |
+| History from before a device was linked (except the optional text of the last days at linking), and anything made while a device was unreachable for longer than the backlog (3 days for messages and actions, 7 for account changes, 1 for read state). A file is not kept in a backlog at all. |
+| A decision about a group invitation that reaches a device before the invitation does. |
+
+Conflicts: replacing changes (a contact's name, a block, the default) are last writer wins by the
+sending device's clock, per object; two changes within clock skew of each other may resolve either
+way, and a device with a clock far off loses or wins every conflict (changes stamped more than a
+day ahead are refused). Edits and reactions use the stamp of the action as for a peer's.
 
 ### Linking flow
 
-1. New device: "Link to my iPhone" shows a QR with a fresh X25519 key and a code.
-2. Primary scans it, confirms with Face ID, and sends over the relay (sealed to a
-   one-time provisioning address derived from the QR, or over the local network
-   as in section 2) a provisioning message: identity key pair, the next device
-   id, contacts, settings and, if the user wants, recent history.
-3. Primary publishes a new device list. Contacts start encrypting to the new
-   device with their next message.
-4. Unlinking: primary publishes a list without the device; the removed device
+1. New device: "Link to my iPhone" makes a device key pair of its own and shows a
+   QR with a fresh X25519 key, a code and the PUBLIC half of the device key.
+2. Primary scans it, confirms with Face ID, builds the new list (device id never
+   assigned before, the new device's key, counter from the clock, signed with
+   identity key and list key) and sends over the local network (as in section 2)
+   a provisioning: identity key pair, the list, contacts and settings, and, if
+   the user wants, recent history. No list key, no device key, no session.
+3. The new device imports, puts its own device key into the store it received and
+   confirms. The primary publishes the list it already signed. Contacts start
+   encrypting to the new device with their next message.
+4. **Half-linked devices.** The new device erases itself 15 minutes after the
+   import unless it received an envelope from device 1 (proven by device 1's
+   key) in that time. The primary repeats the list and the channel set-up every
+   minute until the new device answers, and removes a device that never answered
+   within 20 minutes.
+5. Unlinking: primary publishes a list without the device and drops that device's
+   session, channel row and backlog; its id is never reused. The removed device
    wipes itself when it sees the list. A lost device is removed the same way.
+6. Restoring or transferring the primary: the snapshot has the list key but not
+   the device key; the restored primary makes a new device key and republishes
+   the list at once (counter from the clock), attaching it to its first
+   envelopes so contacts adopt it without a second channel.
 
 ### Security notes for the FAQ
 
-- Every linked device holds the identity key. Anyone who controls one linked
-  device can read new messages and impersonate the account until the device is
-  removed. The device list is visible in Settings and every change shows a
-  system row in all chats.
-- The duress passcode wipes only the device it is entered on; the FAQ must say
-  so, and Settings offers "Remove all other devices" next to it.
+- Every linked device holds the identity key and can read new messages and write
+  as the account until it is removed. Contacts accept an envelope only from a
+  device that proves it holds the key their list names for it, and a list only
+  under the pinned list key, so a removed device that stays offline keeps a copy
+  of the identity key and what it already received, but cannot send as the
+  account, sign a list or read new messages. It can still read what it has. A
+  full fresh start (nobody can ever act as an old copy) needs a new identity,
+  which changes the safety number. The FAQ says exactly this.
+- The device list is visible in Settings and every change shows a system row in
+  all chats.
+- The duress passcode wipes only the device it is entered on. On a linked device
+  the footer says that the main device can remove it. On the main device it says
+  to remove other devices first, and that a wiped main device can no longer
+  remove them until it is restored from a backup.
+- Metadata (documented in the FAQ and PROTOCOL 11.9): a relay sees that an
+  account receives more than one copy of each message, and the copies for our own
+  other devices leave right after each send.
 
 ## Order of implementation and tests
 
 Each part ships with: protocol section update, codec tests with malformed input,
 receiver-rule tests, a two-simulator end to end run, the FAQ update, and the
 translations for every new string (translator plus reviewer per language).
+
+## Implementation status and deviations (section 3)
+
+Code: `pizzini/pizzini/Devices/` (`DeviceList`, `DeviceMessages`, `DeviceDirectory`,
+`ChatStore+Devices`, `ChatStore+DeviceRelay`, `ChatStore+Linking`, `LinkProvisioning`,
+`LinkFlow`, `LinkedDevicesViews`), `swift/Sources/PizziniCryptoCore/RelayWire.swift` and
+`RelayClient.swift`, `crypto-core/src/store.rs` and `crypto-core/src/device_list.rs` (device ids, device and list keys, proofs,
+receive gate, store v5), `Devices/ChatStore+DeviceKeys.swift` (half-linked timer, held envelopes, own list upkeep),
+schema v6. Tests: `crypto-core/tests/linked_devices.rs`, `crypto-core/tests/device_keys.rs`, `DeviceKeysTests`,
+ `LinkedDevicesCodecTests`,
+`RelayWireV4Tests`, `MultiDeviceConversationTests`, `LinkedDevicesStorageTests`,
+`LinkProvisioningTests`, `RelayLinkedDevicesIntegrationTests` (needs a local relay);
+own-device sync: `Devices/AccountSync.swift`, `Devices/ChatStore+SiblingSync.swift`, `Devices/Storage+AccountSync.swift`,
+`Group.swift` (per-device chains), tests `AccountSyncCodecTests`, `SiblingSyncReceiveTests`,
+`OwnDeviceSyncThreeDeviceTests`, `GroupDeviceChainTests`.
+
+Where the implementation differs from, or adds to, the design text above:
+
+1. **The device list is never inside the bundle response.** The bundle format rejects
+   trailing bytes, so a list in it would break every older app. The signed list travels
+   in its own sealed `deviceList` envelope, sent when it changes and each time a chain
+   from that contact is installed. A contact without a list is device 1.
+2. **Only device 1 publishes lists**, for every account, and this is now cryptographic:
+   only device 1 holds the list key, and contacts pin it. (The first version of this
+   section said it was an application rule only; the security review of 2026-12-02 found
+   that a removed device could sign a list as device 1 and lock out every removal.) A lost
+   primary cannot be replaced by promoting a linked device; restoring a backup as device 1
+   is the way, and the backup carries the list key.
+3. **Linking uses the transfer channel only** (local network, Noise NKpsk0, check
+   number), not a relay mailbox. The provisioning is a snapshot of kind 3 (21.5).
+   It contains a NEW libsignal store for the new device, never the main device's, and
+   neither list key nor device key. The new device's PUBLIC key reaches the primary in
+   the QR code (version 2 of the code); its private key never moves, except inside the
+   device itself from its throw-away store into the provisioned one.
+4. **The new list is signed before linking and published after CONFIRMED**, byte for
+   byte; a failed link publishes nothing and a new device that had imported wipes itself.
+5. **Relay protocol version.** The live relays run version 3. Device 1 speaks version 4
+   only when a device other than 1 exists anywhere it talks; the detection and the
+   fallback are in 7.13.10. A linked device cannot use a version 3 relay.
+6. **Transcripts cover everything a user does in a chat** (since 2026-12-02): text, replies, edits,
+   deletions, reactions and file chunks (voice notes are files), in one-to-one chats and groups, plus
+   `readSync` for groups and `accountSync` for chats, contacts, blocks, group decisions and the read
+   receipt default (3.6, PROTOCOL 11.9). Not covered: files while the other device is unreachable
+   (no backlog for chunks), captions (a received file has none either), and history from before linking
+   apart from the optional text of the last days. Before this, only text and replies were mirrored and
+   `deleteChat`, blocks, renames and so on stayed on one device.
+7. **Group state is synchronised between our devices.** Our own signed group operations are mirrored to
+   our other devices (they apply them like any member), a group `Create` made on one device is joined
+   on the others without an invitation, accept, decline and leave are `accountSync`. Every device has
+   a sender-key chain of its own; a member's chains are recorded per device (schema v6 table
+   `group_device_chains`, added to v6 because v6 was not released), a device other than 1 rotates
+   without a signed operation, and an SKDM from a device other than 1 is answered with our chain for
+   that device (PROTOCOL 13.9). A linked device still starts with the groups of the provisioning
+   snapshot, forgets the main device's chains and makes its own when it first sends. The membership
+   operations other members send reach every device of ours through their fan-out, as before.
+   Limits: two devices signing at the same epoch fork the operation chain (as two admins would); an
+   operation or decision that arrives before the group does is dropped.
+8. **A device that is removed erases itself only when it receives the new list** (cryptographic
+   erasure, `duressWipe`). A lost device that never connects keeps its data and a copy of the
+   identity key until then. Contacts stop encrypting to it as soon as they hold the new
+   list, it can no longer pass their receive gate, and its session, channel row and backlog
+   are dropped on the main device (and its id is never reused).
+9. **Per-device ratchet failures** are repaired by dropping that device's session and
+   asking for a new bundle (rate limited to one request per 10 minutes); the
+   `sessionRefresh` envelope (section 1) is used for device 1 only.
+10. **Contacts on older apps** reach only the main device and cannot answer a bundle
+    request of a linked device, so a linked device and such a contact cannot talk until the
+    contact updates. The main device always works.
+11. **The duress passcode wipes only the device it is entered on.** On the main device Settings
+    offers "Remove all other devices" next to it; the footer tells the main device to remove other
+    devices first and that a wiped main device cannot remove them until it is restored from a backup.
+    On a linked device the footer says that only this device is wiped and that the main device can
+    remove it (the button does not exist there). The FAQ says all of this.
+12. **Device lists go only to contacts that have shown device-key support** (a list of theirs, or an
+    envelope with a proof). An older app would show "unknown envelope" for a list. A contact
+    therefore learns of our list with the first envelope after it first shows support.
+13. **Held envelopes (L11).** A relay deletes an envelope once delivered; chat messages are retried
+    by the sender's outbox, housekeeping envelopes are not. A frame refused by the device gate
+    (`PIZZINI_ERR_DEVICE_GATE`) is held in memory for 10 minutes (at most 20) and tried again when a
+    list is adopted. A restart loses it; the sender's retry or the next attached list covers that.
+14. **Phantom devices (L9).** A contact can list up to five devices with made-up keys. A channel
+    that is not ready after seven days is given up (no more bundle requests) until a list names
+    the device anew, and the backlog for a device keeps at most its newest 100 envelopes.
+15. **Relay protocol marker (M6).** A relay is held to be version 3 only after two failed
+    version 4 attempts at least a minute apart, each followed by a version 3 STATUS answer, and
+    only for 15 minutes (7.13.10).
+16. **Not fixed / limits.** The TOFU window (above). A listed device that is stolen with its own key
+    stays valid until removed. A removed device that never connects keeps what it has. A removal
+    does not reach a contact that never receives the new list. A restored linked device (not a
+    primary) is treated like a half-linked one and erases itself after 15 minutes unless the
+    primary has republished its key, which only a restore of the primary can do; restoring a linked
+    device from a backup is not a supported path. Relays can see more than one route per account and
+    the timing of the copies for our own devices.
+
+## Second security review (2026-12-02, evening): what changed
+
+Findings of a second review of the device-key work, and what was done (details in
+PROTOCOL 7.13.2, 7.13.2a and 11.9):
+
+1. **Relay route takeover (high).** HELLO v4 is signed twice, by the identity key and by
+   the device key, and carries the device key and the newest device list. The relay pins the
+   list key per peer id (first valid list, trust on first use) and the device key per
+   `(peer, device)`; it admits a device only if the newest pinned list names it with exactly
+   that key, drops the live connection and push token of a device a newer list removes, and
+   refuses HELLO v3 for a peer whose device 1 is pinned. The list parser and verifier are one
+   crate (`device-list/`) used by clients and relay. Everything is bounded (50,000 peers, 180
+   days, about 700 bytes a record). Tests: `relay/tests/linked_devices.rs` (takeover with a
+   wrong key, a removed device, a replayed list, an older list, a list under another key, v3
+   after pinning, restart) and `relay/src/device_auth_store.rs`.
+2. **Restoring a backup that predates device keys (high).** Loading a store never makes a list
+   key. The restore stops before anything is written, explains that contacts pinned the old
+   key, and offers: a newer backup, a new identity, or restoring anyway (then a new key is
+   made and every chat says what it means).
+3. **Receive order (medium).** A device list attached to an envelope is adopted before the
+   gate decides (ratchet step on a copy of the stores; kept only if the list clears the
+   gate). Held envelopes (chain seeds included) are kept for an hour, at most 4 per account.
+4. **TOFU window (medium).** The contact card carries a 16 byte fingerprint of the list key
+   (`?l=`); scanning pins it. The safety-number screen shows it as a second line (the safety
+   number itself is unchanged) or says that the contact has no device list yet.
+   `proof_capable` is set only after a proof was verified. A card with the field is not
+   readable by older apps; the profile has a switch for a card without it.
+5. **List size outside the padding (medium).** The attached list sits in the padded plaintext
+   after the real bytes, only when it fits the bucket the message needs anyway; the `group_id`
+   proof is always 65 bytes.
+6. **A restored primary wiping itself (medium).** Device 1 is never erased by a list. It adopts
+   a newer own list (also from a linked device) and publishes its key into it.
+7. **Restore and linked devices (medium).** A restored primary whose backup knew linked
+   devices waits up to five minutes for the newest own list from them; the highest id in the
+   newest list raises the "never reuse" mark; a changed key under the same id is handled as
+   remove plus add (not for device 1).
+8. **accountSync (medium).** Stamps are clamped to five minutes ahead and stored only after
+   a validated apply; `chatCleared` never moves "last seen" past now; block changes for
+   unknown identities are bounded.
+
+Documented limits: group operations are signed by the identity key only; a contact whose
+clock is more than two days behind refuses real lists; a relay that refuses version 4 makes
+linked devices unusable (denial of service, nothing readable); a primary lost without a
+backup means a new identity; restoring an old backup erases devices linked after it unless
+the primary hears from them; contacts on older apps get none of the device-key protection;
+a stolen but still listed device acts as the account until removed (it can delete chats on
+all devices). The relay's pin is trust on first use.

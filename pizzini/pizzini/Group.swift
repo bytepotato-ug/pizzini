@@ -101,6 +101,26 @@ struct ChatGroup: Codable, Identifiable, Sendable {
     /// deliberate to avoid hex-encoding noise at every read site.
     var memberDistributionIds: [Data: UUID]
 
+    /// Current sender-key chain of the members' devices other than device 1:
+    /// `peerId -> device -> distribution id`. A member with a linked device has
+    /// one chain per device (docs/PROTOCOL.md 13.9); `memberDistributionIds`
+    /// keeps the chain of device 1, which is also the only one of a member
+    /// without linked devices. Our own other devices appear here under our own
+    /// identity. A device other than 1 rotates by sending a new SKDM and no
+    /// signed operation, so it never forks the operation chain.
+    var deviceDistributionIds: [Data: [UInt8: UUID]] = [:]
+
+    /// Peer devices (identity, device) our current chain was already sent to
+    /// individually (a device other than 1 that announced its own chain after
+    /// ours was sent to its member). In memory only: after a relaunch the
+    /// chain is sent once more to a device that asks again.
+    var skdmDeviceRecipients: Set<DeviceChainKey> = []
+
+    struct DeviceChainKey: Hashable, Sendable {
+        let peer: Data
+        let device: UInt8
+    }
+
     /// In-memory only (deliberately NOT in `CodingKeys`, not stored in
     /// SQLite): recently-superseded dist-ids per sender. libsignal keeps
     /// a peer's old sender-key chain after they rotate, so a
@@ -426,6 +446,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         case pendingOps, log, lastSeenAt, lastMessageAt
         case myCurrentDistributionId, memberDistributionIds, sentSinceRotation
         case lastRotatedAt, mySkdmRecipients, recentOpDigests, pendingInvitation
+        case deviceDistributionIds
     }
 
     init(from decoder: Decoder) throws {
@@ -449,6 +470,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         // Default false so groups created before the invitation flow
         // shipped continue to behave exactly as before (auto-joined).
         self.pendingInvitation = try c.decodeIfPresent(Bool.self, forKey: .pendingInvitation) ?? false
+        self.deviceDistributionIds = try c.decodeIfPresent([Data: [UInt8: UUID]].self, forKey: .deviceDistributionIds) ?? [:]
     }
 
     /// Synthesised-style memberwise init kept explicit because the
@@ -472,7 +494,8 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         lastRotatedAt: Date,
         mySkdmRecipients: Set<Data> = [],
         recentOpDigests: [String: Data],
-        pendingInvitation: Bool = false
+        pendingInvitation: Bool = false,
+        deviceDistributionIds: [Data: [UInt8: UUID]] = [:]
     ) {
         self.id = id
         self.displayName = displayName
@@ -491,6 +514,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         self.mySkdmRecipients = mySkdmRecipients
         self.recentOpDigests = recentOpDigests
         self.pendingInvitation = pendingInvitation
+        self.deviceDistributionIds = deviceDistributionIds
     }
 
     /// How many superseded dist-ids to retain per sender. Covers a few
@@ -527,7 +551,42 @@ struct ChatGroup: Codable, Identifiable, Sendable {
     /// original cross-group-splice protection.
     func acceptsDistId(_ distId: UUID, from sender: Data) -> Bool {
         if memberDistributionIds[sender] == distId { return true }
+        if deviceDistributionIds[sender]?.values.contains(distId) ?? false { return true }
         return previousMemberDistributionIds[sender]?.contains(distId) ?? false
+    }
+
+    /// Install `newDist` as the current chain of `device` (2 to 5) of a member.
+    /// The superseded id stays acceptable for in-flight messages, like
+    /// `setMemberDistId` does for device 1.
+    mutating func setDeviceDistId(_ newDist: UUID, for sender: Data, device: UInt8) {
+        guard device != 1 else { setMemberDistId(newDist, for: sender); return }
+        var perDevice = deviceDistributionIds[sender] ?? [:]
+        if let prior = perDevice[device], prior != newDist {
+            recordSupersededDistId(for: sender, oldDist: prior)
+        }
+        perDevice[device] = newDist
+        deviceDistributionIds[sender] = perDevice
+    }
+
+    /// The same, for the device that sent the SKDM or rotation: device 1 keeps
+    /// the legacy slot.
+    func currentDistId(of sender: Data, device: UInt8) -> UUID? {
+        device == 1 ? memberDistributionIds[sender] : deviceDistributionIds[sender]?[device]
+    }
+
+    /// A member left or was removed: forget every chain of every device of it.
+    mutating func forgetChains(of peer: Data) {
+        memberDistributionIds.removeValue(forKey: peer)
+        previousMemberDistributionIds.removeValue(forKey: peer)
+        deviceDistributionIds.removeValue(forKey: peer)
+        skdmDeviceRecipients = skdmDeviceRecipients.filter { $0.peer != peer }
+    }
+
+    /// A device of ours or of a member left the account: its chain goes.
+    mutating func forgetDeviceChain(of peer: Data, device: UInt8) {
+        deviceDistributionIds[peer]?[device] = nil
+        if deviceDistributionIds[peer]?.isEmpty == true { deviceDistributionIds[peer] = nil }
+        skdmDeviceRecipients.remove(DeviceChainKey(peer: peer, device: device))
     }
 }
 

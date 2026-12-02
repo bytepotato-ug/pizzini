@@ -13,11 +13,11 @@ struct MessageActionStorageTests {
     private func bytes(_ u: UUID) -> Data { withUnsafeBytes(of: u.uuid) { Data($0) } }
     private func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
-    @Test("schema version is 5 and migrations are contiguous")
+    @Test("schema version is 6 and migrations are contiguous")
     func versions() {
-        #expect(Schema.currentVersion == 5)
-        #expect(Schema.migrations.map(\.from) == [0, 1, 2, 3, 4])
-        #expect(Schema.migrations.map(\.to) == [1, 2, 3, 4, 5])
+        #expect(Schema.currentVersion == 6)
+        #expect(Schema.migrations.map(\.from) == [0, 1, 2, 3, 4, 5])
+        #expect(Schema.migrations.map(\.to) == [1, 2, 3, 4, 5, 6])
     }
 
     @Test("a v3 database migrates to v4 and gets the session refresh log, keeping its rows")

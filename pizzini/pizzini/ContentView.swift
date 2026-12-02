@@ -711,6 +711,16 @@ struct ProfileView: View {
     @State private var revealed = false
     @State private var showDetails = false
     @State private var copyConfirmation = false
+    /// A card without the list-key fingerprint, for a contact whose app predates it: older apps
+    /// refuse a card with the extra field.
+    @State private var cardForOlderApps = false
+
+    /// The card as shown, scanned and copied.
+    private var shownCard: ContactCard? {
+        guard var c = card else { return nil }
+        if cardForOlderApps { c.listFingerprint = nil }
+        return c
+    }
 
     /// Seconds until the `Copy as text` button's pasteboard entry
     /// auto-expires. The card is written to the *system-wide*
@@ -785,7 +795,7 @@ struct ProfileView: View {
 
     @ViewBuilder
     private var qrSurface: some View {
-        if let card {
+        if let card = shownCard {
             ZStack {
                 if revealed {
                     Button {
@@ -858,7 +868,7 @@ struct ProfileView: View {
         // user could be tripped up by accidentally tapping "Copy" and
         // pushing their identity to the system pasteboard before
         // realising it's the same risk surface.
-        if let card {
+        if let card = shownCard {
             VStack(spacing: 8) {
                 Button {
                     // This writes the identity card to
@@ -955,6 +965,15 @@ struct ProfileView: View {
             DisclosureGroup("Show technical details", isExpanded: $showDetails) {
                 ContactCardDetails(card: card)
                     .padding(.top, 8)
+                if card.listFingerprint != nil || cardForOlderApps {
+                    Toggle(isOn: $cardForOlderApps) {
+                        Text("Card for older Pizzini apps", comment: "Switch in the QR code details. When on, the card leaves out the key that protects the device list, so that an older version of the app can read it")
+                    }
+                    .padding(.top, 8)
+                    Text("Older versions of the app cannot read a card that carries the device list key. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list from the card.", comment: "Explanation under the switch for a card for older apps in the QR code details")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
