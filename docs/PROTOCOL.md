@@ -274,7 +274,7 @@ Outbound and inbound pairwise path: `IdentityKeyPair::generate`, `KeyPair::gener
 
 ### 7.1 Connection
 
-1. The client resolves the relay set (section 9.1) and, per relay, opens a connection to a local SOCKS5 proxy (embedded Tor, `127.0.0.1`).
+1. The client resolves the relay set (section 9.1) and, per relay, opens a connection to a local SOCKS5 proxy (embedded Tor: a Unix domain socket with Arti, loopback TCP `127.0.0.1` with the C tor fallback).
 2. SOCKS5 greeting `05 01 00` (version 5, one method, NO AUTH). Then CONNECT with address type `0x03` (domain name): `05 01 00 03 len host port_u16_be`, where `host` is the lowercase `<56 base32 chars>.onion` string and `port` is 7777 (`swift/Sources/PizziniCryptoCore/Socks5.swift:23`, `swift/Sources/PizziniCryptoCore/Socks5.swift:36-55`). Domain-name mode is mandatory: the client does not resolve onion names itself. Local SOCKS retries (first descriptor fetch may fail): up to 4 retries 5 s apart; overall dial budget 7 minutes (`swift/Sources/PizziniCryptoCore/RelayClient.swift:407-427`).
 3. On SOCKS reply `REP = 0x00` the client immediately sends HELLO (7.4), then REGISTER_PUSH if a push token is cached, and marks the relay connected. The relay sends NO reply to HELLO. A rejected HELLO is visible only as connection close (`swift/Sources/PizziniCryptoCore/RelayClient.swift:812-819`, `relay/src/main.rs:1296-1311`).
 4. After the state becomes connected the reference client sends STATUS_REQUEST (`pizzini/pizzini/ChatStore.swift:4116`) and elects the push primary (section 10).

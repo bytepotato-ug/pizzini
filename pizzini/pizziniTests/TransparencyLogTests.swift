@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+import PizziniTor
 @testable import pizzini
 
 /// Verify the Swift-side parser + signature
@@ -129,6 +130,25 @@ struct TransparencyLogTests {
     func urlNotConfiguredError() async {
         await #expect(throws: TransparencyLog.FetchError.self) {
             _ = try await TransparencyLog.fetchAndCache(from: nil)
+        }
+    }
+
+    @MainActor
+    @Test("an onion log URL fails closed with a clear error when Tor has no TCP SOCKS port (Arti)")
+    func onionMirrorFailsClosedWithoutTcpProxy() async {
+        // Embedded Arti exposes its SOCKS proxy only as a Unix socket,
+        // which URLSession cannot use; the C tor fallback build has a
+        // loopback port and takes the old path, so there is nothing to
+        // assert there.
+        guard TorController.shared.tcpSocksPort == nil else { return }
+        let onion = URL(string: "http://\(String(repeating: "a", count: 56)).onion/log.ndjson")!
+        do {
+            _ = try await TransparencyLog.fetchAndCache(from: onion)
+            Issue.record("expected a FetchError")
+        } catch let error as TransparencyLog.FetchError {
+            #expect(error == .http("onion log mirrors are not supported with the embedded Arti client"))
+        } catch {
+            Issue.record("unexpected error \(error)")
         }
     }
 

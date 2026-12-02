@@ -23,7 +23,7 @@ Signal is the reference. Pizzini diverges where Signal made compromises we don't
 | iOS app | Swift + SwiftUI, native only |
 | FFI | Rust to Swift via C ABI (cbindgen) |
 | Storage | SQLCipher v4.6.1 (vendored amalgamation). Key derivation: Secure-Enclave-resident P-256 → ECIES → 32-byte seed in Keychain → Argon2id (M=64 MiB, T=3, P=1) → raw SQLCipher key |
-| Transport | Tor via embedded Tor.framework v409.8.1 (iCepa), pinned by git tag + a verified commit at build time |
+| Transport | Tor via Arti (arti-client 0.48.0, the Rust Tor client) running inside the app, pinned in `Cargo.lock`, see `docs/ARTI-BINARY-PROVENANCE.md`. The previous embedded C tor (iCepa Tor.framework v409.8.1) stays selectable for one release with `PIZZINI_C_TOR=1` |
 | Relay | Rust, stateless. Three onion services on one host in Germany |
 | License | AGPL-3.0-or-later |
 
@@ -78,10 +78,16 @@ cargo run --example pqxdh_roundtrip -p pizzini-crypto-core
 scripts/build-xcframework.sh                # release
 PROFILE=debug scripts/build-xcframework.sh  # dev
 
-# Embedded Tor static library + headers, pinned by git tag v409.8.1 and a
+# Only for the C tor fallback (PIZZINI_C_TOR=1 in the build environment):
+# embedded C tor static library + headers, pinned by git tag v409.8.1 and a
 # verified commit (TOR_PIN_COMMIT) to iCepa Tor.framework. Re-run with
-# REBUILD=1 to refresh after a script bump.
+# REBUILD=1 to refresh after a script bump. The default Arti build does
+# not need it.
 scripts/build-tor-xcframework.sh
+
+# crypto-core with the Arti Tor client (feature `arti`, off by default so the
+# plain workspace tests stay fast)
+cargo test -p pizzini-crypto-core --features arti --locked
 
 # iOS app and package-consumer tests on simulator
 xcodebuild test -scheme pizzini -project pizzini/pizzini.xcodeproj \
@@ -92,7 +98,7 @@ xcodebuild test -scheme pizzini -project pizzini/pizzini.xcodeproj \
 
 The repo root is a SwiftPM package (`Package.swift`) that wraps the XCFramework. To consume it from the Xcode app target:
 
-1. Run `scripts/build-xcframework.sh` once to produce `build/PizziniCryptoCore.xcframework`, and `scripts/build-tor-xcframework.sh` once to produce `build/Tor.xcframework` and stage headers under `swift/Sources/PizziniTorObjC/torheaders/`. The Tor xcframework provides the embedded daemon that `RelayClient` routes `.onion` targets through.
+1. Run `scripts/build-xcframework.sh` once to produce `build/PizziniCryptoCore.xcframework`, which includes the Arti Tor client that `RelayClient` routes `.onion` targets through (a SOCKS5 proxy on a Unix domain socket inside the app container, no TCP port). Only for the C tor fallback (`PIZZINI_C_TOR=1`), also run `scripts/build-tor-xcframework.sh` once to produce `build/Tor.xcframework` and stage headers under `swift/Sources/PizziniTorObjC/torheaders/`.
 2. In Xcode, choose *File → Add Package Dependencies… → Add Local…* and select the repo root.
 3. On the `pizzini` app target, add `PizziniCryptoCore` to *Frameworks, Libraries, and Embedded Content*.
 4. In Swift, `import PizziniCryptoCore`.

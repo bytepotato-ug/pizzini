@@ -18,19 +18,33 @@
 //   PizziniDB               — thin typed wrapper around SQLCipher (connection /
 //                             statement / transaction lifecycle). The app
 //                             target imports this to talk to the encrypted db.
-//   PizziniTor              — Swift wrapper around an embedded C-tor daemon.
+//   PizziniTor              — Swift wrapper around the embedded Tor client.
 //                             The app target imports this to bootstrap Tor
-//                             on launch and obtain a local SOCKS5 port that
-//                             RelayClient dials through when reaching a
-//                             .onion relay. Sits on top of two private
-//                             targets: a `.binaryTarget` for the C-tor
-//                             static library (Tor.xcframework, produced by
-//                             scripts/build-tor-xcframework.sh) and the
-//                             ObjC wrappers (TORThread / TORController /
-//                             TORConfiguration) vendored under
-//                             swift/Sources/PizziniTorObjC.
+//                             on launch and obtain the SOCKS5 endpoint
+//                             RelayClient dials when reaching a .onion
+//                             relay. Default: Arti (Rust, inside
+//                             PizziniCryptoCoreFFI, a Unix domain socket).
+//                             With PIZZINI_C_TOR=1 in the build environment:
+//                             the previous C tor daemon, which sits on two
+//                             private targets (a `.binaryTarget` for the
+//                             C-tor static library, Tor.xcframework, from
+//                             scripts/build-tor-xcframework.sh, and the ObjC
+//                             wrappers vendored under
+//                             swift/Sources/PizziniTorObjC).
 
+import Foundation
 import PackageDescription
+
+// Tor transport. The default is the embedded Arti client (Rust, inside
+// the PizziniCryptoCoreFFI library, built with the `arti` feature by
+// scripts/build-xcframework.sh). Setting PIZZINI_C_TOR=1 in the build
+// environment selects the previous C tor implementation instead, for one
+// release as the fallback (docs/ARTI-EVALUATION.md, migration plan, step
+// 3). It needs build/Tor.xcframework and the staged tor headers, see
+// scripts/build-tor-xcframework.sh. When the variable is unset, the C tor
+// targets are declared but nothing depends on them, so they are neither
+// compiled nor linked.
+let useCTor = ProcessInfo.processInfo.environment["PIZZINI_C_TOR"] == "1"
 
 let package = Package(
     name: "PizziniCryptoCore",
@@ -166,8 +180,11 @@ let package = Package(
         // `bootstrapProgress`, `isReady`, `stop()`.
         .target(
             name: "PizziniTor",
-            dependencies: ["PizziniTorObjC"],
-            path: "swift/Sources/PizziniTor"
+            dependencies: useCTor
+                ? ["PizziniCryptoCoreFFI", "PizziniTorObjC"]
+                : ["PizziniCryptoCoreFFI"],
+            path: "swift/Sources/PizziniTor",
+            swiftSettings: useCTor ? [.define("PIZZINI_C_TOR")] : []
         ),
         .testTarget(
             name: "PizziniCryptoCoreTests",

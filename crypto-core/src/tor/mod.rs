@@ -42,6 +42,8 @@ use socks::{Reply, Target, Upstream};
 /// rendezvous circuits, retries). Longer than the app's own dial budget,
 /// so the app, not this layer, decides when to give up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
+/// Memory ceiling handed to Arti's memory quota (see `run`).
+const MEMORY_QUOTA_BYTES: usize = 256 * 1024 * 1024;
 /// `sockaddr_un.sun_path` is 104 bytes on Darwin (108 on Linux), NUL
 /// included.
 pub(crate) const MAX_SOCKET_PATH_BYTES: usize = 103;
@@ -267,9 +269,14 @@ fn run(
     rt.block_on(async {
         let setup = async {
             let runtime = PreferredRuntime::current().map_err(|_| StartError::Internal)?;
-            let config = TorClientConfigBuilder::from_directories(&state_dir, &cache_dir)
-                .build()
-                .map_err(|_| StartError::InvalidArg)?;
+            let mut builder = TorClientConfigBuilder::from_directories(&state_dir, &cache_dir);
+            // Arti's default quota is derived from the physical memory
+            // (about three quarters of it), far above what iOS lets an
+            // app keep. A fixed ceiling makes Arti reclaim its queues
+            // well before the system would terminate the app. Approximate,
+            // not a hard limit; not yet measured on a device.
+            builder.system().memory().max(MEMORY_QUOTA_BYTES);
+            let config = builder.build().map_err(|_| StartError::InvalidArg)?;
             let client = TorClient::with_runtime(runtime)
                 .config(config)
                 .bootstrap_behavior(BootstrapBehavior::Manual)

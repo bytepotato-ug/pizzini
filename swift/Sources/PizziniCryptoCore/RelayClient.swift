@@ -489,7 +489,7 @@ public final class RelayClient: @unchecked Sendable {
     /// .onion target. Multi-step setup:
     ///   1. Ensure embedded Tor is bootstrapped → get SOCKS port
     ///   2. Prime tor's HS-descriptor cache for `<host>` (see below)
-    ///   3. Open NWConnection to 127.0.0.1:<socksPort>
+    ///   3. Open NWConnection to the SOCKS endpoint (Unix socket with Arti)
     ///   4. SOCKS5 greeting + CONNECT to <host>:<port>
     ///   5. Drop into the relay HELLO + scheduleRead
     /// Any failure on the way maps to `state = .failed(...)` and the
@@ -524,7 +524,7 @@ public final class RelayClient: @unchecked Sendable {
             // we leave it there.
             let alreadyReady = await TorController.shared.isReady
             relayLog.debug("dial: TorController.isReady=\(alreadyReady)")
-            let socksPort: UInt16
+            let endpoint: TorSocksEndpoint
             if !alreadyReady {
                 self.queue.async { [weak self] in
                     guard let self else { return }
@@ -553,8 +553,8 @@ public final class RelayClient: @unchecked Sendable {
                 }
 
                 do {
-                    socksPort = try await TorController.shared.bootstrap()
-                    relayLog.info("dial: bootstrap done after \(Self.fmtElapsed(from: dialStart)) socksPort=\(socksPort)")
+                    endpoint = try await TorController.shared.bootstrap()
+                    relayLog.info("dial: bootstrap done after \(Self.fmtElapsed(from: dialStart)) endpoint=\(endpoint)")
                 } catch {
                     progressTask.cancel()
                     relayLog.error("dial: bootstrap threw after \(Self.fmtElapsed(from: dialStart)) — error=\(String(describing: error), privacy: .public)")
@@ -568,7 +568,7 @@ public final class RelayClient: @unchecked Sendable {
                 // Tor is already up. `bootstrap()` returns the cached
                 // SOCKS port immediately; no progress emission needed.
                 do {
-                    socksPort = try await TorController.shared.bootstrap()
+                    endpoint = try await TorController.shared.bootstrap()
                     relayLog.debug("dial: bootstrap cached (sub-ms)")
                 } catch {
                     relayLog.error("dial: cached-bootstrap unexpectedly threw — \(String(describing: error), privacy: .public)")
@@ -609,7 +609,7 @@ public final class RelayClient: @unchecked Sendable {
             self.queue.async {
                 relayLog.info("dial: opening SOCKS5 connection (total dial elapsed \(Self.fmtElapsed(from: dialStart)))")
                 self.openSocksConnection(
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: target,
                     targetPort: targetPort
                 )
@@ -627,29 +627,26 @@ public final class RelayClient: @unchecked Sendable {
     }
 
     private func openSocksConnection(
-        socksPort: UInt16,
+        endpoint: TorSocksEndpoint,
         targetHost: String,
         targetPort: UInt16
     ) {
-        guard let nwSocksPort = NWEndpoint.Port(rawValue: socksPort) else {
-            state = .failed("Bad Tor proxy port (\(socksPort))")
+        // Arti: a Unix domain socket in the app container. C tor
+        // (fallback build): loopback TCP. See `TorSocksEndpoint`.
+        guard let nwEndpoint = endpoint.nwEndpoint else {
+            state = .failed("Bad Tor proxy endpoint (\(endpoint))")
             return
         }
-        // Loopback IPv4 — tor's SocksPort binds 127.0.0.1 explicitly.
-        let conn = NWConnection(
-            host: .ipv4(.loopback),
-            port: nwSocksPort,
-            using: .tcp
-        )
+        let conn = NWConnection(to: nwEndpoint, using: endpoint.nwParameters)
         self.connection = conn
-        relayLog.debug("socks: TCP open → 127.0.0.1:\(socksPort)")
+        relayLog.debug("socks: open → \(endpoint.description, privacy: .public)")
 
         conn.stateUpdateHandler = { [weak self] s in
             guard let self else { return }
             switch s {
             case .ready:
                 relayLog.debug("socks: TCP ready, starting SOCKS5 handshake")
-                self.beginSocksHandshake(on: conn, socksPort: socksPort, targetHost: targetHost, targetPort: targetPort)
+                self.beginSocksHandshake(on: conn, endpoint: endpoint, targetHost: targetHost, targetPort: targetPort)
             case .waiting(let err):
                 relayLog.debug("socks: TCP waiting (\(String(describing: err), privacy: .public))")
                 self.state = .connecting
@@ -657,7 +654,7 @@ public final class RelayClient: @unchecked Sendable {
                 relayLog.error("socks: TCP failed — \(String(describing: err), privacy: .public)")
                 self.handleSocksFailure(
                     reason: "Tor proxy: \(err)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
@@ -673,7 +670,7 @@ public final class RelayClient: @unchecked Sendable {
 
     private func beginSocksHandshake(
         on conn: NWConnection,
-        socksPort: UInt16,
+        endpoint: TorSocksEndpoint,
         targetHost: String,
         targetPort: UInt16
     ) {
@@ -683,19 +680,19 @@ public final class RelayClient: @unchecked Sendable {
             if let error {
                 self.handleSocksFailure(
                     reason: "Tor proxy greeting send: \(error)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
                 return
             }
-            self.readSocksGreetingReply(on: conn, socksPort: socksPort, targetHost: targetHost, targetPort: targetPort)
+            self.readSocksGreetingReply(on: conn, endpoint: endpoint, targetHost: targetHost, targetPort: targetPort)
         })
     }
 
     private func readSocksGreetingReply(
         on conn: NWConnection,
-        socksPort: UInt16,
+        endpoint: TorSocksEndpoint,
         targetHost: String,
         targetPort: UInt16
     ) {
@@ -706,7 +703,7 @@ public final class RelayClient: @unchecked Sendable {
             if let error {
                 self.handleSocksFailure(
                     reason: "Tor proxy greeting reply: \(error)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
@@ -715,7 +712,7 @@ public final class RelayClient: @unchecked Sendable {
             guard let data else {
                 self.handleSocksFailure(
                     reason: "Tor proxy greeting reply: empty",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
@@ -726,19 +723,19 @@ public final class RelayClient: @unchecked Sendable {
             } catch {
                 self.handleSocksFailure(
                     reason: "Tor proxy greeting reply: \(error)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
                 return
             }
-            self.sendSocksConnect(on: conn, socksPort: socksPort, targetHost: targetHost, targetPort: targetPort)
+            self.sendSocksConnect(on: conn, endpoint: endpoint, targetHost: targetHost, targetPort: targetPort)
         }
     }
 
     private func sendSocksConnect(
         on conn: NWConnection,
-        socksPort: UInt16,
+        endpoint: TorSocksEndpoint,
         targetHost: String,
         targetPort: UInt16
     ) {
@@ -752,7 +749,7 @@ public final class RelayClient: @unchecked Sendable {
             // surface, not a reachable user flow.
             handleSocksFailure(
                 reason: "Tor proxy connect: \(error)",
-                socksPort: socksPort,
+                endpoint: endpoint,
                 targetHost: targetHost,
                 targetPort: targetPort
             )
@@ -763,19 +760,19 @@ public final class RelayClient: @unchecked Sendable {
             if let error {
                 self.handleSocksFailure(
                     reason: "Tor proxy connect send: \(error)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
                 return
             }
-            self.readSocksConnectReply(on: conn, socksPort: socksPort, targetHost: targetHost, targetPort: targetPort, buffer: Data())
+            self.readSocksConnectReply(on: conn, endpoint: endpoint, targetHost: targetHost, targetPort: targetPort, buffer: Data())
         })
     }
 
     private func readSocksConnectReply(
         on conn: NWConnection,
-        socksPort: UInt16,
+        endpoint: TorSocksEndpoint,
         targetHost: String,
         targetPort: UInt16,
         buffer: Data
@@ -790,7 +787,7 @@ public final class RelayClient: @unchecked Sendable {
             if let error {
                 self.handleSocksFailure(
                     reason: "Tor proxy connect reply: \(error)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
@@ -819,12 +816,12 @@ public final class RelayClient: @unchecked Sendable {
                     self.state = .connected
                     self.scheduleRead()
                 case .incomplete:
-                    self.readSocksConnectReply(on: conn, socksPort: socksPort, targetHost: targetHost, targetPort: targetPort, buffer: buf)
+                    self.readSocksConnectReply(on: conn, endpoint: endpoint, targetHost: targetHost, targetPort: targetPort, buffer: buf)
                 }
             } catch {
                 self.handleSocksFailure(
                     reason: "Tor proxy connect reply: \(error)",
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
@@ -847,7 +844,7 @@ public final class RelayClient: @unchecked Sendable {
     /// Must run on `queue` (every call-site already does).
     private func handleSocksFailure(
         reason: String,
-        socksPort: UInt16,
+        endpoint: TorSocksEndpoint,
         targetHost: String,
         targetPort: UInt16
     ) {
@@ -881,7 +878,7 @@ public final class RelayClient: @unchecked Sendable {
                 // longer matches, so this dial is stale.
                 guard let self, self.connectGeneration == gen else { return }
                 self.openSocksConnection(
-                    socksPort: socksPort,
+                    endpoint: endpoint,
                     targetHost: targetHost,
                     targetPort: targetPort
                 )
