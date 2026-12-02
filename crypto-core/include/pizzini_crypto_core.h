@@ -31,6 +31,15 @@
 #define PIZZINI_ERR_UNSUPPORTED -5
 
 /**
+ * `pizzini_store_seal_receive_v2` only: the sealed-sender layer verified a
+ * known contact, but the inner ratchet message could not be decrypted. The
+ * verified 33-byte sender identity is written to `out_sender` / `out_sender_len`
+ * so the host can start a session refresh (docs/PROTOCOL.md 11.8). Never
+ * returned by `pizzini_store_seal_receive`, which maps it to `PIZZINI_ERR_INTERNAL`.
+ */
+#define PIZZINI_ERR_RATCHET -6
+
+/**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
  * mints per message and the relay never sees (it rides inside the
  * USMC contents header).
@@ -695,6 +704,36 @@ int32_t pizzini_store_seal_receive(struct DeviceStore *store,
                                    uintptr_t out_plaintext_cap,
                                    uintptr_t *out_plaintext_len,
                                    uint8_t *out_is_duplicate);
+
+/**
+ * `pizzini_store_seal_receive` plus two additions for session refresh
+ * (docs/PROTOCOL.md 11.8):
+ *
+ * - `out_is_prekey` (1 writable byte) is set to 1 when the inner ratchet
+ *   message was a PreKey message, else 0.
+ * - On a ratchet decryption failure of an authentic envelope (known contact,
+ *   valid certificate) it returns `PIZZINI_ERR_RATCHET` and writes the
+ *   verified sender identity to `out_sender` / `out_sender_len`.
+ *
+ * All other behaviour, buffer rules and error codes are those of
+ * `pizzini_store_seal_receive`.
+ *
+ * # Safety
+ * As for `pizzini_store_seal_receive`; `out_is_prekey` must point to 1
+ * writable byte.
+ */
+int32_t pizzini_store_seal_receive_v2(struct DeviceStore *store,
+                                      const uint8_t *sealed,
+                                      uintptr_t sealed_len,
+                                      uint8_t *out_sender,
+                                      uintptr_t out_sender_cap,
+                                      uintptr_t *out_sender_len,
+                                      uint8_t *out_message_id_16,
+                                      uint8_t *out_plaintext,
+                                      uintptr_t out_plaintext_cap,
+                                      uintptr_t *out_plaintext_len,
+                                      uint8_t *out_is_duplicate,
+                                      uint8_t *out_is_prekey);
 
 /**
  * Create our local sender-key chain at `distribution_id` and return

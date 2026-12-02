@@ -46,6 +46,12 @@ pub const PIZZINI_ERR_BAD_SIGNATURE: i32 = -4;
 /// The function exists in the header but this build of the library does
 /// not include it (the `pizzini_tor_*` calls without the `arti` feature).
 pub const PIZZINI_ERR_UNSUPPORTED: i32 = -5;
+/// `pizzini_store_seal_receive_v2` only: the sealed-sender layer verified a
+/// known contact, but the inner ratchet message could not be decrypted. The
+/// verified 33-byte sender identity is written to `out_sender` / `out_sender_len`
+/// so the host can start a session refresh (docs/PROTOCOL.md 11.8). Never
+/// returned by `pizzini_store_seal_receive`, which maps it to `PIZZINI_ERR_INTERNAL`.
+pub const PIZZINI_ERR_RATCHET: i32 = -6;
 
 // ───── Version ─────────────────────────────────────────────────────────
 
@@ -1290,6 +1296,96 @@ pub unsafe extern "C" fn pizzini_store_seal_receive(
     out_plaintext_len: *mut usize,
     out_is_duplicate: *mut u8,
 ) -> i32 {
+    let mut ignored_is_prekey: u8 = 0;
+    // SAFETY: forwarded preconditions; `ignored_is_prekey` is a valid byte.
+    let rc = unsafe {
+        seal_receive_impl(
+            store,
+            sealed,
+            sealed_len,
+            out_sender,
+            out_sender_cap,
+            out_sender_len,
+            out_message_id_16,
+            out_plaintext,
+            out_plaintext_cap,
+            out_plaintext_len,
+            out_is_duplicate,
+            &mut ignored_is_prekey,
+        )
+    };
+    // The v1 entry point has no way to report a repairable ratchet failure.
+    if rc == PIZZINI_ERR_RATCHET { PIZZINI_ERR_INTERNAL } else { rc }
+}
+
+/// `pizzini_store_seal_receive` plus two additions for session refresh
+/// (docs/PROTOCOL.md 11.8):
+///
+/// - `out_is_prekey` (1 writable byte) is set to 1 when the inner ratchet
+///   message was a PreKey message, else 0.
+/// - On a ratchet decryption failure of an authentic envelope (known contact,
+///   valid certificate) it returns `PIZZINI_ERR_RATCHET` and writes the
+///   verified sender identity to `out_sender` / `out_sender_len`.
+///
+/// All other behaviour, buffer rules and error codes are those of
+/// `pizzini_store_seal_receive`.
+///
+/// # Safety
+/// As for `pizzini_store_seal_receive`; `out_is_prekey` must point to 1
+/// writable byte.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_seal_receive_v2(
+    store: *mut DeviceStore,
+    sealed: *const u8,
+    sealed_len: usize,
+    out_sender: *mut u8,
+    out_sender_cap: usize,
+    out_sender_len: *mut usize,
+    out_message_id_16: *mut u8,
+    out_plaintext: *mut u8,
+    out_plaintext_cap: usize,
+    out_plaintext_len: *mut usize,
+    out_is_duplicate: *mut u8,
+    out_is_prekey: *mut u8,
+) -> i32 {
+    // SAFETY: forwarded preconditions.
+    unsafe {
+        seal_receive_impl(
+            store,
+            sealed,
+            sealed_len,
+            out_sender,
+            out_sender_cap,
+            out_sender_len,
+            out_message_id_16,
+            out_plaintext,
+            out_plaintext_cap,
+            out_plaintext_len,
+            out_is_duplicate,
+            out_is_prekey,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn seal_receive_impl(
+    store: *mut DeviceStore,
+    sealed: *const u8,
+    sealed_len: usize,
+    out_sender: *mut u8,
+    out_sender_cap: usize,
+    out_sender_len: *mut usize,
+    out_message_id_16: *mut u8,
+    out_plaintext: *mut u8,
+    out_plaintext_cap: usize,
+    out_plaintext_len: *mut usize,
+    out_is_duplicate: *mut u8,
+    out_is_prekey: *mut u8,
+) -> i32 {
+    if out_is_prekey.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
     if store.is_null()
         || sealed.is_null()
         || out_sender.is_null()
@@ -1336,6 +1432,20 @@ pub unsafe extern "C" fn pizzini_store_seal_receive(
         Ok(r) => r,
         Err(SealReceiveError::BadSignature(_)) => return PIZZINI_ERR_BAD_SIGNATURE,
         Err(SealReceiveError::Internal(_)) => return PIZZINI_ERR_INTERNAL,
+        Err(SealReceiveError::Ratchet { sender, .. }) => {
+            // The peek above already proved `out_sender_cap >= sender_upper`
+            // (the same 33 bytes), but check again: a hard bound, not an assert.
+            if sender.len() > out_sender_cap {
+                unsafe { *out_sender_len = sender.len() };
+                return PIZZINI_ERR_BUFFER_TOO_SMALL;
+            }
+            // SAFETY: capacity checked, pointers asserted non-null above.
+            unsafe {
+                std::ptr::copy_nonoverlapping(sender.as_ptr(), out_sender, sender.len());
+                *out_sender_len = sender.len();
+            }
+            return PIZZINI_ERR_RATCHET;
+        }
     };
     let sender_len = received.sender_identity_pub.len();
     let plaintext_len = received.plaintext.len();
@@ -1371,6 +1481,7 @@ pub unsafe extern "C" fn pizzini_store_seal_receive(
         );
         *out_plaintext_len = plaintext_len;
         *out_is_duplicate = if received.is_duplicate { 1 } else { 0 };
+        *out_is_prekey = if received.was_prekey { 1 } else { 0 };
     }
     // PZ-M2: the plaintext has now been copied into the caller's buffer;
     // wipe our heap copy rather than waiting for the `Drop` at end of
@@ -1683,6 +1794,74 @@ mod tests {
         };
         assert_eq!(id_a[..id_a_len], id_b[..id_b_len]);
         unsafe { pizzini_store_free(s2) };
+    }
+
+    #[test]
+    fn seal_receive_v2_reports_ratchet_failure_and_prekey_flag() {
+        // The v2 entry point returns PIZZINI_ERR_RATCHET with the verified
+        // sender for an authentic envelope that cannot be decrypted, and the
+        // v1 entry point maps the same case to PIZZINI_ERR_INTERNAL.
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        bob.register_peer(&alice_id);
+        let bob_old = bob.serialize().unwrap();
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let m1 = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        bob.seal_receive(&m1).unwrap();
+        let reply = bob.seal_send(&alice_id, &[2u8; 16], b"r").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        let m2 = alice.seal_send(&bob_id, &[3u8; 16], b"two").unwrap();
+
+        let lost = Box::into_raw(Box::new(DeviceStore::from_serialized(&bob_old).unwrap()));
+        let mut sender = vec![0u8; 64];
+        let mut sender_len = 0usize;
+        let mut id = [0u8; 16];
+        let mut pt = vec![0u8; 4096];
+        let mut pt_len = 0usize;
+        let mut dup = 9u8;
+        let mut prekey = 9u8;
+        let rc = unsafe {
+            pizzini_store_seal_receive_v2(
+                lost, m2.as_ptr(), m2.len(),
+                sender.as_mut_ptr(), sender.len(), &mut sender_len,
+                id.as_mut_ptr(),
+                pt.as_mut_ptr(), pt.len(), &mut pt_len,
+                &mut dup, &mut prekey,
+            )
+        };
+        assert_eq!(rc, PIZZINI_ERR_RATCHET);
+        assert_eq!(sender[..sender_len], alice_id[..]);
+        let rc_v1 = unsafe {
+            pizzini_store_seal_receive(
+                lost, m2.as_ptr(), m2.len(),
+                sender.as_mut_ptr(), sender.len(), &mut sender_len,
+                id.as_mut_ptr(),
+                pt.as_mut_ptr(), pt.len(), &mut pt_len,
+                &mut dup,
+            )
+        };
+        assert_eq!(rc_v1, PIZZINI_ERR_INTERNAL);
+
+        // A PreKey message reports the flag.
+        let mut lost_ref = unsafe { Box::from_raw(lost) };
+        lost_ref.initiate_session(&alice_id, &alice.publish_bundle().unwrap()).unwrap();
+        let refresh = lost_ref.seal_send(&alice_id, &[4u8; 16], &[0x12]).unwrap();
+        let alice_ptr = Box::into_raw(Box::new(alice));
+        let rc = unsafe {
+            pizzini_store_seal_receive_v2(
+                alice_ptr, refresh.as_ptr(), refresh.len(),
+                sender.as_mut_ptr(), sender.len(), &mut sender_len,
+                id.as_mut_ptr(),
+                pt.as_mut_ptr(), pt.len(), &mut pt_len,
+                &mut dup, &mut prekey,
+            )
+        };
+        assert_eq!(rc, PIZZINI_OK);
+        assert_eq!(prekey, 1);
+        assert_eq!(pt[..pt_len], [0x12]);
+        unsafe { pizzini_store_free(alice_ptr) };
     }
 
     #[test]

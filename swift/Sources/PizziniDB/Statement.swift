@@ -164,6 +164,32 @@ public final class Statement {
     public func columnBool(_ index: Int32) -> Bool {
         columnInt64(index) != 0
     }
+
+    // MARK: - Generic row access (used by the snapshot exporter)
+
+    /// Storage class of a result column on the current row.
+    public enum ColumnKind: Sendable, Equatable {
+        case null, integer, real, text, blob
+    }
+
+    /// Number of columns the statement returns.
+    public var columnCount: Int32 { sqlite3_column_count(stmt) }
+
+    /// Name of the result column at `index` (0-based).
+    public func columnName(_ index: Int32) -> String {
+        sqlite3_column_name(stmt, index).map { String(cString: $0) } ?? ""
+    }
+
+    /// Storage class of the value at `index` on the current row.
+    public func columnKind(_ index: Int32) -> ColumnKind {
+        switch sqlite3_column_type(stmt, index) {
+        case SQLITE_INTEGER: return .integer
+        case SQLITE_FLOAT: return .real
+        case SQLITE_TEXT: return .text
+        case SQLITE_BLOB: return .blob
+        default: return .null
+        }
+    }
 }
 
 /// Types Swift can bind into a SQLite parameter slot. Conforming

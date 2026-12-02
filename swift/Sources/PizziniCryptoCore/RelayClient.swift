@@ -248,6 +248,13 @@ public final class RelayClient: @unchecked Sendable {
         /// plaintext, which has no type byte and would show a tagged
         /// action as garbage text on an older client.
         case groupAction = 0x11
+        /// Session refresh (docs/DEVICES-AND-BACKUP.md section 1, PROTOCOL.md
+        /// 11.8). Empty body. Sent as a PreKey message right after the sender
+        /// fetched the peer's pre-key bundle, because the sender could not
+        /// decrypt the peer's ratchet messages (lost or restored state). It
+        /// travels on the no-token chain-seed frame. A receiver only acts on
+        /// it when it arrived as a PreKey message.
+        case sessionRefresh = 0x12
     }
     private static let frameTypeHello: UInt8 = 1
     private static let frameTypeSend: UInt8 = 2
