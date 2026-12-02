@@ -97,7 +97,74 @@ jobs:
         # warnings` stays in force for every other advisory; revisit this
         # single ID when the crypto stack updates hax-lib past
         # proc-macro-error2.
-        run: cargo audit --deny warnings --ignore RUSTSEC-2026-0173
+        run: |
+          cargo audit --deny warnings \
+            --ignore RUSTSEC-2026-0173 \
+            --ignore RUSTSEC-2023-0071 \
+            --ignore RUSTSEC-2026-0387 \
+            --ignore RUSTSEC-2026-0459 \
+            --ignore RUSTSEC-2025-0141 \
+            --ignore RUSTSEC-2026-0543 \
+            --ignore RUSTSEC-2026-0542 \
+            --ignore RUSTSEC-2024-0436
+        # The seven additional IDs all arrive with arti-client 0.48.0 (the
+        # `arti` feature of crypto-core, the app's Tor transport), reviewed
+        # 2026-12-02 and written up in docs/ARTI-BINARY-PROVENANCE.md:
+        #   RUSTSEC-2023-0071  rsa (Marvin timing attack, no fix). The Tor
+        #                      client only VERIFIES relay RSA identity
+        #                      signatures; it never decrypts or signs with
+        #                      an attacker-influenced RSA key.
+        #   RUSTSEC-2026-0387  crypto-bigint 0.5.5 timing variability, pulled
+        #                      in by rsa above; same exposure, same reason.
+        #   RUSTSEC-2026-0459  libsqlite3-sys (bundled C SQLite). Linked ONLY
+        #                      into host test builds (static-sqlite, non-iOS
+        #                      target); the iOS library resolves sqlite3_*
+        #                      against the app's SQLCipher amalgamation.
+        #   RUSTSEC-2025-0141 / 2026-0543 / 2026-0542 / 2024-0436
+        #                      bincode, chrono, humantime, paste: "no longer
+        #                      maintained" notices, no vulnerability.
+        # Re-check each when arti-client is bumped.
+
+  arti-tests:
+    # The `arti` feature is off by default so the workspace job above stays
+    # fast. This job builds and tests it (SOCKS5 parser and server, status
+    # mapping, lifecycle on a Unix socket). No network: the live bootstrap
+    # test is #[ignore] and is run by hand. Public repo, so Linux minutes
+    # are free.
+    name: crypto-core with the Arti feature
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Pinned by full SHA (actions/checkout v4.2.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        with:
+          # arti-client 0.48 needs Rust 1.92 or newer; this matches
+          # rust-toolchain.toml.
+          toolchain: "1.95.0"
+      - name: Set up protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache cargo workspace
+        uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: . -> target
+          shared-key: arti-linux
+          save-if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+      - name: cargo test -p pizzini-crypto-core --features arti (lockfile frozen)
+        run: cargo test -p pizzini-crypto-core --features arti --locked --no-fail-fast
+      - name: Header is identical with and without the feature
+        run: |
+          cp crypto-core/include/pizzini_crypto_core.h /tmp/with-arti.h
+          touch crypto-core/build.rs
+          cargo build -p pizzini-crypto-core --locked
+          diff -u /tmp/with-arti.h crypto-core/include/pizzini_crypto_core.h
+      - name: Committed header matches generated
+        run: git diff --exit-code crypto-core/include/pizzini_crypto_core.h
 
   sqlcipher-amalgamation-check:
     # Verify the committed amalgamation matches its
