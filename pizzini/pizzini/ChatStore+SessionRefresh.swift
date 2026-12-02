@@ -2,7 +2,7 @@ import Foundation
 import PizziniCryptoCore
 
 /// A refresh we started and are waiting on the peer's bundle for.
-struct PendingSessionRefresh: Equatable {
+nonisolated struct PendingSessionRefresh: Equatable {
     var startedAt: Date
     /// After a restore or a device transfer the peer also needs a fresh
     /// delivery-token chain from us; ship it right after the refresh message.

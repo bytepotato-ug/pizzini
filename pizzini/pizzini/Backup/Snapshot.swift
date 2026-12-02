@@ -25,12 +25,12 @@ import PizziniDB
 /// Enclave key wrap and the APNs token (all bound to the device), and the
 /// delivery-token chain cursors and serve timestamps in `contacts` (written as
 /// NULL; the new install gets fresh chains, see `SnapshotRules`).
-enum SnapshotKind: UInt8, Equatable, Sendable {
+nonisolated enum SnapshotKind: UInt8, Equatable, Sendable {
     case transfer = 1
     case backup = 2
 }
 
-enum SnapshotError: Error, Equatable {
+nonisolated enum SnapshotError: Error, Equatable {
     case notASnapshot
     case newerThanApp(snapshot: UInt32, app: UInt32)
     case malformed(String)
@@ -43,7 +43,7 @@ enum SnapshotError: Error, Equatable {
 }
 
 /// What is copied, in dependency order, and what is rewritten on the way.
-enum SnapshotRules {
+nonisolated enum SnapshotRules {
     enum Override: Equatable {
         case null
         case int(Int64)
@@ -102,7 +102,7 @@ enum SnapshotRules {
 
 // MARK: - Chunk sources
 
-protocol SnapshotChunkIterator: AnyObject {
+nonisolated protocol SnapshotChunkIterator: AnyObject {
     /// The next plaintext chunk, or nil at the end. Throws on any
     /// authentication, ordering or length violation of the underlying carrier.
     func next() throws -> Data?
@@ -110,12 +110,12 @@ protocol SnapshotChunkIterator: AnyObject {
 
 /// Something that can be read from the start more than once: a backup file, or
 /// the encrypted spool of a transfer. Verification and application are two passes.
-protocol SnapshotChunkSource {
+nonisolated protocol SnapshotChunkSource {
     func makeIterator() throws -> SnapshotChunkIterator
 }
 
 /// In-memory source, for tests.
-final class MemoryChunkSource: SnapshotChunkSource {
+nonisolated final class MemoryChunkSource: SnapshotChunkSource {
     let chunks: [Data]
     init(_ chunks: [Data]) { self.chunks = chunks }
     func makeIterator() throws -> SnapshotChunkIterator { It(chunks) }
@@ -130,7 +130,7 @@ final class MemoryChunkSource: SnapshotChunkSource {
 /// is sealed with a random key that only lives in memory, so the received
 /// snapshot never touches the disk in the clear; the file has complete file
 /// protection, is excluded from backups and is removed by `destroy()`.
-final class EncryptedChunkSpool: SnapshotChunkSource {
+nonisolated final class EncryptedChunkSpool: SnapshotChunkSource {
     private let url: URL
     private let key = SymmetricKey(size: .bits256)
     private var handle: FileHandle?
@@ -203,7 +203,7 @@ final class EncryptedChunkSpool: SnapshotChunkSource {
 
 /// A prepared export: the exact length is known before the first byte is
 /// produced (the backup header and the transfer BEGIN frame carry it).
-struct SnapshotPlan: Sendable {
+nonisolated struct SnapshotPlan: Sendable {
     fileprivate enum Segment: Sendable {
         case memory(Data)
         case file(url: URL, size: UInt64)
@@ -276,20 +276,20 @@ struct SnapshotPlan: Sendable {
     }
 }
 
-enum SnapshotTag {
+nonisolated enum SnapshotTag {
     static let table: UInt8 = 0x01
     static let file: UInt8 = 0x02
     static let files: UInt8 = 0x03
     static let trailer: UInt8 = 0xFF
 }
 
-enum SnapshotTrailer {
+nonisolated enum SnapshotTrailer {
     static let domain = Data("pizzini.snapshot.v1".utf8)
     static let magic = Data("PZSNAP01".utf8)
     static let length = 1 + 32
 }
 
-enum SnapshotExporter {
+nonisolated enum SnapshotExporter {
     /// Read the database (one transaction, so the tables agree with each
     /// other) and stat the attachment files. Throws if the database cannot be
     /// read; attachment files that no longer exist are simply not included.
@@ -393,7 +393,7 @@ enum SnapshotExporter {
 // MARK: - Importer
 
 /// Pull-style byte reader over a chunk iterator.
-final class SnapshotStreamReader {
+nonisolated final class SnapshotStreamReader {
     private let iterator: SnapshotChunkIterator
     private var buffer = Data()
     private var position = 0
@@ -438,7 +438,7 @@ final class SnapshotStreamReader {
     }
 }
 
-struct SnapshotSummary: Equatable {
+nonisolated struct SnapshotSummary: Equatable {
     let kind: SnapshotKind
     let schemaVersion: UInt32
     let createdAt: Date
@@ -448,7 +448,7 @@ struct SnapshotSummary: Equatable {
     let hash: Data
 }
 
-enum SnapshotImporter {
+nonisolated enum SnapshotImporter {
     /// Pass 1: read every chunk, check the stream's shape at both ends and the
     /// total hash. Nothing is written anywhere.
     static func verify(_ source: SnapshotChunkSource) throws -> SnapshotSummary {
@@ -517,6 +517,12 @@ enum SnapshotImporter {
         let staging = stagingParent.appendingPathComponent("pizzini-import-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true,
                                attributes: [.protectionKey: FileProtectionType.complete])
+        // Application Support is part of a device backup unless excluded; a staging
+        // directory left behind by a crash must not travel there.
+        var stagingValues = URLResourceValues()
+        stagingValues.isExcludedFromBackup = true
+        var stagingURL = staging
+        try? stagingURL.setResourceValues(stagingValues)
         var movedPaths: [URL] = []
         var committed = false
         defer {
@@ -653,6 +659,6 @@ enum SnapshotImporter {
     }
 }
 
-extension Int32 {
+nonisolated extension Int32 {
     var asUInt32: UInt32 { UInt32(bitPattern: self) }
 }

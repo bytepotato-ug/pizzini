@@ -30,14 +30,14 @@ import Foundation
 ///
 /// Frame on the wire: `u32 length || ChaCha20-Poly1305(type || body)`; `length`
 /// counts the ciphertext including the 16-byte tag. Maximum 128 KiB.
-protocol TransferTransport: AnyObject {
+nonisolated protocol TransferTransport: AnyObject {
     func send(_ data: Data) async throws
     /// Exactly `count` bytes, or throws when the connection ends first.
     func receive(exactly count: Int) async throws -> Data
     func close()
 }
 
-enum TransferError: Error, Equatable {
+nonisolated enum TransferError: Error, Equatable {
     case handshakeFailed
     case frameAuthenticationFailed
     case frameTooLarge
@@ -56,7 +56,7 @@ enum TransferError: Error, Equatable {
 // MARK: - Noise
 
 /// Noise HKDF (HMAC-SHA256 based, section 4.3 of the specification).
-private func noiseHKDF(chainingKey: Data, input: Data, outputs: Int) -> [Data] {
+nonisolated private func noiseHKDF(chainingKey: Data, input: Data, outputs: Int) -> [Data] {
     let ck = SymmetricKey(data: chainingKey)
     let temp = Data(HMAC<SHA256>.authenticationCode(for: input, using: ck))
     let tk = SymmetricKey(data: temp)
@@ -69,14 +69,14 @@ private func noiseHKDF(chainingKey: Data, input: Data, outputs: Int) -> [Data] {
     return out
 }
 
-private func noiseNonce(_ n: UInt64) throws -> ChaChaPoly.Nonce {
+nonisolated private func noiseNonce(_ n: UInt64) throws -> ChaChaPoly.Nonce {
     var bytes = Data(count: 4)
     withUnsafeBytes(of: n.littleEndian) { bytes.append(contentsOf: $0) }
     return try ChaChaPoly.Nonce(data: bytes)
 }
 
 /// One direction of the transport: a key and a strictly increasing counter.
-struct TransferCipherState {
+nonisolated struct TransferCipherState {
     private let key: SymmetricKey
     private(set) var counter: UInt64 = 0
 
@@ -106,7 +106,7 @@ struct TransferCipherState {
 }
 
 /// Noise SymmetricState + the NKpsk0 token sequence.
-struct NoiseNKpsk0 {
+nonisolated struct NoiseNKpsk0 {
     static let protocolName = "Noise_NKpsk0_25519_ChaChaPoly_SHA256"
     static let protocolVersion: UInt8 = 1
 
@@ -253,7 +253,7 @@ struct NoiseNKpsk0 {
 
 // MARK: - Frames
 
-enum TransferFrame: Equatable {
+nonisolated enum TransferFrame: Equatable {
     /// old -> new: snapshot stream announcement.
     case begin(chunkCount: UInt32, totalLength: UInt64, kind: UInt8)
     /// old -> new: one plaintext snapshot chunk.
@@ -323,7 +323,7 @@ enum TransferFrame: Equatable {
 // MARK: - Secure channel
 
 /// An established, authenticated channel: send and receive frames.
-final class TransferSecureChannel {
+nonisolated final class TransferSecureChannel {
     private let transport: TransferTransport
     private var sendState: TransferCipherState
     private var receiveState: TransferCipherState
@@ -426,7 +426,7 @@ final class TransferSecureChannel {
 /// What the new phone shows as a QR code: `pizzini-transfer:1:<base64url>` where
 /// the base64url part is `version(1) || x25519 public key(32) || code(32) ||
 /// service name (UTF-8, 8..32 bytes)`.
-struct TransferQRPayload: Equatable {
+nonisolated struct TransferQRPayload: Equatable {
     static let prefix = "pizzini-transfer:1:"
     static let serviceType = "_pizzini-xfer._tcp"
 
@@ -470,7 +470,7 @@ struct TransferQRPayload: Equatable {
     }
 }
 
-extension Data {
+nonisolated extension Data {
     func base64URLEncoded() -> String {
         base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

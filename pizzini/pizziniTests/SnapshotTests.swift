@@ -13,7 +13,7 @@ import Testing
 struct SnapshotTests {
     // MARK: Fixture
 
-    private struct Fixture {
+    struct Fixture {
         let old: SQLiteStorage
         let oldRoot: URL
         let new: SQLiteStorage
@@ -32,7 +32,7 @@ struct SnapshotTests {
         return u
     }
 
-    private func makeFixture() throws -> Fixture {
+    func makeFixture() throws -> Fixture {
         SQLiteStorage._resetForTesting()
         let dir = try tempDir()
         let old = try SQLiteStorage._bootstrapForTesting(path: dir.appendingPathComponent("old.sqlite").path, rawKey: Data(repeating: 0x11, count: 32))

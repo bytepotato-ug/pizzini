@@ -9,7 +9,7 @@ import Foundation
 /// limited per contact: at most one attempt per 10 minutes and three per day.
 /// Attempts are persisted (`session_refresh_log`) so a relaunch does not reset
 /// the budget.
-enum SessionRefreshPolicy {
+nonisolated enum SessionRefreshPolicy {
     /// Minimum spacing between two attempts for the same contact.
     static let minimumInterval: TimeInterval = 10 * 60
     /// Window for the daily cap.
@@ -57,7 +57,7 @@ enum SessionRefreshPolicy {
 }
 
 /// Receiver rule for an incoming `sessionRefresh` envelope (PROTOCOL.md 11.8).
-enum SessionRefreshReceiver {
+nonisolated enum SessionRefreshReceiver {
     enum Outcome: Equatable {
         /// Arrived as a PreKey message with an empty body: the session was
         /// replaced by libsignal; show the row (rate limited).

@@ -20,7 +20,7 @@ import Foundation
 /// ```
 /// If anything fails on the new phone it answers REJECTED (or just closes) and
 /// the old phone keeps all its data: the wipe only ever follows CONFIRMED.
-enum TransferSession {
+nonisolated enum TransferSession {
     static let maximumChunks: UInt32 = UInt32(SnapshotRules.maximumTotalLength / UInt64(BackupHeader.chunkSize)) + 1
 
     enum RejectReason: UInt8 {

@@ -35,7 +35,7 @@ enum BackupReminder: String, CaseIterable, Identifiable {
 /// the app write later backups without asking for the key again, in the Keychain
 /// with `ThisDeviceOnly` accessibility (see `Keychain`), so it is neither synced
 /// nor part of a device backup. Erased by the duress wipe.
-enum BackupKeyStore {
+nonisolated enum BackupKeyStore {
     static let account = "backup-set-key"
 
     struct Material: Equatable {

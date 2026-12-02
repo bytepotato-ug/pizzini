@@ -37,7 +37,7 @@ import PizziniCryptoCore
 /// another file and a changed header all fail authentication. Every chunk but
 /// the last must carry exactly `chunk_size` bytes; the lengths must add up to
 /// `total_plaintext_length`; nothing may follow the last record.
-struct BackupHeader: Equatable {
+nonisolated struct BackupHeader: Equatable {
     static let magic = Data("PIZZBKUP".utf8)
     static let version: UInt16 = 1
     static let chunkSize = 64 * 1024
@@ -112,7 +112,7 @@ struct BackupHeader: Equatable {
     }
 }
 
-enum BackupError: Error, Equatable {
+nonisolated enum BackupError: Error, Equatable {
     case notABackup
     case unsupportedVersion(UInt16)
     case malformedHeader
@@ -129,7 +129,7 @@ enum BackupError: Error, Equatable {
     case writerMisuse
 }
 
-enum BackupCrypto {
+nonisolated enum BackupCrypto {
     /// Parameters used for new backups: 128 MiB, 4 iterations. The database key
     /// uses 64 MiB and 3 iterations (`Argon2id.Params.production`); a recovery
     /// key has 128 bits of entropy, so this is margin, not the only defence.
@@ -184,7 +184,7 @@ enum BackupCrypto {
 
 /// Streams a backup file. The total plaintext length is needed up front (it is
 /// in the authenticated header); `SnapshotExporter.plan` provides it.
-final class BackupFileWriter {
+nonisolated final class BackupFileWriter {
     private let handle: FileHandle
     private let headerBytes: Data
     private let fileKey: SymmetricKey
@@ -261,7 +261,7 @@ final class BackupFileWriter {
 /// comes from the recovery key (`open(recoveryKey:)`, runs Argon2id) or from a
 /// key the app already holds (`open(setKey:)`, used by tests and by checking a
 /// backup on the device that made it).
-final class BackupFileReader: SnapshotChunkSource, @unchecked Sendable {
+nonisolated final class BackupFileReader: SnapshotChunkSource, @unchecked Sendable {
     let url: URL
     let header: BackupHeader
     private let headerBytes: Data
@@ -341,7 +341,7 @@ final class BackupFileReader: SnapshotChunkSource, @unchecked Sendable {
 
 // MARK: - Byte helpers
 
-extension Data {
+nonisolated extension Data {
     mutating func appendBE(_ v: UInt16) { Swift.withUnsafeBytes(of: v.bigEndian) { append(contentsOf: $0) } }
     mutating func appendBE(_ v: UInt32) { Swift.withUnsafeBytes(of: v.bigEndian) { append(contentsOf: $0) } }
     mutating func appendBE(_ v: UInt64) { Swift.withUnsafeBytes(of: v.bigEndian) { append(contentsOf: $0) } }
@@ -349,7 +349,7 @@ extension Data {
 }
 
 /// Bounds-checked big-endian reader over `Data`.
-struct ByteReader {
+nonisolated struct ByteReader {
     private let data: Data
     private(set) var offset = 0
 

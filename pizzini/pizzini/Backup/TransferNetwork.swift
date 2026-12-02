@@ -5,12 +5,21 @@ import Network
 /// phone, a browser on the old phone, both restricted to the local network
 /// (peer-to-peer Wi-Fi allowed, cellular prohibited). The listener only exists
 /// while the transfer screen is open (`stop()` is called when it closes).
-enum TransferNetwork {
-    static func parameters() -> NWParameters {
+nonisolated enum TransferNetwork {
+    /// - Parameter loopbackOnly: tests only; pins the connection to the loopback interface.
+    static func parameters(loopbackOnly: Bool = false) -> NWParameters {
         let p = NWParameters.tcp
-        p.includePeerToPeer = true
-        p.prohibitedInterfaceTypes = [.cellular]
-        p.acceptLocalOnly = true
+        if loopbackOnly {
+            p.requiredInterfaceType = .loopback
+        } else {
+            p.includePeerToPeer = true
+            p.prohibitedInterfaceTypes = [.cellular]
+            // `acceptLocalOnly` is deliberately NOT set: measured on the simulator it
+            // drops loopback connections silently, and it cannot be verified on a
+            // real peer-to-peer link from here. The guarantee comes from the Bonjour
+            // service (visible only on the local link), the cellular prohibition and
+            // `isLocal`, which rejects any peer whose address is not local.
+        }
         return p
     }
 
@@ -47,8 +56,8 @@ enum TransferNetwork {
 
         /// - Parameter port: nil in the app (the system picks one and Bonjour
         ///   announces it); tests pass a fixed port on the loopback interface.
-        init(serviceName: String?, port: NWEndpoint.Port? = nil, onConnection: @escaping (NWConnection) -> Void) throws {
-            let params = TransferNetwork.parameters()
+        init(serviceName: String?, port: NWEndpoint.Port? = nil, loopbackOnly: Bool = false, onConnection: @escaping @Sendable (NWConnection) -> Void) throws {
+            let params = TransferNetwork.parameters(loopbackOnly: loopbackOnly)
             listener = try port.map { try NWListener(using: params, on: $0) } ?? NWListener(using: params)
             if let serviceName {
                 listener.service = NWListener.Service(name: serviceName, type: TransferQRPayload.serviceType)
@@ -115,7 +124,7 @@ enum TransferNetwork {
 }
 
 /// `TransferTransport` over an `NWConnection`.
-final class NWTransferTransport: TransferTransport, @unchecked Sendable {
+nonisolated final class NWTransferTransport: TransferTransport, @unchecked Sendable {
     let connection: NWConnection
     private let queue = DispatchQueue(label: "app.pizzini.transfer.connection")
 

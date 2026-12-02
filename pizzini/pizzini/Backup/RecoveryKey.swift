@@ -13,7 +13,7 @@ import Foundation
 /// characters do not break a hand-copied key, and the check value catches
 /// every single-character typo and most transpositions before any
 /// (expensive) key derivation runs.
-struct RecoveryKey: Equatable, Sendable {
+nonisolated struct RecoveryKey: Equatable, Sendable {
     static let byteCount = 16
     static let groupCount = 8
     static let groupLength = 4
