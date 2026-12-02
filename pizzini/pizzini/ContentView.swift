@@ -1062,18 +1062,23 @@ struct ProfileView: View {
     }
 }
 
-/// Presents onboarding: full screen cover on iOS, a sheet on macOS (which has
-/// no full screen cover) that cannot be dismissed, as before.
+/// Presents onboarding: full screen cover on iOS. On macOS it replaces the
+/// window content instead of being a sheet: AppKit refuses to quit while a
+/// sheet is attached ("App termination blocked by modal sheet", measured
+/// 2026-12-02), so a first-run sheet would make Quit beep and do nothing.
+/// Replacing the content also keeps the empty split view out of sight.
 private struct OnboardingPresenter: ViewModifier {
     @Binding var isPresented: Bool
     let onFinish: (Bool) -> Void
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        content.sheet(isPresented: $isPresented) {
+        if isPresented {
             OnboardingView(onComplete: onFinish)
-                .interactiveDismissDisabled(true)
-                .frame(minWidth: 560, idealWidth: 620, minHeight: 700, idealHeight: 760)
+                .frame(minWidth: 560, idealWidth: 620, maxWidth: .infinity,
+                       minHeight: 700, idealHeight: 760, maxHeight: .infinity)
+        } else {
+            content
         }
         #else
         content.fullScreenCover(isPresented: $isPresented) {

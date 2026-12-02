@@ -1,6 +1,6 @@
 # Pizzini for Mac
 
-Status: first port, built and unit tested, not yet run on a registered, profile-signed Mac (see "Not yet verified").
+Status: built and unit tested; since 2026-12-02 also run signed with a development profile on a registered Mac (MacBook M5 Max): keychain and Secure Enclave tests pass and the app starts. Push, linking with a real iPhone and a Mac App Store archive are still open (see "Not yet verified").
 Roadmap: Phase 3, item 1 ("Mac app from the same SwiftUI code base").
 
 The Mac app is a native macOS app (not Mac Catalyst, not "Designed for iPad") built from the same sources and the same
@@ -34,7 +34,7 @@ possible and tucked under "Other ways to start".
   `PIZZINI_C_TOR=1` (declared and unused they still made Xcode demand `build/Tor.xcframework`, which a clean checkout
   does not have), and even then only for iOS. **Tor on the Mac is Arti only.**
 - **Localization.** `catalog.mjs` extracts keys from an iOS build, so strings that exist only in Mac code are invisible
-  to it. `node tools/localization/catalog.mjs --macos` builds the Mac app as well and takes its keys.
+  to it. `node tools/localization/catalog.mjs` therefore builds the Mac app as well and takes its keys (since 2026-12-02 by default; `--no-macos` skips it for quick iterations only, a catalog written that way loses the Mac-only strings).
 
 ## What differs on macOS, and why
 
@@ -99,13 +99,36 @@ UITextField hardening) and have Mac counterparts where the behaviour exists (`Ma
 `TextInputHardeningMacTests`, `ScreenCaptureMonitorMacTests`). Tests that need real keychain items skip themselves with
 a reason when the host has no provisioning profile (`KeychainTestSupport`).
 
+## Signed local build on a registered Mac
+
+Measured 2026-12-02 on a MacBook M5 Max registered as a development device (App Store Connect device `7JHQSJKSF3`,
+platform MAC_OS) with two `MAC_APP_DEVELOPMENT` profiles for `com.bytepotato.pizzini` and its NotificationService
+extension, signed with that Mac's own Apple Development certificate. A local xcconfig selects them per target:
+
+```
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM = N3WYDR67GB
+CODE_SIGN_IDENTITY = Apple Development
+PIZZINI_PROFILE_pizzini = <uuid of the app profile>
+PIZZINI_PROFILE_pizziniNotificationService = <uuid of the extension profile>
+PROVISIONING_PROFILE = $(PIZZINI_PROFILE_$(TARGET_NAME))
+APS_ENVIRONMENT = development
+```
+
+`xcodebuild test ... -destination 'platform=macOS' -xcconfig <that file>`: all 847 unit tests pass and none of the
+keychain tests skips, so the data-protection keychain, the Secure Enclave key of `DBKey` and the passcode slots work on
+macOS. The app starts, opens its encrypted store and shows onboarding; no -34018. Another Mac needs its own device
+registration and its own development certificate; profiles are per Mac and are not committed.
+
+**Onboarding is not a sheet on macOS.** AppKit refuses to quit while a sheet is attached to a window ("App termination
+blocked by modal sheet" in the log, measured): with onboarding as a sheet, a new user could not quit with Command-Q.
+It replaces the window content instead (`OnboardingPresenter` in ContentView.swift).
+
 ## Not yet verified on real hardware
 
-- **Signed with a profile on a registered Mac.** The build session's Mac was not in any development profile of the team,
-  so the app could only be signed without a profile. Without one the data-protection keychain refuses every write
-  (-34018): the Secure Enclave key, the passcode slots and the Keychain backed tests could not run. Needs one run on a
-  registered Mac, and one archive upload for the Mac App Store (provisioning profile for the macOS platform of the
-  bundle ID with Push Notifications and App Groups; check that the team-prefixed group is accepted).
+- **Mac App Store archive and upload.** The macOS development profile is in place and accepts both app group forms
+  (`group.com.bytepotato.pizzini` and `N3WYDR67GB.*`), with Push Notifications (development); a distribution profile
+  and an upload have not been done yet.
 - **Push on macOS**: token registration, the extension, the badge reconciliation.
 - **Linking end to end** with a real iPhone (Mac listening, Bonjour, local network prompt, Noise channel).
 - **Capture protection against ScreenCaptureKit based tools** (screen sharing, recorders): `sharingType = .none` is

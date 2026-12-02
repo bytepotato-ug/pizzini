@@ -5,8 +5,10 @@
 //   node tools/localization/catalog.mjs --no-build reuse the previous build in build.noindex/catalog (fast, for iterating)
 //   node tools/localization/catalog.mjs --export DIR   also write the untranslated keys per language to DIR/<code>.json
 //   node tools/localization/catalog.mjs --selftest run the built-in checks of the validators and exit
-//   node tools/localization/catalog.mjs --macos    also build the macOS app and take its keys (strings that exist only in the
-//                                                  Mac sources, `#if os(macOS)`, are invisible to the iOS build)
+//   node tools/localization/catalog.mjs --no-macos skip the macOS build (faster, for iterating only). By default the macOS
+//                                                  app is built too and its keys are taken: strings that exist only in the
+//                                                  Mac sources (`#if os(macOS)`) are invisible to the iOS build, and a run
+//                                                  without them would silently drop their translations from the catalogs.
 //
 // Exit codes: 0 = complete and valid, 1 = translations missing, 2 = structural or placeholder errors
 //
@@ -56,7 +58,7 @@ const args = new Set(process.argv.slice(2));
 const argList = process.argv.slice(2);
 const CHECK = args.has('--check');
 const NO_BUILD = args.has('--no-build');
-const WITH_MACOS = args.has('--macos');
+const WITH_MACOS = !args.has('--no-macos');
 const exportDir = argList.includes('--export') ? path.resolve(argList[argList.indexOf('--export') + 1] ?? '') : null;
 
 // ---------------------------------------------------------------------------------------------------------------
