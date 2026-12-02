@@ -4,6 +4,8 @@ Status: descriptive specification derived from the source tree, not a design doc
 Where this document and README.md or docs/security-audit/THREAT-MODEL.md disagree, the code is authoritative and this document follows the code.
 Where the code does not determine a behavior, the text says "Unspecified in code".
 
+Protocol version 4 (linked devices, section 7.13) is **ready on the relay side and pending on the client side**: the relay accepts version 3 and version 4 side by side, no app speaks version 4 yet. Everything outside section 7.13 and the notes that point to it describes version 3, which remains fully supported.
+
 Audience: an independent team building a second, interoperable Pizzini client (for example Android) from this document alone.
 
 ## 0. Conventions
@@ -284,7 +286,7 @@ Timeouts enforced by the relay: HELLO must arrive within 30 s of accept; afterwa
 
 Per-connection frame-rate limit: token bucket with burst 256 and refill 64 per second; excess frames are delayed, not dropped (`relay/src/main.rs:300-301`, `relay/src/main.rs:1455-1466`, `relay/src/main.rs:1517-1520`). At most 4096 concurrent connections (`relay/src/main.rs:252`).
 
-A second HELLO for a peer id that already has a live connection replaces the older route; the old connection's writer is dropped (`relay/src/main.rs:1352-1360`).
+A second HELLO for a peer id that already has a live connection replaces the older route; the old connection's writer is dropped (`relay/src/main.rs:1352-1360`). With protocol version 4 a route is per `(peer id, device id)`, and a version 3 connection is device 1 (7.13).
 
 ### 7.2 Framing
 
@@ -318,7 +320,9 @@ payload = u8 frame_type || body
 
 Sources: `relay/src/main.rs:337-342`, `relay/src/main.rs:343-344` (slot 7), `relay/src/main.rs:351-352`, `relay/src/main.rs:361`, `relay/src/main.rs:370`, `relay/src/main.rs:378`, `relay/src/main.rs:417`; client side `swift/Sources/PizziniCryptoCore/RelayClient.swift:229-274`.
 
-The relay forwards SEND, ACK, BUNDLE_REQUEST, BUNDLE_RESPONSE and CHAIN_SEED_DELIVERY to the recipient as the identical frame bytes it received (type byte included, no fields rewritten, including the sender's `ttl` and `token` fields) (`relay/src/main.rs:1748`, `relay/src/main.rs:1850`, `relay/src/main.rs:1889`, `relay/src/main.rs:2019`). The recipient therefore sees frames that begin with the same `to_id` and, for 3, 4 and 13, a `from_id`.
+The catalogue and the layouts in 7.4 to 7.10 are version 3. Types 2, 3, 4, 6 and 13 have a version 4 form with device bytes (7.13.3); the other types are identical in both versions.
+
+The relay forwards SEND, ACK, BUNDLE_REQUEST, BUNDLE_RESPONSE and CHAIN_SEED_DELIVERY to the recipient as the identical frame bytes it received (type byte included, no fields rewritten, including the sender's `ttl` and `token` fields) (`relay/src/main.rs:1748`, `relay/src/main.rs:1850`, `relay/src/main.rs:1889`, `relay/src/main.rs:2019`). The recipient therefore sees frames that begin with the same `to_id` and, for 3, 4 and 13, a `from_id`. This holds for a version 3 recipient fed by a version 3 sender; in every other combination the relay renders the frame in the layout of the receiving connection (7.13.1).
 
 ### 7.4 HELLO (type 1), client to relay, MUST be the first frame
 
@@ -351,6 +355,8 @@ Relay verification, in order (`relay/src/main.rs:2656-2706`):
 
 A client MUST therefore have a clock within 60 seconds of the relay and MUST use a fresh random nonce on every HELLO.
 
+The relay also accepts HELLO version 4, which adds a device id inside the signed bytes under the tag `pizzini.hello.v4` (7.13.2). Version 3 verification is exactly as listed above.
+
 After a successful HELLO the relay: stores `verify_key` in a memory table (unused for validation), installs the route for `peer_id`, and forwards every non-expired queued frame for `peer_id` in arrival order (`relay/src/main.rs:1322-1373`, `relay/src/main.rs:2174-2212`).
 
 ### 7.5 SEND (type 2) and ACK (type 6)
@@ -373,6 +379,8 @@ Relay processing (`relay/src/main.rs:1677-1783`):
 3. Dedupe: compute `BLAKE3(sealed_ciphertext)`; if `(sender_peer_id, hash)` was seen within the last 5 minutes, drop silently. The key excludes the token because a retry mints a new token (`relay/src/main.rs:2719-2746`, `relay/src/main.rs:686`, `relay/src/main.rs:695`). Note that the token check in step 2 has already consumed a chain index for the dropped duplicate (section 20, item 12).
 4. If the recipient is connected and its writer is alive: hand it the frame. If the hand-off fails, fall through to the queue.
 5. Otherwise enqueue (9.4) and, if the recipient is still not connected, trigger a push wake-up (section 10).
+
+On a version 4 connection the layout of SEND and ACK carries a destination device byte after `to_id` (7.13.3); a version 3 frame addresses device 1.
 
 The receiving client strips `to_id`, `ttl` and `token` and passes the sealed envelope up (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1315-1333`). It does not check that `to_id` equals its own peer id; sealed-sender decryption is the real check.
 
@@ -460,7 +468,7 @@ COVER body: exactly 256 bytes of arbitrary content (frame total 257). A COVER fr
 
 ### 7.11 What the relay validates and what it ignores
 
-- Validated: HELLO (7.4), spoofing of `from_id` for types 3, 4, 13, hashcash (3), token (5, 6), peer-id length at most 64 bytes in `to_id`/`from_id` for types 2, 3, 4, 6, 13 (`relay/src/main.rs:481-487`, `relay/src/main.rs:2852-2858`), frame size, COVER size.
+- Validated: HELLO (7.4; version 4 adds the device id range, 7.13.2), spoofing of `from_id` for types 3, 4, 13 (version 4 also `from_device`, and the range of `to_device`, 7.13.3), hashcash (3), token (5, 6), peer-id length at most 64 bytes in `to_id`/`from_id` for types 2, 3, 4, 6, 13 (`relay/src/main.rs:481-487`, `relay/src/main.rs:2852-2858`), frame size, COVER size.
 - Never inspected: the sealed envelope, the sender identity of SEND/ACK, message ids, kinds.
 - The relay holds, encrypted at rest and keyed by a local key file: offline queue, push tokens, chain validator state, bundle-request counters. In memory only: routes, verify keys, HELLO replay set, SEND dedupe set, chain-seed rate map (`relay/src/main.rs:1-14`, `relay/src/encrypted_file.rs`).
 
@@ -477,7 +485,154 @@ COVER body: exactly 256 bytes of arbitrary content (frame total 257). A COVER fr
 
 (`relay/src/main.rs:1293-1311`, `relay/src/main.rs:1509-1511`, `relay/src/main.rs:1522`, `relay/src/main.rs:1544`, `relay/src/main.rs:1556-1562`, `relay/src/main.rs:2061`, and the `continue` branches at `relay/src/main.rs:1572-1574`, `relay/src/main.rs:1681-1697`, `relay/src/main.rs:1790-1845`.)
 
+Version 4 adds these rows (7.13): a HELLO with a device id outside 1 to 5, or with a version byte other than 3 or 4, closes the connection; an addressed frame with `to_device` outside 1 to 5, or with a `from_device` that is not the HELLO device, is dropped; a token that belongs to the chain of another device is dropped.
+
 Clients cannot distinguish a dropped frame from an accepted one. The reference client records "relayed" when its socket write completes (`pizzini/pizzini/Outbox.swift:32-36`, `pizzini/pizzini/ChatStore.swift:2395-2403`) and treats the end-to-end ACK (11.3) as the only proof of delivery. The Swift enum `RelayOutcome.nack(reason:)` has no corresponding relay frame (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1409-1433`).
+
+### 7.13 Protocol version 4: linked devices
+
+Status: **relay side ready, client side pending.** The relay implements everything in this section (`relay/src/main.rs`, `relay/src/devices.rs`, the four stores, tests in `relay/tests/linked_devices.rs` and in the modules). No app speaks version 4 yet: the HELLO v4 encoder, the device-addressed frames, the per-device chains and the device list (`docs/DEVICES-AND-BACKUP.md`, section 3) are not implemented in the reference client. Citations in this section name functions instead of lines.
+
+Version 4 changes only how the relay addresses state. Every route, offline queue, push token, delivery-token chain and bundle-request counter that was keyed by `peer_id` is keyed by `(peer_id, device_id)`. The device list, the per-device sessions and the inner kinds `deviceList` and `sentTranscript` are end to end matters between clients and are invisible to the relay.
+
+#### 7.13.1 Versions side by side, and the compatibility guarantee
+
+- The relay accepts HELLO version 3 (7.4) and HELLO version 4 (7.13.2). The version of a connection is the version of its HELLO and cannot change. Any other version byte closes the connection.
+- A version 3 connection is **device 1**. Everything a version 3 client does keeps its meaning: the frame layouts of 7.5 to 7.9 are unchanged, the relay sends it the bytes a version 3 relay would have sent, and STATUS_RESPONSE reports `protocol_version = 3` to it.
+- A version 4 connection uses the version 4 layouts of 7.13.3 for the five addressed frame types (2, 3, 4, 6, 13). The other types (1, 5, 8, 9, 10, 11, 12) keep their layout in both versions. A frame in the layout of the other version is malformed and handled like any malformed frame (dropped, 7.12). STATUS_RESPONSE reports `protocol_version = 4` to a version 4 connection; nothing else in its layout changes.
+- Version 3 and version 4 connections talk to each other through device 1. The relay renders each frame, when it hands it to a connection or drains it from a queue, in the layout of the receiving connection:
+  - version 3 sender to a device-1 version 4 receiver: the relay inserts `to_device = 1` after `to_id` and, for types 3, 4, 13, `from_device = 1` after `from_id`;
+  - version 4 sender to a version 3 receiver: the relay removes those bytes. A version 3 receiver never sees a frame addressed to a device other than 1, because it can only be device 1;
+  - a version 3 sender can only address device 1.
+- Queued frames are stored in the version 4 layout (the canonical form) whatever their sender spoke, and rendered when drained. A device that upgrades from version 3 to version 4 therefore finds its queue intact.
+
+#### 7.13.2 HELLO v4 (type 1)
+
+```
+u8      protocol_version = 4
+u16blob peer_id                    (33 bytes, a libsignal IdentityKey, as in 7.4)
+u16blob verify_key                 (33 bytes, as in 7.4)
+u64     timestamp_seconds
+u16blob nonce                      (exactly 16 random bytes)
+u8      device_id                  (1 to 5; 1 is the primary device)
+u16blob signature                  (exactly 64 bytes)
+```
+
+No trailing bytes. Signed message (XEd25519 by the identity private key, `identity_sign_v2` with the new tag):
+
+```
+signed = u16_be(16) || "pizzini.hello.v4" || peer_id || verify_key || u64_be(timestamp) || nonce || u8 device_id
+```
+
+Relay verification is the list of 7.4 with these differences, in this order: the version byte is 3 or 4; for version 4 the device id MUST be in `1..=5` (else close); the clock, key decoding and signature checks are the same, with the version 4 signed message; the replay key is still `(peer_id, nonce)`, so a nonce used on one device cannot be reused on another. The tag and the device byte are the whole of the domain separation: a version 3 signature does not verify as version 4 and the other way round, and a captured version 4 HELLO cannot be relabelled with another device id (both are tested).
+
+After a successful HELLO the relay installs the route for `(peer_id, device_id)`, registers the verify key for `peer_id` (account level, as before), and forwards the non-expired frames queued for `(peer_id, device_id)` in arrival order.
+
+#### 7.13.3 Addressed frames in version 4
+
+All five types put the destination device directly after the destination id, and types 3, 4, 13 put the sender device directly after `from_id`.
+
+```
+SEND (2), ACK (6):
+  u16blob to_id
+  u8      to_device           (1 to 5)
+  u32     ttl_seconds
+  u16blob token               (52 bytes, 8.2)
+  ...     sealed_ciphertext   (rest of frame)
+
+BUNDLE_REQUEST (3):
+  u16blob to_id
+  u8      to_device
+  u16blob from_id             (MUST equal the HELLO peer id)
+  u8      from_device         (MUST equal the HELLO device id)
+  u64     hashcash_nonce
+
+BUNDLE_RESPONSE (4):
+  u16blob to_id
+  u8      to_device
+  u16blob from_id             (MUST equal the HELLO peer id)
+  u8      from_device         (MUST equal the HELLO device id)
+  ...     bundle              (rest of frame, 5.1)
+
+CHAIN_SEED_DELIVERY (13):
+  u16blob to_id
+  u8      to_device
+  u16blob from_id             (MUST equal the HELLO peer id)
+  u8      from_device         (MUST equal the HELLO device id)
+  ...     sealed_ciphertext   (inner kind 0x0B)
+```
+
+Length limits are unchanged (`to_id` and `from_id` at most 64 bytes, BUNDLE_REQUEST without trailing bytes). The relay hands the frame to its destination in the layout of the destination connection (7.13.1); on a version 4 destination the bytes are the sender's, so `to_device` is the receiving device and `from_device` the sending device, and a version 4 receiver may rely on `from_device` (for example to address its BUNDLE_RESPONSE).
+
+**How a version 4 client addresses a device.** A client sends one frame per destination device and chooses the device from the newest signed device list it holds for the contact (`docs/DEVICES-AND-BACKUP.md`, section 3). The sealed ciphertext is a separate sealed-sender envelope per device (separate libsignal session), the token comes from the chain that destination device registered, and the relay never copies a frame from one device to another. To reach a device that is offline the same frame is queued for that device. A frame whose `to_device` is outside `1..=5` is dropped, so no state can ever exist for a sixth device.
+
+**What a version 3 sender means.** Its frame has no device field and is delivered to device 1 of `to_id`, with `from_device = 1`.
+
+#### 7.13.4 Per-device semantics of every frame
+
+| Frame | Behavior in version 4 |
+|---|---|
+| HELLO (1) | One route per `(peer_id, device_id)`. A new HELLO for the same pair replaces the old route (the old connection stays open but receives nothing more, as in 7.1). Different devices of one peer are connected at the same time. A version 3 HELLO and a version 4 HELLO for device 1 replace each other. |
+| SEND (2), ACK (6) | Token validated against the chain registered for `(to_id, to_device, chain_id)`; a chain of another device does not authorize the frame, and a refused frame consumes no index. Dedupe key is `(sender peer_id, sender device_id, BLAKE3(sealed))` (the sender device is the device of the connection that sent it; it is not in the frame). Forward to the route of `(to_id, to_device)` or queue for that device. |
+| BUNDLE_REQUEST (3) | `from_id` and `from_device` MUST match the HELLO. Hashcash is verified exactly as in 8.1: the challenge depends on `to_id` and the hour only, not on the device, so one proof can be presented for any device of that peer. The hourly cap of 8 accepted requests is counted per `(to_id, to_device, hour)` and persisted. Forwarded to the route of `(to_id, to_device)`, never queued. A client that wants bundles for n devices of a contact sends n requests. |
+| BUNDLE_RESPONSE (4) | `from_id` and `from_device` MUST match the HELLO. Forwarded to `(to_id, to_device)` if connected, else dropped. The bundle belongs to the answering device. |
+| REGISTER_PUSH (5), DEREGISTER_PUSH (11) | Layout unchanged. The token is stored for the HELLO `(peer_id, device_id)` and replaces that device's token only; DEREGISTER_PUSH removes only that device's token. Two devices of one account normally hold two different APNs tokens. |
+| STATUS (8, 9), COVER (10) | Per connection, as before. STATUS_RESPONSE echoes the connection's protocol version (7.13.1). |
+| REGISTER_CHAIN (12) | Layout unchanged. The chain is bound to the HELLO `(peer_id, device_id)`: it validates frames addressed to that device and no other. The same `chain_id` may exist for two devices of a peer. The per-peer cap of 32 chains is counted per `(peer_id, device_id)`; the global cap of 100,000 is unchanged. Re-registering an identical chain is a no-op. |
+| CHAIN_SEED_DELIVERY (13) | `from_id` and `from_device` MUST match the HELLO. Forwarded to `(to_id, to_device)` or queued for that device with the 7 day TTL and the seed admission class of 7.8. Rate limits are per device pair, see 7.13.6. Every device that sends to another device needs its own seed, so there is one chain per ordered pair `(sending device, receiving device)`; the relay does not enforce that, the registering device decides whom it hands a seed to. |
+
+#### 7.13.5 Offline queue and wake-ups per device
+
+- Queues are per `(peer_id, device_id)` with the caps of 9.4 applied per queue: at most 100 frames per device queue (oldest evicted), and the global limits count device queues (1024 distinct queues, 16,384 frames, 64 MiB; the seed class may open new queues only below three quarters of the 1024).
+- A SEND or ACK produces **at most one** queued frame and **at most one** wake-up, for the addressed device only (section 10). Wake-ups coalesce per device: one in flight per `(peer_id, device_id)`, so two devices of one account are woken independently and one device is woken at most once at a time.
+- The token of the addressed device pays for that frame. The relay never fans a frame out to the other devices of the recipient.
+
+#### 7.13.6 Limits and the absence of new amplification
+
+| Limit | Value |
+|---|---|
+| Devices per peer id | 5, structurally: `device_id` outside `1..=5` is refused at HELLO and on every addressed frame, so a peer id can hold at most 5 live routes, 5 offline queues, 5 push tokens and 5 chain sets |
+| Route per `(peer_id, device_id)` | 1, newest HELLO wins |
+| Offline queue | 100 frames per `(peer_id, device_id)`; global caps as in 9.4, counting device queues |
+| Chains | 32 per `(peer_id, device_id)`, 100,000 in total |
+| Bundle requests | 8 per `(to_id, to_device, hour)`, so at most 40 per account per hour, and a device sees at most 8 as before |
+| CHAIN_SEED_DELIVERY rate | 4 per 60 s per `(from_id, from_device, to_id, to_device)` pair, so at most 20 per 60 s from one sending device to one peer; global map of 16,384 pairs |
+| CHAIN_SEED_DELIVERY destinations | 256 distinct `(to_id, to_device)` per connection (this bounds the queues the no-token pipe can open) |
+| SEND or ACK | one frame addresses one device, one token, one queued frame, one wake-up |
+
+Everything not listed here keeps the value of sections 7 to 10. For a version 3 client (device 1 to device 1) every limit has the value it had before.
+
+#### 7.13.7 What the relay learns
+
+Beyond version 3 the relay learns exactly this: the device id each connection announces in its signed HELLO, hence how many of the (at most 5) devices of a peer id connect and when; the destination device id of each frame (it names a route the relay already sees); the sender device id in types 3, 4, 13 (next to the `from_id` the relay already sees); and which device queues are non-empty. For SEND and ACK the sender is still not in the frame, and the sender device id is used only for the in-memory dedupe key. It learns nothing about the device list (signed and distributed end to end), about which device sent or read a message, or about device names or kinds. Devices are linked for the relay only by sharing a peer id, which it could always see.
+
+#### 7.13.8 Stored state, migration and rollback
+
+The four persistent stores (offline queues, push tokens, chain validators with their journal, bundle-request counters) are keyed per device. On disk the composite key is written as text:
+
+| Store | Version 2 key | Older key (device 1) |
+|---|---|---|
+| `pending.bin` | `<peer hex>:<device>` | `<peer hex>` |
+| `push_tokens.bin` | `<peer hex>:<device>` | `<peer hex>` |
+| `bundle_req_rate.bin` | `<peer hex>:<device>:<hour>` | `<peer hex>:<hour>` |
+| `chain_validators.bin` and `.journal` | `<peer hex>:<device>:<chain hex>` | `<peer hex>:<chain hex>` |
+
+Every document carries `"version": 2`; a document without the field was written by a version 3 relay. Loading rules:
+
+1. A key without a device is read as device 1. A device outside `1..=5` makes that one entry unreadable and it is skipped (the load does not fail).
+2. The offline queue of a version 3 document holds frames in the version 3 layout. They are converted to the canonical layout for device 1 while loading (insertion of `to_device = 1` and, for types 3, 4, 13, `from_device = 1`); a frame that is not a well-formed addressed frame is dropped, nothing else is.
+3. When a legacy document (or, for chains, a legacy journal) is found, the relay first copies the old file once to `<file>.pre-v4` (for example `pending.bin.pre-v4`; never overwritten, mode 0600), then rewrites the file in the version 2 format with the next flush (the chain store compacts at startup). Chain cursors advanced in a legacy journal survive.
+4. Nothing is lost: queued frames, push tokens, chains with their cursors and the hourly counters of a version 3 state directory all belong to device 1 afterwards. This is covered by a test that loads a state directory written by the previous relay code (`relay/tests/fixtures/legacy-state-v3`).
+
+**Rollback to a version 3 relay** is not automatic: a version 3 binary cannot read the new keys. Stop the relay, copy each `*.pre-v4` file over its original (for the chain store both `chain_validators.bin.pre-v4` and `chain_validators.journal.pre-v4`), and start the old binary. State created for devices 2 to 5 and everything written after the upgrade is lost in that case.
+
+#### 7.13.9 What a client has to do (pending)
+
+- Send HELLO v4 with its device id (a single device account may stay on version 3 as long as the relay still accepts it).
+- Mint and register chains per device, hand out seeds per sending device and receiving device, and address every SEND, ACK, BUNDLE_* and CHAIN_SEED_DELIVERY frame with the version 4 layouts.
+- Register an APNs token per device.
+- Treat `from_device` of a received frame as informational: the authority for who sent a message is the sealed-sender envelope and the sender's device list, as before.
+- Keep using one relay set for all devices of an account (section 9.1).
 
 ## 8. Anti-abuse mechanisms
 
@@ -591,7 +746,7 @@ The same sealed envelope may arrive via several relays and may be redelivered by
 ### 9.4 Offline queue (relay)
 
 - Applies to SEND, ACK (with the sender's `ttl`) and CHAIN_SEED_DELIVERY (7 days). Never to BUNDLE_* (`relay/src/main.rs:1752-1776`, `relay/src/main.rs:2023-2035`).
-- Per recipient: at most 100 frames; when full the OLDEST frame is evicted. Global: at most 1024 distinct recipient queues, 16,384 frames, 64 MiB; when a global cap would be exceeded the new frame is refused and nothing is evicted (`relay/src/main.rs:443`, `relay/src/main.rs:459-461`, `relay/src/pending_store.rs:295-378`).
+- Per recipient (with protocol version 4: per recipient device, 7.13.5): at most 100 frames; when full the OLDEST frame is evicted. Global: at most 1024 distinct recipient queues, 16,384 frames, 64 MiB; when a global cap would be exceeded the new frame is refused and nothing is evicted (`relay/src/main.rs:443`, `relay/src/main.rs:459-461`, `relay/src/pending_store.rs:295-378`).
 - Expiry: `expires = relay_unix_now + clamp(ttl, 60 s, 7 d)`. The stored frame is the original frame bytes including the ORIGINAL `ttl` field (the field is not decremented). A GC task removes expired frames every 5 minutes and expired frames are skipped at drain time (`relay/src/main.rs:2090-2092`, `relay/src/main.rs:468`, `relay/src/pending_store.rs:384-399`).
 - Drain on HELLO: all live frames in arrival order, then the queue is removed from the store even if a write fails midway (frames after a failed write are lost) (`relay/src/main.rs:2174-2212`).
 - Persistence is deferred: the encrypted queue file is rewritten by a task every 5 seconds when dirty, so a crash can lose the last few seconds of enqueues or re-deliver a drained frame (`relay/src/main.rs:477`, `relay/src/pending_store.rs:148-154`, `relay/src/pending_store.rs:391-396`).
@@ -604,6 +759,7 @@ The same sealed envelope may arrive via several relays and may be redelivered by
 ## 10. Push wake-ups
 
 - The relay can wake an offline recipient via APNs only (`relay/src/apns.rs`). Android push is Unspecified in code: REGISTER_PUSH accepts any 16 to 64 byte blob (7.10) but the relay only talks to APNs with its configured `apns-topic` bundle id (`relay/src/apns.rs:49-57`, `relay/src/apns.rs:254`).
+- With protocol version 4 the push token, the trigger and the coalescing are per `(peer id, device id)`: a SEND or ACK to one device wakes that device only, at most once (7.13.5).
 - Trigger: a SEND or ACK was queued and the recipient is not connected after the enqueue (`relay/src/main.rs:1752-1776`). CHAIN_SEED_DELIVERY, BUNDLE_*, and frames delivered to a live connection trigger nothing.
 - Dispatch: after a random delay of 0 to 25 seconds; one in-flight wake-up per recipient (coalesced) and at most 1024 in flight globally; failures are only logged (`relay/src/main.rs:2382`, `relay/src/main.rs:2395`, `relay/src/main.rs:2440-2458`, `relay/src/main.rs:2491-2536`).
 - Payload (static, content free): `{"aps":{"alert":"New message","sound":"default","mutable-content":1}}`. Headers: `apns-push-type: alert`, `apns-expiration: now + 300`, `apns-collapse-id: new-message` (`relay/src/apns.rs:84`, `relay/src/apns.rs:96`, `relay/src/apns.rs:106-117`, `relay/src/apns.rs:123-139`). It contains no sender, message or count information.
