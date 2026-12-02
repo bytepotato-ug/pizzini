@@ -1,0 +1,529 @@
+# Pizzini for Android: groundwork and plan
+
+Status: groundwork done (2026-12-02), app not started. This page says what
+exists, what the rest costs, and which security decisions an Android client
+has to make differently from the iOS one. It belongs to ROADMAP Phase 3, item
+2 ("Android app in Kotlin/Compose on the same Rust core, UniFFI instead of the
+hand-written C ABI, shared with iOS. Reproducible build, F-Droid and Google
+Play.").
+
+Numbers in this page were measured in this repository on 2026-12-02 unless a
+sentence says otherwise. Effort estimates are estimates, not measurements, and
+are labeled as such.
+
+## 1. What exists now
+
+### 1.1 The UniFFI crate `pizzini-ffi` (`ffi-uniffi/`)
+
+Additive: the iOS app, `Package.swift`, `scripts/build-xcframework.sh`, the
+relay and the C ABI of `crypto-core` are untouched. The crate depends on
+`pizzini-crypto-core` and `pizzini-device-list` and exposes the same
+capabilities as the C ABI, as objects, records and typed errors.
+
+| Area | API |
+|---|---|
+| Store object | `PizziniStore`: `create`, `from_identity`, `from_snapshot`; identity, bundles, `initiate_session` (PQXDH), `seal_send`, `seal_receive`, `peek_sealed_sender`, delivery tokens, sender keys (`sender_key_distribution_create`, `_process`, `group_encrypt`, `group_decrypt`), `snapshot`, `snapshot_export`, device keys, device lists, list fingerprints, device ids |
+| Stateless | `blake3_hash`, `safety_number`, `hashcash_compute`, `hashcash_verify`, `argon2id_derive`, `verify_delivery_token`, `verify_identity_signature`, `slh_dsa_sha2_128s_verify`, `ed25519_verify`, `public_key_from_pem`, `transparency_verify_entry`, `device_list_*` |
+| Tor | `tor_start`, `tor_status`, `tor_retire_circuits`, `tor_stop` (Arti, feature `arti`; without it every call returns `Unsupported`) |
+| Errors | one sealed type `PizziniError`: `InvalidArgument`, `BadSignature`, `Unsupported`, `Protocol`, `Ratchet { sender }`, `DeviceGate`, `ListStale`, `ListKeyMismatch`, `ListFuture`, `Internal`. They map one to one to the `PIZZINI_ERR_*` codes. No libsignal message text and no key material is carried. |
+
+One implementation, not two: every function that has a C ABI twin with real
+logic (safety number, Argon2id with its DoS ceilings, SLH-DSA, delivery token
+and identity signature verify, BLAKE3) calls that twin. Only the transparency
+log line verification and the Ed25519 verify are new code; both implement the
+rule of `scripts/verify-transparency-log.sh` (Ed25519 and SLH-DSA must both
+verify, the signed message is `jq -cS` of the entry, a newline and `signed_at`).
+That rule now exists in shell, Swift and Rust; a conformance test that runs all
+three against the same lines is an open item (section 6).
+
+### 1.2 The Gradle project (`android/`)
+
+```
+android/
+  build-rust.sh            cargo for host and Android, then the Kotlin bindings
+  uniffi-bindgen/          the generator, own Cargo.lock (see 1.4)
+  settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml
+  gradle/wrapper/          Gradle 9.8.2, distributionSha256Sum set
+  core/                    library module app.pizzini.core
+    build.gradle.kts       minSdk 29, compileSdk 36, abiFilters arm64-v8a, x86_64
+    consumer-rules.pro     keep rules for JNA and the bindings
+    src/test/kotlin/...    JVM unit tests against the host library
+```
+
+`core` packages the generated Kotlin (package `app.pizzini.ffi`), the two
+`libpizzini_ffi.so` files and the JNA dependency. UniFFI Kotlin loads the
+library through JNA: on a device through the JNA AAR, in JVM unit tests
+through `jna.library.path` pointing at the host dylib.
+
+Build and test:
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+cd android
+./gradlew :core:test :core:assembleRelease
+```
+
+`-PrustArti=true` builds with the Arti feature (and enables the Arti test).
+`cargo test --workspace` covers the Rust side without any Android tooling.
+
+### 1.3 Measured results
+
+| Item | Result |
+|---|---|
+| Rust tests, whole workspace | `cargo test --workspace` green; new crate adds 10 integration tests in `ffi-uniffi/tests/api.rs` |
+| Kotlin JVM tests | 25 tests, 0 failures (`core/build/test-results/testDebugUnitTest`); one of them (Arti) runs only with `-PrustArti=true`, so 24 run by default |
+| Release library without Arti | `libpizzini_ffi.so` 1.9 MB (arm64-v8a), 2.7 MB (x86_64); AAR 2.3 MB |
+| Release library with Arti | 10.1 MB (arm64-v8a), 11.8 MB (x86_64) |
+| ELF properties | needs only `libc.so`, `libm.so`, `libdl.so`; LOAD segments aligned to 0x4000 (16 KiB pages) |
+| Arti on Android | builds and links for `aarch64-linux-android` and `x86_64-linux-android` with NDK 29.0.14206865 (clang 21, API 29), debug and release. The `third_party/sysinfo` patch (written for iOS) is harmless there. Bootstrapping was run on the HOST through the Kotlin bindings (`torStart`, `torStatus`: 100 percent, `ready`, within 20 s, SOCKS5 socket created). Not yet run on an Android device or emulator. |
+| `cargo audit --deny warnings` with the CI ignore list | exit 0 with the new crate |
+
+Transparency log: all 6 real entries of `transparency-log.ndjson` verify with
+both operator keys from the Kotlin tests, and a flipped hash digit, a changed
+`signed_at`, a missing SLH-DSA signature, swapped keys and a wrong key are all
+rejected.
+
+### 1.4 Supply chain of what was added
+
+| Component | Version | Provenance checked on 2026-12-02 |
+|---|---|---|
+| `uniffi` and its runtime crates | 0.32.2, pinned with `=` | crates.io owners `badboy`, `mhammond`, `skhamis`, `bendk` (Mozilla engineers); repository `mozilla/uniffi-rs`, tag `v0.32.2` exists (commit 7bc621e); published 2026-09-23. 0.33.0 (2026-11-25) is not used: under two weeks old. |
+| `uniffi-bindgen` (build tool) | 0.32.2, own tiny workspace `android/uniffi-bindgen/` with its own `Cargo.lock` | Kept out of the root lockfile on purpose: its `cli` feature pulls `askama`, which pulls `basic-toml` (RUSTSEC-2026-0374, unmaintained). In the root lockfile that single warning fails `cargo audit --deny warnings`. The tool is never linked into anything that ships. `build-rust.sh` refuses to run if the two version pins differ. |
+| Root `Cargo.lock` delta | added `camino`, `fs-err`, `uniffi`, `uniffi_core`, `uniffi_internal_macros`, `uniffi_macros`, `uniffi_meta`, `uniffi_pipeline`, `pizzini-ffi` | no new advisory |
+| Root `Cargo.lock` side effect | cargo re-resolved `derive-deftly-macros` from `sha3 0.10.9` (and `keccak 0.1.6`) to `sha3 0.12.0`, which was already in the lock | a build time proc macro dependency; mentioned so the diff is not a surprise |
+| `ed25519-dalek` 3.0.0, `base64` 0.22, `serde_json`, `rand`, `libsignal-protocol` (same tag as crypto-core) | direct dependencies of `pizzini-ffi` | all already in `Cargo.lock` before |
+| Gradle | 9.8.2 (2026-10-19); `distributionSha256Sum` 21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607 equals the checksum Gradle publishes and the SHA-256 of the zip downloaded here | `gradle-wrapper.jar` SHA-256 621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8 (equals the wrapper checksum Gradle publishes for 9.9.3, the version that generated it) |
+| Android Gradle Plugin | 9.5.1 (2026-11-05), built in Kotlin support | from Google's Maven repository |
+| JNA | 5.19.1 (`@aar` on device, jar for host tests) | Maven Central |
+| JUnit | 4.13.2 | Maven Central |
+| cargo-ndk | not used | `build-rust.sh` hands the NDK clang to cargo directly, which is all cargo-ndk does; one tool less to pin |
+
+Not done yet: Gradle dependency verification (`gradle/verification-metadata.xml`).
+It must be generated and committed before the first release build (section 5).
+
+## 2. What lives only in Swift today
+
+Measured with `wc -l` on `pizzini/pizzini`, `pizzini/pizziniNotificationService`
+and `swift/Sources`. The app is 44,823 lines of Swift. Counting by imports: 22,021
+lines import only Foundation or `PizziniCryptoCore` (this includes
+`ChatStoreGroups.swift`, 2,702 lines, whose state is also view state), 17,603 are
+UI or platform files (SwiftUI, UIKit, StoreKit, AVFoundation, BackgroundTasks,
+UserNotifications and similar), and 6,139 are mixed (`ChatStore.swift` 5,793
+lines and `BackupManager.swift` 346). The tests add 17,106 lines of XCTest.
+
+The classification asks one question per component: is it protocol or state
+logic (a candidate for the shared Rust core, so iOS and Android cannot drift
+apart), or UI and OS glue (stays per platform)?
+
+| Component | Files (lines) | What it is | Verdict |
+|---|---|---|---|
+| Relay wire format | `RelayWire.swift` (202) | pure encoders and parsers for HELLO v3 and v4, frames | Rust core |
+| Relay client | `RelayClient.swift` (1,768) | per relay connection state machine, reconnect, heartbeat and cover frames, framing, fan out verdict; uses `NWConnection` | Rust core (tokio), dialing through Arti directly |
+| SOCKS5 | `Socks5.swift` (200) | hand written SOCKS5 client to the Tor socket | disappears: Arti `DataStream` needs no SOCKS5 |
+| Relay fleet | `RelayRegistry.swift` (185) | compile time list of onion descriptors | Rust core (one list, one release rule) |
+| Inner envelope kinds | `InnerEnvelopeKind` in `RelayClient.swift`, `Models.swift` (830) | kinds `0x01` to `0x16`, bodies (PROTOCOL 11) | Rust core |
+| Delivery token chains | `HashChainToken.swift` (368) | hash chain tokens, rollback of a minted token (PROTOCOL 8.2) | Rust core |
+| Contact card | `ContactCard.swift` (297) | format, validation; also draws the QR image with CoreImage | codec in Rust core, QR drawing per platform |
+| Session setup and refresh | `SessionRefresh.swift` (122), `ChatStore+SessionRefresh.swift` (132), bundle request, decoys inside `ChatStore.swift` | refresh rules (PROTOCOL 11.8), hashcash, decoy bundle answers | Rust core |
+| Groups | `Group.swift` (694), `GroupOp.swift` (500), `GroupApply.swift` (690), `GroupBootstrap.swift` (331), `GroupEnvelope.swift` (159) | signed hash chained operations, replay, bootstrap (PROTOCOL 13) | Rust core, 2,374 lines of pure logic |
+| Group orchestration | `ChatStoreGroups.swift` (2,702) | what to send to whom, when; mixed with UI state | split: sending and receiving rules into Rust, view state per platform |
+| Message actions | `MessageActions.swift` (554), `MessageActionLedger.swift` (176) | reply, edit, delete for everyone, reaction rules (PROTOCOL 11.7) | Rust core |
+| Message actions glue | `ChatStore+MessageActions.swift` (641), `MessageActionViews.swift` (410) | orchestration, UI | orchestration Rust, UI per platform |
+| Outbox and row status | `Outbox.swift` (596) | retry state, `ChatRowStatus` derivation | Rust core |
+| Attachments, protocol part | `FileChunkEnvelope.swift` (182), `AttachmentReassembler.swift` (414), `AttachmentTier.swift` (147), `FilenameSanitizer.swift` (118) | chunking, reassembly, size tiers, name rules (PROTOCOL 12) | Rust core |
+| Attachments, platform part | `MetadataStripper.swift` (357, ImageIO, AVFoundation, PDFKit), `AttachmentSandbox.swift` (320), picker, thumbnail, copy (667) | media parsing, file protection, pickers | per platform; the metadata stripper is security relevant and needs an equivalent test corpus on Android |
+| Device lists and linking | `DeviceList.swift` (263), `DeviceMessages.swift` (269), `AccountSync.swift` (292), `DeviceDirectory.swift` (257), `LinkProvisioning.swift` (83) | list handling, own device sync codecs, provisioning (PROTOCOL 11.9, 21.5); the list format is already shared in `pizzini-device-list` | Rust core (1,164 lines) |
+| Device orchestration | `ChatStore+Devices.swift` (767), `+SiblingSync` (445), `+DeviceKeys` (311), `+Linking` (120), `+DeviceRelay` (83), `LinkFlow.swift` (114, `Network`), `LinkedDevicesViews.swift` (242) | whole `Devices/` directory is 3,374 lines | orchestration Rust, link transport and views per platform |
+| Backup and transfer, protocol part | `BackupFile.swift` (370), `Snapshot.swift` (799), `RecoveryKey.swift` (131), `TransferSession.swift` (203), `TransferChannel.swift` (512) | file format, snapshot stream, Noise NKpsk0 channel written on CryptoKit | Rust core (2,015 lines); also what makes iPhone to Android transfer possible |
+| Backup and transfer, platform part | `TransferNetwork.swift` (204, Bonjour), `TransferFlows.swift` (712), `BackupManager.swift` (346), views (900) | discovery and flow | per platform (Android uses NSD) |
+| Storage | `Schema.swift` (454), `SQLiteStorage.swift` (1,392), `Storage.swift` (769), `StorageMigration.swift` (293), `Models.swift` (830), `PizziniDB` (626), SQLCipher amalgamation | schema v-numbered migrations, queries, models | Rust core, if the database moves (see 3.3) |
+| Transparency log client | `TransparencyLog.swift` (655) | fetch and verify | verification already in `pizzini-ffi`; fetching per platform or in the relay client |
+| Orchestrator | `ChatStore.swift` (5,793) | relay connections, receive path, send path, contacts, onboarding, wipes, import; holds UI state | split: protocol parts to Rust, UI state stays |
+| Platform security | `DBKey.swift` (612), `AppPasscode.swift` (512), `PasscodeLockout*` (186), `LockManager.swift` (418), `DeviceIntegrity.swift` (271), screen capture and secure window files (about 900), `TextInputHardening.swift` (195) | Secure Enclave, Keychain, LocalAuthentication, UIKit window tricks | per platform (section 4) |
+| Push | `PushNotifications.swift` (255), `BackgroundRefresh.swift` (191), `pizziniNotificationService` | APNs registration, badge counting | per platform (section 4.3) |
+| Purchases | `Subscription.swift` (464) | optional StoreKit support purchases | per platform (Play Billing on Play, nothing on F-Droid) |
+| UI | the remaining views (about 17,600 lines of SwiftUI and UIKit in total) | screens | per platform |
+| C ABI wrapper | `PizziniCryptoCore.swift` (1,299) | Swift side of the C ABI | replaced by the UniFFI Swift bindings when iOS migrates |
+| Tor | `PizziniTor` 2,335 (C tor controller 1,612, Arti controller 355), `PizziniTorObjC` 3,944 | C tor is the legacy path, Arti the target | C tor goes away; Arti control moves into the Rust client |
+
+Note on the orchestrator rows: `ChatStore.swift` imports SwiftUI and UIKit but
+about two thirds of it is relay, receive and send logic. The honest statement is
+that the protocol logic is welded into the UI stores. That weld is the main cost
+of an Android client: porting means untangling it, in whichever language the
+result ends up.
+
+### 2.1 Findings that change the plan
+
+1. About 10,700 Swift lines of protocol and state logic sit outside the two big
+   stores and are needed by an Android client (groups 2,374, message actions 730,
+   devices 1,164, backup and transfer 2,015, relay client and wire 2,355, tokens
+   368, attachments protocol 861, session 254, outbox 596), about 15,100 with the
+   storage layer (4,364), and the protocol halves of `ChatStore.swift` (5,793) and
+   `ChatStoreGroups.swift` (2,702) come on top. None of it can be shared today.
+   Porting it by hand to Kotlin doubles every future protocol change and invites
+   drift in exactly the places where a mistake is a security bug (ratchet
+   persistence order, dedup before decrypt, token rollback).
+2. The relay client dials the Tor SOCKS5 socket with `NWConnection` and a
+   hand written SOCKS5 client. With Arti in process, a Rust relay client can use
+   Arti's stream type directly: no SOCKS5, no Unix socket, no platform socket API,
+   one connection state machine for both platforms.
+3. PROTOCOL.md section 19 item 3 asked whether Android libsignal bindings expose
+   the sealed sender USMC operations. Using the Rust libsignal through UniFFI makes
+   the question moot: Android runs the same `crypto-core` code as iOS (this change).
+4. The relay can wake only APNs. The 16 to 64 byte token limit of
+   REGISTER_PUSH fits an APNs token but not an FCM token (about 160 characters) or
+   a UnifiedPush endpoint URL. Android push needs a relay change (4.3).
+5. PROTOCOL.md section 18.2 lists the vectors that are still missing for an
+   independent implementation. A shared Rust client core turns "Swift is the spec"
+   into "Rust is the spec, both apps conform", but only if golden vectors are
+   generated from the current Swift behavior first (section 3.2).
+
+## 3. Architecture and order
+
+### 3.1 Recommendation
+
+Do not port the Swift app to Kotlin. Grow the Rust core upward until the
+protocol and state logic lives in it, behind UniFFI, and make both apps thin.
+
+```
+Compose UI (Kotlin)            SwiftUI (Swift)
+   ViewModels                     ChatStore (thin)
+        |                              |
+        +--------- UniFFI ------------+
+                      |
+              pizzini-client-core (new, Rust)
+   wire, relay client + fanout, envelope kinds, tokens, session refresh,
+   groups, message actions, outbox, attachments protocol, devices,
+   backup and transfer, storage (later)
+                      |
+              pizzini-crypto-core (exists) + Arti + libsignal
+```
+
+The client core exposes one `Client` object with async methods and an event
+stream (UniFFI 0.32 supports async functions and foreign callback traits;
+Kotlin gets suspend functions, Swift gets async). The UI layers hold only view
+state and platform services. Platform services are passed in as small foreign
+traits: clock, secure storage for the wrapped DB key, notification poster,
+file access. The Rust side never touches a Keystore or a Keychain itself.
+
+iOS keeps working on the C ABI until a stage has parity tests; each stage then
+moves iOS onto the same bindings and deletes the Swift copy. The Swift tests
+(17,106 lines) are the specification: before a Swift component is removed, its
+behavior is captured as golden vectors (inputs and exact output bytes recorded
+from the Swift implementation) and replayed against the Rust implementation.
+This also produces the vectors PROTOCOL.md 18.2 lists as missing.
+
+### 3.2 Order
+
+| Stage | Content | Why this order | Estimate (one senior engineer, calendar weeks) |
+|---|---|---|---|
+| 0 | UniFFI bindings for crypto-core, Gradle project, host tests (this change) | everything else stands on it | done |
+| 1 | `client-core` v1: wire, relay client over Arti streams, relay fleet, envelope codec, tokens, contact card codec, bundle request with hashcash, session refresh, outbox, dedup and ACK. Android 1:1 text MVP on top. iOS drops `RelayClient`, `RelayWire`, `Socks5`, `RelayRegistry` (2,355 lines). | smallest slice that gives a working Android client and removes the largest duplicated state machine | 6 to 9, plus 2 to 3 for the iOS migration |
+| 2 | groups, message actions, attachments protocol, receipts | next largest pure logic; groups alone are 2,374 lines plus orchestration | 6 to 8, plus 2 for iOS |
+| 3 | storage in Rust (SQLCipher through rusqlite), shared schema and migrations | one schema and one migration history; do it after the logic is in Rust so the queries move once | 5 to 7, plus 2 to 3 for migrating existing iOS installs (the schema is versioned; the Rust code must open existing databases byte for byte) |
+| 4 | devices and linking, backup, Noise transfer channel; iPhone to Android transfer | needs stages 1 to 3; the snapshot stream is platform neutral | 6 to 9 |
+| UI | Compose screens, notifications, lock, QR scanning, settings, onboarding, localization (the iOS string catalog is 132,175 lines; Android needs the same languages as `strings.xml`, generated from the catalog) | runs in parallel with 1 to 4 once the `Client` API exists | 8 to 12 for parity with what the iOS app does today |
+| Release | reproducible build, F-Droid, Play, verification page (section 5) | parallel | 3 to 5 |
+| Review | security review of the Android surface; extend the external audit scope | before any public release | 2, plus the auditor |
+
+An MVP (1:1 text, no groups, no devices, no backup) is stage 1 plus a reduced UI
+plus release work: about 11 to 15 weeks. Full parity: about 30 to 45 weeks for
+one engineer, about 5 to 7 months for two working in parallel (core and UI).
+These are estimates with a wide band; the least certain items are the storage
+migration for existing installs and the first Android release review.
+
+Rejected alternative: a direct Kotlin port of the roughly 22,000 lines that import no UI framework. It
+would start faster (no UniFFI async design, no Rust client core) and finish at
+about the same calendar time for the first release, and then cost twice for
+every protocol change from there on, with a second implementation of
+security critical rules to audit.
+
+### 3.3 Design points to settle early
+
+1. Database in Rust or in Kotlin. Rust (rusqlite with SQLCipher) keeps one
+   schema and migration history and lets the client core own transactions
+   (ratchet persist before ACK, outbox updates). Kotlin with `sqlcipher-android`
+   (Zetetic, binary AAR on Maven Central) keeps Room available but duplicates the
+   schema and ships a prebuilt binary, which F-Droid's from source rule and the
+   reproducibility goal both dislike. Recommendation: Rust. One known conflict to
+   solve the way iOS did (see the comment in the root `Cargo.toml`): Arti's own
+   SQLite must not collide with SQLCipher in the same library. In Rust the cleanest
+   fix is to make `libsqlite3-sys` resolve to a single SQLCipher build for the
+   whole dependency graph. To be verified when stage 3 starts.
+2. Panics. The workspace builds with `panic = "abort"`. For a short lived crypto
+   call that is the right policy. For a long lived client core that owns Tor
+   tasks, a panic in a background task kills the process and with it a foreground
+   service. Decide in stage 1 whether the client core runs under `catch_unwind` per
+   task, which needs `panic = "unwind"` for that crate and care at the FFI edge.
+3. Memory. `crypto-core/src/tor/mod.rs` sets Arti's memory quota to 256 MiB.
+   Measure on a low end Android device and consider a smaller value.
+4. Secrets across the FFI. See 4.6.
+
+## 4. Android security mapping
+
+### 4.1 Database key wrap: Keystore and StrongBox
+
+iOS (`pizzini/pizzini/DBKey.swift`): a 32 byte random seed is encrypted with a
+Secure Enclave P-256 key (ECIES), the ciphertext sits in the Keychain as
+`AfterFirstUnlockThisDeviceOnly`, the seed plus a per install salt go through
+Argon2id (64 MiB, 3 passes, 1 lane), and the 32 byte output is the raw SQLCipher
+key.
+
+Android equivalent:
+
+1. Generate an AES-256-GCM key in the Android Keystore with
+   `setIsStrongBoxBacked(true)`, falling back to the TEE when StrongBox is not
+   present (`PackageManager.FEATURE_STRONGBOX_KEYSTORE`). Read
+   `KeyInfo.securityLevel` (API 31) and refuse or loudly flag a key that landed in
+   software.
+2. No user authentication requirement on this key and no
+   `setUnlockedDeviceRequired(true)`: the app must reach its database after the
+   first unlock while the screen is locked, because a push wake up is handled
+   then. That is the same trade as `AfterFirstUnlock` on iOS.
+3. The seed is wrapped with that key (AES-GCM) and stored in a file under
+   `noBackupFilesDir`. Argon2id runs in Rust (`argon2id_derive`), the output goes
+   to SQLCipher as a raw key. The Argon2 parameters are stored beside the blob so
+   they can be raised later, as on iOS.
+4. Nothing leaves the device: the key is not exportable, the file is excluded from
+   backup. This matches `ThisDeviceOnly`; a device transfer never moves the DB key,
+   only the snapshot.
+5. Erasure (the duress path): delete the Keystore alias and the file. The seed
+   cannot be recovered without the key.
+6. A passcode or biometric gate is a second layer: `BiometricPrompt` with a
+   `CryptoObject` over a separate key that has `setUserAuthenticationRequired(true)`
+   and Class 3 (`BIOMETRIC_STRONG`). The iOS lockout counters (`AppPasscode.swift`,
+   `PasscodeLockout*`) need a store an attacker cannot roll back; whether the
+   Keystore offers rollback resistance through a public API on the target API
+   levels has to be checked before the design is fixed. Do not assume it.
+
+Open question that is not an assumption: whether StrongBox on the cheaper
+devices in the install base is available at all. The fallback is the TEE, which
+is hardware backed on every Android 10 device that passed certification, but
+shares the application processor's trust domain.
+
+### 4.2 Screen protection: FLAG_SECURE and friends
+
+Map of the iOS files (`ScreenCaptureShield`, `SecureScreenshotShield`,
+`WindowSecureMask`, `PrivacyShieldWindow`, `ScreenCaptureMonitor`):
+
+| Need | Android | Note |
+|---|---|---|
+| No screenshots, no screen recording, no cast of the chat | `WindowManager.LayoutParams.FLAG_SECURE` on every window, including dialogs and bottom sheets (each has its own window) | does not stop an accessibility service, a rooted device or a camera pointed at the screen |
+| No content in the recents thumbnail | `FLAG_SECURE` covers it; `Activity.setRecentsScreenshotEnabled(false)` (API 33) as well | |
+| Know that a screenshot happened | `Activity.ScreenCaptureCallback` (API 34, permission `DETECT_SCREEN_CAPTURE`) | cannot prevent, only inform |
+| Hide from non secure displays and screen sharing in newer releases | `View.setContentSensitivity(CONTENT_SENSITIVITY_SENSITIVE)` (API 35) | additive to `FLAG_SECURE` |
+| Hide content from accessibility services that are not accessibility tools | `View.setAccessibilityDataSensitive` (API 34) | verify the exact behavior on a device before relying on it |
+| Keyboard learning | `EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING`, `TYPE_TEXT_FLAG_NO_SUGGESTIONS`, autofill off for the composer (`importantForAutofill=noExcludeDescendants`) | counterpart of `TextInputHardening.swift` |
+| Clipboard | mark copied text sensitive (`ClipDescription.EXTRA_IS_SENSITIVE`, API 33) | |
+| Lock screen notifications | notification `VISIBILITY_PRIVATE` or `SECRET` and a public version with no content | counterpart of the content free APNs payload |
+| OS backups | `android:allowBackup="false"`, `dataExtractionRules` excluding every domain, `fullBackupContent` off | Auto Backup would copy files off the device |
+
+The honesty layer of `DeviceIntegrity.swift` (banner instead of refusing to run)
+carries over. Play Integrity would be the Android analogue of App Attest and is
+rejected for the same reason as in `docs/APP-ATTEST.md`: it shuts out source
+builds. Local checks only (debuggable build, `su` binaries, verified boot state
+from a locally verified key attestation chain), reported to the user, never to
+a server.
+
+### 4.3 Push without Google, or with it
+
+The relay wakes recipients through APNs only (`relay/src/apns.rs`, 482 lines;
+PROTOCOL 10 and 19 item 1). On Android three modes are possible, and a build
+flavor decides which are present.
+
+| Mode | How | Google dependency | Leaks |
+|---|---|---|---|
+| UnifiedPush | the app registers with a distributor app (ntfy, NextPush and others) through the UnifiedPush connector library (Apache 2.0) and hands the relay an HTTPS endpoint URL; the relay POSTs a content free body | none | the distributor operator sees a wake up per message, with its timing; the relay needs outbound HTTPS to URLs a client chose |
+| FCM | data only, high priority message through the FCM HTTP v1 API with a service account | Play Services in the app; Google as a party | Google sees the app instance and the timing of every wake up; same class of leak as Apple for APNs |
+| No push | a foreground service keeps the Tor connection and the relay connections open, with a persistent notification | none | battery cost; the service type and its Android 14 and 15 start restrictions have to be checked |
+
+Recommendation: flavor `fdroid` with UnifiedPush and the no push mode, flavor
+`play` with FCM plus UnifiedPush, so the privacy preserving path is never absent.
+
+What the relay needs, none of it written yet:
+
+1. A platform tag in REGISTER_PUSH (`u8 kind`: 1 APNs, 2 FCM, 3 UnifiedPush)
+   negotiated in protocol version 4, and a larger token limit (FCM tokens are about
+   160 characters, endpoint URLs a few hundred bytes). The 16 to 64 byte rule, the
+   all zero rule and the encrypted token store (`push_token_store.rs`, 589 lines)
+   are per kind.
+2. An FCM sender: OAuth2 from a service account key held only on the relay host,
+   HTTP v1, high priority, data only, TTL and collapse key equivalent to the APNs
+   headers (`apns-expiration` 300 s, one wake up per recipient, 0 to 25 s random
+   delay, at most 1024 in flight, as in PROTOCOL 10).
+3. A UnifiedPush sender and its SSRF guard. A client chosen URL is the dangerous
+   part: accept `https` only, resolve and reject private, loopback, link local and
+   metadata addresses, pin the resolved address for the request, no redirects,
+   small response limit, short timeout, per recipient and global rate limits, and
+   no logging of the URL.
+4. Android has no counterpart to the Notification Service Extension badge
+   arithmetic; the app computes the unread count itself when it runs. Badge counts
+   stay off the wire as today.
+5. The transparency log and the reproducible relay build (PROTOCOL 15) apply to
+   the new relay build like to the current one. A relay that talks to FCM holds a
+   Google service account secret; that is new state to describe in the threat
+   model.
+
+The client side registers on exactly one relay at a time (PROTOCOL 10), which
+stays.
+
+### 4.4 Tor through Arti
+
+Result so far is in 1.3. What remains:
+
+1. Run on a real device and an emulator: bootstrap time, the 16 KiB page layout,
+   `AF_UNIX` path length (108 bytes on Linux; `/data/user/0/<package>/files/tor/s`
+   is about 50), file locking in the Arti state directory on Android file systems.
+2. Network changes: `ConnectivityManager.NetworkCallback` drives
+   `tor_retire_circuits` and reconnects, the counterpart of
+   `handleTorNetworkPathChanged` in `ChatStore.swift`.
+3. Doze and App Standby: a connection cannot be held in the background without
+   a foreground service; push wake ups (4.3) start a short service that reconnects,
+   drains and sleeps.
+4. With the Rust relay client of stage 1 the app does not need the SOCKS5
+   socket at all. Until then Kotlin has to open the Unix socket (`LocalSocket`).
+5. `docs/ARTI-BINARY-PROVENANCE.md` covers the iOS Arti build. The Android build
+   adds NDK 29.0.14206865 and the `libsignal` and Arti sources already pinned by
+   `Cargo.lock`; its provenance note belongs next to that file.
+
+### 4.5 SQLCipher
+
+See 3.3 item 1. If the database stays in Kotlin until stage 3, use SQLCipher
+for Android built from a pinned source in the same script style as
+`scripts/build-sqlcipher-amalgamation.sh`, not the prebuilt AAR, so F-Droid and
+the reproducibility check see source. Whichever path is used, the key is the
+raw 32 byte Argon2id output of 4.1 (`PRAGMA key = "x'...'"`), never a passphrase
+string.
+
+### 4.6 What Rust cannot wipe
+
+UniFFI copies every `Vec<u8>` result into a `RustBuffer` that is freed, not
+wiped, once Kotlin has read it, and the Kotlin `ByteArray` lives on a garbage
+collected heap that may move it. The crate zeroizes what it owns (passphrase
+inputs, snapshot and plaintext inputs it takes by value), as crypto-core does,
+but it cannot do more. Rules for the Kotlin side:
+
+1. Keep secrets in `ByteArray`, never in `String`; `fill(0)` them as soon as the
+   next call has consumed them.
+2. Prefer APIs where the secret never crosses: the identity key pair is only needed
+   to rebuild a store, the store itself stays in Rust. The wrapped DB key flow of
+   4.1 hands the seed to `argon2id_derive` and the result to SQLCipher, once.
+3. In stage 1 the client core owns the store, so the identity key pair stops
+   crossing the boundary at all.
+4. A heap dump of the process is out of scope on a device that is not rooted;
+   state this limit in the threat model rather than implying more.
+
+## 5. Reproducible build, F-Droid and Google Play
+
+### 5.1 What has to be deterministic
+
+1. Rust: pinned toolchain (`rust-toolchain.toml`, 1.95.0), `--locked`, vendored
+   crates (`cargo vendor`, offline build) with the git dependency on libsignal
+   included, `--remap-path-prefix` for the checkout, the target directory, the
+   Cargo home and the sysroot, `-ffile-prefix-map` for C code (ring and SQLite
+   compile C). `android/build-rust.sh` does all of this for the Android targets.
+   Measured: without the path mapping two builds in two target directories differ
+   (the build script output directory of libsignal's generated sources is embedded
+   in the library); with it, three builds in three places were bit identical (5.4).
+2. NDK: pinned `29.0.14206865`, the same clang on every host (`darwin-x86_64`
+   universal binary on macOS, `linux-x86_64` on Linux). A Linux and a macOS build
+   of the same commit may still differ; the reference build for verification should
+   be a container with a fixed image digest, like the relay build in
+   `scripts/build-relay-release.sh`.
+3. Gradle and AGP: pinned in the wrapper and the version catalog; AGP's APK and
+   AAB output is reproducible when inputs are, provided timestamps in the zip are
+   normalized (AGP does this) and the Kotlin and R8 versions are pinned.
+4. Dependencies: generate `gradle/verification-metadata.xml` with
+   `./gradlew --write-verification-metadata sha256 :core:assembleRelease`, commit
+   it, and keep `--dependency-verification=strict`. Pin the JNA AAR the same way.
+5. UniFFI: the generated Kotlin is produced by the pinned bindgen from the
+   metadata inside the built library, so it is a function of the commit.
+
+### 5.2 F-Droid
+
+F-Droid builds from source on its own servers from a recipe in `fdroiddata`. For
+this project that means: a recipe that checks out the tag, runs `cargo vendor`
+(or uses a vendored tree committed to a release branch), installs the pinned NDK
+through the recipe's `ndk:` field (check that 29.0.14206865 is offered, else
+pin an earlier NDK and re-measure), and builds flavor `fdroid`. If the build is
+reproducible, F-Droid can publish the APK signed with the project's own key,
+which is the strongest result: users get the developer signature and a build
+anyone could redo. Things to verify against F-Droid's scanner before the first
+submission: the JNA AAR and any other prebuilt binary, `antifeatures` for the
+optional support purchases (none in the `fdroid` flavor), and that no Google
+Play Services class is in the `fdroid` flavor.
+
+### 5.3 Google Play and Play App Signing
+
+Play App Signing is mandatory for new apps: the project uploads an AAB signed with
+an upload key, Google re-signs the APKs it serves with an app signing key it
+holds. Consequences for reproducibility:
+
+1. The APK a Play user gets is never byte identical to a developer build, because
+   the signature differs and Google generates split APKs. Whole APK comparison is
+   therefore not the verification story on Play.
+2. What can be compared is content: the native libraries and the DEX. Native
+   libraries are copied unchanged from the AAB, so the SHA-256 of
+   `lib/arm64-v8a/libpizzini_ffi.so` in the installed split must equal the value
+   published for the release. Dex may be re-optimized by Play; compare classes by
+   the AAB the project built, not by the installed split.
+3. Publish per release: the SHA-256 of every `.so`, of `classes.dex` of the AAB, the
+   tag, and the Play app signing certificate fingerprint, next to
+   `SOURCE-MANIFEST.txt` and in the transparency log style of the relay releases.
+   `docs/VERIFYING.md` gets an Android section with the exact commands
+   (`bundletool build-apks --connected-device`, `unzip -p`, `sha256sum`).
+4. The recommended story to users: F-Droid for full reproducibility with the
+   developer signature, Play for convenience with content level verification.
+
+### 5.4 Reproducibility check run for this change
+
+The same release build (`android/build-rust.sh --release`, arm64-v8a, no Arti)
+was run three times on one machine: in the checkout with one Cargo target
+directory, again with a second target directory, and a third time in a copy of the
+checkout at a different path with a third target directory. All three produced
+the same SHA-256 for `libpizzini_ffi.so`
+(aa96242a4a5e5881fd14e4332c95da99716adba14c28fe69479c0ef6651f38ac). Before the
+path mapping was added to `build-rust.sh`, a second target directory gave a
+different hash (the output directory of libsignal's generated sources is
+embedded in the library), so the mapping is needed and is what makes the result
+hold.
+
+What this does not show: identical output on another machine, another operating
+system, or with Arti enabled (not run). That is what the `android-reproducible`
+job in section 7 and a container based reference build are for.
+
+## 6. Open items and risks
+
+1. Everything on a device. Nothing here has run on an Android device or emulator
+   yet. First check: instrumented test on the `android-35` emulator image that
+   loads `libpizzini_ffi.so` and runs the Kotlin tests on device; then Arti
+   bootstrap on device.
+2. Conformance for the transparency log rule in three languages (shell, Swift,
+   Rust): add a shared fixture directory and a test per implementation.
+3. Gradle dependency verification metadata is not committed yet (5.1 item 4).
+4. UniFFI 0.32.2 pinned; 0.33.0 is newer. Move after it has aged and after
+   checking the changelog for generated code changes. The pin lives in two
+   `Cargo.toml` files and `build-rust.sh` checks they agree.
+5. AGP 9.5.1 with built in Kotlin is new; if the Compose plugin or a library
+   lags, the fallback is AGP 8.13 with the Kotlin plugin.
+6. `panic = "abort"` and a long lived Tor client (3.3 item 2).
+7. JNA and R8: consumer rules are in place but untested in a minified release
+   app (the library is built with `isMinifyEnabled = false`).
+8. Secrets in the JVM heap (4.6) are a property of the design, not a bug to fix.
+9. The effort table is an estimate. The two least certain lines are the storage
+   migration of existing iOS installs and the Android release review.
+10. The iOS app has not been touched and does not use `pizzini-ffi`. Moving it is
+    stage 1 of 3.2, not this change.
+
+## 7. CI
+
+`.github/workflows/android.yml` (added 2026-12-02). Public repository rules: GitHub's Linux runners only, no
+secrets, no `pull_request_target`, read-only token, actions pinned by commit SHA. Job `android-core` validates the
+Gradle wrapper, builds the Rust library for both Android targets, runs the Kotlin tests and builds the release AAR
+with `--dependency-verification=strict` against `android/gradle/verification-metadata.xml`. That file was generated
+on a Mac; the one platform-specific artifact, `aapt2`, also carries the checksum of its Linux jar, fetched from
+dl.google.com (the macOS jar from the same place matches the checksum Gradle recorded). Job `android-reproducible`
+builds the native library twice, in two checkouts and two target directories, and fails when the hashes differ.
+`cargo audit` stays in `ci.yml`. An instrumented test job on an emulator can follow once there is an app to run
+(nested virtualization is available on `ubuntu-24.04` runners through KVM).

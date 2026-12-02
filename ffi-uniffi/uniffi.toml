@@ -1,0 +1,4 @@
+[crates.pizzini_ffi.bindings.kotlin]
+package_name = "app.pizzini.ffi"
+cdylib_name = "pizzini_ffi"
+generate_immutable_records = true

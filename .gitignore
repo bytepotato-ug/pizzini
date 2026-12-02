@@ -17,6 +17,13 @@ build/
 .build/
 Package.resolved
 
+# Android / Gradle (android/). The wrapper jar IS committed (its sha256 is in
+# docs/ANDROID.md); the build output and local SDK paths are not.
+.gradle/
+local.properties
+*.iml
+*.hprof
+
 # Rust
 target/
 *.rs.bk
