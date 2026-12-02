@@ -939,6 +939,15 @@ impl DeviceStore {
         self.peer_lists.iter().find(|l| l.identity.as_slice() == identity)
     }
 
+    /// True once `identity` has proved to run an app that understands device
+    /// keys: we hold a device list of it, or an envelope of it carried a proof.
+    /// The host sends device lists only to such contacts (an older app would
+    /// show an unknown message type).
+    pub fn peer_understands_device_keys(&self, identity: &[u8]) -> bool {
+        self.peer_list(identity).is_some()
+            || self.proof_capable.iter().any(|p| p.as_slice() == identity)
+    }
+
     /// Counter of the newest accepted list of `identity`.
     pub fn peer_list_counter(&self, identity: &[u8]) -> Option<u32> {
         self.peer_list(identity).map(|l| l.counter)

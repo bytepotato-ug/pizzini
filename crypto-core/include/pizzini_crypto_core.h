@@ -472,6 +472,17 @@ int32_t pizzini_store_peer_list_wire(struct DeviceStore *store,
                                      uintptr_t *out_len);
 
 /**
+ * `*out` = 1 iff `identity` is known to run an app that understands device keys.
+ *
+ * # Safety
+ * `store` live; `identity` readable; `out` valid.
+ */
+int32_t pizzini_store_peer_understands_device_keys(struct DeviceStore *store,
+                                                   const uint8_t *identity,
+                                                   uintptr_t identity_len,
+                                                   uint8_t *out);
+
+/**
  * `max(last published + 1, now_secs)` for the next list of this account.
  *
  * # Safety

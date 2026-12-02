@@ -422,11 +422,13 @@ fn bundles_stay_parseable_for_apps_without_lists() {
     let c_id = c.identity_public_bytes();
     c.register_peer(&a_id);
     a1.register_peer(&c_id);
+    assert!(!a1.peer_understands_device_keys(&c_id), "an app that never sent a proof or a list");
     let before = a1.publish_bundle_for(&c_id).unwrap();
     assert!(split_bundle_proof(&before).unwrap().1.is_none());
     c.initiate_session(&a_id, &a1.publish_bundle().unwrap()).unwrap();
     let m = c.seal_send(&a_id, &id(50), b"hello").unwrap();
     a1.seal_receive(&m).unwrap();
+    assert!(a1.peer_understands_device_keys(&c_id));
     assert!(split_bundle_proof(&a1.publish_bundle_for(&c_id).unwrap()).unwrap().1.is_some());
     // The knowledge survives a restart.
     let mut again = DeviceStore::from_serialized(&a1.serialize().unwrap()).unwrap();

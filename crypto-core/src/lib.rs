@@ -530,6 +530,25 @@ pub unsafe extern "C" fn pizzini_store_peer_list_wire(
     }
 }
 
+/// `*out` = 1 iff `identity` is known to run an app that understands device keys.
+///
+/// # Safety
+/// `store` live; `identity` readable; `out` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peer_understands_device_keys(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out: *mut u8,
+) -> i32 {
+    if store.is_null() || identity.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    unsafe { *out = (&*store).peer_understands_device_keys(id) as u8 };
+    PIZZINI_OK
+}
+
 /// `max(last published + 1, now_secs)` for the next list of this account.
 ///
 /// # Safety
