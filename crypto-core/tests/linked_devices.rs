@@ -212,7 +212,14 @@ fn version_three_snapshot_still_loads() {
     // version 3 gives exactly what the previous app wrote.
     let mut s = DeviceStore::fresh().unwrap();
     let mut blob = s.serialize().unwrap();
-    assert_eq!(blob[0], 4);
+    assert_eq!(blob[0], 5);
+    // Version 5 appends device key (33), list key (33), assigned ids (1) and a
+    // zero list count (4), zero capable count (4) after the version 4 trailer.
+    blob.truncate(blob.len() - 75);
+    blob[0] = 4;
+    let v4 = DeviceStore::from_serialized(&blob).unwrap();
+    assert_eq!(v4.identity_public_bytes(), s.identity_public_bytes());
+    assert!(v4.holds_list_key(), "a version 4 primary gets a list key on load");
     blob.truncate(blob.len() - 13);
     blob[0] = 3;
     let loaded = DeviceStore::from_serialized(&blob).unwrap();

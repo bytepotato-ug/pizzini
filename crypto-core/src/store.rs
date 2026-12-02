@@ -241,11 +241,17 @@ const BUNDLE_VERSION: u8 = 3;
 /// SenderKey state list for libsignal group messaging (Phase 6 group
 /// chat). All older versions deserialize transparently — sender-key
 /// state defaults to empty and is rebuilt as group operations arrive.
-const STORE_VERSION: u8 = 4;
+const STORE_VERSION: u8 = 5;
 /// Device id of the primary device; the only device a version 3 peer has.
 const DEVICE_ID: u8 = 1;
 /// Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
 pub const MAX_DEVICES: u8 = 5;
+/// Context tags of the per-device proofs (docs/PROTOCOL.md 11.9).
+const DEVICE_PROOF_TAG: &[u8] = b"pizzini.device-proof.v1";
+const BUNDLE_PROOF_TAG: &[u8] = b"pizzini.bundle-proof.v1";
+/// First byte of the envelope proof carried in the sealed-sender `group_id`
+/// field (which Pizzini does not otherwise use).
+const PROOF_VERSION: u8 = 1;
 /// Distribution-id wire size in our FFI: a 16-byte raw UUID (no hyphen
 /// formatting). Group ID derives directly from this — we feed the bytes
 /// straight into `Uuid::from_bytes`.
@@ -325,6 +331,38 @@ pub struct DeviceStore {
     /// version 3 contact is). Set by the host from the newest verified device
     /// list (`set_peer_devices`).
     device_gate: Vec<(Vec<u8>, Vec<u8>)>,
+    /// This device's own key pair. Proves every envelope and every bundle this
+    /// device sends. Never leaves the device: `serialize_export` (backup,
+    /// device transfer) omits it and a restored store makes a new one.
+    device_key: Option<PrivateKey>,
+    /// The account's list key pair. Held by device 1 only (and by its backup);
+    /// signs device lists. A linked device never has it.
+    list_key: Option<PrivateKey>,
+    /// Verified device lists with device keys, per identity (contacts and our
+    /// own account). When an identity has an entry here the receive gate
+    /// demands a proof by the listed device key.
+    peer_lists: Vec<PeerList>,
+    /// Bit `1 << id` set: device id `id` was assigned to a device at some
+    /// point and is never handed out again.
+    assigned_ids: u8,
+    /// Identities we have received at least one envelope with a device proof
+    /// from: they run an app that understands proofs, so a bundle we serve
+    /// them may carry ours. At most `MAX_PROOF_CAPABLE` (oldest dropped).
+    proof_capable: Vec<Vec<u8>>,
+}
+
+/// Cap of `proof_capable`.
+const MAX_PROOF_CAPABLE: usize = 512;
+
+/// What a store keeps of the newest accepted device list of one identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeerList {
+    pub identity: Vec<u8>,
+    /// The pinned list public key (trust on first use).
+    pub list_pub: Vec<u8>,
+    pub counter: u32,
+    /// `(device id, device public key)`, ascending ids.
+    pub devices: Vec<(u8, Vec<u8>)>,
 }
 
 /// Result of `seal_receive`: the claimed sender's identity_pub (verified
@@ -374,6 +412,11 @@ pub enum SealReceiveError {
     /// was decrypted and no ratchet state changed. The FFI reports it as
     /// `PIZZINI_ERR_BAD_SIGNATURE`: the host drops the frame silently.
     UnknownDevice,
+    /// The identity has a device list with device keys, the device is listed,
+    /// but the envelope carries no valid proof by that device's key. Either a
+    /// device that is not what it claims to be, or a device whose new key the
+    /// newest list (not yet seen here) introduces. Nothing was decrypted.
+    DeviceProof,
     /// Any other failure — indistinguishable from a benign internal error.
     Internal(SignalProtocolError),
     /// The outer sealed-sender layer verified (known contact, valid
@@ -420,6 +463,11 @@ impl DeviceStore {
             local_device: DEVICE_ID,
             session_devices: Vec::new(),
             device_gate: Vec::new(),
+            device_key: Some(KeyPair::generate(&mut rng).private_key),
+            list_key: Some(KeyPair::generate(&mut rng).private_key),
+            peer_lists: Vec::new(),
+            assigned_ids: 0,
+            proof_capable: Vec::new(),
         })
     }
 
@@ -442,6 +490,11 @@ impl DeviceStore {
             local_device: DEVICE_ID,
             session_devices: Vec::new(),
             device_gate: Vec::new(),
+            device_key: Some(KeyPair::generate(&mut rng).private_key),
+            list_key: None,
+            peer_lists: Vec::new(),
+            assigned_ids: 0,
+            proof_capable: Vec::new(),
         })
     }
 
@@ -613,6 +666,7 @@ impl DeviceStore {
     ) -> Result<(), SignalProtocolError> {
         let mut rng = OsRng.unwrap_err();
         let (peer_identity, requested_device) = split_peer(peer_identity);
+        let (bundle_bytes, proof) = split_bundle_proof(bundle_bytes)?;
         let decoded = decode_bundle(bundle_bytes)?;
         let bundle = &decoded.bundle;
         let bundle_identity = bundle.identity_key()?;
@@ -634,6 +688,32 @@ impl DeviceStore {
             return Err(SignalProtocolError::InvalidArgument(
                 "bundle device does not match the requested device".into(),
             ));
+        }
+        // Bundle binding: for an identity with a device list carrying keys, the
+        // bundle of device d must be signed by d's listed key, so a device that
+        // was removed (or never listed) cannot publish a bundle for any id.
+        if let Some(list) = self.peer_list(peer_identity) {
+            let Some((_, device_pub)) = list.devices.iter().find(|(id, _)| *id == bundle_device)
+            else {
+                return Err(SignalProtocolError::InvalidArgument(
+                    "bundle is for a device the device list does not name".into(),
+                ));
+            };
+            let valid = match (proof, PublicKey::deserialize(device_pub)) {
+                (Some(sig), Ok(key)) if sig.len() == 64 => {
+                    let mut input = Vec::with_capacity(2 + BUNDLE_PROOF_TAG.len() + bundle_bytes.len());
+                    input.extend_from_slice(&(BUNDLE_PROOF_TAG.len() as u16).to_be_bytes());
+                    input.extend_from_slice(BUNDLE_PROOF_TAG);
+                    input.extend_from_slice(bundle_bytes);
+                    key.verify_signature(&input, sig)
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(SignalProtocolError::InvalidArgument(
+                    "bundle carries no valid proof by the listed device key".into(),
+                ));
+            }
         }
         let peer_addr = address_for_device(peer_identity, bundle_device)?;
         let local_addr = self.local_address();
@@ -687,6 +767,7 @@ impl DeviceStore {
         }
         self.peers.retain(|p| p.as_slice() != peer_identity);
         self.device_gate.retain(|(i, _)| i.as_slice() != peer_identity);
+        self.forget_peer_list(peer_identity);
         // Also drop the libsignal session and known-identity entry so a
         // future inbound message can't silently resume the chat.
         let mut devices: Vec<u8> = vec![DEVICE_ID];
@@ -780,10 +861,319 @@ impl DeviceStore {
 
     /// Devices the gate currently accepts for `identity` (device 1 if never set).
     pub fn peer_devices(&self, identity: &[u8]) -> Vec<u8> {
+        if let Some(l) = self.peer_lists.iter().find(|l| l.identity.as_slice() == identity) {
+            return l.devices.iter().map(|(id, _)| *id).collect();
+        }
         match self.device_gate.iter().find(|(i, _)| i.as_slice() == identity) {
             Some((_, d)) => d.clone(),
             None => vec![DEVICE_ID],
         }
+    }
+
+
+    // ------------------------------------------------------------------
+    // Device keys, list key, device lists (docs/PROTOCOL.md 11.9)
+    // ------------------------------------------------------------------
+
+    /// This device's public key (33 bytes). Always present.
+    pub fn device_public_bytes(&self) -> Vec<u8> {
+        self.device_key
+            .as_ref()
+            .expect("a store always has a device key")
+            .public_key()
+            .expect("device key has a public half")
+            .serialize()
+            .to_vec()
+    }
+
+    /// The raw 32-byte device private key. For the one case where a device
+    /// key must move between two stores of the SAME device: a new device
+    /// carries the key it showed in the link QR code from its throw-away
+    /// store into the store the main device provisioned. Never for export.
+    pub fn device_private_bytes(&self) -> Vec<u8> {
+        self.device_key
+            .as_ref()
+            .expect("a store always has a device key")
+            .serialize()
+    }
+
+    pub fn set_device_private(&mut self, bytes: &[u8]) -> Result<(), SignalProtocolError> {
+        self.device_key = Some(PrivateKey::deserialize(bytes)?);
+        // Sessions' sender certificates do not depend on the device key, but a
+        // cached certificate is cheap to keep either way.
+        Ok(())
+    }
+
+    /// Replace this device's key with a fresh one (a restored primary does not
+    /// need it: `from_serialized` already made one).
+    pub fn regenerate_device_key(&mut self) {
+        let mut rng = OsRng.unwrap_err();
+        self.device_key = Some(KeyPair::generate(&mut rng).private_key);
+    }
+
+    /// The account's list public key, if this store holds the list key.
+    pub fn list_public_bytes(&self) -> Option<Vec<u8>> {
+        self.list_key
+            .as_ref()
+            .map(|k| k.public_key().expect("list key has a public half").serialize().to_vec())
+    }
+
+    pub fn holds_list_key(&self) -> bool {
+        self.list_key.is_some()
+    }
+
+    /// Accepted list of `identity`, if any.
+    pub fn peer_list(&self, identity: &[u8]) -> Option<&PeerList> {
+        self.peer_lists.iter().find(|l| l.identity.as_slice() == identity)
+    }
+
+    /// Counter of the newest accepted list of `identity`.
+    pub fn peer_list_counter(&self, identity: &[u8]) -> Option<u32> {
+        self.peer_list(identity).map(|l| l.counter)
+    }
+
+    /// True iff the newest accepted list of our own account names this
+    /// device (`local_device`) with this device's current key.
+    pub fn own_device_key_listed(&self) -> bool {
+        let own = self.identity_public_bytes();
+        let mine = self.device_public_bytes();
+        self.peer_list(&own)
+            .map(|l| l.devices.iter().any(|(id, k)| *id == self.local_device && *k == mine))
+            .unwrap_or(false)
+    }
+
+    /// Counter for the next list this primary publishes:
+    /// `max(last_published + 1, unix seconds)`.
+    pub fn next_list_counter(&self, now_secs: u64) -> u32 {
+        let own = self.identity_public_bytes();
+        crate::device_list::next_counter(self.peer_list_counter(&own), now_secs)
+    }
+
+    /// Sign a device list (device 1 with the list key only). `entries` are
+    /// `(device id, added_at, device public key)`; device 1 must be this
+    /// device's own key. Signed by the identity key AND the list key.
+    pub fn sign_device_list(
+        &self,
+        counter: u32,
+        entries: &[(u8, u64, Vec<u8>)],
+    ) -> Result<Vec<u8>, SignalProtocolError> {
+        use crate::device_list::{encode_signed, signing_input, ListBody, ListEntry, TAG_IDENTITY, TAG_LIST};
+        let list_key = match (&self.list_key, self.local_device) {
+            (Some(k), DEVICE_ID) => k,
+            _ => {
+                return Err(SignalProtocolError::InvalidArgument(
+                    "only device 1 with the list key signs device lists".into(),
+                ))
+            }
+        };
+        let mut sorted: Vec<ListEntry> = entries
+            .iter()
+            .map(|(id, at, k)| ListEntry { id: *id, added_at: *at, device_pub: k.clone() })
+            .collect();
+        sorted.sort_by_key(|e| e.id);
+        let body = ListBody {
+            counter,
+            list_pub: list_key.public_key()?.serialize().to_vec(),
+            entries: sorted,
+        };
+        let body_bytes = body.encode();
+        // Round-trip through the strict decoder: never sign what we would refuse.
+        let decoded = ListBody::decode(&body_bytes, MAX_DEVICES).map_err(|_| {
+            SignalProtocolError::InvalidArgument("device list body is not well formed".into())
+        })?;
+        if decoded.entries[0].device_pub != self.device_public_bytes() {
+            return Err(SignalProtocolError::InvalidArgument(
+                "device 1 of the list must carry this device's own key".into(),
+            ));
+        }
+        let mut rng = OsRng.unwrap_err();
+        let id_sig = self
+            .local_identity_keypair()
+            .private_key()
+            .calculate_signature(&signing_input(TAG_IDENTITY, &body_bytes), &mut rng)?;
+        let list_sig = list_key.calculate_signature(&signing_input(TAG_LIST, &body_bytes), &mut rng)?;
+        Ok(encode_signed(&body_bytes, &id_sig, &list_sig))
+    }
+
+    /// Verify and adopt a signed device list for `owner` (a contact or our own
+    /// identity). Rules, all enforced here so a host cannot forget one:
+    /// strict format; identity signature; list signature under the list key the
+    /// list names; that list key equals the one pinned for `owner` (pinned on
+    /// the first list accepted: trust on first use); counter strictly greater
+    /// than the newest accepted and at most two days ahead of `now_secs`.
+    /// On success the receive gate of `owner` follows the list.
+    pub fn apply_device_list(
+        &mut self,
+        owner: &[u8],
+        signed: &[u8],
+        now_secs: u64,
+    ) -> Result<crate::device_list::ListBody, crate::device_list::ListError> {
+        use crate::device_list::{decode_signed, signing_input, ListError, MAX_COUNTER_SKEW_SECS, TAG_IDENTITY, TAG_LIST};
+        let list = decode_signed(signed, MAX_DEVICES)?;
+        let own = self.identity_public_bytes();
+        let is_own = ct_byte_eq(owner, &own) == 1;
+        if !is_own && !ct_peer_contains(&self.peers, owner) {
+            return Err(ListError::UnknownOwner);
+        }
+        let owner_key = PublicKey::deserialize(owner).map_err(|_| ListError::UnknownOwner)?;
+        if !owner_key
+            .verify_signature(&signing_input(TAG_IDENTITY, &list.body_bytes), &list.identity_sig)
+        {
+            return Err(ListError::BadIdentitySignature);
+        }
+        let list_key = PublicKey::deserialize(&list.body.list_pub).map_err(|_| ListError::Malformed)?;
+        if !list_key.verify_signature(&signing_input(TAG_LIST, &list.body_bytes), &list.list_sig) {
+            return Err(ListError::BadListSignature);
+        }
+        let existing = self.peer_lists.iter().position(|l| l.identity.as_slice() == owner);
+        if let Some(i) = existing {
+            if self.peer_lists[i].list_pub != list.body.list_pub {
+                return Err(ListError::ListKeyMismatch);
+            }
+            if list.body.counter <= self.peer_lists[i].counter {
+                return Err(ListError::Stale);
+            }
+        }
+        if list.body.counter as u64 > now_secs.saturating_add(MAX_COUNTER_SKEW_SECS) && now_secs > 0 {
+            return Err(ListError::CounterTooFar);
+        }
+        let entry = PeerList {
+            identity: owner.to_vec(),
+            list_pub: list.body.list_pub.clone(),
+            counter: list.body.counter,
+            devices: list.body.entries.iter().map(|e| (e.id, e.device_pub.clone())).collect(),
+        };
+        match existing {
+            Some(i) => self.peer_lists[i] = entry,
+            None => self.peer_lists.push(entry),
+        }
+        // A keyed list supersedes any key-less gate for this identity.
+        self.device_gate.retain(|(i, _)| i.as_slice() != owner);
+        Ok(list.body)
+    }
+
+    /// Forget a device list pin (contact removed). Called by `forget_peer`.
+    fn forget_peer_list(&mut self, identity: &[u8]) {
+        self.peer_lists.retain(|l| l.identity.as_slice() != identity);
+    }
+
+    /// Device id for the next linked device: lowest of 2..=5 that was never
+    /// assigned and is not in `in_use`. Does not reserve it.
+    pub fn next_free_device_id(&self, in_use: &[u8]) -> Option<u8> {
+        (2..=MAX_DEVICES).find(|d| self.assigned_ids & (1 << d) == 0 && !in_use.contains(d))
+    }
+
+    /// Remember that `id` was assigned to a device: it is never handed out again.
+    pub fn mark_device_assigned(&mut self, id: u8) {
+        if id >= 1 && id <= MAX_DEVICES {
+            self.assigned_ids |= 1 << id;
+        }
+    }
+
+    pub fn device_id_ever_assigned(&self, id: u8) -> bool {
+        id <= 7 && self.assigned_ids & (1 << id) != 0
+    }
+
+    // Proofs -----------------------------------------------------------
+
+    fn proof_input(
+        tag: &[u8],
+        sender_identity: &[u8],
+        sender_device: u8,
+        recipient_identity: &[u8],
+        recipient_device: u8,
+        content: &[u8],
+    ) -> Vec<u8> {
+        let mut v = Vec::with_capacity(2 + tag.len() + 33 + 1 + 33 + 1 + content.len());
+        v.extend_from_slice(&(tag.len() as u16).to_be_bytes());
+        v.extend_from_slice(tag);
+        v.extend_from_slice(sender_identity);
+        v.push(sender_device);
+        v.extend_from_slice(recipient_identity);
+        v.push(recipient_device);
+        v.extend_from_slice(content);
+        v
+    }
+
+    /// Proof that THIS device sent `content` to `(recipient_identity, device)`:
+    /// `PROOF_VERSION || XEd25519(device key, ...)`.
+    fn envelope_proof(
+        &self,
+        recipient_identity: &[u8],
+        recipient_device: u8,
+        content: &[u8],
+    ) -> Result<Vec<u8>, SignalProtocolError> {
+        let mut rng = OsRng.unwrap_err();
+        let input = Self::proof_input(
+            DEVICE_PROOF_TAG,
+            &self.identity_public_bytes(),
+            self.local_device,
+            recipient_identity,
+            recipient_device,
+            content,
+        );
+        let sig = self
+            .device_key
+            .as_ref()
+            .expect("a store always has a device key")
+            .calculate_signature(&input, &mut rng)?;
+        let mut out = Vec::with_capacity(1 + sig.len());
+        out.push(PROOF_VERSION);
+        out.extend_from_slice(&sig);
+        Ok(out)
+    }
+
+    /// Check an envelope proof against the device key the accepted list names.
+    fn envelope_proof_valid(
+        &self,
+        sender_identity: &[u8],
+        sender_device: u8,
+        device_pub: &[u8],
+        proof: Option<&[u8]>,
+        content: &[u8],
+    ) -> bool {
+        let Some(proof) = proof else { return false };
+        if proof.len() != 1 + 64 || proof[0] != PROOF_VERSION {
+            return false;
+        }
+        let Ok(key) = PublicKey::deserialize(device_pub) else { return false };
+        let input = Self::proof_input(
+            DEVICE_PROOF_TAG,
+            sender_identity,
+            sender_device,
+            &self.identity_public_bytes(),
+            self.local_device,
+            content,
+        );
+        key.verify_signature(&input, &proof[1..])
+    }
+
+    /// Bundle published for a requester. When `requester` holds our device
+    /// list (we hold theirs, or they are one of our own devices: it is an app
+    /// that understands lists) the bundle carries the proof of this device's
+    /// key behind it: `bundle || u16 len(64) || sig`. Anyone else gets the
+    /// plain bundle, which old apps parse and which carries no new field.
+    pub fn publish_bundle_for(&mut self, requester: &[u8]) -> Result<Vec<u8>, SignalProtocolError> {
+        let bundle = self.publish_bundle()?;
+        let (requester, _) = split_peer(requester);
+        if self.peer_list(requester).is_none()
+            && !self.proof_capable.iter().any(|p| p.as_slice() == requester)
+        {
+            return Ok(bundle);
+        }
+        let mut rng = OsRng.unwrap_err();
+        let mut input = Vec::with_capacity(2 + BUNDLE_PROOF_TAG.len() + bundle.len());
+        input.extend_from_slice(&(BUNDLE_PROOF_TAG.len() as u16).to_be_bytes());
+        input.extend_from_slice(BUNDLE_PROOF_TAG);
+        input.extend_from_slice(&bundle);
+        let sig = self
+            .device_key
+            .as_ref()
+            .expect("a store always has a device key")
+            .calculate_signature(&input, &mut rng)?;
+        let mut out = bundle;
+        write_u16_blob(&mut out, &sig);
+        Ok(out)
     }
 
     fn note_session_device(&mut self, identity: &[u8], device: u8) {
@@ -1055,12 +1445,16 @@ impl DeviceStore {
         content.push(if is_prekey { 1 } else { 0 });
         content.extend_from_slice(inner.serialize());
 
+        // Proof that THIS device (not just a holder of the shared identity key)
+        // sent these bytes to this recipient device. Carried in the sealed-sender
+        // `group_id` field, which an older app ignores.
+        let proof = self.envelope_proof(peer_identity, peer_device, &content)?;
         let usmc = UnidentifiedSenderMessageContent::new(
             inner.message_type(),
             cert,
             content,
             ContentHint::Default,
-            None,
+            Some(proof),
         )?;
 
         sealed_sender_encrypt_from_usmc(
@@ -1207,7 +1601,40 @@ impl DeviceStore {
             );
             return Err(SealReceiveError::UnknownDevice);
         }
+        // Device proof: for an identity whose device list carries device keys,
+        // only the device that holds the listed key can speak as that device.
+        // The shared identity key signs the certificate, so by itself it does
+        // not tell devices apart (and a removed device still holds it).
+        if let Some(list) = self.peer_list(&claimed_bytes) {
+            let Some((_, device_pub)) = list.devices.iter().find(|(id, _)| *id == sender_device)
+            else {
+                return Err(SealReceiveError::UnknownDevice);
+            };
+            let device_pub = device_pub.clone();
+            let proof = usmc.group_id()?;
+            if !self.envelope_proof_valid(
+                &claimed_bytes,
+                sender_device,
+                &device_pub,
+                proof,
+                usmc.contents()?,
+            ) {
+                crypto_diag!(
+                    "seal_receive: no valid device proof for device {sender_device} of {}",
+                    hex_lower(&claimed_bytes)
+                );
+                return Err(SealReceiveError::DeviceProof);
+            }
+        }
 
+        if matches!(usmc.group_id()?, Some(g) if g.len() == 65 && g[0] == PROOF_VERSION)
+            && !self.proof_capable.iter().any(|p| p.as_slice() == claimed_bytes.as_slice())
+        {
+            if self.proof_capable.len() >= MAX_PROOF_CAPABLE {
+                self.proof_capable.remove(0);
+            }
+            self.proof_capable.push(claimed_bytes.clone());
+        }
         let inner_bytes = usmc.contents()?;
         // Tightened from `< 17` (header alone) to `< 18` (header + at least
         // one byte of ratchet ciphertext). At exactly 17 bytes the ratchet
@@ -1355,6 +1782,17 @@ impl DeviceStore {
     /// binary blob. Pair with `from_serialized` for full session continuity
     /// across launches. Format documented at the top of this module.
     pub fn serialize(&mut self) -> Result<Vec<u8>, SignalProtocolError> {
+        self.serialize_inner(false)
+    }
+
+    /// The blob that leaves this device in a backup or a device transfer: the
+    /// same as `serialize` but WITHOUT this device's own device key. The list
+    /// key stays in (a restored or transferred primary keeps publishing lists).
+    pub fn serialize_export(&mut self) -> Result<Vec<u8>, SignalProtocolError> {
+        self.serialize_inner(true)
+    }
+
+    fn serialize_inner(&mut self, export: bool) -> Result<Vec<u8>, SignalProtocolError> {
         let mut out = Vec::with_capacity(8192);
         out.push(STORE_VERSION);
         let id_kp = self.local_identity_keypair();
@@ -1550,6 +1988,38 @@ impl DeviceStore {
             out.extend_from_slice(devices);
         }
 
+        // Device-keys trailer (v5+).
+        match (&self.device_key, export) {
+            (Some(k), false) => {
+                out.push(1);
+                out.extend_from_slice(&k.serialize());
+            }
+            _ => out.push(0),
+        }
+        match &self.list_key {
+            Some(k) => {
+                out.push(1);
+                out.extend_from_slice(&k.serialize());
+            }
+            None => out.push(0),
+        }
+        out.push(self.assigned_ids);
+        out.extend_from_slice(&(self.proof_capable.len() as u32).to_be_bytes());
+        for id in &self.proof_capable {
+            write_u16_blob(&mut out, id);
+        }
+        out.extend_from_slice(&(self.peer_lists.len() as u32).to_be_bytes());
+        for l in &self.peer_lists {
+            write_u16_blob(&mut out, &l.identity);
+            out.extend_from_slice(&l.list_pub);
+            out.extend_from_slice(&l.counter.to_be_bytes());
+            out.push(l.devices.len() as u8);
+            for (id, pubkey) in &l.devices {
+                out.push(*id);
+                out.extend_from_slice(pubkey);
+            }
+        }
+
         Ok(out)
     }
 
@@ -1562,7 +2032,7 @@ impl DeviceStore {
         // demand. v2 blobs add the sender-cert field; v3 blobs add the
         // sender-key state list. Anything past v3 is genuinely from-
         // the-future and refuses to load.
-        if version != STORE_VERSION && version != 3 && version != 2 && version != 1 {
+        if version != STORE_VERSION && version != 4 && version != 3 && version != 2 && version != 1 {
             return Err(SignalProtocolError::InvalidArgument(format!(
                 "unknown store version {version}"
             )));
@@ -1814,6 +2284,61 @@ impl DeviceStore {
             }
         }
 
+        // Device-keys trailer (v5+). An absent device key is made here: a store
+        // restored from a backup or transfer export is a NEW device. A primary
+        // without a list key (older store) gets one.
+        let mut device_key: Option<PrivateKey> = None;
+        let mut list_key: Option<PrivateKey> = None;
+        let mut peer_lists: Vec<PeerList> = Vec::new();
+        let mut assigned_ids: u8 = 0;
+        let mut proof_capable: Vec<Vec<u8>> = Vec::new();
+        if version >= 5 {
+            if r.u8()? != 0 {
+                device_key = Some(PrivateKey::deserialize(r.take(32)?)?);
+            }
+            if r.u8()? != 0 {
+                list_key = Some(PrivateKey::deserialize(r.take(32)?)?);
+            }
+            assigned_ids = r.u8()?;
+            let n_capable = r.read_count()?;
+            for _ in 0..n_capable {
+                proof_capable.push(r.u16_blob()?.to_vec());
+            }
+            let n_lists = r.read_count()?;
+            for _ in 0..n_lists {
+                let identity = r.u16_blob()?.to_vec();
+                let list_pub = r.take(33)?.to_vec();
+                let counter = r.u32()?;
+                let n = r.u8()? as usize;
+                if n == 0 || n > MAX_DEVICES as usize {
+                    return Err(SignalProtocolError::InvalidArgument(
+                        "stored peer list out of range".into(),
+                    ));
+                }
+                let mut devices = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let id = r.u8()?;
+                    let pubkey = r.take(33)?.to_vec();
+                    if id == 0 || id > MAX_DEVICES {
+                        return Err(SignalProtocolError::InvalidArgument(
+                            "stored peer list device out of range".into(),
+                        ));
+                    }
+                    devices.push((id, pubkey));
+                }
+                peer_lists.push(PeerList { identity, list_pub, counter, devices });
+            }
+        }
+        {
+            let mut rng = OsRng.unwrap_err();
+            if device_key.is_none() {
+                device_key = Some(KeyPair::generate(&mut rng).private_key);
+            }
+            if list_key.is_none() && local_device == DEVICE_ID && version < 5 {
+                list_key = Some(KeyPair::generate(&mut rng).private_key);
+            }
+        }
+
         Ok(Self {
             inner: store,
             next_pre_key_id,
@@ -1825,6 +2350,11 @@ impl DeviceStore {
             local_device,
             session_devices,
             device_gate,
+            device_key,
+            list_key,
+            peer_lists,
+            assigned_ids,
+            proof_capable,
         })
     }
 }
@@ -2004,8 +2534,26 @@ pub struct DecodedBundle {
 /// end-to-end before stashing it (a malicious relay could otherwise
 /// swap legitimate batches for relay-forged bytes that fail at SEND).
 pub fn extract_bundle_verify_key(bundle_bytes: &[u8]) -> Result<Vec<u8>, SignalProtocolError> {
+    let (bundle_bytes, _) = split_bundle_proof(bundle_bytes)?;
     let decoded = decode_bundle(bundle_bytes)?;
     Ok(decoded.delivery_token_verify_key)
+}
+
+/// Split `bundle || [u16 len(64) || proof]` (what `publish_bundle_for` writes)
+/// into the strict bundle bytes and the optional proof. A bundle without the
+/// extra field is returned unchanged.
+pub fn split_bundle_proof(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), SignalProtocolError> {
+    if decode_bundle(bytes).is_ok() {
+        return Ok((bytes, None));
+    }
+    // The proof is the last 66 bytes: u16 length (64) then the signature.
+    if bytes.len() > 66 {
+        let cut = bytes.len() - 66;
+        if bytes[cut] == 0 && bytes[cut + 1] == 64 && decode_bundle(&bytes[..cut]).is_ok() {
+            return Ok((&bytes[..cut], Some(&bytes[cut + 2..])));
+        }
+    }
+    Err(SignalProtocolError::InvalidArgument("malformed bundle".into()))
 }
 
 fn decode_bundle(bytes: &[u8]) -> Result<DecodedBundle, SignalProtocolError> {

@@ -40,6 +40,31 @@
 #define PIZZINI_ERR_RATCHET -6
 
 /**
+ * `pizzini_store_seal_receive*` only: the envelope verified as coming from a
+ * known contact, but the device gate refused it: the device is not in the
+ * contact's device list, or it is listed and sent no valid proof by its device
+ * key. Nothing was decrypted. The host may hold the sealed bytes for a short
+ * while: the list that makes it acceptable may still be on its way.
+ */
+#define PIZZINI_ERR_DEVICE_GATE -7
+
+/**
+ * `pizzini_store_apply_device_list`: not newer than the list already accepted.
+ */
+#define PIZZINI_ERR_LIST_STALE -8
+
+/**
+ * `pizzini_store_apply_device_list`: signed by a list key other than the one
+ * pinned for that account.
+ */
+#define PIZZINI_ERR_LIST_KEY -9
+
+/**
+ * `pizzini_store_apply_device_list`: counter further in the future than two days.
+ */
+#define PIZZINI_ERR_LIST_FUTURE -10
+
+/**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
  * mints per message and the relay never sees (it rides inside the
  * USMC contents header).
@@ -124,6 +149,20 @@
  * in its own group state model.
  */
 #define PIZZINI_DISTRIBUTION_ID_LEN 16
+
+#define LIST_VERSION 2
+
+#define SIG_LEN 64
+
+#define KEY_LEN 33
+
+/**
+ * A list counter more than this many seconds ahead of the receiver's clock is
+ * refused. Counters are unix seconds (`max(last + 1, now)`), so a primary
+ * whose clock is wrong by days would otherwise pin every contact at a
+ * counter nobody can follow.
+ */
+#define MAX_COUNTER_SKEW_SECS (((2 * 24) * 60) * 60)
 
 /**
  * Default hashcash difficulty in leading-zero bits.
@@ -301,6 +340,158 @@ int32_t pizzini_store_initiate_session(struct DeviceStore *store,
                                        uintptr_t peer_identity_len,
                                        const uint8_t *bundle,
                                        uintptr_t bundle_len);
+
+/**
+ * Like `pizzini_store_publish_bundle`, for one requester (33-byte identity,
+ * optionally device-qualified): when we hold the requester's device list the
+ * bundle carries this device's proof behind it (see `DeviceStore::publish_bundle_for`).
+ *
+ * # Safety
+ * `store` live; `requester` readable for its length; out buffer as usual.
+ */
+int32_t pizzini_store_publish_bundle_for(struct DeviceStore *store,
+                                         const uint8_t *requester,
+                                         uintptr_t requester_len,
+                                         uint8_t *out_buf,
+                                         uintptr_t out_buf_cap,
+                                         uintptr_t *out_len);
+
+/**
+ * This device's public key (33 bytes).
+ *
+ * # Safety
+ * As `pizzini_store_identity_public`.
+ */
+int32_t pizzini_store_device_public(struct DeviceStore *store,
+                                    uint8_t *out_buf,
+                                    uintptr_t out_buf_cap,
+                                    uintptr_t *out_len);
+
+/**
+ * This device's private key (32 bytes). Only for carrying the key of a NEW
+ * device from its throw-away store into the store the main device provisioned.
+ *
+ * # Safety
+ * As `pizzini_store_identity_public`. The caller must scrub the buffer.
+ */
+int32_t pizzini_store_device_private(struct DeviceStore *store,
+                                     uint8_t *out_buf,
+                                     uintptr_t out_buf_cap,
+                                     uintptr_t *out_len);
+
+/**
+ * Install a device private key (32 bytes) carried over by the host.
+ *
+ * # Safety
+ * `store` live, `key` readable for `key_len`.
+ */
+int32_t pizzini_store_set_device_private(struct DeviceStore *store,
+                                         const uint8_t *key,
+                                         uintptr_t key_len);
+
+/**
+ * The account's list public key (33 bytes) when this store holds the list key;
+ * `PIZZINI_ERR_INVALID_ARG` otherwise (a linked device).
+ *
+ * # Safety
+ * As `pizzini_store_identity_public`.
+ */
+int32_t pizzini_store_list_public(struct DeviceStore *store,
+                                  uint8_t *out_buf,
+                                  uintptr_t out_buf_cap,
+                                  uintptr_t *out_len);
+
+/**
+ * The blob for a backup or a device transfer: `pizzini_store_serialize`
+ * without this device's own device key.
+ *
+ * # Safety
+ * As `pizzini_store_serialize`.
+ */
+int32_t pizzini_store_serialize_export(struct DeviceStore *store,
+                                       uint8_t *out_buf,
+                                       uintptr_t out_buf_cap,
+                                       uintptr_t *out_len);
+
+/**
+ * Sign a device list as device 1. `entries` is `entry_count` records of
+ * `u8 device_id || u64_be added_at || [33] device_pub`.
+ *
+ * # Safety
+ * `store` live; `entries` readable for `entry_count * 42` bytes; out as usual.
+ */
+int32_t pizzini_store_sign_device_list(struct DeviceStore *store,
+                                       uint32_t counter,
+                                       const uint8_t *entries,
+                                       uintptr_t entry_count,
+                                       uint8_t *out_buf,
+                                       uintptr_t out_buf_cap,
+                                       uintptr_t *out_len);
+
+/**
+ * Verify and adopt a signed device list for `owner`. Returns `PIZZINI_OK`, or:
+ * `INVALID_ARG` malformed or unknown owner, `BAD_SIGNATURE`, `LIST_STALE`,
+ * `LIST_KEY` (pinned list key differs), `LIST_FUTURE`. `now_secs` is unix seconds.
+ *
+ * # Safety
+ * `store` live; `owner` and `signed` readable for their lengths.
+ */
+int32_t pizzini_store_apply_device_list(struct DeviceStore *store,
+                                        const uint8_t *owner,
+                                        uintptr_t owner_len,
+                                        const uint8_t *signed_,
+                                        uintptr_t signed_len,
+                                        uint64_t now_secs);
+
+/**
+ * Counter of the newest accepted list of `identity`: `*out_has` is 1 and
+ * `*out_counter` set when there is one.
+ *
+ * # Safety
+ * `store` live; `identity` readable; out pointers valid.
+ */
+int32_t pizzini_store_peer_list_counter(struct DeviceStore *store,
+                                        const uint8_t *identity,
+                                        uintptr_t identity_len,
+                                        uint8_t *out_has,
+                                        uint32_t *out_counter);
+
+/**
+ * `max(last published + 1, now_secs)` for the next list of this account.
+ *
+ * # Safety
+ * `store` live; `out_counter` valid.
+ */
+int32_t pizzini_store_next_list_counter(struct DeviceStore *store,
+                                        uint64_t now_secs,
+                                        uint32_t *out_counter);
+
+/**
+ * `*out_listed` = 1 iff our own accepted list names this device with its current key.
+ *
+ * # Safety
+ * `store` live; `out_listed` valid.
+ */
+int32_t pizzini_store_own_device_key_listed(struct DeviceStore *store, uint8_t *out_listed);
+
+/**
+ * Lowest device id 2..=5 never assigned and not in `in_use`; `*out_id` is 0 when none is left.
+ *
+ * # Safety
+ * `store` live; `in_use` readable for `in_use_len` (may be NULL when 0).
+ */
+int32_t pizzini_store_next_free_device_id(struct DeviceStore *store,
+                                          const uint8_t *in_use,
+                                          uintptr_t in_use_len,
+                                          uint8_t *out_id);
+
+/**
+ * Remember that `id` was assigned to a device: it is never handed out again.
+ *
+ * # Safety
+ * `store` live.
+ */
+int32_t pizzini_store_mark_device_assigned(struct DeviceStore *store, uint8_t id);
 
 /**
  * Snapshot the entire store (identity + prekeys + sessions) to a versioned
