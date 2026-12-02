@@ -56,9 +56,25 @@ struct BackupFileTests {
         #expect(out == plain)
         #expect(reader.header.chunkCount == UInt32((size + 65_535) / 65_536))
         #expect(reader.header.totalPlaintextLength == UInt64(size))
-        // The file is hardened: excluded from backups.
-        let values = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
-        #expect(values.isExcludedFromBackup == true)
+        // The file is hardened: excluded from backups. Read with a fresh URL (no cached resource values) and,
+        // on failure, say whether the exclusion attribute is on the file at all: the macOS 26 CI runner reported
+        // false here while macOS 27 reports true, and `finish()` sets the value with `try?`.
+        var fresh = URL(fileURLWithPath: url.path)
+        fresh.removeAllCachedResourceValues()
+        let values = try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true, "isExcludedFromBackup is false; \(Self.exclusionDiagnosis(url))")
+    }
+
+    /// What the file system says about the backup exclusion of `url`, for a failure message.
+    private static func exclusionDiagnosis(_ url: URL) -> String {
+        let name = "com.apple.metadata:com_apple_backup_excludeItem"
+        let size = getxattr(url.path, name, nil, 0, 0, 0)
+        var probe = url
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        let setError: String
+        do { try probe.setResourceValues(v); setError = "a second set succeeded" } catch { setError = "a second set threw \(error)" }
+        return "exclusion xattr \(size >= 0 ? "present (\(size) bytes)" : "absent (errno \(errno))"); \(setError); path \(url.path)"
     }
 
     @Test("a wrong recovery key is rejected at the first chunk")
