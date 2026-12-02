@@ -122,8 +122,15 @@ final class AttachmentReassembler {
     /// reassembler never share a directory even for the same sender.
     private let namespace: Data
 
-    init(namespace: Data = Data()) {
+    /// Global in-flight byte budget of this instance. Production always uses
+    /// `globalInFlightByteBudget`; a smaller one lets the shared golden vectors
+    /// (`AttachmentGoldenVectorTests`) walk the budget boundary without writing
+    /// 256 MiB to disk.
+    private let inFlightByteBudget: UInt64
+
+    init(namespace: Data = Data(), inFlightByteBudget: UInt64 = AttachmentReassembler.globalInFlightByteBudget) {
         self.namespace = namespace
+        self.inFlightByteBudget = inFlightByteBudget
     }
 
     /// On-disk directory of one (peer, attachment id). The wire id is
@@ -145,15 +152,17 @@ final class AttachmentReassembler {
 
     /// Feed one decoded `FileChunkEnvelope` from `peer`. Returns the
     /// outcome — caller observes `.complete` to insert a chat row.
+    ///
+    /// `now` is injectable so the shared golden vectors can walk the 24 h
+    /// boundaries; every caller outside the tests uses the default.
     @discardableResult
-    func feed(envelope: FileChunkEnvelope, fromPeer peer: Data) -> FeedResult {
+    func feed(envelope: FileChunkEnvelope, fromPeer peer: Data, now: Date = Date()) -> FeedResult {
         let key = peer + envelope.attachmentId
 
         // Reap completed-transfer memoisation older than the partial
         // TTL so the map can't grow unbounded over a long-lived session
         // (F-ATT-05). Cheap: the map is small and this only runs on an
         // inbound chunk.
-        let now = Date()
         completedAttachmentIds = completedAttachmentIds.filter {
             now.timeIntervalSince($0.value) < Self.partialTTL
         }
@@ -170,6 +179,22 @@ final class AttachmentReassembler {
         }
 
         // First-chunk-of-attachment: set up the disk dir + record.
+        // A chunk that opens a transfer and is then rejected must not leave the
+        // transfer behind: an empty entry would hold one of the peer's
+        // `perPeerPendingCap` slots for 24 h without a single stored byte
+        // (found while porting this to the shared Rust core; before, only a
+        // rejected chunk of an already open transfer left the state unchanged).
+        var openedNow = false
+        func reject(_ reason: Reason) -> FeedResult {
+            if openedNow {
+                pending.removeValue(forKey: key)
+                if let dir = try? directory(peer: peer, attachmentId: envelope.attachmentId) {
+                    try? FileManager.default.removeItem(at: dir)
+                }
+            }
+            return .rejected(reason)
+        }
+
         if pending[key] == nil {
             // **Per-peer in-flight cap.** Refuse to accept
             // a new attachmentId for this peer if they're already at
@@ -180,7 +205,6 @@ final class AttachmentReassembler {
             if inFlightForPeer >= Self.perPeerPendingCap {
                 return .rejected(.writeFailed)
             }
-            let now = Date()
             let entry = Pending(
                 attachmentId: envelope.attachmentId,
                 peer: peer,
@@ -193,6 +217,7 @@ final class AttachmentReassembler {
                 expiresAt: now.addingTimeInterval(Self.partialTTL),
             )
             pending[key] = entry
+            openedNow = true
             // Ensure the dir exists.
             _ = try? directory(peer: peer, attachmentId: envelope.attachmentId)
         }
@@ -212,7 +237,7 @@ final class AttachmentReassembler {
             return .rejected(.attachmentIdMismatch)
         }
         if envelope.chunkIndex >= envelope.chunkCount {
-            return .rejected(.attachmentIdMismatch)
+            return reject(.attachmentIdMismatch)
         }
         if entry.receivedIndices.contains(envelope.chunkIndex) {
             // Dup at the reassembler layer. libsignal's seal_receive
@@ -227,7 +252,7 @@ final class AttachmentReassembler {
         // total_size when summed with prior chunks should bail before
         // we write garbage to disk.
         if UInt64(envelope.chunkBytes.count) > envelope.totalSize {
-            return .rejected(.oversizedChunk)
+            return reject(.oversizedChunk)
         }
 
         // **Global disk budget (PZ-L7).** The per-peer cap above bounds
@@ -241,16 +266,16 @@ final class AttachmentReassembler {
         if Self.wouldExceedDiskBudget(
             inFlight: inFlightBytes,
             incoming: UInt64(envelope.chunkBytes.count),
-            budget: Self.globalInFlightByteBudget,
+            budget: inFlightByteBudget,
         ) {
-            return .rejected(.writeFailed)
+            return reject(.writeFailed)
         }
 
         // Persist this chunk to its index file.
         guard let chunkURL = chunkFileURL(
             peer: peer, attachmentId: envelope.attachmentId, index: envelope.chunkIndex
         ) else {
-            return .rejected(.writeFailed)
+            return reject(.writeFailed)
         }
         do {
             try envelope.chunkBytes.write(
@@ -258,7 +283,7 @@ final class AttachmentReassembler {
                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication],
             )
         } catch {
-            return .rejected(.writeFailed)
+            return reject(.writeFailed)
         }
 
         entry.receivedIndices.insert(envelope.chunkIndex)
@@ -276,7 +301,7 @@ final class AttachmentReassembler {
                 // wipe `AttachmentSandbox.eraseEverything()` clears the
                 // on-disk files and a fresh ChatStore drops the map with
                 // the rest of in-memory state.
-                completedAttachmentIds[key] = Date()
+                completedAttachmentIds[key] = now
                 return .complete(completion)
             case .failure(let reason):
                 // Cleanup partial state on a finalisation failure so

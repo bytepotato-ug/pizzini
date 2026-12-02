@@ -183,6 +183,11 @@ extension ChatGroup {
         }
 
         // Phase 3: epoch ordering.
+        // A group at the last epoch cannot take another op. `currentEpoch + 1` trapped here
+        // (a crash on every incoming op) for a bootstrap that claimed epoch UInt64.max.
+        guard currentEpoch < UInt64.max else {
+            return .rejectedMalformed("group epoch exhausted")
+        }
         let expectedEpoch = currentEpoch + 1
         if op.epoch < expectedEpoch {
             // Past-epoch op for an epoch BEFORE the local user joined:

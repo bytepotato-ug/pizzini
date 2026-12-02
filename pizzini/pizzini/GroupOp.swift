@@ -440,7 +440,14 @@ func writeUTF8U16LenBlob(_ out: inout Data, _ s: String) throws {
 func readUTF8U16LenBlob(_ c: inout ByteCursor) -> String? {
     guard let len: UInt16 = c.readBigEndian() else { return nil }
     guard let bytes = c.read(Int(len)) else { return nil }
-    return String(data: bytes, encoding: .utf8)
+    // `String(data:encoding:)` silently drops a leading byte order mark, so a name that starts
+    // with U+FEFF decoded to other bytes, re-encoded to a different op and failed its own
+    // signature at every receiver (the group wedged for them). Decode without repair and
+    // accept only what encodes back to exactly these bytes: invalid UTF-8 is still refused,
+    // a BOM stays part of the string. Same rule as `String::from_utf8` in the Rust core.
+    let s = String(decoding: bytes, as: UTF8.self)
+    guard Data(s.utf8) == Data(bytes) else { return nil }
+    return s
 }
 
 extension Data {

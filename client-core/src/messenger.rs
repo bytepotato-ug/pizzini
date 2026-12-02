@@ -18,7 +18,19 @@ use std::time::Duration;
 use pizzini_crypto_core::{extract_bundle_verify_key, DeviceStore, SealReceiveError};
 use tokio::sync::mpsc;
 
+mod files;
+mod groups;
+mod message_actions;
+
+pub use files::SentFile;
+pub use groups::GroupSend;
+pub use message_actions::ReadReceiptsMode;
+
+use crate::actions::{ActionTracker, ChatLog, Row};
+use crate::attachment::{MemoryChunkStore, Reassembler};
 use crate::client::{Client, Event, HelloSigner, LinkState};
+use crate::group::ChatGroup;
+use crate::ledger::Ledger;
 use crate::envelope::{decode_inner, Inner, InnerKind, Rejection};
 use crate::fleet::{RelayOutcome, SendVerdict};
 use crate::outbox::{AckVerdict, MessageId, Outbox, OutboxEntry, Status};
@@ -94,6 +106,9 @@ pub struct MessengerConfig {
     /// Wait before a decoy goes out, uniformly in `[min, max]`.
     pub decoy_delay: (Duration, Duration),
     pub chain_length: u32,
+    /// Each leg of a group send waits a random time in `[0, cap]` (ChatStoreGroups.swift:713, 25 s) so a relay cannot
+    /// read the group size from a burst. Tests use zero.
+    pub group_fanout_jitter_cap: Duration,
 }
 
 impl Default for MessengerConfig {
@@ -104,6 +119,7 @@ impl Default for MessengerConfig {
             event_capacity: 256,
             decoy_delay: (Duration::from_millis(900), Duration::from_millis(1100)),
             chain_length: token::DEFAULT_LENGTH,
+            group_fanout_jitter_cap: Duration::from_secs(25),
         }
     }
 }
@@ -128,6 +144,15 @@ pub enum MessengerError {
     PersistFailed,
     Lock,
     UnknownReceipt,
+    /// The contact has no delivery token chain (yet), or it is spent: nothing was sent.
+    NoChain,
+    UnknownGroup,
+    /// A group rule or guard said no (text of the refusal; no user content).
+    GroupRefused(String),
+    /// The local rules refuse the message action ("Couldn't change this message", ChatStore+MessageActions.swift:206).
+    ActionRefused,
+    /// An attachment problem (blocked type, too large, chain too short for all chunks, store failure).
+    Attachment(String),
 }
 
 /// What a send did.
@@ -139,7 +164,7 @@ pub enum SendOutcome {
     Queued,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MessengerEvent {
     /// A message from a contact. Persist it, then `confirm_received(receipt)`: the ACK goes out only then.
     /// `needs_ack` is false for kinds that are never acknowledged (PROTOCOL 11.3).
@@ -167,6 +192,23 @@ pub enum MessengerEvent {
     Diag(String),
     /// The answer to `PizziniClient::request_status` on one relay link.
     RelayStatus { relay: String, status: crate::wire::RelayStatus },
+    /// A row was added to the log of `scope` (contact identity or group id): text, reply, or a finished attachment.
+    /// Persist the log (`rows`), then `confirm_received` for the receipt of a 1:1 message.
+    RowAdded { scope: Vec<u8>, row_id: String },
+    /// A received message action changed the log of `scope` (or was ignored: `result.outcome`).
+    ActionApplied { scope: Vec<u8>, author: Vec<u8>, result: crate::actions::ActionResult },
+    /// A group invitation arrived (a Create or a bootstrap); accept or decline it.
+    GroupInvitation { group_id: [u8; 16], operator: Vec<u8> },
+    /// A group changed (op applied, member chain installed, accepted, renamed): save `group(id)`.
+    GroupChanged { group_id: [u8; 16] },
+    /// A group was removed from this device (declined, left).
+    GroupRemoved { group_id: [u8; 16] },
+    /// A system line for the conversation of `scope` (the host shows it as a system row).
+    System { scope: Vec<u8>, text: String },
+    /// A peer's read receipt covered own rows of `scope` (1:1) or legs of group messages.
+    ReadReceipt { peer: Vec<u8> },
+    /// A transfer finished. `row_id` is the new row, `None` when a tombstone dropped it (the host erases the bytes).
+    AttachmentComplete { scope: Vec<u8>, from: Vec<u8>, row_id: Option<String>, completion: Box<crate::attachment::Completion> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,6 +222,9 @@ pub struct Contact {
     pub last_bundle_served_at: Option<f64>,
     pub last_chain_served_at: Option<f64>,
     pub ttl_seconds: u32,
+    /// The name shown for the contact; it goes into a group Create or AddMember (ChatStoreGroups.swift:114-119).
+    pub display_name: String,
+    pub read_receipts: message_actions::ReadReceiptsMode,
 }
 
 impl Contact {
@@ -193,8 +238,27 @@ impl Contact {
             last_bundle_served_at: None,
             last_chain_served_at: None,
             ttl_seconds: DEFAULT_TTL_SECONDS,
+            display_name: String::new(),
+            read_receipts: message_actions::ReadReceiptsMode::FollowDefault,
         }
     }
+}
+
+/// What marks an outbox entry beyond the sealed bytes: the chunk of an attachment, the group message a leg belongs to.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Extra {
+    pub attachment: Option<(Vec<u8>, u32, u32)>,
+    pub group_message_id: Option<Vec<u8>>,
+}
+
+/// A sealed message that is in the outbox and waits for the wire.
+pub(crate) struct Leg {
+    pub id: MessageId,
+    pub peer: Vec<u8>,
+    pub sealed: Vec<u8>,
+    pub tok: Token,
+    pub ttl: u32,
+    pub sent_at: f64,
 }
 
 struct Receipt {
@@ -212,6 +276,21 @@ struct State {
     decoy_recent: Vec<f64>,
     receipts: HashMap<u64, Receipt>,
     next_receipt: u64,
+    /// Groups of this device (ChatStore `state.groups`). The host persists them through `groups()` / `import_group`.
+    groups: Vec<ChatGroup>,
+    /// The message log per conversation: the 1:1 chat with a contact (key: 33 byte identity) or a group (16 byte id).
+    logs: HashMap<Vec<u8>, ChatLog>,
+    ledger: Ledger,
+    tracker: ActionTracker,
+    /// One reassembler for 1:1 chunks and one for group chunks, as in Swift (ChatStore.swift:467-470).
+    reassembler: Reassembler<MemoryChunkStore>,
+    group_reassembler: Reassembler<MemoryChunkStore>,
+    /// `(sender, attachment id)` to the group it started in (`groupAttachmentRouting`, ChatStoreGroups.swift:1294).
+    group_routing: HashMap<(Vec<u8>, [u8; 16]), [u8; 16]>,
+    /// `state.defaultReadReceiptsEnabled`, off by default (Models.swift:735).
+    default_read_receipts: bool,
+    /// Runtime copy of `MessengerConfig::group_fanout_jitter_cap`.
+    jitter_cap: Duration,
 }
 
 struct Inner_ {
@@ -253,6 +332,7 @@ impl Messenger {
         let own = store.lock().map_err(|_| MessengerError::Lock)?.identity_public_bytes();
         let (etx, erx) = mpsc::channel(cfg.event_capacity.max(1));
         let tick_interval = cfg.tick_interval;
+        let jitter0 = cfg.group_fanout_jitter_cap;
         let m = Messenger(Arc::new(Inner_ {
             client,
             store,
@@ -269,6 +349,15 @@ impl Messenger {
                 decoy_recent: Vec::new(),
                 receipts: HashMap::new(),
                 next_receipt: 1,
+                groups: Vec::new(),
+                logs: HashMap::new(),
+                ledger: Ledger::new(),
+                tracker: ActionTracker::new(),
+                reassembler: Reassembler::default(),
+                group_reassembler: Reassembler::default(),
+                group_routing: HashMap::new(),
+                default_read_receipts: false,
+                jitter_cap: jitter0,
             }),
             events: etx,
         }));
@@ -492,15 +581,54 @@ impl Messenger {
         }
     }
 
-    /// `sendV2` (ChatStore.swift:2470-2610).
+    /// `sendV2` (ChatStore.swift:2470-2610): one text.
     async fn send_v2(&self, peer: &[u8], text: &str, tok: Token) -> Result<SendOutcome, MessengerError> {
         let id: MessageId = rand_bytes();
         let mut inner = vec![InnerKind::Chat.byte()];
         inner.extend_from_slice(text.as_bytes());
-        let sealed = match self.seal(peer, &id, &inner) {
+        let (relayed, now) = self.send_with_token(peer, id, &inner, Extra::default(), tok).await?;
+        // The own row of the log (ChatStore.swift:2570-2600), with the outbox id as its message id.
+        let row = Row {
+            id: self.new_row_id(),
+            side: crate::actions::Side::Me,
+            kind: crate::actions::RowKind::Text,
+            text: text.to_string(),
+            timestamp: now,
+            message_id: Some(id.to_vec()),
+            ..Row::default()
+        };
+        self.st().logs.entry(peer.to_vec()).or_default().rows.push(row);
+        self.changed();
+        self.maybe_request_proactive_rotation(peer).await;
+        Ok(SendOutcome::Sent { message_id: id, relayed })
+    }
+
+    pub(crate) fn new_row_id(&self) -> String {
+        rand_bytes::<12>().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The gates every 1:1 send shares (ChatStore.swift:2423-2442).
+    pub(crate) fn gate_one_to_one(&self, peer: &[u8]) -> Result<Contact, MessengerError> {
+        let contact = self.contact(peer).ok_or(MessengerError::UnknownContact)?;
+        if contact.blocked {
+            return Err(MessengerError::Blocked);
+        }
+        if !self.connected() {
+            return Err(MessengerError::NoRelayReady);
+        }
+        if !contact.session_established {
+            return Err(MessengerError::NotEstablished);
+        }
+        Ok(contact)
+    }
+
+    /// Seal `inner` to `peer` with a token the caller minted, put it in the outbox and save the ratchet, without
+    /// sending. A seal failure gives the token index back (ChatStore.swift:2490-2500). The entry is in the outbox when
+    /// this returns, so a crash before the send is settled by the retry walk.
+    pub(crate) fn prepare_leg(&self, peer: &[u8], id: MessageId, inner: &[u8], extra: &Extra, tok: Token) -> Result<Leg, MessengerError> {
+        let sealed = match self.seal(peer, &id, inner) {
             Ok(s) => s,
             Err(e) => {
-                // The cursor advanced for a frame that never reached the wire path: give the index back (:2490-2500).
                 self.rollback(peer, tok.index);
                 return Err(MessengerError::Crypto(e));
             }
@@ -508,22 +636,95 @@ impl Messenger {
         let ttl = self.contact(peer).map_or(DEFAULT_TTL_SECONDS, |c| c.ttl_seconds);
         let now = self.now();
         let wire_token = token::encode_token(&tok).to_vec();
-        self.st().outbox.insert(OutboxEntry::new(id, peer.to_vec(), sealed.clone(), wire_token, f64::from(ttl), now));
-        // Fail closed: the ratchet advanced. If that is not saved, the ciphertext must not reach the wire (:2523-2550).
-        if !self.persist() {
-            self.st().outbox.mark_failed(&id, now);
-            self.changed();
-            return Err(MessengerError::PersistFailed);
+        let mut entry = OutboxEntry::new(id, peer.to_vec(), sealed.clone(), wire_token, f64::from(ttl), now);
+        if let Some((aid, idx, count)) = &extra.attachment {
+            entry.attachment_id = Some(aid.clone());
+            entry.chunk_index = Some(*idx);
+            entry.chunk_count = Some(*count);
         }
-        let r = self.0.client.fanout_send(peer, 1, &sealed, ttl, &self.scoped(&tok)).await;
+        entry.group_message_id = extra.group_message_id.clone();
+        self.st().outbox.insert(entry);
+        Ok(Leg { id, peer: peer.to_vec(), sealed, tok, ttl, sent_at: now })
+    }
+
+    /// Write one prepared leg to the relays and mark it relayed when one took it.
+    pub(crate) async fn ship_leg(&self, leg: &Leg) -> bool {
+        // A leg no relay took stays in the outbox; the retry walk sends it again with a fresh token.
+        let r = self.0.client.fanout_send(&leg.peer, 1, &leg.sealed, leg.ttl, &self.scoped(&leg.tok)).await;
         let relayed = r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack);
         if relayed {
-            self.st().outbox.mark_relayed(&id, now);
-            self.emit(MessengerEvent::Relayed { message_id: id }).await;
+            self.st().outbox.mark_relayed(&leg.id, leg.sent_at);
+            self.emit(MessengerEvent::Relayed { message_id: leg.id }).await;
         }
         self.changed();
-        self.maybe_request_proactive_rotation(peer).await;
-        Ok(SendOutcome::Sent { message_id: id, relayed })
+        relayed
+    }
+
+    /// Fail closed: the ratchet advanced, and if that is not saved nothing may reach the wire (ChatStore.swift:2523-2550).
+    pub(crate) fn persist_or_fail(&self, ids: &[MessageId]) -> Result<(), MessengerError> {
+        if self.persist() {
+            return Ok(());
+        }
+        let now = self.now();
+        {
+            let mut st = self.st();
+            for id in ids {
+                st.outbox.mark_failed(id, now);
+            }
+        }
+        self.changed();
+        Err(MessengerError::PersistFailed)
+    }
+
+    /// Prepare, persist and ship one message with a token in hand. Returns whether a relay took it and the send time.
+    pub(crate) async fn send_with_token(&self, peer: &[u8], id: MessageId, inner: &[u8], extra: Extra, tok: Token) -> Result<(bool, f64), MessengerError> {
+        let leg = self.prepare_leg(peer, id, inner, &extra, tok)?;
+        self.persist_or_fail(&[id])?;
+        let relayed = self.ship_leg(&leg).await;
+        Ok((relayed, leg.sent_at))
+    }
+
+    /// One message of any kind to one contact, minting its own token: `Err(NoChain)` when there is none.
+    pub(crate) async fn send_one(&self, peer: &[u8], inner: &[u8], extra: Extra) -> Result<(MessageId, bool), MessengerError> {
+        self.gate_one_to_one(peer)?;
+        let tok = self.mint(peer).ok_or(MessengerError::NoChain)?;
+        let id: MessageId = rand_bytes();
+        let (relayed, _) = self.send_with_token(peer, id, inner, extra, tok).await?;
+        Ok((id, relayed))
+    }
+
+    /// Housekeeping that carries no row and is not retried (group op, sender key, bootstrap: ChatStoreGroups.swift
+    /// `broadcastGroupOp` :2504, `broadcastSenderKeyDistribution` :2544, `broadcastGroupBootstrap` :2589). Needs a
+    /// contact and a token. The token goes back when no relay took it. Returns whether a relay took it.
+    pub(crate) async fn send_housekeeping(&self, peer: &[u8], inner: &[u8]) -> bool {
+        if !self.contact(peer).is_some_and(|c| !c.blocked) {
+            self.diag("housekeeping to an unknown contact dropped");
+            return false;
+        }
+        let Some(tok) = self.mint(peer) else {
+            self.diag("housekeeping dropped: no delivery token for this peer");
+            return false;
+        };
+        let sealed = match self.seal(peer, &rand_bytes(), inner) {
+            Ok(s) => s,
+            Err(e) => {
+                self.diag(format!("housekeeping seal failed: {e}"));
+                self.rollback(peer, tok.index);
+                return false;
+            }
+        };
+        if !self.persist() {
+            self.diag("housekeeping aborted: session persist failed");
+            self.rollback(peer, tok.index);
+            return false;
+        }
+        let ttl = self.contact(peer).map_or(DEFAULT_TTL_SECONDS, |c| c.ttl_seconds);
+        let r = self.0.client.fanout_send(peer, 1, &sealed, ttl, &self.scoped(&tok)).await;
+        let sent = r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack);
+        if !sent {
+            self.rollback(peer, tok.index);
+        }
+        sent
     }
 
     /// `refreshChainAndQueue` (ChatStore.swift:3096-3123).
@@ -663,7 +864,9 @@ impl Messenger {
             let mut st = self.st();
             st.outbox.gc(now);
             st.refresher.prune(now);
+            st.ledger.prune(now);
         }
+        self.discard_stale_transfers(now);
         self.changed();
     }
 
@@ -778,12 +981,34 @@ impl Messenger {
                 // device list kind is the stage 4 path.
                 self.diag(format!("dropped a {:?} from a contact device", inner_name(&inner)));
             }
-            other => {
-                let needs_ack = matches!(
-                    other,
-                    Inner::Chat { .. } | Inner::FileChunk(_) | Inner::Action { .. }
-                );
-                self.deliver(peer, mid, other, rx.plaintext.len(), needs_ack).await;
+            Inner::ReadReceipt { highest } => self.handle_read_receipt(&peer, highest),
+            Inner::Chat { ref text, .. } => {
+                let text = text.clone();
+                let size = rx.plaintext.len();
+                self.receive_text(peer, mid, text, None, inner, size).await;
+            }
+            Inner::FileChunk(ref bytes) => {
+                let bytes = bytes.clone();
+                let size = rx.plaintext.len();
+                self.receive_file_chunk(peer, mid, bytes, inner, size).await;
+            }
+            Inner::Action { ref action, sent_at_ms } => {
+                let action = action.clone();
+                let size = rx.plaintext.len();
+                self.receive_one_to_one_action(peer, mid, action, sent_at_ms, inner, size).await;
+            }
+            Inner::GroupOp(ref bytes) => self.handle_group_op(&peer, bytes).await,
+            Inner::Group { kind, group_id, ref rest } => {
+                // The handlers take the whole body `group_id || rest` like the Swift ones (GroupEnvelope.swift).
+                let payload = crate::envelope::join_group_body(&group_id, rest);
+                match kind {
+                    InnerKind::GroupChat => self.handle_group_chat(&peer, &payload, mid),
+                    InnerKind::GroupAction => self.handle_group_action(&peer, &payload, mid),
+                    InnerKind::GroupFileChunk => self.handle_group_file_chunk(&peer, &payload),
+                    InnerKind::GroupKeyDistribution => self.handle_group_skdm(&peer, &payload).await,
+                    InnerKind::GroupBootstrap => self.handle_group_bootstrap(&peer, &payload).await,
+                    _ => {}
+                }
             }
         }
     }

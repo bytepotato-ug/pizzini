@@ -1,4 +1,5 @@
-//! The one to one messaging path through UniFFI (docs/ANDROID.md 3.4, stage 1b): `PizziniMessenger` owns the relay
+//! The messaging path through UniFFI (docs/ANDROID.md 3.4, stages 1b and 2: one to one, groups, message actions and
+//! attachments): `PizziniMessenger` owns the relay
 //! client and the protocol of `pizzini_client_core::messenger` on the keys of a `PizziniStore`. A host sends text,
 //! gets events, and acknowledges only after it persisted what it got:
 //!
@@ -57,6 +58,72 @@ pub struct SendResult {
     pub queued: bool,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ReactionRecord {
+    /// 33 bytes; empty for the local user.
+    pub reactor: Vec<u8>,
+    pub emoji: String,
+}
+
+/// One row of a conversation log (`pizzini_client_core::actions::Row`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RowRecord {
+    pub id: String,
+    pub from_me: bool,
+    /// `text`, `attachment` or `system`.
+    pub kind: String,
+    pub text: String,
+    /// Unix seconds.
+    pub timestamp: f64,
+    pub message_id: Option<Vec<u8>>,
+    /// Group rows: the 33 byte sender.
+    pub sender: Option<Vec<u8>>,
+    pub reply_to: Option<Vec<u8>>,
+    /// The id an edit, delete, reaction or reply names (empty when the row cannot be named).
+    pub reference_id: Vec<u8>,
+    pub edited: bool,
+    pub deleted: bool,
+    pub read: bool,
+    pub reactions: Vec<ReactionRecord>,
+    pub attachment_id: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GroupMemberRecord {
+    pub peer_id: Vec<u8>,
+    pub display_name: String,
+    pub admin: bool,
+    /// `active`, `pending_keys` or `removed`.
+    pub status: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GroupRecord {
+    pub id: Vec<u8>,
+    pub display_name: String,
+    pub pending_invitation: bool,
+    pub epoch: u64,
+    pub has_own_chain: bool,
+    pub members: Vec<GroupMemberRecord>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GroupSendRecord {
+    pub group_message_id: Vec<u8>,
+    pub reference_id: Vec<u8>,
+    pub row_id: Option<String>,
+    /// Members that got no copy yet (no contact, no token).
+    pub skipped: Vec<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SentFileRecord {
+    pub attachment_id: Vec<u8>,
+    pub row_id: String,
+    pub sanitized_filename: String,
+    pub chunks: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum MessageStatus {
     Pending,
@@ -93,6 +160,17 @@ pub enum MessengerEventRecord {
     Diag { line: String },
     /// The relay's self report on one link; compare `binary_sha256` with the transparency log.
     RelayStatus { relay: String, status: crate::client::RelayStatusRecord },
+    /// A row was added to the conversation `scope` (contact identity or group id): read it with `rows`.
+    RowAdded { scope: Vec<u8>, row_id: String },
+    /// A received message action ran: `outcome` is `applied` or `ignored: <reason>`.
+    ActionApplied { scope: Vec<u8>, author: Vec<u8>, outcome: String, changed_row: Option<String> },
+    GroupInvitation { group_id: Vec<u8>, operator: Vec<u8> },
+    GroupChanged { group_id: Vec<u8> },
+    GroupRemoved { group_id: Vec<u8> },
+    System { scope: Vec<u8>, text: String },
+    ReadReceipt { peer: Vec<u8> },
+    /// A transfer finished: store `data`. `row_id` is `None` when the message was deleted for everyone before (erase it).
+    AttachmentComplete { scope: Vec<u8>, from: Vec<u8>, row_id: Option<String>, filename: String, mime: String, tier: String, total_size: u64, attachment_id: Vec<u8>, data: Vec<u8> },
 }
 
 /// Called once per event, in order, from a blocking thread.
@@ -135,6 +213,11 @@ fn messenger_error(e: MessengerError) -> PizziniError {
         MessengerError::PersistFailed => PizziniError::Internal,
         MessengerError::Lock => PizziniError::Internal,
         MessengerError::UnknownReceipt => invalid("unknown or already confirmed receipt"),
+        MessengerError::NoChain => invalid("no delivery token chain for this contact yet"),
+        MessengerError::UnknownGroup => invalid("no such group"),
+        MessengerError::GroupRefused(why) => invalid(&format!("group action refused: {why}")),
+        MessengerError::ActionRefused => invalid("the message cannot be changed (too old, deleted, or not yours)"),
+        MessengerError::Attachment(why) => invalid(&format!("attachment refused: {why}")),
     }
 }
 
@@ -149,8 +232,92 @@ fn contact_record(c: &Contact) -> ContactRecord {
     }
 }
 
+fn row_record(r: &cc::actions::Row) -> RowRecord {
+    use cc::actions::{RowKind, Side};
+    RowRecord {
+        id: r.id.clone(),
+        from_me: r.side == Side::Me,
+        kind: match r.kind {
+            RowKind::Text => "text",
+            RowKind::Attachment => "attachment",
+            RowKind::System => "system",
+        }
+        .into(),
+        text: r.text.clone(),
+        timestamp: r.timestamp,
+        message_id: r.message_id.clone(),
+        sender: r.sender_peer_id.clone(),
+        reply_to: r.reply_to.clone(),
+        reference_id: cc::actions::reference_id(r).unwrap_or_default(),
+        edited: r.edited_at.is_some(),
+        deleted: r.deleted_at.is_some(),
+        read: r.read_at.is_some(),
+        reactions: r.reactions.iter().filter(|x| !x.emoji.is_empty()).map(|x| ReactionRecord { reactor: x.reactor.clone(), emoji: x.emoji.clone() }).collect(),
+        attachment_id: r.attachment.as_ref().map(|a| a.attachment_id.clone()),
+    }
+}
+
+fn group_record(g: &cc::group::ChatGroup) -> GroupRecord {
+    use cc::group::{GroupRole, MemberStatus};
+    GroupRecord {
+        id: g.id.to_vec(),
+        display_name: g.display_name.clone(),
+        pending_invitation: g.pending_invitation,
+        epoch: g.current_epoch,
+        has_own_chain: g.my_current_distribution_id.is_some(),
+        members: g
+            .members
+            .iter()
+            .map(|m| GroupMemberRecord {
+                peer_id: m.peer_id.to_vec(),
+                display_name: m.display_name.clone(),
+                admin: m.role == GroupRole::Admin,
+                status: match m.status {
+                    MemberStatus::Active => "active",
+                    MemberStatus::PendingSkdm => "pending_keys",
+                    MemberStatus::Removed => "removed",
+                }
+                .into(),
+            })
+            .collect(),
+    }
+}
+
+fn group_send_record(g: cc::messenger::GroupSend) -> GroupSendRecord {
+    GroupSendRecord { group_message_id: g.group_message_id.to_vec(), reference_id: g.reference_id.to_vec(), row_id: g.row_id, skipped: g.skipped }
+}
+
 fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
     match ev {
+        MessengerEvent::RowAdded { scope, row_id } => MessengerEventRecord::RowAdded { scope, row_id },
+        MessengerEvent::ActionApplied { scope, author, result } => MessengerEventRecord::ActionApplied {
+            scope,
+            author,
+            outcome: match result.outcome {
+                cc::actions::Outcome::Applied => "applied".into(),
+                cc::actions::Outcome::Ignored(r) => format!("ignored: {r:?}"),
+            },
+            changed_row: result.changed_row,
+        },
+        MessengerEvent::GroupInvitation { group_id, operator } => MessengerEventRecord::GroupInvitation { group_id: group_id.to_vec(), operator },
+        MessengerEvent::GroupChanged { group_id } => MessengerEventRecord::GroupChanged { group_id: group_id.to_vec() },
+        MessengerEvent::GroupRemoved { group_id } => MessengerEventRecord::GroupRemoved { group_id: group_id.to_vec() },
+        MessengerEvent::System { scope, text } => MessengerEventRecord::System { scope, text },
+        MessengerEvent::ReadReceipt { peer } => MessengerEventRecord::ReadReceipt { peer },
+        MessengerEvent::AttachmentComplete { scope, from, row_id, completion } => {
+            let c = *completion;
+            MessengerEventRecord::AttachmentComplete {
+                scope,
+                from,
+                row_id,
+                filename: c.sanitized_filename,
+                mime: c.mime,
+                tier: c.tier.as_str().to_string(),
+                total_size: c.total_size,
+                attachment_id: c.attachment_id.to_vec(),
+                data: c.data,
+            }
+        }
         MessengerEvent::Received { receipt, from, message_id, inner, needs_ack, .. } => {
             let text = match &inner {
                 Inner::Chat { text, .. } => Some(text.clone()),
@@ -386,6 +553,158 @@ impl PizziniMessenger {
             Status::Delivered => MessageStatus::Delivered,
             Status::Failed => MessageStatus::Failed,
         }))
+    }
+
+    // ───── groups ──────────────────────────────────────────────────────
+
+    pub fn groups(&self) -> Vec<GroupRecord> {
+        self.messenger.groups().iter().map(group_record).collect()
+    }
+
+    pub fn group(&self, group_id: Vec<u8>) -> Option<GroupRecord> {
+        self.messenger.group(&group_id).as_ref().map(group_record)
+    }
+
+    /// Create a group with 1:1 contacts as the first members; returns the 16 byte group id.
+    pub async fn create_group(&self, name: String, invitees: Vec<Vec<u8>>) -> Result<Vec<u8>, PizziniError> {
+        let m = self.messenger.clone();
+        let id = self.handle.spawn(async move { m.create_group(&name, &invitees).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        Ok(id.to_vec())
+    }
+
+    pub async fn invite_to_group(&self, group_id: Vec<u8>, contact: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.invite_to_group(&group_id, &contact).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn remove_from_group(&self, group_id: Vec<u8>, member: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.remove_from_group(&group_id, &member).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn promote_to_admin(&self, group_id: Vec<u8>, member: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.promote_to_admin(&group_id, &member).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn demote_from_admin(&self, group_id: Vec<u8>, member: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.demote_from_admin(&group_id, &member).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn rename_group(&self, group_id: Vec<u8>, new_name: String) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.rename_group(&group_id, &new_name).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn accept_group_invitation(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.accept_group_invitation(&group_id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub fn decline_group_invitation(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
+        self.messenger.decline_group_invitation(&group_id).map_err(messenger_error)
+    }
+
+    pub async fn leave_group(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.leave_group(&group_id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    /// Mint a new own sender key chain and send it to every member (done by itself after 256 messages or 7 days).
+    pub async fn rotate_group_chain(&self, group_id: Vec<u8>) {
+        let m = self.messenger.clone();
+        let _ = self.handle.spawn(async move { m.rotate_group_chain(&group_id).await }).await;
+    }
+
+    pub async fn resend_group_keys(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.resend_group_keys(&group_id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    /// `reply_to`: the `reference_id` of the quoted row (16 bytes), or empty.
+    pub async fn send_group_text(&self, group_id: Vec<u8>, text: String, reply_to: Vec<u8>) -> Result<GroupSendRecord, PizziniError> {
+        let reply = match reply_to.len() {
+            0 => None,
+            16 => Some(<[u8; 16]>::try_from(reply_to.as_slice()).map_err(|_| PizziniError::Internal)?),
+            _ => return Err(invalid("reply target must be 16 bytes or empty")),
+        };
+        let m = self.messenger.clone();
+        let r = self.handle.spawn(async move { m.send_group_text(&group_id, &text, reply).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        Ok(group_send_record(r))
+    }
+
+    pub fn set_group_fanout_jitter_ms(&self, ms: u64) {
+        self.messenger.set_group_fanout_jitter(Duration::from_millis(ms));
+    }
+
+    // ───── rows, message actions, receipts ─────────────────────────────
+
+    /// The rows of a conversation: `scope` is a contact identity (33 bytes) or a group id (16 bytes).
+    pub fn rows(&self, scope: Vec<u8>) -> Vec<RowRecord> {
+        self.messenger.rows(&scope).iter().map(row_record).collect()
+    }
+
+    pub async fn send_reply(&self, scope: Vec<u8>, target_reference: Vec<u8>, text: String) -> Result<(), PizziniError> {
+        let t: [u8; 16] = target_reference.try_into().map_err(|_| invalid("reference id must be 16 bytes"))?;
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.send_reply(&scope, t, &text).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn send_edit(&self, scope: Vec<u8>, row_id: String, new_text: String) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.send_edit(&scope, &row_id, &new_text).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    pub async fn send_delete(&self, scope: Vec<u8>, row_id: String) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.send_delete(&scope, &row_id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    /// `emoji` empty removes the reaction.
+    pub async fn send_reaction(&self, scope: Vec<u8>, row_id: String, emoji: String) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle
+            .spawn(async move { m.send_reaction(&scope, &row_id, if emoji.is_empty() { None } else { Some(emoji.as_str()) }).await })
+            .await
+            .map_err(|_| PizziniError::Internal)?
+            .map_err(messenger_error)
+    }
+
+    /// Mark a 1:1 chat read and send the read receipt if it is on for this contact.
+    pub async fn mark_read(&self, contact: Vec<u8>) {
+        let m = self.messenger.clone();
+        let _ = self.handle.spawn(async move { m.mark_read(&contact).await }).await;
+    }
+
+    pub async fn mark_group_read(&self, group_id: Vec<u8>) {
+        let m = self.messenger.clone();
+        let _ = self.handle.spawn(async move { m.mark_group_read(&group_id).await }).await;
+    }
+
+    pub fn set_display_name(&self, contact: Vec<u8>, name: String) -> bool {
+        self.messenger.set_display_name(&contact, &name)
+    }
+
+    pub fn set_default_read_receipts(&self, on: bool) {
+        self.messenger.set_default_read_receipts(on);
+    }
+
+    // ───── attachments ─────────────────────────────────────────────────
+
+    /// Send a file to a contact (33 byte scope) or a group (16 byte scope). `bytes` are what goes on the wire: strip
+    /// metadata first. `mime` empty means `application/octet-stream`.
+    pub async fn send_file(&self, scope: Vec<u8>, filename: String, mime: String, bytes: Vec<u8>, caption: String) -> Result<SentFileRecord, PizziniError> {
+        let m = self.messenger.clone();
+        let r = self
+            .handle
+            .spawn(async move {
+                m.send_file(&scope, &filename, if mime.is_empty() { None } else { Some(mime.as_str()) }, &bytes, if caption.is_empty() { None } else { Some(caption.as_str()) }).await
+            })
+            .await
+            .map_err(|_| PizziniError::Internal)?
+            .map_err(messenger_error)?;
+        Ok(SentFileRecord { attachment_id: r.attachment_id.to_vec(), row_id: r.row_id, sanitized_filename: r.sanitized_filename, chunks: r.chunks as u32 })
     }
 
     /// Run the outbox walk now (it also runs every 30 seconds): expiry, retries, cleanup.

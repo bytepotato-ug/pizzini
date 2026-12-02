@@ -1411,7 +1411,14 @@ extension ChatStore {
     /// member (e.g. they've been removed). Resets
     /// `mySkdmRecipients` so the bidirectional-SKDM hook re-ships to
     /// everyone.
-    func rotateMyGroupChain(groupId: Data) {
+    ///
+    /// `signed: false` rotates WITHOUT a RotateSenderKey operation (the path a linked device takes). The mandatory
+    /// rotation after a RemoveMember uses it: every remaining member rotates at the same moment, and if each signed
+    /// an operation at epoch + 1 they all signed different operations for the same epoch. Every receiver then called
+    /// the others' operations an equivocation, the operation chains forked for good, and later admin operations of
+    /// one side never applied on the other (found by the Rust client core end to end test, stage 2). The new chain
+    /// reaches the members through its SKDM, which is what installs it anyway.
+    func rotateMyGroupChain(groupId: Data, signed: Bool = true) {
         guard let session, let myCard,
               let gIdx = groupIndex(forId: groupId)
         else { return }
@@ -1422,7 +1429,7 @@ extension ChatStore {
         guard let newSKDM = try? session.senderKeyDistributionCreate(distributionId: newDist) else {
             return
         }
-        if myDeviceID != 1 {
+        if myDeviceID != 1 || !signed {
             // A linked device rotates its own chain without a signed operation: the
             // operation chain has one writer per account for this (13.9), so two
             // devices of one account cannot fork it. The new SKDM goes to every
@@ -2342,7 +2349,7 @@ extension ChatStore {
         // Mandatory rotation on member-remove (HIGH-1).
         if sx.requestSelfRotation {
             let groupId = state.groups[gIdx].id
-            rotateMyGroupChain(groupId: groupId)
+            rotateMyGroupChain(groupId: groupId, signed: false)
             // rotateMyGroupChain handles its own SKDM broadcast + set
             // population, so we don't double-broadcast below.
             return

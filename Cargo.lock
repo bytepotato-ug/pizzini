@@ -3405,6 +3405,7 @@ version = "1.0.0"
 dependencies = [
  "blake3",
  "futures-util",
+ "icu_normalizer",
  "libsignal-protocol",
  "pizzini-client-core",
  "pizzini-crypto-core",

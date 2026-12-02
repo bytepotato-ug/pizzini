@@ -74,6 +74,44 @@ struct FileChunkEnvelope: Sendable, Equatable {
         case oversizedChunk
     }
 
+    /// Why a file could not be cut into chunks.
+    enum SplitError: Error, Equatable {
+        case tooLarge
+    }
+
+    /// Number of chunks a file of `size` bytes is sent in: `ceil(size / 65536)`,
+    /// at least one (an empty file is one empty chunk).
+    static func chunkCount(forSize size: Int) -> Int {
+        max(1, (size + maxChunkPlaintextBytes - 1) / maxChunkPlaintextBytes)
+    }
+
+    /// Sender side cut of `bytes` into the chunk envelopes of one attachment, in
+    /// index order. This is the loop of `ChatStore.sendFile` and
+    /// `ChatStore.sendGroupFile` (`chunkSize`, `chunkCount`, the size refusal and the
+    /// `subdata` slices) in a function with no UI or session dependencies, so the
+    /// shared Rust core and its golden vectors can pin it; the two call sites still
+    /// carry their own copy of those lines, keep them in step.
+    static func split(
+        attachmentId: Data, mime: String, filename: String, bytes: Data,
+    ) -> Result<[FileChunkEnvelope], SplitError> {
+        let chunkSize = maxChunkPlaintextBytes
+        let totalSize = bytes.count
+        let count = chunkCount(forSize: totalSize)
+        if UInt32(count) > maxChunkCount { return .failure(.tooLarge) }
+        var out: [FileChunkEnvelope] = []
+        out.reserveCapacity(count)
+        for i in 0..<count {
+            let start = i * chunkSize
+            let end = min(start + chunkSize, totalSize)
+            out.append(FileChunkEnvelope(
+                attachmentId: attachmentId, totalSize: UInt64(totalSize), chunkIndex: UInt32(i),
+                chunkCount: UInt32(count), mime: mime, filename: filename,
+                chunkBytes: bytes.subdata(in: start..<end),
+            ))
+        }
+        return .success(out)
+    }
+
     /// Encode to wire-form plaintext. The caller prefixes the
     /// `InnerEnvelopeKind.fileChunk` byte before sealing.
     func encode() -> Data {

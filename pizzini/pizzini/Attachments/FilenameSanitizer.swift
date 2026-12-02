@@ -20,7 +20,30 @@ enum FilenameSanitizer {
     /// Strip path separators, normalise Unicode, drop bidi-override
     /// codepoints + control codes, and cap length while preserving the
     /// last extension. Idempotent: `sanitize(sanitize(x)) == sanitize(x)`.
+    ///
+    /// One pass (`sanitizeOnce`) was NOT idempotent, which the comment above
+    /// always claimed: `" .bashrc"` lost the space but kept the dot (the dots
+    /// are stripped before the whitespace trim), a name cut at the length cap
+    /// could end in a space, and deleting a scalar can leave a decomposed pair
+    /// that the next NFC pass joins. A receiver that sanitizes the sender's
+    /// already sanitized name would then change it again. The public function
+    /// therefore repeats the pass until the name stops changing (found while
+    /// porting this to the shared Rust core, where the same corpus is replayed).
     static func sanitize(_ raw: String) -> String {
+        var current = sanitizeOnce(raw)
+        // Every pass only shortens the name or leaves it alone, so this settles
+        // after a pass or two; the bound just keeps a bad input from looping.
+        for _ in 0..<8 {
+            let next = sanitizeOnce(current)
+            // Compare bytes: `String ==` is canonical equivalence, so a name that
+            // only differs by NFC (`e` + U+0301 against `é`) would count as settled.
+            if next.utf8.elementsEqual(current.utf8) { break }
+            current = next
+        }
+        return current
+    }
+
+    private static func sanitizeOnce(_ raw: String) -> String {
         let normalized = raw.precomposedStringWithCanonicalMapping
         var scrubbed = ""
         scrubbed.reserveCapacity(normalized.count)
@@ -59,9 +82,12 @@ enum FilenameSanitizer {
         }
 
         // Strip leading dots so a sender can't ship `.htaccess` /
-        // `.bashrc` looking files that hide on Unix `ls` output.
-        while scrubbed.hasPrefix(".") {
-            scrubbed.removeFirst()
+        // `.bashrc` looking files that hide on Unix `ls` output. By scalar:
+        // `hasPrefix(".")` / `removeFirst()` work on Characters, and a dot
+        // followed by a combining mark is a different Character, so
+        // `.\u{301}bashrc` kept its leading dot and still hid on Unix.
+        while scrubbed.unicodeScalars.first == "." {
+            scrubbed.unicodeScalars.removeFirst()
         }
         scrubbed = scrubbed.trimmingCharacters(in: .whitespaces)
         if scrubbed.isEmpty { return fallbackName }
@@ -87,7 +113,13 @@ enum FilenameSanitizer {
         // cap — rare (extension >245 bytes) but we still produce
         // something usable rather than erroring out.
         guard stemBudget > 0 else {
-            return String(scrubbed.prefix(maxLength))
+            // `prefix(_:)` counts Characters, not bytes: 255 multi-byte
+            // characters broke the documented byte cap. Trim by bytes.
+            var cut = scrubbed
+            while cut.utf8.count > maxLength {
+                cut.removeLast()
+            }
+            return cut
         }
         let stem: String
         if let extPart, scrubbed.hasSuffix("." + extPart) {

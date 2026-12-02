@@ -9,12 +9,15 @@
 //! header) is the specification; `tests/vectors/` holds what it produces and the tests
 //! here replay it.
 
+pub mod actions;
+pub mod attachment;
 pub mod card;
 pub mod client;
 pub mod connector;
 mod emoji_table;
 pub mod envelope;
 pub mod fleet;
+pub mod group;
 pub mod hashcash;
 pub mod ledger;
 pub mod messenger;

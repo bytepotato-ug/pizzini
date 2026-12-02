@@ -1,6 +1,6 @@
 # Pizzini for Android: groundwork and plan
 
-Status: groundwork done (2026-12-02), app not started. Stage 1 done except the iOS migration, see 3.4. This page says what
+Status: groundwork done (2026-12-02), app not started. Stages 1 and 2 done except the iOS migration, see 3.4 and 3.5. This page says what
 exists, what the rest costs, and which security decisions an Android client
 has to make differently from the iOS one. It belongs to ROADMAP Phase 3, item
 2 ("Android app in Kotlin/Compose on the same Rust core, UniFFI instead of the
@@ -363,6 +363,69 @@ copies of what the Swift runtime says today, a new Unicode version needs `script
 re-recording (the Swift test fails until then); (c) the vector file is 2.5 MB; (d) the end to end test uses two loopback
 relays under distinct host names because the fanout keys relays by host; (e) the first contact proof of work costs
 about 6.7 s in an unoptimised build (hash code is now built at opt-level 3 in `[profile.dev]`).
+
+### 3.5 Stage 2 progress (2026-12-02): groups, message actions, attachments
+
+**Done (iOS not migrated):** the pure rules are in modules next to the stage 1 ones, each rule citing the Swift file and
+line; the orchestration is in `messenger/groups.rs`, `messenger/message_actions.rs`, `messenger/files.rs`.
+
+| Module | What it holds | Swift source |
+|---|---|---|
+| `group` (`state`, `op`, `apply`, `bootstrap`, `policy`) | signed hash chained operations (`op_version` 2), the apply state machine with every signature, ordering, admin and member set root rule, bootstrap v2, sender key distribution id bookkeeping, the decisions of create, invite, remove, rename, accept, decline and rotate, what an incoming Create, bootstrap, SKDM or group message must satisfy | `Group.swift`, `GroupOp.swift`, `GroupApply.swift`, `GroupBootstrap.swift`, `GroupEnvelope.swift`, `ChatStoreGroups.swift` |
+| `actions` | message log model, receive rules 1 to 10 of PROTOCOL 11.7, tombstones and waiting actions over `ledger`, sender stamping, withdrawal of superseded actions, delete cancelling the original | `MessageActions.swift`, `MessageActionFlow.swift` (new, extracted), `MessageActionLedger.swift`, `ChatStore+MessageActions.swift` |
+| `attachment` | `FileChunkEnvelope` codec, chunker, filename sanitizer, tiers, the reassembler (caps, 24 hour memory, per sender isolation) | `Attachments/*` |
+| `messenger::{groups, message_actions, files}` | create, invite, remove, rename, promote, demote, accept, decline, leave, rotate, resend keys; group text, reply and actions (kinds 0x06, 0x11), group file chunks (0x0A), bootstrap and SKDM distribution; rows per chat, edit, delete, reaction, reply, read receipts; 1:1 and group file send and receive | `ChatStoreGroups.swift`, `ChatStore.swift` |
+
+UniFFI (`ffi-uniffi/src/messaging.rs`): `PizziniMessenger` gained `groups`, `group`, `create_group`, `invite_to_group`,
+`remove_from_group`, `promote_to_admin`, `demote_from_admin`, `rename_group`, `accept_group_invitation`,
+`decline_group_invitation`, `leave_group`, `rotate_group_chain`, `resend_group_keys`, `send_group_text`, `rows`,
+`send_reply`, `send_edit`, `send_delete`, `send_reaction`, `mark_read`, `mark_group_read`, `send_file`,
+`set_display_name`, `set_default_read_receipts`, `set_group_fanout_jitter_ms` and the events `RowAdded`,
+`ActionApplied`, `GroupInvitation`, `GroupChanged`, `GroupRemoved`, `System`, `ReadReceipt`, `AttachmentComplete`.
+
+**Golden vectors (recorded by Swift, replayed byte for byte, `KNOWN_DIVERGENCES` empty in all three):**
+`client_groups.json` 309, `client_actions.json` 30 scenarios (about 560 steps), `client_attachments.json` 577; Swift
+writers `GroupGoldenVectorTests`, `MessageActionRulesGoldenVectorTests`, `AttachmentGoldenVectorTests`.
+
+**Swift fixes** (each with a test or vector): `FilenameSanitizer` was not idempotent (a name could stay hidden after
+trimming, leading dot plus combining mark, cut by characters instead of bytes); `AttachmentReassembler` kept a slot for
+24 hours for a rejected first chunk; `GroupOp` decoding dropped a leading BOM, so a group name starting with U+FEFF failed
+its own signature at every receiver; `ChatGroup.apply` trapped at epoch `UInt64.max` (a bootstrap could set it);
+`GroupBootstrap.intoChatGroup` accepted a peer twice; **`rotateMyGroupChain(signed:)`: the rotation after a
+RemoveMember is no longer a signed operation** (every remaining member signed one at epoch + 1, the chains forked, see
+PROTOCOL 13.6). The decision parts of `ChatStore+MessageActions.swift` moved into `MessageActionFlow.swift` without a
+change of behaviour so the vectors run the real code.
+
+**Spec and code disagreements fixed in PROTOCOL.md:** 11.7 (known limits against rule 10, system rows never a target,
+the 256 cap counts removal markers, "oldest wins", retention in groups, pending application, sender side withdrawal,
+the edited mark), 11.1 (bootstrap is 13.5), 12 (decoder check order, BOM, total size rule, expiry is a list the app
+discards, 12.5 sanitizer, 12.6 tiers), 13.2 to 13.6 (BOM, check orders, queue behaviour, rotation after a remove).
+
+**Deliberate differences of the Rust messenger:** a sender key sent to a member counts as sent only once a relay took
+it (Swift records after sealing); the fan out of group legs is written after a random delay per leg like Swift, but the
+ratchet is saved once before any leg leaves (Swift saves after the sender key encrypt only); a group send needs the
+host to call `invalidate_restored_chains` after a restore instead of a holding queue; linked devices (mirroring, sibling
+chains) stay stage 4.
+
+**Tests (2026-12-02, this change):** `cargo test --workspace` 369 passed, 0 failed, three runs in a row; new end to end
+file `client-core/tests/stage2_e2e.rs` (3 tests: three member group with a membership change and every action, 1:1
+actions and a 3 chunk file, group file to two members) plus the 4 of `messenger_e2e`, 10 runs in a row, 10 of 10 green;
+Kotlin 37 tests (3 new in `PizziniGroupsTest`), `PizziniGroupsTest` and `PizziniMessengerTest` 10 runs in a row, 10 of
+10 green; Swift 861 tests in 135 suites passed (855 before, 6 new vector tests). `cargo audit --deny warnings` with the CI
+ignore list is clean; the only new direct dependency is `icu_normalizer =2.4.0` (owners Manishearth and the
+unicode-org release account, repository unicode-org/icu4x, published 2026-10-22, already in `Cargo.lock`), and
+`libsignal-protocol` moved from dev to normal dependencies of `client-core`. `gradle/verification-metadata.xml` is unchanged.
+
+**Not done / open risks:** (a) housekeeping frames (group op, SKDM, bootstrap, read receipt) have no outbox entry and
+no retry, as in Swift: a lost bootstrap or SKDM is repaired only by `resend_group_keys` or the next rotation; (b) group
+legs are retried by the outbox walk until their TTL although receivers never acknowledge group traffic (Swift does the
+same, they end as failed); (c) a RotateSenderKey signed by an older build after a remove can still fork a mixed group;
+(d) any contact can fill the 1024 slot queue of future epoch ops with ops signed by throwaway keys (needs a design
+decision, not changed); (e) group state, rows and the ledger are held in memory, the host persists them through
+`groups()`, `rows()`, `ledger()` and the `import_*` calls until stage 3; `ChatGroup` has no serialized form yet;
+(f) metadata stripping, the attachment sandbox and the voice note CAF parser stay per platform (the Android
+equivalent of `MetadataStripper` needs its own test corpus); (g) group file transfers do not retry a lost chunk
+(PROTOCOL 12, same as Swift).
 
 ## 4. Android security mapping
 
