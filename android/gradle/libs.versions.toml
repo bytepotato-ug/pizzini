@@ -1,0 +1,16 @@
+# Versions are pinned exactly. Each was at least four weeks old when chosen
+# (2026-12-02): AGP 9.5.1 (2026-11-05), Gradle 9.8.2 (2026-10-19, see
+# gradle-wrapper.properties), JNA 5.19.1.
+[versions]
+agp = "9.5.1"
+jna = "5.19.1"
+junit = "4.13.2"
+
+[libraries]
+# The jar carries the host libraries the JVM unit tests load; the @aar variant
+# (declared in core/build.gradle.kts) carries libjnidispatch.so for the device.
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }

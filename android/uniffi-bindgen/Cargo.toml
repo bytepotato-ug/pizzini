@@ -1,0 +1,19 @@
+# The binding generator, as its own tiny workspace with its own Cargo.lock.
+#
+# Why separate: uniffi's `cli` feature pulls askama, and askama_derive pulls
+# `basic-toml`, which carries RUSTSEC-2026-0374 (unmaintained). The root
+# workspace is audited with `cargo audit --deny warnings`; a build tool that is
+# never linked into any shipped binary must not put that warning into the
+# shipped lockfile. The version here MUST equal the one in ffi-uniffi/Cargo.toml
+# (android/build-rust.sh checks it).
+[package]
+name = "pizzini-uniffi-bindgen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+uniffi = { version = "=0.32.2", features = ["cli"] }
+
+[workspace]
