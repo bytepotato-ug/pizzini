@@ -249,11 +249,23 @@ jobs:
     # schedule, concurrency cancels superseded runs (top of this file), 60
     # minute ceiling.
     name: macOS app builds and unit tests pass
-    runs-on: macos-15
+    # The app is developed with Xcode 27; macos-15 images carry Xcode 16.4,
+    # which cannot compile it (measured 2026-12-02, first CI run of this job).
+    runs-on: macos-26
     timeout-minutes: 60
     needs: cargo-test
     steps:
-      - uses: actions/checkout@v4
+      # Pinned by full SHA (actions/checkout v4.2.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Select the newest Xcode 27 on the runner
+        run: |
+          ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$x" ]; then echo "::error::no Xcode 27 on this runner image"; exit 1; fi
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
         with:
@@ -301,7 +313,9 @@ jobs:
             -destination 'platform=macOS' -derivedDataPath build.noindex/mac \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/mac-ci.entitlements" 2>&1 | tail -n 60
+            CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/mac-ci.entitlements" > "$RUNNER_TEMP/mac-test.log" 2>&1 \
+            || { grep -E ' error: |error: |Test .* failed|✘' "$RUNNER_TEMP/mac-test.log" | head -n 80; tail -n 40 "$RUNNER_TEMP/mac-test.log"; exit 1; }
+          grep -E 'Test run with|TEST SUCCEEDED' "$RUNNER_TEMP/mac-test.log"
       - name: Strict ATS still holds for the Mac project settings
         run: |
           if grep -rn --include='*.pbxproj' --include='*.plist' --include='*.entitlements' \
