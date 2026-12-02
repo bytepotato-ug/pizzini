@@ -620,7 +620,7 @@ The plaintext handed to the padding and ratchet layer (section 6.2) is:
 u8 kind || body
 ```
 
-`kind` values (`swift/Sources/PizziniCryptoCore/RelayClient.swift:130-227`):
+`kind` values (`swift/Sources/PizziniCryptoCore/RelayClient.swift`, enum `InnerEnvelopeKind`):
 
 | Kind | Name | Body | Sent over |
 |---|---|---|---|
@@ -636,6 +636,11 @@ u8 kind || body
 | `0x0A` | groupFileChunk | `[16] group_id || SenderKeyMessage` over a `FileChunkEnvelope` | SEND |
 | `0x0B` | chainSeedDelivery | 88-byte chain (section 8.2) | CHAIN_SEED_DELIVERY (frame 13) |
 | `0x0C` | chainRefreshRequest | empty | SEND |
+| `0x0D` | reply | `[16] target_id \|\| UTF-8 text` (11.7) | SEND |
+| `0x0E` | edit | `[16] target_id \|\| UTF-8 new text` (11.7) | SEND |
+| `0x0F` | deleteForEveryone | `[16] target_id` (11.7) | SEND |
+| `0x10` | reaction | `[16] target_id \|\| u8 len \|\| UTF-8 emoji` (11.7) | SEND |
+| `0x11` | groupAction | `[16] group_id \|\| SenderKeyMessage` over a tagged action plaintext (11.7, 13.6) | SEND |
 
 An empty plaintext or an unknown kind byte after a successful decrypt: the reference client records a visible system row "Received an unknown envelope" in that contact's chat and processes nothing else (`pizzini/pizzini/ChatStore.swift:4410-4423`). The ratchet has already advanced.
 
@@ -668,9 +673,57 @@ See 8.2 and 8.5. `0x0C` has an empty body; the sealed envelope itself is the sig
 
 ### 11.6 Features with NO wire representation
 
-The following do not exist in the protocol as implemented (no inner kind, no frame, no field): typing indicators, message reactions, message edit, message delete or retraction, receiver-visible disappearing-message timers, delivery or read state for group messages other than per-leg read receipts, presence, profile data, avatar, display-name exchange. Searching `pizzini/pizzini/*.swift` and `swift/Sources/PizziniCryptoCore/*.swift` found no such kinds; the kind enumeration at `swift/Sources/PizziniCryptoCore/RelayClient.swift:130-227` is closed.
+The following do not exist in the protocol as implemented (no inner kind, no frame, no field): typing indicators, receiver-visible disappearing-message timers, delivery or read state for group messages other than per-leg read receipts, presence, profile data, avatar, display-name exchange. Replies, edits, delete for everyone and reactions exist since Phase 2 (11.7); voice notes are ordinary attachments (12.4). Searching `pizzini/pizzini/*.swift` and `swift/Sources/PizziniCryptoCore/*.swift` found no other kinds; the kind enumeration in `swift/Sources/PizziniCryptoCore/RelayClient.swift` is closed at `0x11`.
 
 The "per-message TTL" setting is the relay queue TTL of section 9.4 plus the sender's own expiry bookkeeping; it is not transmitted to the peer and the receiver applies no corresponding timer (the frame `ttl` is ignored by the receiving client, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1321-1324`). Display names are chosen locally; a group member's display name travels only inside group operations (13.2).
+
+### 11.7 Message actions: reply, edit, delete for everyone, reaction
+
+Phase 2. These kinds are not understood by builds older than Phase 2; such a build records the visible system row "Received an unknown envelope" (11.1) and changes nothing, so a message stays as it was. Acceptable in the private beta.
+
+**Target id.** Every action names its target by a 16-byte reference id:
+
+- 1:1 chat message (text or reply): its `message_id` (6.4), which sender and receiver both hold. For a sent message this is the id in the sender's outbox, for a received one it is the id of the USMC it arrived in.
+- Attachment (file, photo, voice note): its `attachment_id` (12.1).
+- Group text or reply: `group_ref = SHA-256("pizzini.group-ref.v1" || group_id || sender_identity(33) || SenderKeyMessage)[0..16]`. A group message is one SenderKeyMessage received byte for byte by every member, but each pairwise leg carries its own random `message_id`, so no leg id can name the message group-wide. Sender and receivers compute `group_ref` alike from the ciphertext. A group row's `message_id` is never a valid group reference.
+
+**1:1 layouts** (the body after the kind byte; all integers are single bytes, all text is UTF-8):
+
+```
+0x0D reply     [16] target_id || text                  text: 1 .. 32768 bytes, not whitespace only
+0x0E edit      [16] target_id || new_text              same limits
+0x0F delete    [16] target_id                          nothing after the id
+0x10 reaction  [16] target_id || u8 len || emoji       len 0 = remove (no emoji bytes); else len = byte length of the emoji, 1 .. 32
+```
+
+An emoji is exactly one extended grapheme cluster, at most 32 bytes, made only of emoji scalars (Emoji property), joiners (U+200D), variation selectors (U+FE0F), skin tones, regional indicators, tag characters and the keycap mark U+20E3. ASCII digits, `#` and `*` count only as keycap bases. Controls, bidirectional controls and letters are invalid. The receiver rejects a body that is too short, has trailing bytes (delete, reaction), a length byte that does not match the remaining bytes, invalid UTF-8 or an invalid emoji; a rejected body changes nothing.
+
+**Group layout.** Kind `0x11` has the body `[16] group_id || SenderKeyMessage`, exactly like `0x06` (13.6). The plaintext inside the SenderKeyMessage is:
+
+```
+u8 tag_version (0x01) || u8 action (1 reply, 2 edit, 3 delete, 4 reaction) || the 1:1 body of that action
+```
+
+A separate kind was chosen over a tag inside `0x06` plaintext because `0x06` plaintext is bare UTF-8 with no type byte: an older client would render a tagged action as garbage text, while an unknown kind is dropped with the "unknown envelope" row. A receiver that does not know `tag_version` ignores the action. Group traffic is not acknowledged (11.3). The sender-key sender (13.6), which libsignal binds to the authenticated pairwise sender, is the author of the action.
+
+**Receiver rules** (`pizzini/pizzini/MessageActions.swift`, `MessageActionRules`; the host calls them after the gates of 11.1, or of 13.6 for groups):
+
+1. Authorship. Edit and delete consider only rows written by the authenticated sender of the action: in a 1:1 chat the rows received from that peer, in a group the received rows whose recorded sender equals the sender-key sender. Rows the sender did not author, including every row of the local user, are invisible to these two actions: a wrong-author target and an unknown target are indistinguishable and both change nothing. A reaction may target any row, and is stored under the reactor's identity, never under another.
+2. Unknown target: ignored, no error row.
+3. Window. Edit and delete are accepted only while `now - row_timestamp <= 48 hours`, where `row_timestamp` is the time the row was created on the receiving phone (send time on the sender's phone). Reactions and replies have no window.
+4. Edit replaces the text, sets an "edited" mark and keeps no history. Only text rows (not attachments, not system rows, not tombstones) are editable. Empty or oversize replacement text is ignored.
+5. Delete replaces the row by a tombstone: text, attachment metadata, reply link and reactions are cleared, the deleted time is recorded and the attachment bytes are erased from the app sandbox. The row, its ids and its timestamp stay so that acknowledgments and later references still resolve. A tombstone is final: a later edit or reaction for it is ignored and nothing resurrects it. A repeated delete is ignored.
+6. Reaction: one per (message, reactor), the newest replaces the older one, `len 0` removes it; at most 256 per message; tombstones take none.
+7. Reply is an ordinary message row carrying the target reference. The quote is resolved when the row is drawn: a missing or deleted target shows "Original message not available".
+8. When two rows carry the same reference id (a peer may choose the `message_id` of its own messages freely), the oldest row wins, and edit and delete are in any case limited to rows the sender wrote.
+
+**Acknowledgment.** Kinds `0x0D` to `0x10` are acknowledged exactly like chat (11.3) and the ACK is sent whether or not the action changed anything, including for malformed bodies and unknown targets. Reasoning: an ACK only stops the sender's retries; sending it unconditionally means it reveals nothing about which messages the receiver holds, and a reaction needs it as much as any other kind, because without an ACK the outbox would retry it until its TTL. `0x11` is not acknowledged (groups, 11.3).
+
+**Sender behavior.** The sender applies the same rules to its own rows before sending (author = own rows, same window), applies the action locally only after it was handed to the transport, and withdraws a not yet acknowledged earlier edit, delete or reaction for the same target from its outbox when it issues a newer one, so a delayed retry cannot overtake its successor. Delete for everyone also cancels the original message and its attachment chunks if they are still unacknowledged. "Delete for me" is local only and has no wire representation.
+
+**What the relay learns.** Nothing beyond a sealed SEND of a normal size class (6.2): kind, target, text and emoji are inside the ratchet ciphertext. Replies and edits are padded like chat; delete and reaction fall into the smallest bucket.
+
+**Known limits.** Actions are requests: a modified client can ignore them and a recipient may already have read, copied or photographed the content. There is no ordering field, so two edits of one message that overtake each other (multi-relay fanout) can leave the older text; the sender-side withdrawal above makes this unlikely, not impossible. An edit or delete that arrives before its target is ignored and not remembered.
 
 ## 12. Attachments
 
@@ -715,6 +768,10 @@ Decoder requirements (`pizzini/pizzini/Attachments/FileChunkEnvelope.swift:105-1
 - The receiver re-sanitizes the file name and classifies the file type locally.
 
 For group attachments the receiver applies the same sender-key membership and distribution-id gates as for group chat (13.6) (`pizzini/pizzini/ChatStoreGroups.swift:1129-1200`).
+
+### 12.4 Voice notes
+
+A voice note is an ordinary attachment (12.1) with the MIME `audio/opus` and the file name `voice-note.caf`: Opus in a Core Audio Format container, 16 kHz mono, about 24 kbit/s, at most 5 minutes (about 0.9 MB). There is no separate kind. The sender keeps only the CAF chunks `desc`, `chan`, `kuki`, `pakt` and `data` (every other chunk, for example `info`, `uuid` or `free`, is dropped before chunking). The receiver reads the duration from the `desc` and `pakt` chunks with a bounds-checked parser and decodes nothing until the user taps play; it plays only a file whose header says Opus, one or two channels and a duration of at most 305 seconds. Nothing else about voice notes is on the wire: they are replied to, reacted to and deleted for everyone by `attachment_id` (11.7).
 
 ## 13. Groups
 
@@ -835,6 +892,7 @@ Receiver rules (`pizzini/pizzini/ChatStoreGroups.swift:1569-1666`): the immediat
 
 - Sender-key chains are libsignal sender keys, one chain per (member, distribution id). `sender_key_distribution_create(distribution_id)` creates the sender's chain on first call and returns the `SenderKeyDistributionMessage` (SKDM); repeated calls with the same id re-export the existing chain (`crypto-core/src/store.rs:626-643`). The receiver feeds the SKDM to `process_sender_key_distribution_message` keyed by the authenticated sender identity address (`crypto-core/src/store.rs:650-668`).
 - SKDM travels pairwise as inner kind `0x07`: `group_id || SKDM` (`pizzini/pizzini/GroupEnvelope.swift:50-64`). Receiver rules: the group MUST exist locally; the sender MUST be a non-removed member; the distribution id MUST NOT already be bound to that sender in a different local group; then the id is recorded for `(sender, group)` and a pending member becomes active (`pizzini/pizzini/ChatStoreGroups.swift:1702-1781`).
+- Group message actions (replies, edits, deletes, reactions) use kind `0x11` with the same body shape and the same receiver ladder as `0x06`, and a versioned tag in the plaintext (11.7).
 - Group message: `group_encrypt(distribution_id, plaintext)` where plaintext is the UTF-8 text (no kind byte), then the `SenderKeyMessage` bytes are wrapped as `0x06 || group_id || SenderKeyMessage` and sent as one pairwise sealed SEND to each active member except the sender, each leg with its own random `message_id` and its own delivery token (`pizzini/pizzini/ChatStoreGroups.swift:579-756`, `crypto-core/src/store.rs:676-694`). The reference client spreads the legs over a random 0 to 25 second jitter window (`pizzini/pizzini/ChatStoreGroups.swift:647`). A leg whose recipient has no token chain is skipped and reported locally (`pizzini/pizzini/ChatStoreGroups.swift:664-670`).
 - `SenderKeyMessage` layout is libsignal's: one version byte, a protobuf with `distribution_uuid` (field 1, 16 bytes), `chain_id`, `iteration`, `ciphertext`, then a 64-byte XEd25519 signature (`libsignal@v0.108.7:rust/protocol/src/protocol.rs:512-575`, `libsignal@v0.108.7:rust/protocol/src/proto/wire.proto:30-35`). The reference client extracts the distribution id by assuming bytes `[1] = 0x0A` and `[2] = 0x10` followed by 16 UUID bytes and fails closed otherwise (`pizzini/pizzini/GroupEnvelope.swift:143-158`).
 - Receiver rules for a group message (`pizzini/pizzini/ChatStoreGroups.swift:1789-1904`): the group MUST exist; the sender MUST be a non-removed member; the ciphertext's distribution id MUST be the one recorded for `(sender, group)` or one of its recently superseded ids (the client keeps a history of 4), and MUST NOT be bound to the same sender in another group; while the invitation is pending the message is decrypted (to keep the chain in sync) but not rendered. The envelope `group_id` is only a routing hint; the distribution-id check prevents cross-group splicing.
@@ -931,6 +989,11 @@ The code contains no capability negotiation. Version bumps are designed as hard 
 | Per-connection frame rate | burst 256, 64 per second | `relay/src/main.rs:300-301` |
 | Max concurrent connections | 4096 | `relay/src/main.rs:252` |
 | COVER body | 256 bytes, client interval 30 s | `relay/src/main.rs:423`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:286` |
+| Message action text (reply, edit) | 1 to 32768 bytes UTF-8 | `pizzini/pizzini/MessageActions.swift` |
+| Reaction emoji | one grapheme cluster, at most 32 bytes | `pizzini/pizzini/MessageActions.swift` |
+| Edit and delete window | 48 hours | `pizzini/pizzini/MessageActions.swift` |
+| Reactions per message | 256 | `pizzini/pizzini/MessageActions.swift` |
+| Voice note | at most 5 minutes, `audio/opus`, `voice-note.caf` | `pizzini/pizzini/VoiceNotes/VoiceNoteMachine.swift` |
 | SEND dedupe window / entries | 5 min / 10,000 | `relay/src/main.rs:686`, `relay/src/main.rs:695` |
 | Queue per peer / peers / frames / bytes | 100 / 1024 / 16,384 / 64 MiB | `relay/src/main.rs:443`, `relay/src/main.rs:459-461` |
 | Queue TTL clamp | 60 s to 7 days | `relay/src/main.rs:2127-2131` |

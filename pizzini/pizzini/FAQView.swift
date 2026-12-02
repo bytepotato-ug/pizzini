@@ -194,6 +194,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case blockedTypes
     case executableWarning
     case wipingData
+    case messageActions
     case duressPasscode
     case transparencyLog
     case notYetShipped
@@ -209,7 +210,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         switch self {
         case .encryption, .noPhoneNumbers, .qrCode, .cryptoPrimitives:
             return .gettingStarted
-        case .pushNotifications, .screenCapture, .wipingData:
+        case .pushNotifications, .screenCapture, .wipingData, .messageActions:
             return .privacyBasics
         case .relayVisibility, .runYourOwnRelay, .transparencyLog,
              .tokenChains, .reproducibleBuilds:
@@ -245,6 +246,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .pushNotifications: return String(localized: "What notifications leak", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .screenCapture:     return String(localized: "Screenshots, recording, and AirPlay", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .wipingData:        return String(localized: "Deleting your data", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .messageActions:    return String(localized: "Voice messages, replies, reactions, edits", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .relayVisibility:   return String(localized: "What the relay can see", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .runYourOwnRelay:   return String(localized: "Running your own relay", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .transparencyLog:   return String(localized: "The transparency log", comment: "Title of an FAQ section in Settings, Help, FAQ")
@@ -392,8 +394,57 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             and onboarding state are preserved — those aren't \
             identity-derived.
 
+            To remove a single message, press and hold it. "Delete for \
+            me" removes it from this phone only. "Delete for everyone" \
+            asks the other phone to remove it too; see "Voice \
+            messages, replies, reactions, edits" for what that does \
+            and does not do.
+
             None of these are recoverable. There is no "undelete".
             """, comment: "Answer text of the FAQ section titled Deleting your data in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
+        case .messageActions:
+            return String(localized: """
+            Voice messages: press and hold the microphone next to the \
+            message field, slide left to cancel, let go to send. A voice \
+            message lasts at most five minutes and travels like any \
+            other attachment. It is recorded only while you hold the \
+            button, kept in a temporary file inside Pizzini until it is \
+            sent or cancelled, and never saved to Photos, Files or \
+            iCloud. Recording stops and is thrown away if Pizzini leaves \
+            the screen. Playing a voice message needs a tap; nothing is \
+            played or opened on its own.
+
+            Replies, reactions, edits and deleting for everyone are sent \
+            as ordinary encrypted messages. The relay learns nothing \
+            more than it does for a chat message.
+
+            \u{2022} Reply quotes the message you answer. If the original \
+            is gone, the quote says so.
+            \u{2022} React with an emoji. Each person has one reaction per \
+            message; a new one replaces the old one.
+            \u{2022} Edit your own text messages for 48 hours. The new text \
+            replaces the old one and the message shows "edited". No \
+            earlier version is kept.
+            \u{2022} Delete for everyone removes your own message from the \
+            other phone for 48 hours after you sent it, leaves a note \
+            that it was deleted, and erases an attached file.
+
+            What to keep in mind:
+            \u{2022} These are requests. Pizzini on the other phone carries \
+            them out, but nothing can make a person forget what they \
+            already read, copied or photographed, and a modified app \
+            can ignore them.
+            \u{2022} Only the person who wrote a message can edit it or \
+            delete it for everyone. Nobody else can change your \
+            messages.
+            \u{2022} A contact on an older version of Pizzini sees "Received \
+            an unknown envelope" and the message stays as it was.
+            \u{2022} If a request reaches a phone before the message it is \
+            about, it is ignored.
+            \u{2022} "Delete for me" only removes the message from this \
+            phone.
+            """, comment: "Answer text of the FAQ section titled Voice messages, replies, reactions, edits in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .relayVisibility:
             return String(localized: """
@@ -1108,6 +1159,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         // Sections with no advanced-only detail.
         case .noPhoneNumbers,
              .wipingData,
+             .messageActions,
              .mediaStripping,
              .prnu,
              .documentMetadata,
