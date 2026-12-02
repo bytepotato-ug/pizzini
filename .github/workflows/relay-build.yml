@@ -38,6 +38,7 @@ jobs:
           cat "$RUNNER_TEMP/pins.env"
       - name: Build
         run: |
+          set -o pipefail
           set -a
           # shellcheck disable=SC1091
           . "$RUNNER_TEMP/pins.env"

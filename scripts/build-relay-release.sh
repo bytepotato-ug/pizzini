@@ -188,6 +188,10 @@ if [[ -z "${INSIDE_DOCKER:-}" ]]; then
             # the outer PZ-C8 guard).
             apt-get install -y --no-install-recommends $APT_PINS >/dev/null
             mkdir -p /build-home
+            # The checkout belongs to the host user, the container runs as
+            # root: without this git refuses the repo ("dubious ownership")
+            # and the clean-tree check below misreads that as local changes.
+            git config --global --add safe.directory /work
             # The bind-mounted repo is owned by HOST_UID but the
             # container runs as root, so git >= 2.35 refuses /work
             # for "dubious ownership" and `relay/build.rs` would fall
