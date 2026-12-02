@@ -22,7 +22,7 @@ enum Schema {
     /// Current schema version — read by SQLiteStorage at open time
     /// to decide whether the migration runner needs to fire. Bump
     /// when adding a new migration; never decrease.
-    static let currentVersion: Int32 = 4
+    static let currentVersion: Int32 = 5
 
     /// All migrations, ordered. Index `i` is `from version i`.
     /// Migration 0 → 1 is the initial schema; subsequent entries
@@ -39,7 +39,24 @@ enum Schema {
         Migration(from: 1, to: 2, sql: v2MessageActions),
         Migration(from: 2, to: 3, sql: v3ActionLedger),
         Migration(from: 3, to: 4, sql: v4SessionRefreshLog),
+        Migration(from: 4, to: 5, sql: v5HeldMessages),
     ]
+
+    /// v5: messages typed while no secure session can carry them (after a
+    /// restore: a new session with the contact, or a new sender-key chain for
+    /// the group, does not exist yet). `kind` 0 = one-to-one (`scope` is the
+    /// contact id), 1 = group (`scope` is the group id). Chat content, so it
+    /// lives in the encrypted database and travels with a snapshot.
+    static let v5HeldMessages = """
+    CREATE TABLE held_messages (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        scope      BLOB    NOT NULL,
+        kind       INTEGER NOT NULL,
+        text       TEXT    NOT NULL,
+        reply_to   BLOB,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+    """
 
     /// v4: session refresh bookkeeping (docs/DEVICES-AND-BACKUP.md section 1).
     /// One row per refresh attempt we started (`kind` 0) and per "session

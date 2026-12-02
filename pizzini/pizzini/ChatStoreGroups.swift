@@ -581,6 +581,12 @@ extension ChatStore {
     func sendGroupMessage(groupId: Data, text: String, replyTo: Data? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        // After a restore our old sender-key chain is gone (see
+        // `invalidateRestoredGroupChains`): hold the message, in the database,
+        // until the new chain exists and was distributed.
+        if let gIdx = groupIndex(forId: groupId), groupNeedsFreshChain(at: gIdx) {
+            return holdGroupMessage(groupAt: gIdx, text: trimmed, replyTo: replyTo)
+        }
         let plaintext: Data
         let kind: RelayClient.InnerEnvelopeKind
         if let replyTo {
@@ -1300,6 +1306,68 @@ extension ChatStore {
         case .rejected(let reason):
             pzLog("[pizzini.group] group reassembler rejected chunk: \(reason)")
         }
+    }
+
+    // MARK: - Restore: never reuse a restored sender-key chain
+
+    /// A restored backup holds our sender-key chain as it was at backup time. The
+    /// members' copies of it moved on, so encrypting with it would reuse keys they
+    /// already consumed. Each group therefore forgets its current chain id; the
+    /// old chain stays in the libsignal blob but nothing refers to it any more
+    /// (`groupEncrypt` is always called with `myCurrentDistributionId`). A fresh
+    /// chain is minted by `renewGroupChainAfterRestore` once a pairwise session
+    /// with a member exists, and its SKDM goes out over that session.
+    ///
+    /// Receiving needs nothing: the members' chains in the restored state are
+    /// older than the senders' current ones, and a sender-key message ahead of the
+    /// stored iteration decrypts (libsignal derives forward, up to 2000 steps).
+    /// Our re-shipped SKDM (`mySkdmRecipients` is cleared) makes the members
+    /// reply with theirs where the bidirectional hook applies; a chain more
+    /// than 2000 messages ahead recovers at the sender's next rotation.
+    func invalidateRestoredGroupChains() {
+        for gIdx in state.groups.indices {
+            state.groups[gIdx].myCurrentDistributionId = nil
+            state.groups[gIdx].mySkdmRecipients = []
+            state.groups[gIdx].sentSinceRotation = 0
+            Storage.upsertGroup(state.groups[gIdx])
+        }
+    }
+
+    /// True while we are an active member without a current chain of our own.
+    func groupNeedsFreshChain(at gIdx: Int) -> Bool {
+        guard let myCard else { return false }
+        let g = state.groups[gIdx]
+        return !g.pendingInvitation && g.myCurrentDistributionId == nil
+            && g.activeMembers.contains { $0.peerId == myCard.peerId }
+    }
+
+    private func holdGroupMessage(groupAt gIdx: Int, text: String, replyTo: Data?) -> Bool {
+        let group = state.groups[gIdx]
+        let held = (try? SQLiteStorage.shared?.heldMessages(scope: group.id)) ?? []
+        guard held.count < Self.maxHeldMessagesPerScope,
+              (try? SQLiteStorage.shared?.appendHeldMessage(scope: group.id, isGroup: true, text: text, replyTo: replyTo)) != nil
+        else { return false }
+        if held.isEmpty {
+            appendGroupSystem(groupAt: gIdx, String(localized: "Waiting for a new secure session with the group. Your message will be sent as soon as it is ready.", comment: "System line shown inside a group conversation after a restore, when a message is held back until a new group key exists"))
+            Storage.upsertGroup(state.groups[gIdx])
+        }
+        return true
+    }
+
+    /// Mint a NEW sender-key chain (new distribution id, signed rotate op) and
+    /// distribute it, but only when at least one member has a pairwise session
+    /// to carry it. Returns true when a chain exists afterwards.
+    @discardableResult
+    func renewGroupChainAfterRestore(groupId: Data) -> Bool {
+        guard let gIdx = groupIndex(forId: groupId), let myCard else { return false }
+        guard groupNeedsFreshChain(at: gIdx) else { return state.groups[gIdx].myCurrentDistributionId != nil }
+        let reachable = state.groups[gIdx].activeMembers.contains { m in
+            m.peerId != myCard.peerId
+                && state.contacts.first(where: { $0.identityPub == m.peerId })?.sessionEstablished == true
+        }
+        guard reachable else { return false }
+        rotateMyGroupChain(groupId: groupId)
+        return groupIndex(forId: groupId).map { state.groups[$0].myCurrentDistributionId != nil } ?? false
     }
 
     /// Generate a fresh sender-key chain, broadcast a
@@ -2225,7 +2293,7 @@ extension ChatStore {
     /// (no prior members existed). Receivers verify this against
     /// their own local view in `GroupApply` — see
     /// `rejectedMemberSetMismatch`.
-    private func signOp(
+    func signOp(
         session: Session,
         groupId: Data,
         epoch: UInt64,

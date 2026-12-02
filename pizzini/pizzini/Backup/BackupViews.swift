@@ -93,7 +93,7 @@ struct BackupAndTransferSection: View {
             Text(verbatim: String(localized: "Backup and transfer", comment: "Section header in Settings for moving to a new phone and for encrypted backups"))
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: String(localized: "A backup is one encrypted file that you save with the Files app, for example on a USB drive. Pizzini never uploads it anywhere. You need the recovery key to open it.", comment: "Footer under the backup rows in Settings"))
+                Text(verbatim: String(localized: "A backup is one encrypted file that you save with the Files app, for example on a USB drive. Pizzini never uploads it anywhere. You need the recovery key to restore it on a new phone.", comment: "Footer under the backup rows in Settings"))
                 if let errorText { Text(verbatim: errorText).foregroundStyle(.red) }
                 if savedNotice {
                     Text(verbatim: String(localized: "Backup saved.", comment: "Confirmation shown in Settings after a backup file was saved"))
@@ -121,13 +121,18 @@ struct BackupAndTransferSection: View {
         }
     }
 
-    private func createBackup() {
+    private func createBackup(alreadyConfirmed: Bool = false) {
         errorText = nil
         savedNotice = false
-        guard manager.isEnabled else { showSetup = true; return }
         working = true
         Task {
             defer { working = false }
+            switch alreadyConfirmed ? .confirmed : await BackupAuthentication.confirm(reason: String(localized: "Confirm it is you before Pizzini creates a backup", comment: "Reason line in the Face ID or passcode prompt before a backup is created or the backup key is changed")) {
+            case .confirmed: break
+            case .cancelled: return
+            case .failed(let message): errorText = message; return
+            }
+            guard manager.isEnabled else { showSetup = true; return }
             do {
                 let url = try await manager.createBackupFile()
                 exportDocument = BackupFileDocument(url: url)
@@ -143,7 +148,7 @@ struct BackupAndTransferSection: View {
         // Give the sheet time to close before the file picker opens.
         Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
-            createBackup()
+            createBackup(alreadyConfirmed: true)
         }
     }
 
@@ -194,7 +199,7 @@ struct RecoveryKeySetupView: View {
 
     private var showStep: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(verbatim: String(localized: "Write this key down on paper. Pizzini shows it only once and does not store it. Without it nobody can open your backups, and nobody can recover it for you.", comment: "Explanation above the recovery key"))
+            Text(verbatim: String(localized: "Write this key down on paper. Pizzini shows it only once and does not store it. Without it you cannot restore your backups on a new phone, and nobody can recover it for you.", comment: "Explanation above the recovery key"))
                 .font(.body)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 ForEach(Array(key.groups.enumerated()), id: \.offset) { index, group in
@@ -296,17 +301,29 @@ struct RecoveryKeyScreen: View {
     let manager: BackupManager
     @State private var showSetup = false
     @State private var confirmNew = false
+    @State private var authError: String?
+
+    /// Run `action` after Face ID or the passcode: the set key lives on this phone
+    /// and anyone holding the unlocked phone could otherwise replace or drop it.
+    private func gated(_ action: () -> Void) async {
+        authError = nil
+        switch await BackupAuthentication.confirm(reason: String(localized: "Confirm it is you before Pizzini changes the backup key", comment: "Reason line in the Face ID or passcode prompt before a backup is created or the backup key is changed")) {
+        case .confirmed: action()
+        case .cancelled: break
+        case .failed(let message): authError = message
+        }
+    }
 
     var body: some View {
         Form {
             Section {
                 Text(verbatim: manager.isEnabled
-                     ? String(localized: "Encrypted backups are on. Pizzini keeps a key derived from your recovery key on this phone so it can make new backups, but never the recovery key itself. You need the recovery key to restore a backup on a new phone.", comment: "Explanation on the recovery key screen when backups are on")
+                     ? String(localized: "Encrypted backups are on. Pizzini keeps a key derived from your recovery key on this phone so it can make new backups, but never the recovery key itself. You need the recovery key to restore a backup on a new phone. Creating a backup or changing the key asks for Face ID or your passcode.", comment: "Explanation on the recovery key screen when backups are on")
                      : String(localized: "Encrypted backups are off. Turning them on creates a recovery key that you write down.", comment: "Explanation on the recovery key screen when backups are off"))
             }
             Section {
                 Button {
-                    if manager.isEnabled { confirmNew = true } else { showSetup = true }
+                    Task { await gated { if manager.isEnabled { confirmNew = true } else { showSetup = true } } }
                 } label: {
                     Text(verbatim: manager.isEnabled
                          ? String(localized: "Make a new recovery key", comment: "Button on the recovery key screen that replaces the recovery key")
@@ -314,12 +331,13 @@ struct RecoveryKeyScreen: View {
                 }
                 if manager.isEnabled {
                     Button(role: .destructive) {
-                        manager.disable()
+                        Task { await gated { manager.disable() } }
                     } label: {
                         Text(verbatim: String(localized: "Turn off backups", comment: "Button on the recovery key screen that turns off backups and forgets the key on this phone"))
                     }
                 }
             } footer: {
+                if let authError { Text(verbatim: authError).foregroundStyle(.red) }
                 Text(verbatim: String(localized: "A new recovery key does not open backups you made before. Those stay locked with the old key, so keep the old key until you no longer need them.", comment: "Footer on the recovery key screen explaining that a new key invalidates older backups"))
             }
         }
@@ -337,6 +355,35 @@ struct RecoveryKeyScreen: View {
         }
         .sheet(isPresented: $showSetup) {
             RecoveryKeySetupView(manager: manager) {}
+        }
+    }
+}
+
+// MARK: - Authentication gate
+
+/// Face ID or the passcode before anything that uses or replaces the backup set
+/// key. The key sits in the Keychain on this phone; without a gate anyone who
+/// holds the unlocked phone could make a backup of everything and read it later.
+enum BackupAuthentication {
+    enum Outcome: Equatable {
+        case confirmed
+        case cancelled
+        case failed(String)
+    }
+
+    @MainActor
+    static func confirm(reason: String) async -> Outcome {
+        do {
+            try await LockManager.shared.authenticate(reason: reason)
+            return .confirmed
+        } catch LockManager.AuthError.cancelled {
+            return .cancelled
+        } catch LockManager.AuthError.unavailable(let m) {
+            return .failed(m)
+        } catch LockManager.AuthError.failed(let m) {
+            return .failed(m)
+        } catch {
+            return .failed(String(localized: "Could not confirm it is you.", comment: "Error when Face ID or passcode confirmation before a device transfer fails"))
         }
     }
 }

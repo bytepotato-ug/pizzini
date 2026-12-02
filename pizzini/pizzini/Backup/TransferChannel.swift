@@ -51,6 +51,15 @@ nonisolated enum TransferError: Error, Equatable {
     case cancelled
     case timedOut
     case notOnLocalNetwork
+    /// Old phone: the whole snapshot including END went out, but the new
+    /// phone's answer never arrived intact. The new phone may have committed.
+    case outcomeUnknown
+    /// New phone: the snapshot is committed but CONFIRMED could not be sent.
+    case confirmationNotSent
+    /// Too many failed handshakes: someone may be interfering.
+    case tooManyAttempts
+    /// The new phone has too little free space for this snapshot.
+    case notEnoughSpace
 }
 
 // MARK: - Noise

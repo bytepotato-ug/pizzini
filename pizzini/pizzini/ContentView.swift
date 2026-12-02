@@ -41,6 +41,7 @@ struct ContentView: View {
     @State private var integrity = DeviceIntegrityMonitor.shared
     @State private var retentionAdvisory = NotificationRetentionAdvisoryState.shared
     @State private var selectedTab: TabKind = .chats
+    @State private var doubtChecking = false
     /// Backup reminder (Settings, Backup and transfer). Hidden for the rest of
     /// this launch after "Later"; it comes back when the app starts again.
     private let backupManager = BackupManager.shared
@@ -90,6 +91,32 @@ struct ContentView: View {
             // the time `isLocked` flips to true on a foreground transition,
             // `isShielded` is also still true (cleared only after this),
             // so any frame in between renders the shield, not the chat.
+            // A transfer that ended without an answer, found again after a relaunch:
+            // this phone is offline until the user says where the identity is.
+            if store.transferInDoubt, store.transferInDoubtFromLaunch, let role = store.transferDoubtRole {
+                TransferInDoubtView(
+                    role: role == .oldPhone ? .oldPhone : .newPhone,
+                    checking: doubtChecking,
+                    onCheckAgain: (role == .oldPhone && TransferResumeStore.load() != nil) ? {
+                        guard let m = TransferResumeStore.load() else { return }
+                        doubtChecking = true
+                        Task {
+                            let ok = await TransferSendFlow.askNewPhone(payload: m.payload, hash: m.snapshotHash)
+                            doubtChecking = false
+                            if ok { store.duressWipe(); BackupManager.shared.reload() }
+                        }
+                    } : nil,
+                    onErase: {
+                        store.duressWipe()
+                        BackupManager.shared.reload()
+                    },
+                    onResolved: {
+                        if role == .oldPhone { store.resumeAfterFailedTransfer() } else { store.releaseRelays(.inDoubt) }
+                    },
+                )
+                .background(Color(.systemBackground))
+            }
+
             if lockManager.isLocked {
                 LockOverlayView(lockManager: lockManager, store: store)
             }
@@ -159,7 +186,7 @@ struct ContentView: View {
             NotificationHygiene.clearDelivered()
         }
         .fullScreenCover(isPresented: Binding(
-            get: { !store.state.onboardingCompleted && store.initError == nil },
+            get: { !store.state.onboardingCompleted && store.initError == nil && !store.transferInDoubtFromLaunch },
             set: { _ in }
         )) {
             OnboardingView { enableBiometric in

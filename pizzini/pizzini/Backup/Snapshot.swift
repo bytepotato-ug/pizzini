@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PizziniCryptoCore
 import PizziniDB
 
 /// The snapshot: everything another Pizzini install needs to continue as this
@@ -40,6 +41,7 @@ nonisolated enum SnapshotError: Error, Equatable {
     case tooLarge
     case chunkOrderViolation
     case storage(String)
+    case notEnoughSpace
 }
 
 /// What is copied, in dependency order, and what is rewritten on the way.
@@ -52,7 +54,35 @@ nonisolated enum SnapshotRules {
     struct Table {
         let name: String
         let overrides: [String: Override]
+        /// Imported values that must pass a check before they are stored; a
+        /// value that fails is replaced (see `SnapshotRules.sanitizeSettings`).
+        var sanitizers: [String: @Sendable (SQLBindable?) -> SQLBindable?] = [:]
+        /// A column with a millisecond expiry: rows already expired at import
+        /// time are not restored (the action ledger's tombstones and pending actions).
+        var expiryColumn: String?
     }
+
+    /// The relay host of an imported snapshot: empty (the built-in relays) or a
+    /// canonical v3 onion address, as the app itself requires. Anything else
+    /// (a clear-text host, a look-alike, a value from a forged snapshot) falls
+    /// back to the built-in relays.
+    static func sanitizeRelayHost(_ value: SQLBindable?) -> SQLBindable? {
+        guard let s = value as? String else { return "" }
+        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "" }
+        return OnionHost.canonical(trimmed) == trimmed ? trimmed : ""
+    }
+
+    /// The auto-lock timeout must be one of the known choices.
+    static func sanitizeAutoLock(_ value: SQLBindable?) -> SQLBindable? {
+        guard let s = value as? String, AutoLockTimeout(rawValue: s) != nil else { return AutoLockTimeout.fiveMinutes.rawValue }
+        return s
+    }
+
+    /// Upper bound of one text or blob value in a snapshot. The largest real
+    /// value is the libsignal store blob (a few MiB); a forged length must not
+    /// make the importer allocate gigabytes.
+    static let maximumValueLength = 32 * 1024 * 1024
 
     /// Order matters for foreign keys: parents first. `meta` and
     /// `session_refresh_log` are deliberately absent.
@@ -60,7 +90,16 @@ nonisolated enum SnapshotRules {
         // The new install runs the rest of onboarding (lock choice, notifications)
         // itself: the Face ID flag belongs to the old device's enrolment and the
         // passcode is not transferred.
-        Table(name: "settings", overrides: ["biometric_lock_enabled": .int(0), "onboarding_completed": .int(0)]),
+        // The screenshot self-test cache belongs to the old device and OS: NULL
+        // so this phone measures it itself. Relay host and auto-lock are checked.
+        Table(
+            name: "settings",
+            overrides: [
+                "biometric_lock_enabled": .int(0), "onboarding_completed": .int(0),
+                "qr_block_effective": .null, "qr_block_tested_os_version": .null,
+            ],
+            sanitizers: ["relay_host": sanitizeRelayHost, "auto_lock_timeout": sanitizeAutoLock],
+        ),
         Table(name: "device_store", overrides: [:]),
         // Delivery-token chain cursors are bound to relay state; the serve
         // timestamps would make the new install skip re-shipping chains. NULL
@@ -76,8 +115,9 @@ nonisolated enum SnapshotRules {
         Table(name: "messages", overrides: [:]),
         Table(name: "message_reactions", overrides: [:]),
         Table(name: "outbox", overrides: [:]),
-        Table(name: "action_tombstones", overrides: [:]),
-        Table(name: "action_pending", overrides: [:]),
+        Table(name: "held_messages", overrides: [:]),
+        Table(name: "action_tombstones", overrides: [:], expiryColumn: "expires_at"),
+        Table(name: "action_pending", overrides: [:], expiryColumn: "expires_at"),
     ]
 
     static func table(named name: String) -> Table? { tables.first { $0.name == name } }
@@ -503,15 +543,27 @@ nonisolated enum SnapshotImporter {
         db: Database,
         attachmentsRoot: URL,
         stagingParent: URL,
+        now: Date = Date(),
+        availableBytes: (URL) -> UInt64? = SnapshotImporter.volumeAvailableBytes(at:),
     ) throws -> SnapshotSummary {
         guard summary.schemaVersion <= Schema.currentVersion.asUInt32 else {
             throw SnapshotError.newerThanApp(snapshot: summary.schemaVersion, app: Schema.currentVersion.asUInt32)
         }
+        // The import stages every attachment file next to the final folder and
+        // then writes the database: it needs about the snapshot's size twice.
+        try requireFreeSpace(forSnapshotOf: summary.totalLength, at: stagingParent, availableBytes: availableBytes)
         let reader = SnapshotStreamReader(try source.makeIterator())
         guard try reader.read(8) == SnapshotTrailer.magic else { throw SnapshotError.notASnapshot }
         _ = try reader.u32(); _ = try reader.u8(); _ = try reader.u64()
         let tableCount = Int(try reader.u16())
-        guard tableCount == SnapshotRules.tables.count else { throw SnapshotError.malformed("table count") }
+        // A snapshot written by an older app has fewer tables (every table
+        // added since is simply absent and stays empty); one from the same
+        // schema must have all of them. More tables than this app knows can
+        // only come from a forged stream: its schema version would be newer.
+        let sameSchema = summary.schemaVersion == Schema.currentVersion.asUInt32
+        guard tableCount <= SnapshotRules.tables.count, !sameSchema || tableCount == SnapshotRules.tables.count else {
+            throw SnapshotError.malformed("table count")
+        }
 
         let fm = FileManager.default
         let staging = stagingParent.appendingPathComponent("pizzini-import-\(UUID().uuidString)", isDirectory: true)
@@ -547,7 +599,7 @@ nonisolated enum SnapshotImporter {
                           let idx = SnapshotRules.tables.firstIndex(where: { $0.name == name }), idx > lastIndex
                     else { throw SnapshotError.malformed("unexpected table") }
                     lastIndex = idx
-                    try importTable(rule, from: reader, into: db)
+                    try importTable(rule, from: reader, into: db, now: now)
                 }
 
                 guard try reader.u8() == SnapshotTag.files else { throw SnapshotError.malformed("files tag") }
@@ -605,14 +657,34 @@ nonisolated enum SnapshotImporter {
         return summary
     }
 
+    /// Free bytes for important data at `url`'s volume, or nil when unknown.
+    static func volumeAvailableBytes(at url: URL) -> UInt64? {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage.map { UInt64(max($0, 0)) }
+    }
+
+    /// Room needed for a stream of `length` bytes: the spool or staging copy
+    /// plus the final copy, and a margin for the database.
+    static func requiredSpace(forSnapshotOf length: UInt64) -> UInt64 {
+        length &* 2 &+ 16 * 1024 * 1024
+    }
+
+    static func requireFreeSpace(forSnapshotOf length: UInt64, at url: URL, availableBytes: (URL) -> UInt64?) throws {
+        // Unknown free space is not a reason to refuse: the import is atomic.
+        guard let free = availableBytes(url) else { return }
+        guard free >= requiredSpace(forSnapshotOf: length) else { throw SnapshotError.notEnoughSpace }
+    }
+
     private static func requireEmptyInstall(_ db: Database) throws {
-        for table in ["contacts", "groups", "messages"] {
+        // Everything a snapshot carries except `settings` and `device_store`, which
+        // a fresh install writes itself (its own settings and throw-away identity).
+        for table in ["contacts", "groups", "messages", "outbox", "blocked_identities", "action_tombstones", "action_pending"] {
             let s = try db.prepare("SELECT COUNT(*) FROM \(table);")
             if try s.step(), s.columnInt64(0) > 0 { throw SnapshotError.notEmptyInstall }
         }
     }
 
-    private static func importTable(_ rule: SnapshotRules.Table, from reader: SnapshotStreamReader, into db: Database) throws {
+    private static func importTable(_ rule: SnapshotRules.Table, from reader: SnapshotStreamReader, into db: Database, now: Date) throws {
         let colCount = Int(try reader.u16())
         var names: [String] = []
         for _ in 0..<colCount {
@@ -631,15 +703,24 @@ nonisolated enum SnapshotImporter {
         let insert = try db.prepare("INSERT INTO \(rule.name) (\(quoted)) VALUES (\(marks));")
         let rows = Int(try reader.u32())
         let pathColumn = names.firstIndex(of: "attachment_sandbox_path")
+        let expiryIndex = rule.expiryColumn.flatMap { names.firstIndex(of: $0) }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        func length() throws -> Int {
+            let n = Int(try reader.u32())
+            guard n <= SnapshotRules.maximumValueLength else { throw SnapshotError.malformed("value length") }
+            return n
+        }
         for _ in 0..<rows {
+            var values: [SQLBindable?] = []
+            values.reserveCapacity(names.count)
             for (i, name) in names.enumerated() {
                 let tag = try reader.u8()
                 var value: SQLBindable?
                 switch tag {
                 case 0x00: value = nil
                 case 0x01: value = Int64(bitPattern: try reader.u64())
-                case 0x02: value = String(decoding: try reader.read(Int(try reader.u32())), as: UTF8.self)
-                case 0x03: value = try reader.read(Int(try reader.u32()))
+                case 0x02: value = String(decoding: try reader.read(try length()), as: UTF8.self)
+                case 0x03: value = try reader.read(try length())
                 case 0x04: value = Double(bitPattern: try reader.u64())
                 default: throw SnapshotError.malformed("value tag")
                 }
@@ -649,11 +730,16 @@ nonisolated enum SnapshotImporter {
                     case .int(let v): value = v
                     }
                 }
+                if let check = rule.sanitizers[name] { value = check(value) }
                 if i == pathColumn, let s = value as? String, !SnapshotRules.isValidAttachmentPath(s) {
                     value = nil
                 }
-                try insert.bind(value, at: Int32(i + 1))
+                values.append(value)
             }
+            // Entries that already expired (an old backup's tombstones and
+            // pending actions) are not brought back.
+            if let e = expiryIndex, let expires = values[e] as? Int64, expires <= nowMs { continue }
+            for (i, value) in values.enumerated() { try insert.bind(value, at: Int32(i + 1)) }
             try insert.run()
         }
     }

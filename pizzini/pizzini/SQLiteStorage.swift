@@ -424,6 +424,44 @@ final class SQLiteStorage {
         )
     }
 
+    // MARK: - Held messages
+
+    struct HeldMessage: Equatable {
+        let id: Int64
+        let scope: Data
+        let isGroup: Bool
+        let text: String
+        let replyTo: Data?
+    }
+
+    /// Keep a message that cannot be sent yet (see `Schema.v5HeldMessages`).
+    func appendHeldMessage(scope: Data, isGroup: Bool, text: String, replyTo: Data? = nil, at date: Date = Date()) throws {
+        let ins = try db.prepare("INSERT INTO held_messages (scope, kind, text, reply_to, created_at) VALUES (?, ?, ?, ?, ?);")
+        _ = try ins.bind(scope, at: 1)
+        _ = try ins.bind(Int64(isGroup ? 1 : 0), at: 2)
+        _ = try ins.bind(text, at: 3)
+        _ = try ins.bind(replyTo, at: 4)
+        _ = try ins.bind(Int64(date.timeIntervalSince1970 * 1000), at: 5)
+        try ins.run()
+    }
+
+    func heldMessages(scope: Data) throws -> [HeldMessage] {
+        let s = try db.prepare("SELECT id, scope, kind, text, reply_to FROM held_messages WHERE scope = ? ORDER BY id;")
+        _ = try s.bind(scope, at: 1)
+        var out: [HeldMessage] = []
+        while try s.step() {
+            out.append(HeldMessage(id: s.columnInt64(0), scope: s.columnBlob(1) ?? Data(), isGroup: s.columnInt64(2) == 1,
+                                   text: s.columnText(3) ?? "", replyTo: s.columnBlob(4)))
+        }
+        return out
+    }
+
+    func deleteHeldMessage(id: Int64) throws {
+        let d = try db.prepare("DELETE FROM held_messages WHERE id = ?;")
+        _ = try d.bind(id, at: 1)
+        try d.run()
+    }
+
     // MARK: - Session refresh log
 
     /// `kind` values of `session_refresh_log`.

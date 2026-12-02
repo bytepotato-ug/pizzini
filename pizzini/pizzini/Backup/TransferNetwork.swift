@@ -46,6 +46,27 @@ nonisolated enum TransferNetwork {
         }
     }
 
+    /// Whether a connection that just became ready may carry a transfer.
+    ///
+    /// - Never over cellular, and never over a path that includes a tunnel
+    ///   (`.other`: a VPN's utun interface). The private address ranges `isLocal`
+    ///   accepts are also what a VPN hands out, so the address alone proves
+    ///   nothing; the interface does.
+    /// - The path must run over Wi-Fi (including peer-to-peer) or wired Ethernet
+    ///   (loopback in tests).
+    /// - A resolved peer address must be local. A Bonjour endpoint whose address
+    ///   is not resolved yet is accepted on the interface rule alone; the
+    ///   Noise handshake with the code from the QR is what authenticates the peer.
+    static func acceptsPath(
+        remote: NWEndpoint?, connectionEndpoint: NWEndpoint?,
+        usesCellular: Bool, usesOther: Bool, usesLocalLink: Bool,
+    ) -> Bool {
+        if usesCellular || usesOther || !usesLocalLink { return false }
+        if let remote { return isLocal(remote) }
+        if case .service? = connectionEndpoint { return true }
+        return false
+    }
+
     // MARK: Listener (new phone)
 
     /// Advertises `serviceName` and hands every incoming connection to
@@ -138,18 +159,16 @@ nonisolated final class NWTransferTransport: TransferTransport, @unchecked Senda
                 switch state {
                 case .ready:
                     let path = self?.connection.currentPath
-                    if path?.usesInterfaceType(.cellular) == true || !TransferNetwork.isLocal(path?.remoteEndpoint ?? self?.connection.endpoint) {
-                        // A Bonjour endpoint resolves to the peer's address only after
-                        // the path exists; an unresolved service name is accepted, anything
-                        // that resolved to a non-local address is not.
-                        if case .service? = self?.connection.endpoint, path?.remoteEndpoint == nil {
-                            box.resume(returning: ())
-                        } else {
-                            box.resume(throwing: TransferError.notOnLocalNetwork)
-                        }
-                    } else {
-                        box.resume(returning: ())
-                    }
+                    let ok = TransferNetwork.acceptsPath(
+                        remote: path?.remoteEndpoint,
+                        connectionEndpoint: self?.connection.endpoint,
+                        usesCellular: path?.usesInterfaceType(.cellular) ?? true,
+                        usesOther: path?.usesInterfaceType(.other) ?? true,
+                        usesLocalLink: (path?.usesInterfaceType(.wifi) ?? false)
+                            || (path?.usesInterfaceType(.wiredEthernet) ?? false)
+                            || (path?.usesInterfaceType(.loopback) ?? false),
+                    )
+                    if ok { box.resume(returning: ()) } else { box.resume(throwing: TransferError.notOnLocalNetwork) }
                 case .failed, .cancelled:
                     box.resume(throwing: TransferError.connectionClosed)
                 default: break

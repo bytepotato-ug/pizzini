@@ -17,7 +17,7 @@ The three features build on each other, so they ship in this order:
 Code: `pizzini/pizzini/SessionRefresh.swift`, `ChatStore+SessionRefresh.swift`,
 `pizzini/pizzini/Backup/`, `crypto-core/src/store.rs` (`SealReceiveError::Ratchet`),
 schema v4. Tests: `SessionRefreshTests`, `SnapshotTests`, `BackupFileTests`,
-`RecoveryKeyTests`, `TransferChannelTests` and the Rust tests in `crypto-core`.
+`RecoveryKeyTests`, `TransferChannelTests`, `BackupHardeningTests` and the Rust tests in `crypto-core`.
 
 Where the implementation differs from, or adds to, the design text below:
 
@@ -59,9 +59,35 @@ Where the implementation differs from, or adds to, the design text below:
 9. `NSBonjourServices` is an array and cannot be written as an `INFOPLIST_KEY_*`
    build setting; it lives in `pizzini/pizzini-Info-Bonjour.plist`, merged into the
    generated Info.plist. `NSLocalNetworkUsageDescription` is an `INFOPLIST_KEY`.
-10. If the connection drops after the new phone committed but before it could
-    confirm, both phones hold the identity and the old one is not wiped
-    (PROTOCOL.md 21.3). The user resets the old phone.
+10. **A connection that drops after everything was sent is "outcome unknown", not
+    a failure** (PROTOCOL.md 21.3, rules 4 and 5). The old phone stays offline
+    (persisted, survives a relaunch) and asks the user; the new phone, if it
+    committed, stays offline too and tells the user to erase the old phone. A
+    late confirmation over a fresh handshake with the same QR material can settle
+    it within 10 minutes, also after a relaunch (the material is in the Keychain,
+    this device only, 10 minutes). This closes the case where a reset TCP connection on the
+    LAN left both phones with one identity and a message that said "nothing was
+    erased, try again".
+11. **The old phone is fully offline before the snapshot** (PROTOCOL.md 21.3, rule 1),
+    the new phone goes online only after CONFIRMED was sent, and the old phone
+    erases itself after a 10 second countdown with a Stop button. The scan screen
+    warns to scan only the code on one's own new phone.
+12. **A restored backup never reuses its sessions.** Every session is dropped
+    before the first connection and replaced through the refresh of section 1;
+    messages typed meanwhile are held in the encrypted database (table
+    `held_messages`, schema 5) and survive a relaunch. Group sender keys: the
+    restored own chain is forgotten, a new chain is minted and distributed once a
+    member session exists, group messages are held until then (PROTOCOL.md 11.8).
+13. **Settings from a snapshot are checked** (relay host, auto-lock), the screenshot
+    self-test cache is dropped, expired ledger entries are not restored, and a
+    table added after a backup was written may be absent from that backup.
+14. **Creating a backup and changing the recovery key ask for Face ID or the
+    passcode.** The set key stays on the phone, so this phone can create and read
+    its own backups until it is erased or the key is replaced; the recovery key is
+    what a new phone needs. The wipe counts a failed erase of that key as an
+    incomplete wipe and removes backup files, spools and import staging.
+15. **Refresh abuse:** replays of old PreKey envelopes do not trigger a refresh
+    (PROTOCOL.md 11.8), and a bundle is used at most once per peer.
 
 ## 1. Session refresh
 
@@ -112,11 +138,12 @@ device.
    internet). The channel is a Noise `NK`-style handshake: the old phone knows
    the new phone's static key from the QR, the code binds it to this session.
    Every byte is encrypted and authenticated (ChaCha20-Poly1305).
-3. The old phone streams the snapshot and the attachments, then deletes its
-   own identity and data with the same cryptographic erasure as the duress wipe,
-   but only after the new phone confirmed the complete, verified snapshot (hash
-   over all chunks).
-4. The new phone re-registers with the relays (HELLO with the same identity),
+3. The old phone goes offline, streams the snapshot and the attachments, then,
+   after a short countdown the user can stop, deletes its own identity and data
+   with the same cryptographic erasure as the duress wipe, but only after the new
+   phone confirmed the complete, verified snapshot (hash over all chunks). If the
+   answer never arrives it stays offline and asks the user (implementation note 10).
+4. Only then the new phone re-registers with the relays (HELLO with the same identity),
    registers fresh delivery-token chains and ships the seeds to every contact,
    and registers its own APNs token.
 
@@ -142,8 +169,9 @@ No relay, no Apple service and no internet sees any of it.
   the interval they picked (off, daily, weekly).
 - Restore: on a fresh install, "Restore from backup", pick the file, type the
   recovery key. Sessions in the backup are older than the peers' state, so the
-  app runs section 1 for every contact on the first message it cannot decrypt,
-  and proactively sends `sessionRefresh` to every contact after the restore.
+  app drops every restored session, holds outgoing messages until a new one
+  exists and sends `sessionRefresh` to every contact after the restore; section 1
+  also runs for any message it cannot decrypt.
   The FAQ says plainly that messages sent between the backup and the restore are
   lost.
 - The duress wipe does not touch backup files the user stored elsewhere; the

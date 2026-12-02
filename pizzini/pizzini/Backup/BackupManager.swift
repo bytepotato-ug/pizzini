@@ -84,6 +84,8 @@ final class BackupManager {
     }
 
     init() {
+        // A backup file or import staging left by a run that never finished.
+        BackupTempFiles.purge()
         let d = UserDefaults.standard
         isEnabled = BackupKeyStore.load() != nil
         lastBackupAt = (d.object(forKey: Key.last) as? Double).map { Date(timeIntervalSince1970: $0) }
@@ -298,5 +300,38 @@ final class RestoreFlow {
         } catch {
             phase = .failed(.other)
         }
+    }
+}
+
+/// Files a backup, a transfer or an import leaves in the temporary directory
+/// and next to the attachment folder while they run: `Pizzini-backup-*.pzbackup`,
+/// `pizzini-spool-*` and `pizzini-import-*`. They hold chat data, so the wipe
+/// removes them and the app removes strays at launch.
+nonisolated enum BackupTempFiles {
+    static let prefixes = ["Pizzini-backup-", "pizzini-spool-", "pizzini-import-"]
+
+    static func isOurs(_ name: String) -> Bool { prefixes.contains { name.hasPrefix($0) } }
+
+    static var defaultDirectories: [URL] {
+        var dirs = [FileManager.default.temporaryDirectory]
+        if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            dirs.append(support)
+        }
+        return dirs
+    }
+
+    /// Remove every such file or directory directly inside `directories`.
+    /// Returns how many entries were removed.
+    @discardableResult
+    static func purge(in directories: [URL] = defaultDirectories) -> Int {
+        let fm = FileManager.default
+        var removed = 0
+        for dir in directories {
+            guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
+            for name in names where isOurs(name) {
+                if (try? fm.removeItem(at: dir.appendingPathComponent(name))) != nil { removed += 1 }
+            }
+        }
+        return removed
     }
 }

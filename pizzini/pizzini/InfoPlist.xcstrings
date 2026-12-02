@@ -299,6 +299,155 @@
         }
       }
     },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "Info.plist: NSLocalNetworkUsageDescription. Shown in the system permission dialog",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini uses the local network only while you move your data to a new phone, directly between the two phones. Nothing goes over the internet."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini používá místní síť jen během přenosu vašich dat na nový telefon, přímo mezi oběma telefony. Nic neprochází internetem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bruger kun det lokale netværk, mens du flytter dine data til en ny telefon, direkte mellem de to telefoner. Intet går over internettet."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nutzt das lokale Netzwerk nur, während du deine Daten auf ein neues Telefon überträgst, direkt zwischen den beiden Telefonen. Nichts läuft über das Internet."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini χρησιμοποιεί το τοπικό δίκτυο μόνο όσο μεταφέρετε τα δεδομένα σας σε νέο τηλέφωνο, απευθείας ανάμεσα στα δύο τηλέφωνα. Τίποτα δεν περνά από το διαδίκτυο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini usa la red local solo mientras trasladas tus datos a un teléfono nuevo, directamente entre los dos teléfonos. No se envía nada por internet."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini käyttää paikallisverkkoa vain, kun siirrät tietojasi uuteen puhelimeen, suoraan näiden kahden puhelimen välillä. Mitään ei kulje internetin kautta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini n’utilise le réseau local que pendant le transfert de vos données vers un nouveau téléphone, directement entre les deux téléphones. Rien ne passe par internet."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini koristi lokalnu mrežu samo dok prenosite podatke na novi telefon, izravno između ta dva telefona. Ništa ne ide putem interneta."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini csak addig használja a helyi hálózatot, amíg az adatait új telefonra viszi át, közvetlenül a két telefon között. Semmi sem megy az interneten át."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini usa la rete locale solo mentre sposti i tuoi dati su un telefono nuovo, direttamente tra i due telefoni. Non passa nulla da internet."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizziniがローカルネットワークを使うのは、データを新しい端末に移すあいだだけで、2台の端末間で直接行います。インターネットは経由しません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini는 데이터를 새 휴대폰으로 옮기는 동안에만, 두 휴대폰 사이에서 직접 로컬 네트워크를 사용해요. 인터넷으로는 아무것도 전송되지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bruker det lokale nettverket bare mens du flytter dataene dine til en ny telefon, direkte mellom de to telefonene. Ingenting går over internett."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini gebruikt het lokale netwerk alleen terwijl je je gegevens naar een nieuwe telefoon verplaatst, rechtstreeks tussen de twee telefoons. Er gaat niets via internet."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini korzysta z sieci lokalnej tylko podczas przenoszenia twoich danych na nowy telefon, bezpośrednio między dwoma telefonami. Nic nie idzie przez internet."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini usa a rede local apenas enquanto passa os seus dados para um telemóvel novo, diretamente entre os dois telemóveis. Nada passa pela internet."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini folosește rețeaua locală doar cât timp mutați datele dumneavoastră pe un telefon nou, direct între cele două telefoane. Nimic nu trece prin internet."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini používa lokálnu sieť len počas presunu vašich údajov do nového telefónu, priamo medzi dvoma telefónmi. Nič nejde cez internet."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini uporablja lokalno omrežje samo, medtem ko svoje podatke prenašate na nov telefon, neposredno med telefonoma. Nič ne gre prek interneta."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini använder det lokala nätverket bara medan du flyttar din data till en ny telefon, direkt mellan de två telefonerna. Ingenting går via internet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini yerel ağı yalnızca verilerinizi yeni bir telefona, iki telefon arasında doğrudan taşırken kullanır. Hiçbir şey internetten geçmez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini використовує локальну мережу лише поки ви переносите дані на новий телефон, напряму між двома телефонами. Нічого не йде через інтернет."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 只在你把資料移到新手機的期間使用區域網路，直接在兩支手機之間傳送。不會經過網際網路。"
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "comment" : "Info.plist: NSMicrophoneUsageDescription. Shown in the system permission dialog",
       "localizations" : {

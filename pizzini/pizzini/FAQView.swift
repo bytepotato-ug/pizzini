@@ -663,24 +663,39 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             your passcode and scan the code.
             \u{2022} The data goes straight from phone to phone over \
             your local network, encrypted, not over the internet. Both \
-            phones show a six digit number; confirm that it is the same.
+            phones show a six digit number; confirm that it is the same, \
+            with the new phone in front of you. Scan only the code on \
+            your own new phone, never one that someone sent you.
             \u{2022} What moves: your identity and secret keys, all \
             contacts and groups, chats, the attachments you kept and \
             your settings. What does not: the app passcode, the duress \
             passcode, Face ID and the notification setup. You set those \
             up again on the new phone.
-            \u{2022} When the new phone has checked and saved everything, \
-            Pizzini on the old phone is erased the same way the duress \
-            passcode erases it. Two phones must never share one \
-            identity, because their message keys would drift apart.
+            \u{2022} From the moment you confirm the number, the old \
+            phone is offline, so no message can change it after the \
+            snapshot. When the new phone has checked and saved \
+            everything, the old phone counts down ten seconds, which \
+            you can stop, and then erases itself the way the duress \
+            passcode erases it. The new phone goes online only after \
+            that. Two phones must never share one identity, because \
+            their message keys would drift apart.
+            \u{2022} If the connection breaks after everything was sent, \
+            the old phone cannot know whether the new phone saved it. \
+            It then stays offline and asks you: if the new phone shows \
+            your chats, erase the old phone; if the new phone shows an \
+            error or is empty, say so and the old phone comes back.
 
             Encrypted backup (for a lost phone, or when the old one is \
             gone):
 
             \u{2022} In Settings, "Backup and transfer", turn on backups. \
             Pizzini shows a recovery key of 8 groups of 4 characters \
-            once. Write it on paper. Pizzini does not store it, and \
-            without it nobody can open a backup, not even us.
+            once. Write it on paper. Pizzini does not store it. Without \
+            it nobody can restore a backup on a new phone, not even us. \
+            This phone keeps a key derived from it, so it can make and \
+            open its own backups until it is erased or you make a new \
+            recovery key. Creating a backup and changing the recovery \
+            key ask for Face ID or your passcode.
             \u{2022} "Create backup now" makes one encrypted file with \
             the same content that a transfer moves. You save it \
             through the Files app, for example on a USB drive.
@@ -688,10 +703,13 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             "Restore from backup", pick the file and type the recovery \
             key.
             \u{2022} Messages that people sent you after the backup was \
-            made are not in it and are lost. Pizzini renews the secure \
-            session with each contact after a restore; a few messages \
-            around that moment may be missing. Your safety number does \
-            not change.
+            made are not in it and are lost. Messages you deleted after \
+            the backup was made, and chats you removed, come back, \
+            because the backup is a copy of that moment. Pizzini drops \
+            the old secure sessions and sets up a new one with each \
+            contact; messages you write meanwhile wait until it is \
+            ready, and a few messages around that moment may be \
+            missing. Your safety number does not change.
             \u{2022} The duress passcode cannot reach a backup file you \
             stored somewhere else, for example on a laptop or a USB \
             drive. Keep backup files and the recovery key apart, and \
