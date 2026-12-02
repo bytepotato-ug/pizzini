@@ -1,7 +1,7 @@
 language = "C"
 include_guard = "PIZZINI_CRYPTO_CORE_H"
 no_includes = true
-sys_includes = ["stdint.h", "stddef.h"]
+sys_includes = ["stdint.h", "stddef.h", "stdbool.h"]
 documentation = true
 documentation_style = "doxy"
 header = """/* SPDX-License-Identifier: AGPL-3.0-or-later */

@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 #define PIZZINI_OK 0
 
@@ -22,6 +23,12 @@
  * "library misbehaved".
  */
 #define PIZZINI_ERR_BAD_SIGNATURE -4
+
+/**
+ * The function exists in the header but this build of the library does
+ * not include it (the `pizzini_tor_*` calls without the `arti` feature).
+ */
+#define PIZZINI_ERR_UNSUPPORTED -5
 
 /**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
@@ -770,5 +777,73 @@ int32_t pizzini_store_group_decrypt(struct DeviceStore *store,
                                     uint8_t *out_plaintext,
                                     uintptr_t out_plaintext_cap,
                                     uintptr_t *out_plaintext_len);
+
+/**
+ * Starts the in-process Tor client (Arti) and its SOCKS5 server on a Unix
+ * domain socket. Idempotent: calling it while running returns
+ * `PIZZINI_OK` and changes nothing. Returns once the client exists and
+ * the socket is bound; bootstrap continues in the background (poll
+ * `pizzini_tor_status`).
+ *
+ * All three strings are UTF-8 (pointer, length), no NUL needed.
+ * `socks_socket_path` must be shorter than 104 bytes (Darwin
+ * `sockaddr_un`); a longer path returns `PIZZINI_ERR_INVALID_ARG`. The
+ * socket is created with mode 0600 inside a 0700 directory.
+ *
+ * Returns `PIZZINI_ERR_UNSUPPORTED` if the library was built without
+ * the `arti` feature.
+ *
+ * # Safety
+ * Each `(ptr, len)` pair must be null or point to `len` readable bytes.
+ */
+int32_t pizzini_tor_start(const uint8_t *state_dir,
+                          uintptr_t state_dir_len,
+                          const uint8_t *cache_dir,
+                          uintptr_t cache_dir_len,
+                          const uint8_t *socks_socket_path,
+                          uintptr_t socks_socket_path_len);
+
+/**
+ * Writes the current bootstrap status.
+ *
+ * * `out_percent`: 0 to 100, exactly 100 once `out_ready` is true.
+ * * `out_ready`: the client can carry traffic.
+ * * `out_blocked`: Arti reports it is stuck (offline, filtered, clock
+ *   skew) or bootstrap failed.
+ * * `out_label`: a short ASCII phase tag (`starting`, `conn`,
+ *   `loading_status`, `done`, `blocked`, `failed`), not NUL terminated;
+ *   `*out_label_len` receives its length. If `out_label_cap` is too
+ *   small the call returns `PIZZINI_ERR_BUFFER_TOO_SMALL` with the
+ *   required length in `*out_label_len`; the other outputs are still
+ *   written.
+ *
+ * When Tor is not running the status is 0, not ready, `starting`.
+ *
+ * # Safety
+ * All pointers must be non-null; `out_label` must point to
+ * `out_label_cap` writable bytes.
+ */
+int32_t pizzini_tor_status(uint8_t *out_percent,
+                           bool *out_ready,
+                           bool *out_blocked,
+                           uint8_t *out_label,
+                           uintptr_t out_label_cap,
+                           uintptr_t *out_label_len);
+
+/**
+ * Retires the circuits new streams would use (network change, recovery
+ * after the app was suspended). Existing streams are not touched; the
+ * caller drops and redials its own connections. Returns
+ * `PIZZINI_ERR_INVALID_ARG` if Tor is not running.
+ */
+int32_t pizzini_tor_retire_circuits(void);
+
+/**
+ * Stops the Tor client, closes the SOCKS socket and removes its file.
+ * Blocks until the runtime is gone (a few hundred milliseconds), so call
+ * it off the main thread. Idempotent. A later `pizzini_tor_start` starts
+ * a fresh client from the same state directory.
+ */
+int32_t pizzini_tor_stop(void);
 
 #endif  /* PIZZINI_CRYPTO_CORE_H */
