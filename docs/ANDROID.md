@@ -1,6 +1,6 @@
 # Pizzini for Android: groundwork and plan
 
-Status: groundwork done (2026-12-02), app not started. Stage 1 in progress, see 3.4. This page says what
+Status: groundwork done (2026-12-02), app not started. Stage 1 done except the iOS migration, see 3.4. This page says what
 exists, what the rest costs, and which security decisions an Android client
 has to make differently from the iOS one. It belongs to ROADMAP Phase 3, item
 2 ("Android app in Kotlin/Compose on the same Rust core, UniFFI instead of the
@@ -273,7 +273,7 @@ security critical rules to audit.
 
 ### 3.4 Stage 1 progress (2026-12-02)
 
-Done: crate `client-core` (`pizzini-client-core`): `wire` (every frame type both
+**Stage 1a (done):** crate `client-core` (`pizzini-client-core`): `wire` (every frame type both
 directions, v3 and v4, strict `Direction::ToRelay` decoder with the relay's parse
 rules, lenient client side `parse_incoming` as in Swift, incremental `FrameReader`),
 `fleet` (onion validation, bundled fleet, token namespace, fanout verdict),
@@ -282,24 +282,87 @@ rules, lenient client side `parse_incoming` as in Swift, incremental `FrameReade
 back pressure, cover traffic, push token re-registration, dial retries and budget,
 per relay backoff 2 s to 60 s, fanout, supervisor). UniFFI: `PizziniClient` with
 suspend methods and `ClientListener` in `ffi-uniffi/src/client.rs`.
-Tests: 139 Swift vectors replayed byte for byte (`tests/golden.rs`), hostile corpus
-(150,000 inputs per family), 15 lifecycle tests against a scripted relay, 9 end to end
-tests against the real relay binary, 3 + 1 FFI tests, 7 Kotlin tests against a real relay.
-Not done: envelope kinds, token chains and scoped chain ids, contact card codec, session
-refresh, outbox, dedup, iOS migration, an Arti run on a device, an end to end test over Tor.
 
-Spec and code disagreements found: (1) the relay has no acknowledgment at all
-(PROTOCOL 7.12 says so): "ACK after the caller confirms persistence" is the end to end
-ACK frame the application sends, `Link::send_ack`, not a relay feature; (2) Swift allows a
-device list up to 400 bytes in a v4 HELLO, the relay and PROTOCOL 7.13.2 say 381; Rust uses
-381, and Swift was fixed to the same bound (`RelayWire.maxDeviceListBytes`, 2026-12-02);
-(3) `OnionHost.canonical` accepted U+212A KELVIN SIGN (Swift String equality is canonical
-equivalence) although its comment and PROTOCOL 7.1 say ASCII only; fixed in Swift on
-2026-12-02, so Swift and Rust now both refuse it and `tests/golden.rs` has no known
-divergence left; (4) Swift traps on a blob over 65,535 bytes, Rust returns an error (left as
-is: every blob is a small field validated before encoding, so the trap is unreachable);
-(5) a BUNDLE_REQUEST received by a client is read leniently in Swift (nonce ignored) and
-strictly by the relay; Rust keeps both.
+**Stage 1b (done, iOS not migrated):** the rest of the stage 1 protocol, ported from the Swift files named in each
+module header, with the Swift file and line of every copied rule in the doc comments:
+
+| Module | What it holds | Swift source |
+|---|---|---|
+| `token` | hash chains, the 52 and 88 byte codecs, mint, rollback, relay scoped chain ids, stateless verify, the relay style validator | `HashChainToken.swift`, `ChatStore.swift` (rollback) |
+| `card` | contact card parser (same checks in the same order), encoder, `?l=` list key fingerprint, "card for older apps" | `ContactCard.swift` |
+| `envelope` | every inner kind `0x01` to `0x16`: chat, ack, read receipt, reply, edit, delete, reaction with the emoji rule, group tagged plaintext and group reference id, chain seed and refresh request, session refresh, sentTranscript, readSync, accountSync; `decode_inner` applies the rejection rules of each handler | `MessageActions.swift`, `GroupEnvelope.swift`, `Devices/DeviceMessages.swift`, `Devices/AccountSync.swift`, `ChatStore.swift` |
+| `refresh` | the 10 minute and 3 per day limits, the receiver rule, the used bundle guard (last 8 digests per peer), and the state machine of bundle answers (replayed bundle dropped while pending, queue redelivery skipped) | `SessionRefresh.swift`, `ChatStore+SessionRefresh.swift`, `ChatStore.swift` |
+| `outbox` | entries, status, retry schedule and expiry, ordering, the 24 hour post mortem, ACK scoping (F-PAIR-01), row status table, attachment and group rollups, read receipt cutoff, companion codec | `Outbox.swift`, `ChatStore.swift` (`runRetryWalk`, `handleAckPayload`) |
+| `ledger` | the receive side dedup of message actions: tombstones and pending actions with the same windows and caps (retention `min(7 d, 48 h + queue TTL)`, 200 per chat and author, 2000 total, 16 and 128 pending) | `MessageActionLedger.swift` |
+| `messenger` | the one to one choreography on `Client` and `DeviceStore`: add contact, bundle request with hashcash, bundle answer with cooldowns, chain serve with REGISTER_CHAIN before the seed, chain install, send with fail closed persistence and token rollback, ACK only after the host confirms (`confirm_received`), duplicate drop, outbox walk, session refresh, decoy for unknown requesters | `ChatStore.swift` and its extensions |
+
+The ratchet state is handed to the host through a `Persister` before the event that carries a message and before every
+frame that advanced a ratchet; if it returns false nothing encrypted leaves. The host owns storage (stage 3): contacts,
+outbox and refresh log live in memory in this stage, `Messenger::contacts()` and `import_contact` are the seams.
+
+UniFFI: `PizziniMessenger` (suspend `add_contact_card`, `send_text`, `confirm_received`, `tick`,
+`start_session_refresh`; `MessengerListener`, `StatePersister`), `contact_card_parse`, `contact_card_encode`
+in `ffi-uniffi/src/messaging.rs`. `PizziniStore` now shares its `DeviceStore` through an `Arc`.
+
+**Golden vectors.** `pizzini/pizziniTests/ClientCoreGoldenVectorTests.swift` writes
+`client-core/tests/vectors/client_core.json` (744 vectors, 2.5 MB; next to the 139 of `relay_wire.json`);
+`client-core/tests/client_vectors.rs` replays every one against the Rust code, and 2 more checks of the Swift test pin
+what a vector file cannot hold (the emoji table is compared with `Unicode.Scalar.Properties.isEmoji` of the simulator
+runtime, so the Rust table cannot drift). `KNOWN_DIVERGENCES` is empty.
+
+**Tests (2026-12-02, this change):** Rust `cargo test --workspace` 356 passed (client-core 60: 20 unit, 2 + 2 vector
+replays, 5 + 3 hostile corpora with 150,000 inputs per family, 15 lifecycle, 9 + 4 end to end against the real relay);
+Kotlin 34 passed (2 new, `PizziniMessengerTest`); Swift: 855 tests in 132 suites passed (852 before, 3 new in `ClientCoreGoldenVectorTests`). `messenger_e2e` and `PizziniMessengerTest`
+were each run 10 times in a row, 10 of 10 green (the Rust one also 9 of 9 with three copies running in parallel).
+
+**End to end test** (`client-core/tests/messenger_e2e.rs`, two relays so every frame arrives twice): first contact
+(bundle request with hashcash, PQXDH, sealed sender, chain seeds), text both ways, no ACK before `confirm_received`,
+exactly one message and one ACK although both relays deliver, a persister that refuses leaves nothing on the wire, one
+side loses every session and the session refresh repairs it, a stranger's bundle request gets a 1860 byte decoy, the
+refresh budget per contact.
+
+**Spec and code disagreements found** (each one is fixed in the text and, where it was a bug, in Swift):
+(1) the relay has no acknowledgment at all (PROTOCOL 7.12 says so): "ACK after the caller confirms persistence" is
+the end to end ACK frame the application sends, `Link::send_ack`, not a relay feature;
+(2) Swift allowed a device list up to 400 bytes in a v4 HELLO, the relay and PROTOCOL 7.13.2 say 381; Swift was fixed
+(`RelayWire.maxDeviceListBytes`);
+(3) `OnionHost.canonical` accepted U+212A KELVIN SIGN; fixed in Swift;
+(4) Swift traps on a blob over 65,535 bytes, Rust returns an error (left: unreachable);
+(5) a BUNDLE_REQUEST received by a client is read leniently in Swift (nonce ignored) and strictly by the relay; Rust keeps both;
+(6) **Swift bug, fixed:** `ContactCard.validate` let a hex pair like `+a` through (its guard accepted any already lowercase
+string and `UInt8(_:radix:)` takes a leading plus), so a card could decode to an identity that differs from its text; the
+same in the `?l=` fingerprint; found while porting the parser and confirmed on the old code (`UInt8("+a", radix: 16)` is 10, and `"05+a...".lowercased() == itself`);
+(7) **Swift bug, fixed:** the automatic outbox walk (`runRetryWalk`) counted a retry that reached a relay but left the
+entry unrelayed, so a message a relay already held was re-sent up to ten times with fresh single use tokens; the manual
+retry always flipped the entry. `OutboxEntry.recordRetry` now does it for both; PROTOCOL 9.5 said the right thing;
+(8) Foundation's `whitespacesAndNewlines` contains U+200B ZERO WIDTH SPACE, which Unicode `White_Space` and Rust's `trim`
+do not: a card wrapped in zero width spaces parses in Swift. Rust uses Swift's set (recorded as `card_trim_set`); PROTOCOL
+4.2 now lists the set;
+(9) `String(data:encoding: .utf8)` drops a leading U+FEFF. Chat text, reply and edit text, reaction emoji and account sync
+names all decode that way; Rust does the same (`foundation_utf8`); PROTOCOL 11.1 says so;
+(10) PROTOCOL 9.5 described the retry gap as growing from the last retry; the code measures from the original send
+(`max(30 s, 60 s x retries)`); PROTOCOL 11.6 said the kind list is closed at `0x11` (it is `0x16`); both corrected;
+(11) the chain seed an answering side sends right after a bundle is sealed with its old, broken session when the asker
+needs a refresh, so the asker cannot read it (PROTOCOL 11.8, new paragraph "Chain served during a refresh");
+(12) PROTOCOL.md cites `ChatStore.swift` lines from an older revision (the file grew by about 600 lines); not
+rewritten here, the function names are what to search for.
+
+**Deliberate differences of the Rust messenger** (none changes a byte on the wire): the chain seed is not shipped when no
+relay took the REGISTER_CHAIN (Swift ships it anyway, and the peer's first token then meets an unknown chain); an outbox
+entry counts as relayed when a socket write completed (`RelayOutcome::Ack`), Swift counts ready relays; frames of
+linked devices and of the own identity are dropped with a diagnostic line until stage 4.
+
+**Not done:** the iOS migration (Swift keeps its own copies; the vectors are what keeps both honest), groups,
+attachments and the message action rules over a log (stage 2; the codecs are in), persistence of contacts, outbox
+and chains (stage 3), linked devices (stage 4), an Arti run on a device, an end to end test over Tor, the
+`FileChunkEnvelope` (opaque in `Inner::FileChunk`), the v3 or v4 HELLO decision of linked devices (`RelayWireDecision` in `DeviceMessages.swift`, stage 4).
+
+**Open risks:** (a) the messenger state is not persisted by the core: a host that restarts has the ratchet snapshot
+(`StatePersister`) but must save contacts and chains itself until stage 3; (b) the emoji table and the trim set are
+copies of what the Swift runtime says today, a new Unicode version needs `scripts/gen-emoji-table.swift` and a
+re-recording (the Swift test fails until then); (c) the vector file is 2.5 MB; (d) the end to end test uses two loopback
+relays under distinct host names because the fanout keys relays by host; (e) the first contact proof of work costs
+about 6.7 s in an unoptimised build (hash code is now built at opt-level 3 in `[profile.dev]`).
 
 ## 4. Android security mapping
 

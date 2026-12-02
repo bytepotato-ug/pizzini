@@ -1,0 +1,403 @@
+//! The one to one messaging path through UniFFI (docs/ANDROID.md 3.4, stage 1b): `PizziniMessenger` owns the relay
+//! client and the protocol of `pizzini_client_core::messenger` on the keys of a `PizziniStore`. A host sends text,
+//! gets events, and acknowledges only after it persisted what it got:
+//!
+//! 1. `on_event(Received { receipt, .. })`: the listener stores the message, and the ratchet snapshot that went with it
+//!    (`StatePersister.save_snapshot` was called before the event);
+//! 2. `confirm_received(receipt)`: only now does the ACK leave. A crash before this call means no ACK, and the
+//!    sender's TTL or its own retry settles it.
+//!
+//! Threading and delivery order are those of `PizziniClient` (one blocking thread per event, in order).
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use pizzini_client_core as cc;
+use pizzini_client_core::card::{CardError, ContactCard};
+use pizzini_client_core::client::{Client, ClientConfig, Timing};
+use pizzini_client_core::envelope::{encode_inner, Inner};
+use pizzini_client_core::messenger::{
+    Contact, Messenger, MessengerConfig, MessengerError, MessengerEvent, Persister, SendOutcome, StoreSigner,
+};
+use pizzini_client_core::outbox::Status;
+use pizzini_client_core::refresh::Start;
+
+use crate::client::{ClientOptions, ClientTransport, ListenerError, RelayDescriptorRecord};
+use crate::{invalid, PizziniError, PizziniStore};
+
+// ───── Records ─────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContactCardRecord {
+    pub peer_id: Vec<u8>,
+    pub host: String,
+    pub port: u16,
+    /// 16 bytes, or empty when the card carries no list key fingerprint.
+    pub list_fingerprint: Vec<u8>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContactRecord {
+    pub identity: Vec<u8>,
+    pub blocked: bool,
+    pub session_established: bool,
+    /// Tokens left on the chain for frames to this contact, 0 without a chain.
+    pub tokens_remaining: u32,
+    pub has_chain: bool,
+    pub ttl_seconds: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SendResult {
+    /// 16 bytes; empty when the text was queued behind a chain refresh.
+    pub message_id: Vec<u8>,
+    /// At least one relay took the bytes.
+    pub relayed: bool,
+    /// No chain yet: the text waits, a `QueuedSent` event reports it later.
+    pub queued: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MessageStatus {
+    Pending,
+    Relayed,
+    Delivered,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SessionRefreshStart {
+    Started,
+    AlreadyPending,
+    NotEligible,
+    TooSoon,
+    DailyLimit,
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum MessengerEventRecord {
+    /// Persist, then `confirm_received(receipt)` when `needs_ack`. `plaintext` is the whole inner plaintext (kind byte first),
+    /// `text` the readable text of a chat, reply or edit.
+    Received { receipt: u64, from: Vec<u8>, message_id: Vec<u8>, kind: u8, text: Option<String>, plaintext: Vec<u8>, needs_ack: bool },
+    UnknownEnvelope { from: Vec<u8>, kind: Option<u8> },
+    Rejected { from: Vec<u8>, reason: String },
+    Delivered { peer: Vec<u8>, message_id: Vec<u8> },
+    Failed { message_id: Vec<u8> },
+    Relayed { message_id: Vec<u8> },
+    SessionEstablished { peer: Vec<u8> },
+    SessionRenewed { peer: Vec<u8>, show_row: bool },
+    ChainInstalled { peer: Vec<u8> },
+    QueuedSent { peer: Vec<u8>, message_id: Option<Vec<u8>>, error: Option<String> },
+    /// Contacts, outbox or refresh log changed.
+    StateChanged,
+    Diag { line: String },
+}
+
+/// Called once per event, in order, from a blocking thread.
+#[uniffi::export(with_foreign)]
+pub trait MessengerListener: Send + Sync {
+    fn on_event(&self, event: MessengerEventRecord) -> Result<(), ListenerError>;
+}
+
+/// Saves the libsignal state. Return true only when it is durably written: nothing encrypted goes on the wire otherwise.
+/// Called before the event that carries a received message, and before every frame that advanced a ratchet.
+#[uniffi::export(with_foreign)]
+pub trait StatePersister: Send + Sync {
+    fn save_snapshot(&self, snapshot: Vec<u8>) -> Result<bool, ListenerError>;
+}
+
+struct ForeignPersister(Arc<dyn StatePersister>);
+
+impl Persister for ForeignPersister {
+    fn persist(&self, snapshot: &[u8]) -> bool {
+        self.0.save_snapshot(snapshot.to_vec()).unwrap_or(false)
+    }
+}
+
+// ───── Conversions ─────────────────────────────────────────────────────
+
+fn card_error(e: CardError) -> PizziniError {
+    invalid(&format!("contact card refused: {e:?}"))
+}
+
+fn messenger_error(e: MessengerError) -> PizziniError {
+    match e {
+        MessengerError::BadIdentity => invalid("not a contact identity, or our own"),
+        MessengerError::Blocked => invalid("contact is blocked"),
+        MessengerError::UnknownContact => invalid("no such contact"),
+        MessengerError::Empty => invalid("text is empty"),
+        MessengerError::NoRelayReady => invalid("no relay is connected"),
+        MessengerError::NotEstablished => invalid("session not established yet"),
+        MessengerError::QueueFull => invalid("too many messages queued behind a chain refresh"),
+        MessengerError::Crypto(_) => PizziniError::Protocol,
+        MessengerError::PersistFailed => PizziniError::Internal,
+        MessengerError::Lock => PizziniError::Internal,
+        MessengerError::UnknownReceipt => invalid("unknown or already confirmed receipt"),
+    }
+}
+
+fn contact_record(c: &Contact) -> ContactRecord {
+    ContactRecord {
+        identity: c.identity.clone(),
+        blocked: c.blocked,
+        session_established: c.session_established,
+        tokens_remaining: c.outbound_chain.as_ref().map_or(0, |ch| ch.remaining()),
+        has_chain: c.outbound_chain.is_some(),
+        ttl_seconds: c.ttl_seconds,
+    }
+}
+
+fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
+    match ev {
+        MessengerEvent::Received { receipt, from, message_id, inner, needs_ack, .. } => {
+            let text = match &inner {
+                Inner::Chat { text, .. } => Some(text.clone()),
+                Inner::Action { action: cc::envelope::MessageAction::Reply { text, .. } | cc::envelope::MessageAction::Edit { text, .. }, .. } => Some(text.clone()),
+                _ => None,
+            };
+            let plaintext = encode_inner(&inner).unwrap_or_default();
+            MessengerEventRecord::Received { receipt, from, message_id: message_id.to_vec(), kind: plaintext.first().copied().unwrap_or(0), text, plaintext, needs_ack }
+        }
+        MessengerEvent::UnknownEnvelope { from, kind } => MessengerEventRecord::UnknownEnvelope { from, kind },
+        MessengerEvent::Rejected { from, rejection } => MessengerEventRecord::Rejected { from, reason: format!("{rejection:?}") },
+        MessengerEvent::Delivered { peer, message_id } => MessengerEventRecord::Delivered { peer, message_id: message_id.to_vec() },
+        MessengerEvent::Failed { message_id } => MessengerEventRecord::Failed { message_id: message_id.to_vec() },
+        MessengerEvent::Relayed { message_id } => MessengerEventRecord::Relayed { message_id: message_id.to_vec() },
+        MessengerEvent::SessionEstablished { peer } => MessengerEventRecord::SessionEstablished { peer },
+        MessengerEvent::SessionRenewed { peer, show_row } => MessengerEventRecord::SessionRenewed { peer, show_row },
+        MessengerEvent::ChainInstalled { peer } => MessengerEventRecord::ChainInstalled { peer },
+        MessengerEvent::QueuedSent { peer, outcome } => match outcome {
+            Ok(SendOutcome::Sent { message_id, .. }) => MessengerEventRecord::QueuedSent { peer, message_id: Some(message_id.to_vec()), error: None },
+            Ok(SendOutcome::Queued) => MessengerEventRecord::QueuedSent { peer, message_id: None, error: None },
+            Err(e) => MessengerEventRecord::QueuedSent { peer, message_id: None, error: Some(format!("{e:?}")) },
+        },
+        MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
+        MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
+    }
+}
+
+fn message_id(id: &[u8]) -> Result<[u8; 16], PizziniError> {
+    id.try_into().map_err(|_| invalid("message id must be 16 bytes"))
+}
+
+// ───── Stateless card functions ────────────────────────────────────────
+
+/// `ContactCard.validate`: the strict parser of the QR or pasted text (PROTOCOL 4.2).
+#[uniffi::export]
+pub fn contact_card_parse(raw: String) -> Result<ContactCardRecord, PizziniError> {
+    let c = ContactCard::validate(&raw).map_err(card_error)?;
+    Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
+}
+
+/// The text of the card this install shows: empty host, port 7777, `?l=` unless `for_older_apps`.
+#[uniffi::export]
+pub fn contact_card_encode(identity: Vec<u8>, list_fingerprint: Vec<u8>, for_older_apps: bool) -> Result<String, PizziniError> {
+    let id: [u8; 33] = identity.try_into().map_err(|_| invalid("identity must be 33 bytes"))?;
+    let fp = match list_fingerprint.len() {
+        0 => None,
+        16 => Some(<[u8; 16]>::try_from(list_fingerprint.as_slice()).map_err(|_| invalid("list key fingerprint"))?),
+        _ => return Err(invalid("list key fingerprint must be 16 bytes or empty")),
+    };
+    let card = ContactCard::own(id, fp);
+    Ok(if for_older_apps { card.for_older_apps().encode() } else { card.encode() })
+}
+
+// ───── The object ──────────────────────────────────────────────────────
+
+#[derive(uniffi::Object)]
+pub struct PizziniMessenger {
+    runtime: Mutex<Option<tokio::runtime::Runtime>>,
+    handle: tokio::runtime::Handle,
+    client: Arc<Client>,
+    messenger: Messenger,
+    pump: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl Drop for PizziniMessenger {
+    fn drop(&mut self) {
+        if let Ok(mut p) = self.pump.lock() {
+            if let Some(h) = p.take() {
+                h.abort();
+            }
+        }
+        if let Ok(mut r) = self.runtime.lock() {
+            if let Some(rt) = r.take() {
+                rt.shutdown_background();
+            }
+        }
+    }
+}
+
+#[uniffi::export]
+impl PizziniMessenger {
+    /// Create the messenger for the identity of `store`. Nothing connects until `connect()`. Both callbacks are
+    /// invoked from threads of this object: they must not call back into its blocking methods.
+    #[uniffi::constructor]
+    pub fn new(
+        store: Arc<PizziniStore>,
+        options: ClientOptions,
+        persister: Arc<dyn StatePersister>,
+        listener: Arc<dyn MessengerListener>,
+    ) -> Result<Arc<Self>, PizziniError> {
+        let (peer_id, verify_key) = {
+            let g = store.lock()?;
+            (g.identity_public_bytes(), g.delivery_token_verify_key_bytes()?)
+        };
+        let relays: Vec<cc::fleet::RelayDescriptor> = if options.relays.is_empty() {
+            cc::trusted_relays()
+        } else {
+            options.relays.iter().map(|r: &RelayDescriptorRecord| cc::fleet::RelayDescriptor::new(&r.label, &r.host, r.port)).collect()
+        };
+        let t = &options.timing;
+        let timing = Timing {
+            cover_interval: Duration::from_millis(t.cover_interval_ms),
+            dial_budget: Duration::from_millis(t.dial_budget_ms),
+            dial_retries: t.dial_retries,
+            dial_retry_delay: Duration::from_millis(t.dial_retry_delay_ms),
+            backoff_floor: Duration::from_millis(t.backoff_floor_ms),
+            backoff_ceiling: Duration::from_millis(t.backoff_ceiling_ms),
+            send_timeout: Duration::from_millis(t.send_timeout_ms),
+        };
+        let connector = connector_for(options.transport)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("pizzini-messenger")
+            .enable_all()
+            .build()
+            .map_err(|_| PizziniError::Internal)?;
+        let handle = runtime.handle().clone();
+        let guard = runtime.enter();
+        let signer = Arc::new(StoreSigner::new(store.inner.clone()));
+        let (client, events) = Client::new(ClientConfig {
+            peer_id,
+            verify_key,
+            device_id: options.device_id,
+            hello_version: options.hello_version,
+            signer,
+            relays,
+            connector,
+            timing,
+            event_capacity: ClientConfig::DEFAULT_EVENT_CAPACITY,
+        })
+        .map_err(|e| invalid(&format!("client configuration rejected: {e:?}")))?;
+        let client = Arc::new(client);
+        let (messenger, mut out) = Messenger::start(client.clone(), events, store.inner.clone(), Arc::new(ForeignPersister(persister)), MessengerConfig::default())
+            .map_err(messenger_error)?;
+        let pump = handle.spawn(async move {
+            while let Some(ev) = out.recv().await {
+                let l = listener.clone();
+                let rec = event_record(ev);
+                let _ = tokio::task::spawn_blocking(move || l.on_event(rec)).await;
+            }
+        });
+        drop(guard);
+        Ok(Arc::new(Self { runtime: Mutex::new(Some(runtime)), handle, client, messenger, pump: Mutex::new(Some(pump)) }))
+    }
+
+    pub fn connect(&self) {
+        self.client.connect();
+    }
+
+    pub fn disconnect(&self) {
+        self.client.disconnect();
+    }
+
+    /// Stop all links and the event pump. The object cannot be used afterwards.
+    pub fn shutdown(&self) {
+        self.client.disconnect();
+        if let Ok(mut p) = self.pump.lock() {
+            if let Some(h) = p.take() {
+                h.abort();
+            }
+        }
+    }
+
+    /// How many relays are connected right now.
+    pub fn connected_relays(&self) -> u32 {
+        self.client.connected_links().len() as u32
+    }
+
+    /// Add a contact from a scanned or pasted card text and start the first contact (bundle request with hashcash).
+    pub async fn add_contact_card(&self, card: String) -> Result<ContactCardRecord, PizziniError> {
+        let c = ContactCard::validate(&card).map_err(card_error)?;
+        let m = self.messenger.clone();
+        let id = c.peer_id.to_vec();
+        self.handle.spawn(async move { m.add_contact(&id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
+    }
+
+    /// Register a contact the host loaded from its own storage; no traffic.
+    pub fn restore_contact(&self, identity: Vec<u8>) -> Result<(), PizziniError> {
+        self.messenger.restore_contact(&identity).map_err(messenger_error)
+    }
+
+    pub fn contacts(&self) -> Vec<ContactRecord> {
+        self.messenger.contacts().iter().map(contact_record).collect()
+    }
+
+    pub fn set_blocked(&self, identity: Vec<u8>, blocked: bool) -> bool {
+        self.messenger.set_blocked(&identity, blocked)
+    }
+
+    pub fn set_ttl_seconds(&self, identity: Vec<u8>, seconds: u32) -> bool {
+        self.messenger.set_ttl_seconds(&identity, seconds)
+    }
+
+    /// Send a text. Returns once the frame is on the wire path (or queued behind a chain refresh).
+    pub async fn send_text(&self, to: Vec<u8>, text: String) -> Result<SendResult, PizziniError> {
+        let m = self.messenger.clone();
+        let out = self.handle.spawn(async move { m.send_text(&to, &text).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        Ok(match out {
+            SendOutcome::Sent { message_id, relayed } => SendResult { message_id: message_id.to_vec(), relayed, queued: false },
+            SendOutcome::Queued => SendResult { message_id: Vec::new(), relayed: false, queued: true },
+        })
+    }
+
+    /// The host persisted the message of `receipt`: send its ACK now.
+    pub async fn confirm_received(&self, receipt: u64) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.confirm_received(receipt).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    /// Status of an own message by id.
+    pub fn message_status(&self, message_id: Vec<u8>) -> Result<Option<MessageStatus>, PizziniError> {
+        let id = self::message_id(&message_id)?;
+        Ok(self.messenger.status(&id).map(|s| match s {
+            Status::Pending => MessageStatus::Pending,
+            Status::Relayed => MessageStatus::Relayed,
+            Status::Delivered => MessageStatus::Delivered,
+            Status::Failed => MessageStatus::Failed,
+        }))
+    }
+
+    /// Run the outbox walk now (it also runs every 30 seconds): expiry, retries, cleanup.
+    pub async fn tick(&self) {
+        let m = self.messenger.clone();
+        let _ = self.handle.spawn(async move { m.tick().await }).await;
+    }
+
+    /// Start a session refresh on purpose (after a restore or a transfer).
+    pub async fn start_session_refresh(&self, identity: Vec<u8>, reship_chain: bool) -> SessionRefreshStart {
+        let m = self.messenger.clone();
+        match self.handle.spawn(async move { m.start_session_refresh(&identity, reship_chain).await }).await {
+            Ok(Start::Started) => SessionRefreshStart::Started,
+            Ok(Start::AlreadyPending) => SessionRefreshStart::AlreadyPending,
+            Ok(Start::NotEligible) | Err(_) => SessionRefreshStart::NotEligible,
+            Ok(Start::RateLimited(cc::refresh::Decision::TooSoon)) => SessionRefreshStart::TooSoon,
+            Ok(Start::RateLimited(_)) => SessionRefreshStart::DailyLimit,
+        }
+    }
+}
+
+fn connector_for(t: ClientTransport) -> Result<Arc<dyn cc::connector::Connector>, PizziniError> {
+    match t {
+        #[cfg(feature = "arti")]
+        ClientTransport::Tor => Ok(Arc::new(cc::connector::ArtiConnector)),
+        #[cfg(not(feature = "arti"))]
+        ClientTransport::Tor => Err(PizziniError::Unsupported),
+        #[cfg(feature = "loopback-transport")]
+        ClientTransport::Loopback => Ok(Arc::new(cc::connector::LoopbackConnector)),
+        #[cfg(not(feature = "loopback-transport"))]
+        ClientTransport::Loopback => Err(PizziniError::Unsupported),
+    }
+}

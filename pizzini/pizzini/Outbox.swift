@@ -234,6 +234,24 @@ extension OutboxEntry {
         return elapsed > baseline
     }
 
+    /// A re-send of this entry just happened. `reachedRelay` is whether at least one
+    /// relay took the bytes. Counts the retry and, if a relay took them, flips the entry
+    /// to `relayed` for good: the first time bytes left a socket is kept, the token
+    /// blobs are scrubbed (F-505), and `shouldRetry` stays false from then on.
+    ///
+    /// The automatic retry walk used to do only `retries += 1`, so an entry whose retry
+    /// DID reach a relay stayed `pending` and was sent again up to ten times, each time
+    /// with a fresh single-use token and one more queued duplicate at the recipient.
+    /// The manual retry (`userRetry`) already flipped it; found while writing the
+    /// shared Rust core's outbox against these rules (2026-12-02).
+    mutating func recordRetry(reachedRelay: Bool, now: Date) {
+        retries += 1
+        guard reachedRelay else { return }
+        if relayedAt == nil { relayedAt = now }
+        token = Data()
+        companions = companions?.map { var c = $0; c.token = Data(); return c }
+    }
+
     /// True iff `now` is past `sentAt + ttl` and we still have no ACK.
     /// Caller stamps `failedAt` when this fires so the UI flips to ✗.
     func hasExpired(now: Date) -> Bool {

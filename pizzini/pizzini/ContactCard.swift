@@ -161,7 +161,12 @@ struct ContactCard: Equatable, Identifiable {
                 reason: String(localized: "The contact card's identity is the wrong length (expected 66 hex characters, got \(hex.count)).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid")
             )
         }
-        guard hexLower == hex || hex.allSatisfy({ "0123456789abcdefABCDEF".contains($0) }) else {
+        // Every character must be a hex digit. The first version of this guard accepted a
+        // lowercase string outright (`hexLower == hex`), so `+5` passed as a digit pair
+        // because `UInt8(_:radix:)` takes a leading plus; the card then decoded to an
+        // identity that differs from the text on screen (found by the shared Rust core's
+        // golden vectors, 2026-12-02).
+        guard hex.allSatisfy({ "0123456789abcdefABCDEF".contains($0) }) else {
             throw ContactCardDecodeError(reason: String(localized: "The contact card's identity contains non-hex characters.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
         }
         var bytes = Data(capacity: 33)
@@ -209,7 +214,9 @@ struct ContactCard: Equatable, Identifiable {
         var idx = s.startIndex
         while idx < s.endIndex {
             let next = s.index(idx, offsetBy: 2)
-            guard let b = UInt8(s[idx..<next], radix: 16) else { return nil }
+            // Strict: `UInt8(_:radix:)` alone accepts "+f" as 15.
+            guard s[idx..<next].allSatisfy({ "0123456789abcdefABCDEF".contains($0) }),
+                  let b = UInt8(s[idx..<next], radix: 16) else { return nil }
             out.append(b)
             idx = next
         }

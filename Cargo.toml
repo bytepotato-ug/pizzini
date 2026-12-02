@@ -44,6 +44,14 @@ opt-level = 3
 [profile.dev]
 panic = "abort"
 
+# The first contact proof of work (22 bits of BLAKE3 hashcash, PROTOCOL 8.1) took 6.7 s in a plain debug
+# build of the client core tests (measured 2026-12-02) and every test that does a first contact pays it
+# several times. Hash code at full optimisation, everything else stays debuggable.
+[profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.pizzini-crypto-core]
+opt-level = 3
+
 # Android only (docs/ANDROID.md 3.3 point 2, decision of 2026-12-02, measured):
 # the Android library is built with these two profiles (`android/build-rust.sh`),
 # everything else, the iOS XCFramework and the relay included, stays on `abort`

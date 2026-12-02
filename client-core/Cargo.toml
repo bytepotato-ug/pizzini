@@ -21,6 +21,11 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 # Hashcash challenge (PROTOCOL 8.1) and the relay-scoped delivery token namespace.
 blake3 = { version = "1", default-features = false }
 rand = "0.9"
+# SHA-256 for the group reference id (PROTOCOL 11.7) and the used bundle digests (SessionRefresh.swift). Already in Cargo.lock.
+sha2 = { version = "0.10", default-features = false }
+# One grapheme cluster check for a reaction emoji (MessageActions.swift `isValidReactionEmoji`, Swift `String.count`).
+# Already in Cargo.lock (a dependency of other crates there); pinned exactly. unicode-rs/unicode-segmentation.
+unicode-segmentation = "=1.13.3"
 
 [features]
 default = []

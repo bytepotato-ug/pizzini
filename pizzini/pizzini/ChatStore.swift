@@ -985,15 +985,11 @@ final class ChatStore: NSObject {
         )
         retryCompanions(of: entry)
         var e = entry
-        e.retries += 1
-        if count > 0 {
-            // Same gate as the original send path: only flip to
-            // `.relayed` when bytes actually left ≥1 socket. A
-            // user-initiated retry while every relay happens to be
-            // mid-rotation should NOT advance the row to ✓.
-            e.relayedAt = Date()
-            e.token = Data() // F-505: scrub once relayed.
-        }
+        // Same gate as the original send path: only flip to `.relayed`
+        // when bytes actually left ≥1 socket. A user-initiated retry while
+        // every relay happens to be mid-rotation should NOT advance the
+        // row to ✓ (F-505: the token is scrubbed once relayed).
+        e.recordRetry(reachedRelay: count > 0, now: Date())
         outbox.entries[messageId] = e
         Storage.upsertOutboxEntry(e)
     }
@@ -5434,12 +5430,11 @@ extension ChatStore: RelayClientDelegate {
                 }
                 retryCompanions(of: entry)
                 var e = entry
-                e.retries += 1
-                // `relayedAt` records the FIRST time bytes left our
-                // socket — bumping it on retry would lie to the UI
-                // about how long this message has been waiting. The
-                // status icon reads from `relayedAt`/`deliveredAt`/
-                // `failedAt`; only the new retry count is interesting.
+                // `relayedAt` records the FIRST time bytes left our socket and
+                // the entry is never re-sent after that (`shouldRetry`). The
+                // walk used to leave it unset here, which re-sent a message a
+                // relay already held, up to ten times (see `recordRetry`).
+                e.recordRetry(reachedRelay: true, now: now)
                 outbox.entries[entry.messageId] = e
                 Storage.upsertOutboxEntry(e)
                 _ = session  // silence unused-let in current scope

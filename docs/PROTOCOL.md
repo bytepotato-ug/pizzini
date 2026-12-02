@@ -109,11 +109,11 @@ pizzini1://<peerIdHex>@<host>:<port>
 The parser is `ContactCard.validate` (`pizzini/pizzini/ContactCard.swift:83-178`). In order:
 
 1. UTF-8 length at most 4096 bytes.
-2. Trim leading and trailing whitespace and newlines; reject empty.
+2. Trim leading and trailing whitespace and newlines; reject empty. The set is Foundation's `whitespacesAndNewlines`: Unicode `White_Space` (`U+0009` to `U+000D`, `U+0020`, `U+0085`, `U+00A0`, `U+1680`, `U+2000` to `U+200A`, `U+2028`, `U+2029`, `U+202F`, `U+205F`, `U+3000`) plus `U+200B` ZERO WIDTH SPACE, which `White_Space` does not contain (found by the golden vector `card_zwsp_around`; the whole set is the vector `card_trim_set`). A second implementation that trims with its language's `trim()` refuses a card the reference accepts.
 3. NFKC normalization must leave the string unchanged, and every scalar must be in `0x20..=0x7E`.
 4. Must start with the literal `pizzini1://`.
 5. Exactly one `@`; the port is after the LAST `:`; the host part must contain no `:`.
-6. The identity part, lowercased, must be exactly 66 characters, all hex digits (uppercase accepted on input).
+6. The identity part, lowercased, must be exactly 66 characters, all hex digits (uppercase accepted on input). Until 2026-12-02 the reference parser also let a pair like `+a` through (its guard accepted any already lowercase string, and Swift's `UInt8(_:radix:)` takes a leading plus), so a card could decode to an identity that differs from the text; fixed in `ContactCard.swift`, the same holds for the 32 digits after `?l=`. Vectors `card_id_plus_pair`, `card_list_key_plus_pair`.
 7. The 33 decoded bytes must not be all zero and must not be 33 copies of one byte.
 8. The first byte MUST be `0x05` (libsignal DJB key type).
 9. The port must parse as `u16` and be greater than 0. An optional `?l=` and exactly 32 hex characters may follow the port (nothing else may); any other suffix is refused.
@@ -795,7 +795,7 @@ The same sealed envelope may arrive via several relays and may be redelivered by
 
 ### 9.5 Sender retry behavior
 
-(`pizzini/pizzini/Outbox.swift:166-188`, `pizzini/pizzini/ChatStore.swift:4729-4777`.) The reference client keeps an outbox entry per sent frame. It re-sends only entries that never left a socket (`relayedAt` unset), at most 10 times, with a minimum 30 second gap that grows by 60 seconds per retry, each time with a freshly minted token for the same sealed ciphertext. An entry whose age exceeds its TTL without an ACK is marked failed. An entry that was written to at least one relay is never re-sent; it resolves on ACK or on TTL expiry.
+(`pizzini/pizzini/Outbox.swift:166-188`, `pizzini/pizzini/ChatStore.swift:4729-4777`.) The reference client keeps an outbox entry per sent frame. It re-sends only entries that never left a socket (`relayedAt` unset), at most 10 times, each time with a freshly minted token for the same sealed ciphertext. A retry is due when the time since the ORIGINAL send exceeds `max(30 s, 60 s x retries so far)`, so the attempts come at about 30, 60, 120, 180 seconds and on (not at a gap that grows from the last retry, which an earlier version of this text said). An entry whose age exceeds its TTL without an ACK is marked failed (the walk runs every 30 seconds). An entry that was written to at least one relay is never re-sent; it resolves on ACK or on TTL expiry. Until 2026-12-02 the automatic walk did not honour the last rule: a retry that reached a relay only counted itself and left the entry unrelayed, so the same message was sent again up to ten times, each with a fresh single use token and one more queued duplicate at the recipient; `OutboxEntry.recordRetry` now flips the entry on the first retry that reaches a relay, as the manual retry always did (vectors `record_retry_*`). Terminal entries are removed 24 hours after delivery or failure.
 
 ## 10. Push wake-ups
 
@@ -850,6 +850,8 @@ The kind byte is checked on receipt, not the frame type: an ACK-typed frame carr
 
 Receive gates applied to every sealed envelope before dispatch (`pizzini/pizzini/ChatStore.swift:4353-4409`): decrypt (6.5); persist the ratchet; drop silently if the sender is on the local block list; drop if the sender is not in the contact list; drop duplicates.
 
+**Text decoding, for every kind that carries text** (chat, reply, edit, reaction emoji, the names of an account sync): the reference decodes with Foundation's `String(data:encoding: .utf8)`, which is strict UTF-8 and also DROPS a leading `U+FEFF` (read as a byte order mark). A body `EF BB BF 41` is the text `A`. A second implementation that keeps the mark shows other text than the reference for the same bytes; the Rust core drops it (vectors `inner_chat_bom`, `inner_reply_bom`, `inner_reaction_bom_emoji`, `inner_account_sync_contact_added_bom_name`). "Empty after trimming" for a reply or an edit uses the same whitespace set as 4.2 (with `U+200B`).
+
 ### 11.2 Chat (0x01)
 
 - Body is the UTF-8 text. A body that is not valid UTF-8 is displayed as a placeholder; no error is raised (`pizzini/pizzini/ChatStore.swift:4478-4479`). No maximum length is enforced other than the padding limit (262,140 bytes of plaintext including the kind byte) and what the user interface allows. Unspecified in code: UI input limit.
@@ -875,7 +877,7 @@ See 8.2 and 8.5. `0x0C` has an empty body; the sealed envelope itself is the sig
 
 ### 11.6 Features with NO wire representation
 
-The following do not exist in the protocol as implemented (no inner kind, no frame, no field): typing indicators, receiver-visible disappearing-message timers, delivery or read state for group messages other than per-leg read receipts, presence, profile data, avatar, display-name exchange. Replies, edits, delete for everyone and reactions exist since Phase 2 (11.7); voice notes are ordinary attachments (12.4). Searching `pizzini/pizzini/*.swift` and `swift/Sources/PizziniCryptoCore/*.swift` found no other kinds; the kind enumeration in `swift/Sources/PizziniCryptoCore/RelayClient.swift` is closed at `0x11`.
+The following do not exist in the protocol as implemented (no inner kind, no frame, no field): typing indicators, receiver-visible disappearing-message timers, delivery or read state for group messages other than per-leg read receipts, presence, profile data, avatar, display-name exchange. Replies, edits, delete for everyone and reactions exist since Phase 2 (11.7); voice notes are ordinary attachments (12.4). Searching `pizzini/pizzini/*.swift` and `swift/Sources/PizziniCryptoCore/*.swift` found no other kinds; the kind enumeration in `swift/Sources/PizziniCryptoCore/RelayClient.swift` is closed at `0x16` (an earlier text of this line said `0x11`; kinds `0x12` to `0x16` came with session refresh and linked devices).
 
 The "per-message TTL" setting is the relay queue TTL of section 9.4 plus the sender's own expiry bookkeeping; it is not transmitted to the peer and the receiver applies no corresponding timer (the frame `ttl` is ignored by the receiving client, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1321-1324`). Display names are chosen locally; a group member's display name travels only inside group operations (13.2).
 
@@ -951,6 +953,8 @@ Purpose: repair a session that one side lost or that diverged (a device restored
 **Restored state is never used.** After a restored backup (21.4) every libsignal session is dropped before the first connection and each contact is marked as needing a new session. A dropped session cannot encrypt, so no code path can send with a restored ratchet; a message typed meanwhile is held (one-to-one chats) and sent when the new session exists. A refused or rate-limited refresh therefore leaves the contact waiting, never on the restored ratchet.
 
 **Group sender keys after a restore.** The restored chain of our own is never used again: every group forgets its current distribution id and the member-set bookkeeping of what was shipped. A message typed in the group is held in the encrypted database (`held_messages`, schema 5, included in snapshots) until at least one member has a pairwise session again; then a new chain is minted with a new distribution id through the normal signed `rotateSenderKey` op, its SKDM is sent over the new pairwise sessions, and the held messages go out under it. Receiving needs no special step: the stored chains of the members are older than theirs, and libsignal decrypts a sender-key message that is ahead of the stored iteration (up to 2000 steps ahead); beyond that it recovers at the sender's next rotation. One-to-one messages typed while a session is missing are held the same way.
+
+**Chain served during a refresh.** The bundle answer to the refresh request is followed by a chain seed from the answering side (8.5), sealed with the answering side's EXISTING session, which is the broken one for the side that asked. That seed cannot be read there; the answering side's 6 hour chain cooldown is spent on it. The side that asked therefore keeps working with the chain it already holds for that contact (a refresh after a restore keeps the contact state) and ships its own chain with `reshipChain`. A side that lost the contact state as well as the sessions has no chain until the cooldowns pass (measured in `client-core/tests/messenger_e2e.rs`: with the contact state kept, the refresh completes and text flows both ways; in a first version of that test the reinstalled side kept nothing and had no chain 60 seconds after the refresh; by the cooldown rules of 8.5 it gets one with the next bundle answer, at the earliest 6 hours after the last).
 
 **Limits.** The contact's bundle cooldown (6 hours between bundle responses to the same requester) applies unchanged: a refresh attempt inside that window gets no bundle and fails quietly; the attempt still counts against the budget. Messages in flight under the old session may be lost; libsignal tries archived session states for late arrivals.
 
@@ -1391,6 +1395,7 @@ Deterministic fixtures with literal bytes:
 - `transparency-log.ndjson` with `operator-key.pub.pem`: four real signed entries. The signature input rule of 15.2 was checked against the first line with `openssl pkeyutl -verify -pubin -rawin` while writing this document and verified. Entries 2 to 4 were not individually checked.
 - `swift/Tests/PizziniCryptoCoreTests/Socks5Tests.swift:14-155`: fixed SOCKS5 greeting and reply byte strings.
 - `pizzini/pizziniTests/ContactCardValidateTests.swift:27-61` and `pizzini/pizziniTests/ContactCardTypeByteTests.swift`: accepted and rejected card strings.
+- **Recorded vectors, since 2026-12-02:** `client-core/tests/vectors/relay_wire.json` (139 vectors: every relay frame in versions 3 and 4, the HELLO signing payload, the onion rules, the relay scoped namespace, the hashcash challenge, the fanout verdict) and `client-core/tests/vectors/client_core.json` (about 740 vectors: hash chains and the 52 and 88 byte codecs, relay scoped chain ids, the contact card parser, every inner envelope kind with its rejection rules, message action layouts, the group tagged plaintext, the emoji check, session refresh limits, the outbox rules and rollups, the action ledger). Both are written by Swift (`pizzini/pizziniTests/RelayWireGoldenVectorTests.swift`, `pizzini/pizziniTests/ClientCoreGoldenVectorTests.swift`, re-recorded with `TEST_RUNNER_PIZZINI_RECORD_VECTORS=1`) and replayed byte for byte by `client-core/tests/golden.rs` and `client-core/tests/client_vectors.rs`.
 
 Tests that fix inputs and compare two code paths, so they pin layout and arithmetic but record no expected digest:
 
@@ -1413,8 +1418,8 @@ Tests that fix inputs and compare two code paths, so they pin layout and arithme
 A second implementation cannot be validated byte for byte today. Needed, each as input bytes plus expected output bytes generated once by the reference implementation and committed:
 
 1. HELLO: fixed identity key pair (or fixed private key), timestamp, nonce; the exact `signed` byte string and the frame bytes. XEd25519 is randomized, so the vector must contain a signature that verifies rather than a signature to reproduce; include the verification inputs.
-2. Hashcash: a `(to_id, hour)` pair, the 32-byte challenge, and a nonce with at least 22 leading zero bits plus its digest.
-3. Hash chain: a seed and chain length, the root, tokens for chosen indices, the 52-byte wire token, the 88-byte seed-delivery payload, the relay-scoped chain id for a fixed host and port (namespace bytes and result).
+2. Hashcash: a `(to_id, hour)` pair, the 32-byte challenge (recorded since 2026-12-02: `hashcash_challenge_*` in `relay_wire.json`), and a nonce with at least 22 leading zero bits plus its digest (still missing).
+3. Hash chain: a seed and chain length, the root, tokens for chosen indices, the 52-byte wire token, the 88-byte seed-delivery payload, the relay-scoped chain id for a fixed host and port (namespace bytes and result). **Recorded since 2026-12-02** (`chain_root_*`, `chain_walk_*`, `chain_default_at_*`, `token_decode_*`, `seed_delivery_decode_*`, `scoped_id_*`, `validator_*` in `client_core.json`, and `namespace_*` in `relay_wire.json`).
 4. Pre-key bundle: a complete bundle (about 1867 bytes by the layout of 5.1) with the private material needed to complete a PQXDH handshake, so another implementation can decode, process and then decrypt a first PreKey message.
 5. A complete sealed envelope (version byte `0x11` with protobuf) with the recipient identity private key, showing the USMC fields (certificate, `message_id || is_prekey || ratchet bytes`), and the decrypted padded plaintext.
 6. Padding: expected padded output for at least one plaintext in each bucket and a rejection case at 262,141 bytes.
@@ -1422,7 +1427,7 @@ A second implementation cannot be validated byte for byte today. Needed, each as
 8. `GroupOp` of each kind, the signed header bytes, the digest, a `GroupBootstrap`, and the member-set root for a small member set, including the empty set.
 9. `FileChunkEnvelope` bytes for a one-chunk and a multi-chunk file.
 10. Group sender-key: an SKDM, a `SenderKeyMessage` for it, and the `0x06` envelope body.
-11. Relay frames: byte-exact examples of every frame type of section 7.
+11. Relay frames: byte-exact examples of every frame type of section 7. **Recorded since 2026-12-02** (`relay_wire.json`).
 12. Transparency log: a documented test key (not the operator key) with entries whose canonical JSON includes edge cases (large `binary_size`, characters needing escapes), to pin the canonicalization equivalence between `jq -cS` and a second implementation.
 13. A full first-contact transcript (QR, BUNDLE_REQUEST, BUNDLE_RESPONSE, REGISTER_CHAIN, CHAIN_SEED_DELIVERY, first SEND, ACK) with deterministic randomness, which is impossible today because libsignal randomness is not injectable through the FFI (`crypto-core/src/store.rs:337-350`).
 

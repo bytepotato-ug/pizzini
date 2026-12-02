@@ -37,6 +37,8 @@ use zeroize::Zeroizing;
 
 mod client;
 pub use client::*;
+pub use messaging::*;
+mod messaging;
 mod store;
 
 uniffi::setup_scaffolding!();
@@ -711,7 +713,8 @@ pub fn tor_stop() -> Result<(), PizziniError> {
 /// serialized. Call `destroy()` (or use `.use { }` in Kotlin) when done.
 #[derive(uniffi::Object)]
 pub struct PizziniStore {
-    inner: Mutex<DeviceStore>,
+    /// Shared with the messenger (`PizziniMessenger`), which runs the one to one protocol on the same keys and sessions.
+    inner: std::sync::Arc<Mutex<DeviceStore>>,
 }
 
 impl PizziniStore {
@@ -720,7 +723,7 @@ impl PizziniStore {
     }
     fn wrap(s: DeviceStore) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self {
-            inner: Mutex::new(s),
+            inner: std::sync::Arc::new(Mutex::new(s)),
         })
     }
 }
