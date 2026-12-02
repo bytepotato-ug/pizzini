@@ -418,7 +418,7 @@ u16blob from_id      (MUST equal the HELLO peer id)
 3. Per `(from_id, to_id)` at most 4 frames per 60 seconds, sliding window; global map capped at 16,384 pairs (`relay/src/main.rs:707-708`, `relay/src/main.rs:746`, `relay/src/main.rs:1946-2009`).
 4. Online recipient: forward. Offline: enqueue with a fixed TTL of 7 days, using the seed admission class (new peer queues allowed only while fewer than 3/4 of the distinct-peer cap are in use) (`relay/src/main.rs:2028-2035`, `relay/src/pending_store.rs:176-178`, `relay/src/pending_store.rs:315-322`). No push wake-up is sent for this frame type (`relay/src/main.rs:2043-2047`).
 
-Receiver rule, enforced by the reference client and not by the relay: the sealed envelope MUST decrypt, the sender MUST be a contact and not blocked, and the inner kind MUST be `0x0B`; anything else is dropped without installing chain state (`pizzini/pizzini/ChatStore.swift:4215-4275`).
+Receiver rule, enforced by the reference client and not by the relay: the sealed envelope MUST decrypt, the sender MUST be a contact and not blocked, and the inner kind MUST be `0x0B` or `0x12` (session refresh, 11.8, which needs no delivery token because the sender has just replaced its session and holds no chain for this peer); anything else is dropped without installing chain state (`pizzini/pizzini/ChatStore.swift:4215-4275`).
 
 ### 7.9 REGISTER_CHAIN (type 12)
 
@@ -641,10 +641,11 @@ u8 kind || body
 | `0x0F` | deleteForEveryone | `[16] target_id` (11.7) | SEND |
 | `0x10` | reaction | `[16] target_id \|\| u8 len \|\| UTF-8 emoji` (11.7) | SEND |
 | `0x11` | groupAction | `[16] group_id \|\| SenderKeyMessage` over a tagged action plaintext (11.7, 13.6) | SEND |
+| `0x12` | sessionRefresh | empty (11.8) | CHAIN_SEED_DELIVERY (frame 13) |
 
 An empty plaintext or an unknown kind byte after a successful decrypt: the reference client records a visible system row "Received an unknown envelope" in that contact's chat and processes nothing else (`pizzini/pizzini/ChatStore.swift:4410-4423`). The ratchet has already advanced.
 
-The kind byte is checked on receipt, not the frame type: an ACK-typed frame carrying any kind is dispatched by kind, and the frame type distinction is ignored (`pizzini/pizzini/ChatStore.swift:4470-4474`). Kind `0x0B` is additionally dispatched when it arrives on a SEND (`pizzini/pizzini/ChatStore.swift:4454-4455`), but a CHAIN_SEED_DELIVERY frame accepts only kind `0x0B` (7.8).
+The kind byte is checked on receipt, not the frame type: an ACK-typed frame carrying any kind is dispatched by kind, and the frame type distinction is ignored (`pizzini/pizzini/ChatStore.swift:4470-4474`). Kind `0x0B` is additionally dispatched when it arrives on a SEND (`pizzini/pizzini/ChatStore.swift:4454-4455`), but a CHAIN_SEED_DELIVERY frame accepts only kinds `0x0B` and `0x12` (7.8, 11.8).
 
 Receive gates applied to every sealed envelope before dispatch (`pizzini/pizzini/ChatStore.swift:4353-4409`): decrypt (6.5); persist the ratchet; drop silently if the sender is on the local block list; drop if the sender is not in the contact list; drop duplicates.
 
@@ -728,6 +729,25 @@ A separate kind was chosen over a tag inside `0x06` plaintext because `0x06` pla
 **What the relay learns.** Nothing beyond a sealed SEND of a normal size class (6.2): kind, target, text and emoji are inside the ratchet ciphertext. Replies and edits are padded like chat; delete and reaction fall into the smallest bucket.
 
 **Known limits.** Actions are requests: a modified client can ignore them and a recipient may already have read, copied or photographed the content. Ordering relies on the sender's clock (6a): a sender whose clock jumps backwards between two actions can make the later one stale. An edit or delete that arrives before its target is ignored and not remembered.
+
+### 11.8 Session refresh (`0x12`)
+
+Purpose: repair a session that one side lost or that diverged (a device restored from a backup, a reinstall with the identity restored, a peer that lost its session state). Body: empty. The envelope is sent as a PreKey message on the CHAIN_SEED_DELIVERY frame (7.8), so it needs no delivery token.
+
+**Trigger (sender side).** `seal_receive` (6.5) verified the outer layer (the claimed sender is in the peers list and the certificate validates) but `message_decrypt` failed for a reason other than a duplicate or an untrusted identity. The FFI reports this as `PIZZINI_ERR_RATCHET` with the verified 33-byte sender (`pizzini_store_seal_receive_v2`, `crypto-core/src/lib.rs`); it is never produced for an unknown sender, a failed certificate, a malformed envelope or a changed identity key, so there is no oracle for strangers. The host acts only if the sender is a known contact and not blocked.
+
+**Flow.**
+
+1. Rate limit, persisted across restarts (`session_refresh_log`): at most one attempt per contact per 10 minutes and three per contact per 24 hours. The attempt is recorded before anything is sent.
+2. BUNDLE_REQUEST to the contact with the usual hashcash (7.6, 8.1). The reference client remembers the attempt as pending for 5 minutes.
+3. On the BUNDLE_RESPONSE the client processes the bundle even though a session exists and the verify key is unchanged (this bypasses the "already established" shortcut of the normal pairing path). libsignal archives the old session record.
+4. The client encrypts one `sessionRefresh` envelope with the new session, persists the session, and sends it as CHAIN_SEED_DELIVERY. After a restore or a transfer it also ships a fresh delivery-token chain (8.5).
+
+**Receiver rule.** The envelope counts only if it arrived as a PreKey message (`SealReceived.was_prekey`, `pizzini_store_seal_receive_v2` `out_is_prekey`) and its body is empty. libsignal has then already replaced the session while processing the PreKey message; the host marks the session established and shows the system row at most once per 10 minutes. A `sessionRefresh` that arrives as an ordinary ratchet message, or with a body, is a no-op.
+
+**Both sides show the same system row:** "The secure session was renewed. Messages sent in the last moments may be missing. Your safety number did not change." The identity keys are the same, so the safety number (14) does not change.
+
+**Limits.** The contact's bundle cooldown (6 hours between bundle responses to the same requester) applies unchanged: a refresh attempt inside that window gets no bundle and fails quietly; the attempt still counts against the budget. Messages in flight under the old session may be lost; libsignal tries archived session states for late arrivals.
 
 ## 12. Attachments
 
@@ -1083,7 +1103,7 @@ The code does not determine the following; a second implementation must decide o
 1. Any push mechanism other than APNs (7.10, 10). The relay has no FCM or other path.
 2. How the relay fleet list evolves, and how a client learns about a new relay without an app update; whether a client may refuse or accept relays outside the list when a card names none (4.1, 9.1).
 3. Whether Android bindings of libsignal expose the USMC-level sealed-sender operations that Pizzini relies on (section 2).
-4. Multi-device behavior for one identity (3.2 shows the relay supports one live connection per peer id and `DEVICE_ID` is fixed at 1).
+4. Multi-device behavior for one identity (3.2 shows the relay supports one live connection per peer id and `DEVICE_ID` is fixed at 1). Device transfer (21.3) moves the identity and wipes the old install; linked devices are designed in `docs/DEVICES-AND-BACKUP.md` section 3 and are not implemented.
 5. Identity change handling: what the client does when a known contact's identity key changes is libsignal in-memory-store behavior combined with a local "identity reset" banner; the wire has no identity-rotation message. A peer that loses its identity can only be re-added as a new contact (`pizzini/pizzini/ChatStore.swift:5052-5062` handles a changed bundle verify key by dropping the token chain).
 6. The maximum length of chat text accepted in the UI, and any receive-side maximum other than the padding bucket limit (11.2).
 7. Behavior when two different relays disagree (for example one relay has the chain registered and another does not): no negotiation; frames rejected by one relay are silently dropped there (7.12, 20 item 13).
@@ -1124,3 +1144,72 @@ Items where code paths disagree, comments disagree with code, or interoperabilit
 23. Clock dependence is high and silent: HELLO within 60 seconds of the relay clock, hashcash hour equal to the relay's current or previous hour, sender certificate validated at the receiver's clock, group `timestamp_millis` unvalidated. A client with a wrong clock fails with a closed connection or dropped frames and no diagnostic.
 24. Contact card host is accepted without validation and ignored (`pizzini/pizzini/ContactCard.swift:130-134`, `pizzini/pizzini/ChatStore.swift:2011-2014`). A card from another implementation that includes a host will parse; the host will be ignored.
 25. Stable routing identifier: every HELLO to every relay names the same long-term peer id (`relay/src/main.rs:2539-2555`, `swift/Sources/PizziniCryptoCore/RelayClient.swift:1130-1138`), so relays that collude, or that are run by one operator as the bundled fleet is, can link a peer's connections across relays and sessions. This is a design property, recorded because a second client cannot change it without breaking routing.
+
+## 21. Snapshot, encrypted backup and device transfer
+
+Design: `docs/DEVICES-AND-BACKUP.md` section 2. Code: `pizzini/pizzini/Backup/`. Nothing in this section touches the relay protocol; the only wire change is 11.8.
+
+### 21.1 Snapshot stream
+
+One byte stream (big endian), cut into chunks of exactly 65,536 bytes (the last chunk is shorter, never empty):
+
+```
+stream  = header table{13} files trailer
+header  = "PZSNAP01" || u32 schema_version || u8 kind (1 transfer, 2 backup) || u64 created_at_ms || u16 table_count (13)
+table   = 0x01 || u16 name_len || name || u16 column_count || (u16 len || column name)* || u32 row_count || row*
+row     = per column: 0x00 NULL | 0x01 i64 | 0x02 u32 len, UTF-8 | 0x03 u32 len, bytes | 0x04 f64 bits
+files   = 0x03 || u32 file_count || (0x02 || u16 path_len || path || u64 size || bytes)*
+trailer = 0xFF || SHA-256("pizzini.snapshot.v1" || every byte before the 0xFF)
+```
+
+Tables, in this order (parents before children): `settings`, `device_store`, `contacts`, `blocked_identities`, `groups`, `group_members`, `group_pending_ops`, `group_op_digests`, `messages`, `message_reactions`, `outbox`, `action_tombstones`, `action_pending`. `device_store` holds the libsignal store blob (identity key pair, registration id, pre-keys, every session, sender keys, peers list; `crypto-core/src/store.rs`). Files are the attachment files that `messages.attachment_sandbox_path` points at, path form `incoming|outgoing/<dir>/<file>`.
+
+**Not in the snapshot** (device-bound or local bookkeeping): the `meta` and `session_refresh_log` tables, the app passcode, the duress passcode, the Secure Enclave key wrap and database key material, the APNs token. **Rewritten while exporting and again while importing**, whatever the stream says: `settings.biometric_lock_enabled = 0` and `settings.onboarding_completed = 0` (the new install runs the lock step of onboarding itself), and `contacts.outbound_token_chain`, `last_chain_served_at`, `last_bundle_served_at` = NULL (delivery-token chains are relay state; fresh ones are set up after the import, 21.4).
+
+**Import rules.** Verification and application are two passes. Pass 1 reads every chunk and checks the trailer hash, with nothing written. Pass 2 parses the stream and writes in ONE transaction (`BEGIN IMMEDIATE`) after emptying the tables; attachment files go to a staging directory and are moved into place just before `COMMIT`; any failure rolls back, removes moved files and the staging directory. The importer refuses: an install that already has contacts, groups or messages; a `schema_version` newer than the app's (older ones import with column defaults); table names or order other than above; a column the local table does not have; attachment paths that are not the exact three-component form (no `.`, `..`, empty or backslash component); more than 100,000 files, one file over 512 MiB or a stream over 16 GiB. An invalid `attachment_sandbox_path` in a message row is replaced by NULL.
+
+### 21.2 Backup file
+
+```
+header, 112 bytes
+  [8] "PIZZBKUP"   u16 version = 1   u16 flags = 0
+  u32 argon2id memory KiB   u32 iterations   u32 parallelism
+  [32] set_salt   [32] file_salt
+  u32 chunk_size = 65536   u32 chunk_count   u64 total_plaintext_length   u64 created_at_ms
+records, chunk_count times
+  u32 ciphertext_length (= plaintext length + 16)   ChaCha20-Poly1305 ciphertext || 16-byte tag
+```
+
+Keys: `set_key = Argon2id(recovery_key[16], salt = set_salt, m, t, p)` (32 bytes). New backups use m = 131,072 KiB (128 MiB), t = 4, p = 1; the database key uses 64 MiB, 3, 1. A reader refuses m below 65,536 KiB, t below 3, p below 1 and m above 262,144 KiB, t above 10, p above 4, before running the KDF. `file_key = HKDF-SHA-256(ikm = set_key, salt = file_salt, info = "pizzini.backup.v1.file-key", 32)`. `set_salt` is fixed for all backups made under one recovery key; `file_salt` is random per file, so no nonce repeats under one key.
+
+Chunk `i` (0-based): nonce = `00 00 00 00 || u64_be(i)`; associated data = the 112 header bytes `|| u32_be(i) || u32_be(chunk_count)`. Because the header (which carries the count and the total length) and the position are authenticated in every chunk, a removed tail, reordered or swapped chunks, chunks spliced from another file and any header change fail authentication. Every chunk except the last is exactly 65,536 plaintext bytes; the lengths must add up to `total_plaintext_length`; nothing may follow the last record. Chunk 0 failing reads as "wrong key or damaged"; later chunks as damaged.
+
+The plaintext of all chunks is the snapshot stream of 21.1 with kind 2.
+
+**Recovery key.** 128 random bits, shown once. Encoding: the 16 key bytes plus a 4-byte check value (first 4 bytes of SHA-256("pizzini.recovery-key.v1" || key)) = 20 bytes = 160 bits, written as 32 characters of Crockford base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`, no I, L, O, U) in 8 groups of 4. Input is case-insensitive, ignores spaces and hyphens, reads `O` as `0` and `I`, `L` as `1`. The app asks the user to retype 3 random groups before it enables backups, never stores the recovery key and keeps only `set_key`, `set_salt` and the parameters in the Keychain (`ThisDeviceOnly`). Making a new recovery key starts a new backup set; older files stay readable only with the old key.
+
+### 21.3 Device transfer channel
+
+Transport: TCP over Bonjour (`_pizzini-xfer._tcp`), `includePeerToPeer`, cellular prohibited, peer must resolve to a loopback, link-local or private address. The new phone listens only while the transfer screen is open and stops after the first completed handshake.
+
+QR on the new phone: `pizzini-transfer:1:` + base64url(`u8 version = 1 || [32] X25519 public key || [32] code || service name (UTF-8, 8 to 32 bytes of [A-Za-z0-9-])`). Key pair, code and service name (`pz-` + 16 hex digits) are fresh for every transfer.
+
+Handshake: `Noise_NKpsk0_25519_ChaChaPoly_SHA256`. The new phone is the responder with the QR's static key (`<- s`), the 32-byte code is the psk (`psk0`). Prologue = `"pizzini.transfer.v1" 00 service_name 00 SHA-256(code)`. Messages (each sent as `u16_be length || bytes`, length 48 to 256): `-> psk, e, es` with payload `[01]`, `<- e, ee` with payload `[01]`; then `Split()`. The initiator sends with the first cipher state, the responder with the second. The handshake hash feeds a six-digit check number: `HKDF-SHA-256(ikm = h, salt = empty, info = "pizzini.transfer.check-number", 4)` read as a big-endian u32, modulo 1,000,000, zero padded. Both phones display it; the user confirms it matches on both before any data is sent. A failed handshake closes the connection.
+
+Transport frames: `u32_be length || ChaCha20-Poly1305(type || body)`, nonce = `00 00 00 00 || u64_le(counter)` per direction (Noise convention), no associated data, length at most 131,072. A replayed, dropped, duplicated or reordered frame fails authentication.
+
+| Type | Name | Body | Direction |
+|---|---|---|---|
+| `0x10` | READY | empty (the new phone's user confirmed the check number) | new to old |
+| `0x01` | BEGIN | `u32 chunk_count \|\| u64 total_length \|\| u8 kind` | old to new |
+| `0x02` | CHUNK | `u32 index \|\| chunk bytes` (index strictly sequential from 0) | old to new |
+| `0x03` | END | `[32]` stream hash (the trailer value) | old to new |
+| `0x11` | CONFIRMED | `[32]` the same hash, sent after the import committed | new to old |
+| `0x12` | REJECTED | `u8 reason` (1 invalid stream, 2 hash, 3 import failed, 4 not empty, 5 newer app) | new to old |
+| `0x1F` | ABORT | empty | either |
+
+The new phone checks BEGIN (`chunk_count = ceil(total_length / 65536)`), the position and size of every chunk, the total length, the END hash against the verified stream (pass 1 of 21.1), imports (pass 2), and only then sends CONFIRMED. Received chunks are spooled to a temporary file sealed under an ephemeral in-memory key. The old phone performs the duress wipe (`ChatStore.duressWipe`, the same cryptographic erasure as the duress passcode) only after a CONFIRMED whose hash equals its own; every other outcome leaves it untouched. If the connection dies after the new phone committed but before CONFIRMED arrived, both phones hold the identity; the old one is not wiped and must be reset by the user.
+
+### 21.4 After an import
+
+The new install connects to the relays with the imported identity (HELLO as before, section 7.4) and registers its own APNs token. Because delivery-token chain cursors are not in the snapshot: after a transfer it mints, registers and ships a fresh chain to every contact (8.5), and asks contacts for chains in the usual way when its outbound chain is missing; after a restore it additionally starts a session refresh (11.8) towards every contact, because the backup's sessions are older than the peers'. The decrypt-failure trigger of 11.8 repairs any contact the proactive refresh missed.

@@ -1,14 +1,67 @@
 # Backup, device transfer and linked devices: design
 
-Status: design, 2026-12-02. Roadmap Phase 2, items 2 and 3. Nothing here is
-implemented yet. Each part lists the wire changes, so `docs/PROTOCOL.md` can be
-updated in the same change that implements it.
+Status: sections 1 and 2 are **implemented** (2026-12-02, see "Implementation
+status" below, wire formats in `docs/PROTOCOL.md` 11.8 and 21). Section 3 (linked
+devices) is still design only. Roadmap Phase 2, items 2 and 3. Each part lists the
+wire changes, so `docs/PROTOCOL.md` can be updated in the same change that
+implements it.
 
 The three features build on each other, so they ship in this order:
 
 1. Session refresh (prerequisite for both others).
 2. Device transfer and encrypted backup.
 3. Linked devices.
+
+## Implementation status and deviations (sections 1 and 2)
+
+Code: `pizzini/pizzini/SessionRefresh.swift`, `ChatStore+SessionRefresh.swift`,
+`pizzini/pizzini/Backup/`, `crypto-core/src/store.rs` (`SealReceiveError::Ratchet`),
+schema v4. Tests: `SessionRefreshTests`, `SnapshotTests`, `BackupFileTests`,
+`RecoveryKeyTests`, `TransferChannelTests` and the Rust tests in `crypto-core`.
+
+Where the implementation differs from, or adds to, the design text below:
+
+1. **Session refresh travels on the no-token chain-seed frame** (frame 13), not
+   as an ordinary SEND. After a restore the contact's chain for us is gone, and
+   a SEND without a token is dropped by the relay. The receiver accepts kinds
+   `0x0B` and `0x12` on that frame (PROTOCOL.md 7.8).
+2. **Detecting "authentic but undecryptable"** needed a crypto-core change: a new
+   FFI entry `pizzini_store_seal_receive_v2` returns `PIZZINI_ERR_RATCHET` with
+   the verified sender and reports whether the inner message was a PreKey
+   message. A changed identity key (`UntrustedIdentity`) is deliberately not a
+   ratchet failure.
+3. **Bundle cooldown.** The contact's 6-hour bundle-serve cooldown still applies
+   to the BUNDLE_REQUEST of a refresh. A refresh attempted inside that window
+   gets no bundle and is retried at the next failure within the rate limits
+   (1 per 10 minutes, 3 per day). Not changed here: relaxing the cooldown would
+   weaken the one-time pre-key budget it protects.
+4. **The transfer handshake is Noise NKpsk0, not plain NK**: the QR's random code
+   is the pre-shared key, so only someone who saw the QR can start one.
+   **Added: a six digit check number** derived from the handshake hash, shown on
+   both phones; both users confirm it before any data moves. Without it, whoever
+   connected first after the QR was photographed would be accepted as the old
+   phone.
+5. **The backup cipher is ChaCha20-Poly1305** (the design allowed either AEAD),
+   Argon2id with 128 MiB, 4 passes (the database key: 64 MiB, 3). The app keeps
+   the derived set key (not the recovery key) in the Keychain, `ThisDeviceOnly`,
+   so later backups need no typing, and a per-file random salt gives each file
+   its own key. The duress wipe erases that key.
+6. **What the snapshot contains** (PROTOCOL.md 21.1): the SQLCipher tables including
+   the libsignal store, the delivery outbox (so delivery ticks survive) and the
+   attachment files that chat rows reference. The delivery-token chain cursors
+   and serve timestamps of every contact are written as NULL; fresh chains are
+   minted, registered and shipped after the import (transfer) or together with
+   the session refresh (restore).
+7. **`onboarding_completed` and the Face ID flag are reset** by the import, so the
+   new phone finishes the notification and lock steps of onboarding itself.
+8. **Backup reminder** is an in-app banner plus the setting; Pizzini sends no
+   notification for it.
+9. `NSBonjourServices` is an array and cannot be written as an `INFOPLIST_KEY_*`
+   build setting; it lives in `pizzini/pizzini-Info-Bonjour.plist`, merged into the
+   generated Info.plist. `NSLocalNetworkUsageDescription` is an `INFOPLIST_KEY`.
+10. If the connection drops after the new phone committed but before it could
+    confirm, both phones hold the identity and the old one is not wiped
+    (PROTOCOL.md 21.3). The user resets the old phone.
 
 ## 1. Session refresh
 
