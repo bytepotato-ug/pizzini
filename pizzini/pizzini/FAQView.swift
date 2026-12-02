@@ -745,19 +745,44 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
             Security, plainly:
 
-            \u{2022} EVERY linked device holds your identity key. Anyone \
-            who controls one of them can read your new messages and \
-            write as you until you remove that device. Link only \
-            devices you own and keep locked.
+            \u{2022} EVERY linked device holds your identity key, and \
+            each device also has a key of its own that never leaves \
+            it. Your main iPhone holds one more key, the one that \
+            signs the list of your devices. Your contacts accept a \
+            message only from a device that proves it holds the key \
+            listed for it, and accept a new list of devices only \
+            when your main iPhone signed it.
+            \u{2022} A device you link can read your new messages and \
+            write as you until you remove it. Link only devices you \
+            own and keep locked.
             \u{2022} Remove a device in Settings, Linked devices, on your \
-            main iPhone. It erases itself when it receives the new \
-            list, and your contacts stop sending to it as soon as they \
-            do too. A lost device that never connects again keeps its \
-            data until then, protected by its own lock.
+            main iPhone. Your contacts stop sending to it as soon as \
+            they receive the new list, and from then on it can no \
+            longer write as you, sign a device list or read new \
+            messages, because it lacks the keys for that. It erases \
+            itself when it connects and receives the list.
+            \u{2022} What removal cannot do: a removed device that stays \
+            offline keeps a copy of your identity key and everything \
+            it already received, and whoever holds it can read that. \
+            A contact who has not received your new list yet still \
+            sends to it. A copy of a device that is still listed \
+            stays valid until you remove it. If you need to be sure \
+            that no old copy can ever act as you again, start a new \
+            identity; your safety number then changes.
+            \u{2022} A contact trusts the first device list it receives \
+            from you and pins the key that signed it. Your main \
+            iPhone publishes that first list before you link anything.
             \u{2022} The duress passcode wipes ONLY the device it is entered \
-            on. Your other devices keep working and keep your \
-            account. Settings offers Remove all other devices next to \
-            the duress passcode.
+            on. On a linked device, your main iPhone keeps your \
+            account and can remove it. On your main iPhone, remove \
+            the other devices first (Settings offers Remove all other \
+            devices next to the duress passcode): a wiped main iPhone \
+            can no longer remove them until you restore it from a \
+            backup.
+            \u{2022} Because every device gets its own copy, a relay you \
+            use can see that your messages go to more than one \
+            device, and it sees the copies for your own devices \
+            leave right after you send. It cannot read them.
             \u{2022} Your devices and when you linked them are visible in \
             Settings, and every change shows as a line in all your chats.
             """, comment: "Answer text of the FAQ section titled Using Pizzini on more than one device in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
@@ -1157,17 +1182,26 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
         case .linkedDevices:
             return String(localized: """
-            Every device has its own device number (1 to 5) and its \
-            own sessions with every contact device; the identity key \
-            is shared. Your list of devices is signed with the \
-            identity key, carries a counter that only goes up and is \
-            sent to every contact; only device 1 publishes it, and a \
-            contact accepts messages only from devices in the newest \
-            list it holds, before anything is decrypted. A contact \
-            without a list is a single-device contact. The relay \
-            learns how many of your devices connect and when, never \
-            which device wrote what. Protocol details are in \
-            docs/PROTOCOL.md, sections 7.13 and 11.9.
+            Every device has its own device number (1 to 5), its own \
+            sessions with every contact device and its own device key \
+            pair, which never leaves it (it is not in backups or \
+            transfers); the identity key is shared. Your list of \
+            devices names each device with its key, is signed with \
+            the identity key and with a list key that only device 1 \
+            holds, carries a counter derived from the clock and is \
+            sent to every contact that understands it. A contact \
+            trusts the list key of the first list it accepts and \
+            afterwards accepts only lists under that key. Every \
+            message carries a proof by the sending device's key; a \
+            contact accepts it only from a device in the newest list \
+            it holds, and only with a valid proof, before anything is \
+            decrypted. A contact without a list is a single-device \
+            contact. A device you remove cannot write as you or sign \
+            a list any more, but a copy that stays offline keeps what \
+            it already has. The relay sees that more than one device \
+            receives your messages, and when the copies for your own \
+            devices leave, never what is in them. Protocol details \
+            are in docs/PROTOCOL.md, sections 7.13 and 11.9.
             """, comment: "Answer text of the FAQ section titled Using Pizzini on more than one device in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .backupAndTransfer:

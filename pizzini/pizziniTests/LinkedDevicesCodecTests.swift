@@ -6,8 +6,13 @@ import Testing
 /// Codecs and receiver rules of linked devices (docs/PROTOCOL.md 11.9, 7.13).
 @Suite("Linked devices: codecs and receiver rules")
 struct LinkedDevicesCodecTests {
+    private let listKey = Data([5]) + Data(repeating: 9, count: 32)
+
     private func list(_ counter: UInt32, _ ids: [UInt8]) -> DeviceList {
-        DeviceList(counter: counter, devices: ids.map { .init(id: $0, addedAt: 1_800_000_000 + UInt64($0)) })
+        DeviceList(
+            counter: counter, listPub: listKey,
+            devices: ids.map { .init(id: $0, addedAt: 1_800_000_000 + UInt64($0), devicePub: Data(repeating: $0, count: 33)) },
+        )
     }
 
     // MARK: Device list format
@@ -16,11 +21,11 @@ struct LinkedDevicesCodecTests {
     func listRoundTrip() {
         let l = list(7, [1, 3, 5])
         let bytes = l.encode()
-        #expect(bytes.count == 6 + 3 * 9)
-        #expect(bytes[0] == 1)
+        #expect(bytes.count == 6 + 33 + 3 * 42)
+        #expect(bytes[0] == 2)
         #expect(DeviceList.decode(bytes) == l)
         // Entries are written in ascending order whatever the in-memory order.
-        let shuffled = DeviceList(counter: 7, devices: l.devices.reversed())
+        let shuffled = DeviceList(counter: 7, listPub: listKey, devices: l.devices.reversed())
         #expect(shuffled.encode() == bytes)
     }
 
@@ -28,24 +33,28 @@ struct LinkedDevicesCodecTests {
     func listMalformed() {
         let good = list(1, [1, 2]).encode()
         #expect(DeviceList.decode(good) != nil)
-        // Wrong version.
-        var v = good; v[0] = 2
-        #expect(DeviceList.decode(v) == nil)
+        // Wrong version (the old format 1 included).
+        for version: UInt8 in [1, 3] {
+            var v = good; v[0] = version
+            #expect(DeviceList.decode(v) == nil)
+        }
         // Truncated and with trailing bytes.
         #expect(DeviceList.decode(good.dropLast()) == nil)
         #expect(DeviceList.decode(good + Data([0])) == nil)
         // No devices, six devices.
-        #expect(DeviceList.decode(Data([1, 0, 0, 0, 1, 0])) == nil)
-        let six = DeviceList(counter: 1, devices: (1...6).map { .init(id: UInt8($0), addedAt: 0) }).encode()
+        var empty = Data([2, 0, 0, 0, 1]); empty.append(listKey); empty.append(0)
+        #expect(DeviceList.decode(empty) == nil)
+        let six = DeviceList(counter: 1, listPub: listKey, devices: (1...6).map { .init(id: UInt8($0), addedAt: 0, devicePub: Data(repeating: 1, count: 33)) }).encode()
         #expect(DeviceList.decode(six) == nil)
         // Device id 0 and 6; duplicate; descending.
         for ids in [[0, 1], [1, 6], [1, 1], [2, 1]] as [[UInt8]] {
-            var raw = Data([1, 0, 0, 0, 1, UInt8(ids.count)])
-            for id in ids { raw.append(id); raw.append(Data(count: 8)) }
+            var raw = Data([2, 0, 0, 0, 1]); raw.append(listKey); raw.append(UInt8(ids.count))
+            for id in ids { raw.append(id); raw.append(Data(count: 8)); raw.append(Data(repeating: 1, count: 33)) }
             #expect(DeviceList.decode(raw) == nil, "ids \(ids)")
         }
         // Device 1 is mandatory.
-        var noPrimary = Data([1, 0, 0, 0, 1, 1, 2]); noPrimary.append(Data(count: 8))
+        var noPrimary = Data([2, 0, 0, 0, 1]); noPrimary.append(listKey); noPrimary.append(1)
+        noPrimary.append(2); noPrimary.append(Data(count: 8)); noPrimary.append(Data(repeating: 1, count: 33))
         #expect(DeviceList.decode(noPrimary) == nil)
     }
 
@@ -57,18 +66,24 @@ struct LinkedDevicesCodecTests {
 
     // MARK: Signature
 
-    @Test("the signature binds the list to the identity")
+    @Test("both signatures bind the list to the identity and to the list key")
     func signature() throws {
         let a = try Session(), other = try Session()
         let aId = try a.identityPublic(), otherId = try other.identityPublic()
-        let signed = try SignedDeviceList.sign(list(1, [1, 2]), with: a)
+        let aKey = try a.devicePublic()
+        let entries: [DeviceList.Entry] = [
+            .init(id: 1, addedAt: 10, devicePub: aKey),
+            .init(id: 2, addedAt: 20, devicePub: try other.devicePublic()),
+        ]
+        let signed = try SignedDeviceList.sign(counter: 5, entries: entries, with: a)
         #expect(signed.verify(identity: aId))
+        #expect(signed.list.listPub == a.listPublic())
         #expect(!signed.verify(identity: otherId), "another identity's key does not verify it")
-        // Tampering with the counter or a device breaks it.
-        let tampered = SignedDeviceList(list: list(2, [1, 2]), signature: signed.signature)
+        // Tampering with the counter or a device breaks both signatures.
+        let tampered = SignedDeviceList(list: list(6, [1, 2]), identitySignature: signed.identitySignature, listSignature: signed.listSignature)
         #expect(!tampered.verify(identity: aId))
-        let extra = SignedDeviceList(list: list(1, [1, 2, 3]), signature: signed.signature)
-        #expect(!extra.verify(identity: aId))
+        let swapped = SignedDeviceList(list: signed.list, identitySignature: signed.listSignature, listSignature: signed.identitySignature)
+        #expect(!swapped.verify(identity: aId), "the two signatures are not interchangeable")
         // Wire round trip, and truncated or extended wire forms are refused.
         let wire = signed.encode()
         #expect(SignedDeviceList.decode(wire) == signed)
@@ -76,62 +91,99 @@ struct LinkedDevicesCodecTests {
         #expect(SignedDeviceList.decode(wire + Data([0])) == nil)
         // The signature is domain separated: it does not verify under another tag.
         let otherTag = (try? Session.verifyIdentitySignature(
-            identityPub: aId, message: signed.list.signedPayload, signature: signed.signature,
+            identityPub: aId, message: signed.list.signedPayload, signature: signed.identitySignature,
             contextTag: Data("pizzini.hello.v4".utf8),
         )) ?? false
         #expect(!otherTag)
+        // A linked device (no list key) cannot sign, and device 1 must carry the signer's key.
+        let linked = try Session(identitySeed: try a.identityKeypairBytes())
+        try linked.setLocalDevice(2)
+        #expect(throws: (any Error).self) { try SignedDeviceList.sign(counter: 6, entries: entries, with: linked) }
+        let wrongKey: [DeviceList.Entry] = [.init(id: 1, addedAt: 10, devicePub: try other.devicePublic())]
+        #expect(throws: (any Error).self) { try SignedDeviceList.sign(counter: 6, entries: wrongKey, with: a) }
     }
 
     // MARK: List policy
 
+    private let ownKey = Data(repeating: 2, count: 33)
+
     private func decide(
-        _ incoming: SignedDeviceList, owner: Data, senderDevice: UInt8 = 1, currentCounter: UInt32? = nil,
-        currentDevices: [UInt8] = [1], own: Data, ownDevice: UInt8 = 1, valid: Bool = true,
+        _ incoming: SignedDeviceList, owner: Data, senderDevice: UInt8 = 1, hasList: Bool = false,
+        currentDevices: [UInt8] = [1], own: Data, ownDevice: UInt8 = 1,
+        core: DeviceListPolicy.CoreAnswer = .applied,
     ) -> DeviceListPolicy.Decision {
         DeviceListPolicy.decide(
-            incoming: incoming, owner: owner, senderDevice: senderDevice, currentCounter: currentCounter,
-            currentDevices: currentDevices, ownIdentity: own, ownDevice: ownDevice, verify: { _, _ in valid },
+            incoming: incoming, owner: owner, senderDevice: senderDevice, hasList: hasList,
+            currentDevices: currentDevices, ownIdentity: own, ownDevice: ownDevice, ownDeviceKey: ownKey,
+            core: { _ in core },
         )
     }
 
-    @Test("counter must strictly increase")
+    private func signedStub(_ counter: UInt32, _ ids: [UInt8]) -> SignedDeviceList {
+        SignedDeviceList(list: list(counter, ids), identitySignature: Data(count: 64), listSignature: Data(count: 64))
+    }
+
+    @Test("what the core says about the counter decides: applied, stale, too far ahead")
     func policyCounter() {
         let owner = Data(repeating: 7, count: 33), me = Data(repeating: 1, count: 33)
-        let s = SignedDeviceList(list: list(5, [1, 2]), signature: Data(count: 64))
-        #expect(decide(s, owner: owner, currentCounter: nil, own: me) == .accept)
-        #expect(decide(s, owner: owner, currentCounter: 4, currentDevices: [1], own: me) == .accept)
-        #expect(decide(s, owner: owner, currentCounter: 5, currentDevices: [1, 2], own: me) == .ignoreStale)
-        #expect(decide(s, owner: owner, currentCounter: 9, currentDevices: [1, 2], own: me) == .ignoreStale)
+        let s = signedStub(5, [1, 2])
+        #expect(decide(s, owner: owner, own: me) == .accept)
+        #expect(decide(s, owner: owner, hasList: true, currentDevices: [1], own: me) == .accept)
+        #expect(decide(s, owner: owner, hasList: true, currentDevices: [1, 2], own: me, core: .stale) == .ignoreStale)
+        #expect(decide(s, owner: owner, own: me, core: .counterTooFar) == .reject(.counterTooFar))
     }
 
-    @Test("a bad signature, a sender that is not device 1, an unlisted sender device")
+    @Test("a bad signature, a different list key, a sender that is not device 1, an unlisted sender device")
     func policyRejections() {
         let owner = Data(repeating: 7, count: 33), me = Data(repeating: 1, count: 33)
-        let s = SignedDeviceList(list: list(5, [1, 2]), signature: Data(count: 64))
-        #expect(decide(s, owner: owner, own: me, valid: false) == .reject(.badSignature))
+        let s = signedStub(5, [1, 2])
+        #expect(decide(s, owner: owner, own: me, core: .badSignature) == .reject(.badSignature))
+        #expect(decide(s, owner: owner, hasList: true, own: me, core: .listKeyMismatch) == .reject(.listKeyChanged))
+        #expect(decide(s, owner: owner, own: me, core: .invalid) == .reject(.malformed))
         // Only device 1 publishes, for any account.
-        #expect(decide(s, owner: owner, senderDevice: 2, currentCounter: 3, currentDevices: [1, 2], own: me) == .reject(.notFromPrimary))
+        #expect(decide(s, owner: owner, senderDevice: 2, hasList: true, currentDevices: [1, 2], own: me) == .reject(.notFromPrimary))
         // Device 3 is not in the list we hold for the owner.
-        #expect(decide(s, owner: owner, senderDevice: 3, currentCounter: 3, currentDevices: [1, 2], own: me) == .reject(.senderDeviceNotListed))
+        #expect(decide(s, owner: owner, senderDevice: 3, hasList: true, currentDevices: [1, 2], own: me) == .reject(.senderDeviceNotListed))
         // A contact without a list can only have sent as device 1.
-        #expect(decide(s, owner: owner, senderDevice: 2, currentCounter: nil, own: me) == .reject(.senderDeviceNotListed))
+        #expect(decide(s, owner: owner, senderDevice: 2, hasList: false, own: me) == .reject(.senderDeviceNotListed))
     }
 
-    @Test("our own list that no longer names this device removes the device")
+    @Test("the core is asked only after the host rules passed")
+    func policyCoreOrder() {
+        let owner = Data(repeating: 7, count: 33), me = Data(repeating: 1, count: 33)
+        var asked = 0
+        let d = DeviceListPolicy.decide(
+            incoming: signedStub(5, [1, 2]), owner: owner, senderDevice: 2, hasList: true, currentDevices: [1, 2],
+            ownIdentity: me, ownDevice: 1, ownDeviceKey: ownKey, core: { _ in asked += 1; return .applied },
+        )
+        #expect(d == .reject(.notFromPrimary) && asked == 0, "the core adopts a list, so it must not see one the host would drop")
+    }
+
+    @Test("our own list that no longer names this device with its key removes the device")
     func policyOwnRemoval() {
         let me = Data(repeating: 1, count: 33)
-        let without = SignedDeviceList(list: list(6, [1, 3]), signature: Data(count: 64))
-        #expect(decide(without, owner: me, currentCounter: 5, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .removedFromAccount)
-        // Still named: an ordinary update.
-        #expect(decide(without, owner: me, currentCounter: 5, currentDevices: [1, 2, 3], own: me, ownDevice: 3) == .accept)
+        // Entries carry key bytes equal to their id, ownKey is 2s: device 2 with key 2s is "us".
+        let without = signedStub(6, [1, 3])
+        #expect(decide(without, owner: me, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .removedFromAccount)
+        // Still named with our key: an ordinary update.
+        let withUs = signedStub(6, [1, 2])
+        #expect(decide(withUs, owner: me, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .accept)
+        // Named, but with a key that is not ours: not our device any more.
+        let otherKey = SignedDeviceList(
+            list: DeviceList(counter: 6, listPub: listKey, devices: [.init(id: 1, addedAt: 1, devicePub: Data(repeating: 1, count: 33)), .init(id: 2, addedAt: 1, devicePub: Data(repeating: 9, count: 33))]),
+            identitySignature: Data(count: 64), listSignature: Data(count: 64),
+        )
+        #expect(decide(otherKey, owner: me, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 2) == .removedFromAccount)
         // The rule never fires for a CONTACT's list that lacks our own device id.
         let owner = Data(repeating: 7, count: 33)
-        #expect(decide(without, owner: owner, currentCounter: 5, currentDevices: [1, 3], own: me, ownDevice: 2) == .accept)
-        // And a forged removal (bad signature) wipes nothing.
-        #expect(decide(without, owner: me, currentCounter: 5, currentDevices: [1, 2, 3], own: me, ownDevice: 2, valid: false) == .reject(.badSignature))
+        #expect(decide(without, owner: owner, hasList: true, currentDevices: [1, 3], own: me, ownDevice: 2) == .accept)
+        // A forged removal (core refuses it) wipes nothing.
+        #expect(decide(without, owner: me, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2, core: .badSignature) == .reject(.badSignature))
+        #expect(decide(without, owner: me, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2, core: .listKeyMismatch) == .reject(.listKeyChanged))
         // From a device other than 1: rejected, no wipe.
-        #expect(decide(without, owner: me, senderDevice: 3, currentCounter: 5, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .reject(.notFromPrimary))
+        #expect(decide(without, owner: me, senderDevice: 3, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .reject(.notFromPrimary))
     }
+
 
     // MARK: Transcript and read sync
 
@@ -230,26 +282,56 @@ struct LinkedDevicesCodecTests {
         #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: .init(), now: now) == .v4)
     }
 
-    @Test("a v4 HELLO that is closed unanswered is held against v4 only after v3 works")
+    @Test("a relay is held against v4 only after two failed attempts a minute apart, each followed by a v3 STATUS answer")
     func wireDecisionFallback() {
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
         var k = RelayWireDecision.Knowledge()
-        // The relay closed the v4 HELLO without any frame: try v3 next, nothing is recorded yet.
+        // First attempt: the v4 HELLO is closed unanswered, v3 works next, but one dropped
+        // connection proves nothing.
         k = RelayWireDecision.update(k, after: .v4ClosedBeforeAnyFrame, now: t0)
         #expect(k.v3OnlySince == nil)
         #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: t0) == .v3)
-        // The v3 connection stayed up and answered STATUS: the relay is v3 only.
         k = RelayWireDecision.update(k, after: .v3StatusAnswered, now: t0)
-        #expect(k.v3OnlySince == t0)
-        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: t0.addingTimeInterval(3600)) == .v3)
-        // After the re-probe interval version 4 is tried again.
-        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: t0.addingTimeInterval(RelayWireDecision.reprobeInterval + 1)) == .v4)
+        #expect(k.v3OnlySince == nil && k.firstEvidenceAt == t0)
+        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: t0.addingTimeInterval(5)) == .v4, "v4 is tried again at once")
+        // A second failure within the same minute is the same event.
+        k = RelayWireDecision.update(k, after: .v4ClosedBeforeAnyFrame, now: t0.addingTimeInterval(10))
+        k = RelayWireDecision.update(k, after: .v3StatusAnswered, now: t0.addingTimeInterval(20))
+        #expect(k.v3OnlySince == nil)
+        // A second, independent failure a minute or more later marks the relay.
+        k = RelayWireDecision.update(k, after: .v4ClosedBeforeAnyFrame, now: t0.addingTimeInterval(120))
+        k = RelayWireDecision.update(k, after: .v3StatusAnswered, now: t0.addingTimeInterval(130))
+        #expect(k.v3OnlySince == t0.addingTimeInterval(130))
+        let marked = t0.addingTimeInterval(130)
+        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: marked.addingTimeInterval(600)) == .v3)
+        // After 15 minutes (not six hours) version 4 is tried again.
+        #expect(RelayWireDecision.reprobeInterval == 15 * 60)
+        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: marked.addingTimeInterval(RelayWireDecision.reprobeInterval + 1)) == .v4)
         // A v4 STATUS answer clears everything.
-        k = RelayWireDecision.update(k, after: .v4StatusAnswered, now: t0)
-        #expect(k.confirmedV4 && k.v3OnlySince == nil && !k.provisionalV3)
-        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: t0) == .v4)
+        k = RelayWireDecision.update(k, after: .v4StatusAnswered, now: marked)
+        #expect(k.confirmedV4 && k.v3OnlySince == nil && !k.provisionalV3 && k.firstEvidenceAt == nil)
+        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: marked) == .v4)
         // A v3 STATUS without a preceding v4 failure records nothing.
         let fresh = RelayWireDecision.update(.init(), after: .v3StatusAnswered, now: t0)
-        #expect(fresh.v3OnlySince == nil)
+        #expect(fresh.v3OnlySince == nil && fresh.firstEvidenceAt == nil)
+    }
+
+    @Test("a healthy v4 relay that dropped one HELLO is not marked, and old evidence expires")
+    func wireDecisionTransient() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var k = RelayWireDecision.Knowledge()
+        k = RelayWireDecision.update(k, after: .v4ClosedBeforeAnyFrame, now: t0)
+        k = RelayWireDecision.update(k, after: .v3StatusAnswered, now: t0)
+        // The next v4 attempt works: nothing is held against the relay, evidence is cleared.
+        k = RelayWireDecision.update(k, after: .v4StatusAnswered, now: t0.addingTimeInterval(30))
+        #expect(k.v3OnlySince == nil && k.firstEvidenceAt == nil)
+        // A single failure hours later is a new first piece of evidence, not the second.
+        var k2 = RelayWireDecision.Knowledge()
+        k2 = RelayWireDecision.update(k2, after: .v4ClosedBeforeAnyFrame, now: t0)
+        k2 = RelayWireDecision.update(k2, after: .v3StatusAnswered, now: t0)
+        let later = t0.addingTimeInterval(3 * 3600)
+        k2 = RelayWireDecision.update(k2, after: .v4ClosedBeforeAnyFrame, now: later)
+        k2 = RelayWireDecision.update(k2, after: .v3StatusAnswered, now: later)
+        #expect(k2.v3OnlySince == nil && k2.firstEvidenceAt == later)
     }
 }

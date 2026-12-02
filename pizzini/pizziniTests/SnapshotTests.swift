@@ -144,7 +144,7 @@ struct SnapshotTests {
 
         // Identity and sessions: the new store holds the OLD libsignal blob, not its own.
         let imported = try #require(try f.new.loadDeviceStore())
-        #expect(imported == (try f.old.loadDeviceStore()))
+        #expect(imported == (try Session.exportBlob(try #require(try f.old.loadDeviceStore()))), "the device store leaves without its device key")
         #expect(imported != f.freshBlob)
 
         // Contacts: chain cursor and serve times are cleared, the rest is intact.
@@ -223,7 +223,7 @@ struct SnapshotTests {
         reader.open(setKey: setKey)
         let summary = try SnapshotImporter.verify(reader)
         try SnapshotImporter.apply(reader, verified: summary, db: f.new.db, attachmentsRoot: f.newRoot, stagingParent: f.newRoot.deletingLastPathComponent())
-        #expect(try f.new.loadDeviceStore() == (try f.old.loadDeviceStore()))
+        #expect(try f.new.loadDeviceStore() == (try Session.exportBlob(try #require(try f.old.loadDeviceStore()))), "the device store leaves without its device key")
         #expect(try f.new.loadContacts().count == 1)
     }
 
@@ -379,7 +379,7 @@ struct SnapshotTests {
         try await sent
         order.append("old-may-wipe")
         #expect(order == ["old-confirmed", "apply", "old-may-wipe"])
-        #expect(try f.new.loadDeviceStore() == (try f.old.loadDeviceStore()))
+        #expect(try f.new.loadDeviceStore() == (try Session.exportBlob(try #require(try f.old.loadDeviceStore()))), "the device store leaves without its device key")
         #expect(try f.new.loadContacts().count == 1)
         let data = try Data(contentsOf: f.newRoot.appendingPathComponent("incoming/abc123/photo.jpg"))
         #expect(data == f.attachmentBytes)

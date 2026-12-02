@@ -384,7 +384,14 @@ nonisolated enum SnapshotExporter {
                             let bytes = Data((stmt.columnText(i) ?? "").utf8)
                             rows.append(0x02); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
                         case .blob:
-                            let bytes = stmt.columnBlob(i) ?? Data()
+                            var bytes = stmt.columnBlob(i) ?? Data()
+                            // The libsignal store leaves this device without its own device
+                            // key (docs/DEVICES-AND-BACKUP.md section 3): the new install
+                            // makes one. The list key stays (a restored primary keeps publishing).
+                            if table.name == "device_store", name == "blob" {
+                                guard let exported = try? Session.exportBlob(bytes) else { throw SnapshotError.storage("device store export") }
+                                bytes = exported
+                            }
                             rows.append(0x03); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
                         }
                     }

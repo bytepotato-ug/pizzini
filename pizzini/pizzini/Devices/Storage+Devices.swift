@@ -65,4 +65,19 @@ extension Storage {
         guard let store = SQLiteStorage.shared else { return }
         try? store.pruneBacklog()
     }
+
+    static func deleteBacklog(peer: Data, device: UInt8) {
+        guard let store = SQLiteStorage.shared else { return }
+        try? store.clearBacklog(peer: peer, device: device)
+    }
+
+    static func setLinkPending(_ date: Date?) {
+        guard let store = SQLiteStorage.shared else { return }
+        do { try store.saveLinkPending(date) } catch { pzLog("[pizzini.storage] saveLinkPending failed: \(error)") }
+    }
+
+    static func linkPendingSince() -> Date? {
+        guard let store = SQLiteStorage.shared else { return nil }
+        return try? store.loadLinkPending()
+    }
 }

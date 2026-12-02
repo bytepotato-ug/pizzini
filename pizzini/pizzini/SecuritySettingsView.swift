@@ -201,11 +201,15 @@ struct SecuritySettingsView: View {
     }
 
     private var duressFooter: String {
-        let linked = store.devices.ownDevices.count > 1 || store.myDeviceID != 1
-        let suffix = linked
-            ? " " + String(localized: "It wipes only this device. Your other linked devices keep working and keep your account: use Remove all other devices to take them out, or remove them in Settings, Linked devices.", comment: "Sentence appended to the duress passcode footer when other devices are linked to the account")
-            : ""
-        return duressFooterBase + suffix
+        let base = duressFooterBase
+        if store.myDeviceID != 1 {
+            // A linked device has no "Remove all other devices": only the main device removes devices.
+            return base + " " + String(localized: "It wipes only this device. Your main device keeps your account and can remove this device in Settings, Linked devices.", comment: "Sentence appended to the duress passcode footer on a linked device (not the main device)")
+        }
+        if store.devices.ownDevices.count > 1 {
+            return base + " " + String(localized: "It wipes only this device. Your linked devices keep working and keep your account: remove them first, with Remove all other devices or in Settings, Linked devices. A wiped main device can no longer remove them; only a restore from a backup gives that back.", comment: "Sentence appended to the duress passcode footer on the main device when other devices are linked to the account")
+        }
+        return base
     }
 
     private var duressFooterBase: String {

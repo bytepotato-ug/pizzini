@@ -66,7 +66,8 @@ final class LinkSendFlow {
                 throw TransferError.cancelled
             }
             // Built only after both people confirmed the number.
-            guard let provisioning = store.prepareLinking(name: name, historyDays: historyDays) else {
+            guard let devicePub = payload.devicePublic,
+                  let provisioning = store.prepareLinking(name: name, devicePub: devicePub, historyDays: historyDays) else {
                 try? await channel.send(.abort)
                 throw TransferError.cancelled
             }

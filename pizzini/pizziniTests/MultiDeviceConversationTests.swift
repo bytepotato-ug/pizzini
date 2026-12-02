@@ -11,7 +11,10 @@ struct MultiDeviceConversationTests {
     final class World {
         let a1: Session, a2: Session, b1: Session
         let aId: Data, bId: Data
+        /// A's list naming both devices (counter c2) and the earlier one naming device 1 only (c1).
         var listA: SignedDeviceList
+        var listA1Only: SignedDeviceList
+        var listB: SignedDeviceList
 
         init() throws {
             a1 = try Session()
@@ -23,23 +26,33 @@ struct MultiDeviceConversationTests {
             bId = try b1.identityPublic()
             #expect(try a2.identityPublic() == aId)
             #expect(try a2.localDevice() == 2)
-            listA = try SignedDeviceList.sign(DeviceList(counter: 1, devices: [.init(id: 1, addedAt: 1), .init(id: 2, addedAt: 2)]), with: a1)
+            let k1 = try a1.devicePublic(), k2 = try a2.devicePublic()
+            let now = UInt64(Date().timeIntervalSince1970)
+            listA1Only = try SignedDeviceList.sign(counter: a1.nextListCounter(), entries: [.init(id: 1, addedAt: now, devicePub: k1)], with: a1)
+            listA = try SignedDeviceList.sign(counter: a1.nextListCounter() + 1, entries: [.init(id: 1, addedAt: now, devicePub: k1), .init(id: 2, addedAt: now, devicePub: k2)], with: a1)
+            listB = try SignedDeviceList.sign(counter: b1.nextListCounter(), entries: [.init(id: 1, addedAt: now, devicePub: try b1.devicePublic())], with: b1)
         }
 
-        /// Install what each party would hold after the list was distributed.
-        func installLists() throws {
-            // B holds A's list; A's devices hold their own account's list.
-            try b1.setPeerDevices(identity: aId, devices: listA.list.deviceIDs)
-            try a1.setPeerDevices(identity: aId, devices: [2])
-            try a2.setPeerDevices(identity: aId, devices: [1])
-            try a1.setPeerDevices(identity: bId, devices: [1])
-            try a2.setPeerDevices(identity: bId, devices: [1])
+        /// Install what each party would hold after the lists were distributed.
+        func installLists(a: SignedDeviceList? = nil) throws {
+            let la = a ?? listA
+            try b1.registerPeer(peerIdentity: aId)
+            try b1.applyDeviceList(owner: aId, signed: la.encode())
+            try a1.registerPeer(peerIdentity: bId)
+            try a2.registerPeer(peerIdentity: bId)
+            try a1.registerPeer(peerIdentity: aId)
+            try a2.registerPeer(peerIdentity: aId)
+            try a1.applyDeviceList(owner: aId, signed: la.encode())
+            try a2.applyDeviceList(owner: aId, signed: la.encode())
+            try a1.applyDeviceList(owner: bId, signed: listB.encode())
+            try a2.applyDeviceList(owner: bId, signed: listB.encode())
         }
 
         /// Bundle exchange the way the channels do it: the answering device
-        /// publishes, the asking device initiates against (identity, bundle device).
+        /// publishes for the asker (with its proof when the asker understands
+        /// lists), the asking device initiates against (identity, bundle device).
         func connect(asker: Session, answerer: Session, answererIdentity: Data) throws {
-            try asker.initiateSession(peerIdentity: answererIdentity, bundle: try answerer.publishBundle())
+            try asker.initiateSession(peerIdentity: answererIdentity, bundle: try answerer.publishBundle(for: try asker.identityPublic()))
         }
     }
 
@@ -52,7 +65,7 @@ struct MultiDeviceConversationTests {
         try w.connect(asker: w.a1, answerer: w.b1, answererIdentity: w.bId)
         try w.connect(asker: w.a2, answerer: w.b1, answererIdentity: w.bId)
         // Sibling channel: A1 reaches A2 (a bundle that names device 2).
-        let a2Bundle = try w.a2.publishBundle()
+        let a2Bundle = try w.a2.publishBundle(for: w.aId)
         #expect(Session.bundleDevice(a2Bundle) == 2)
         try w.a1.initiateSession(peerIdentity: Session.peerReference(identity: w.aId, device: 2), bundle: a2Bundle)
 
@@ -96,25 +109,76 @@ struct MultiDeviceConversationTests {
         #expect(throws: CryptoCoreError.self) { _ = try w.a1.decryptSealed(again) }
     }
 
-    @Test("A2 sends first: B1 accepts it only once the list names device 2")
+    @Test("A2 sends first: B1 holds the envelope until the list names device 2, then it opens")
     func unlistedDeviceIsDroppedThenAccepted() throws {
         let w = try World()
-        try w.installLists()
-        try w.b1.setPeerDevices(identity: w.aId, devices: [1])   // list not delivered yet
+        try w.installLists(a: w.listA1Only)   // B has only the list that names device 1
         try w.connect(asker: w.a2, answerer: w.b1, answererIdentity: w.bId)
         let inner = Data([0x01]) + Data("from A2".utf8)
         let sealed = try w.a2.encryptSealed(peer: w.bId, messageId: id(1), plaintext: inner)
-        #expect(throws: CryptoCoreError.self) { _ = try w.b1.decryptSealed(sealed) }
-        // The list arrives (verified like the receiver does) and the same
+        // The gate answers with its own error, distinct from a forgery, so the host can hold the frame.
+        #expect(throws: CryptoCoreError.deviceGate) { _ = try w.b1.decryptSealed(sealed) }
+        // The list arrives (decided like the receiver does, the core verifies it) and the same
         // envelope now opens: the refusal consumed no ratchet state.
         let decision = DeviceListPolicy.decide(
-            incoming: w.listA, owner: w.aId, senderDevice: 1, currentCounter: nil, currentDevices: [1],
-            ownIdentity: w.bId, ownDevice: 1, verify: { $0.verify(identity: $1) },
+            incoming: w.listA, owner: w.aId, senderDevice: 1, hasList: true, currentDevices: [1],
+            ownIdentity: w.bId, ownDevice: 1, ownDeviceKey: try w.b1.devicePublic(),
+            core: { l in
+                do { try w.b1.applyDeviceList(owner: w.aId, signed: l.encode()); return .applied }
+                catch { return DeviceListPolicy.CoreAnswer(error) }
+            },
         )
         #expect(decision == .accept)
-        try w.b1.setPeerDevices(identity: w.aId, devices: w.listA.list.deviceIDs)
         let got = try w.b1.decryptSealed(sealed)
         #expect(got.device == 2 && got.plaintext == inner)
+    }
+
+    @Test("a removed device with the identity key and its own key cannot speak as device 1 or 2")
+    func removedDeviceCannotImpersonate() throws {
+        let w = try World()
+        try w.installLists()
+        // R holds the shared identity key, made its own device key, and is not listed.
+        let r = try Session(identitySeed: try w.a1.identityKeypairBytes())
+        try r.registerPeer(peerIdentity: w.bId)
+        try r.initiateSession(peerIdentity: w.bId, bundle: try w.b1.publishBundle(for: w.aId))
+        let forgedAsOne = try r.encryptSealed(peer: w.bId, messageId: id(1), plaintext: Data([0x01, 0x41]))
+        #expect(throws: CryptoCoreError.deviceGate) { _ = try w.b1.decryptSealed(forgedAsOne) }
+        let r2 = try Session(identitySeed: try w.a1.identityKeypairBytes())
+        try r2.setLocalDevice(2)
+        try r2.registerPeer(peerIdentity: w.bId)
+        try r2.initiateSession(peerIdentity: w.bId, bundle: try w.b1.publishBundle(for: w.aId))
+        let forgedAsTwo = try r2.encryptSealed(peer: w.bId, messageId: id(2), plaintext: Data([0x01, 0x41]))
+        #expect(throws: CryptoCoreError.deviceGate) { _ = try w.b1.decryptSealed(forgedAsTwo) }
+        // It cannot publish a list (no list key) and its own forged list is refused.
+        #expect(r.listPublic() == nil)
+        #expect(throws: (any Error).self) {
+            _ = try r.signDeviceList(counter: r.nextListCounter(), entries: [.init(id: 1, addedAt: 1, devicePublic: try r.devicePublic())])
+        }
+        // The real devices are unaffected.
+        try w.connect(asker: w.a2, answerer: w.b1, answererIdentity: w.bId)
+        let ok = try w.a2.encryptSealed(peer: w.bId, messageId: id(3), plaintext: Data([0x01, 0x42]))
+        #expect(try w.b1.decryptSealed(ok).device == 2)
+    }
+
+    @Test("a backup or transfer export drops the device key, keeps the list key, and a restore makes a new key")
+    func exportDropsDeviceKey() throws {
+        let w = try World()
+        try w.installLists()
+        let blob = try w.a1.serialize()
+        let export = try Session.exportBlob(blob)
+        let restored = try Session(serialized: export)
+        #expect(try restored.devicePublic() != w.a1.devicePublic())
+        #expect(restored.listPublic() == w.a1.listPublic(), "a restored primary keeps the list key")
+        #expect(!restored.ownDeviceKeyListed(), "the stale list names the old key: the primary republishes")
+        // The local blob keeps its key.
+        #expect(try Session(serialized: blob).devicePublic() == w.a1.devicePublic())
+        // The restored primary publishes with the clock, so contacts accept it.
+        let entries: [DeviceList.Entry] = [.init(id: 1, addedAt: 1, devicePub: try restored.devicePublic()), .init(id: 2, addedAt: 1, devicePub: try w.a2.devicePublic())]
+        let signed = try SignedDeviceList.sign(counter: restored.nextListCounter(), entries: entries, with: restored)
+        #expect(signed.list.counter > w.listA.list.counter)
+        try w.b1.applyDeviceList(owner: w.aId, signed: signed.encode())
+        // A linked device never has the list key, whatever it restores.
+        #expect(try Session(serialized: try Session.exportBlob(try w.a2.serialize())).listPublic() == nil)
     }
 
     @Test("a transcript from a foreign identity is rejected by the rules")
@@ -123,10 +187,7 @@ struct MultiDeviceConversationTests {
         try w.installLists()
         // B1 (a contact) sends A2 a well-formed transcript; the store opens it
         // (B is a contact) but the rule refuses to show it as sent by us.
-        try w.a2.registerPeer(peerIdentity: w.bId)
-        try w.a2.setPeerDevices(identity: w.bId, devices: [1])
-        try w.b1.setPeerDevices(identity: w.aId, devices: [1, 2])
-        try w.b1.initiateSession(peerIdentity: Session.peerReference(identity: w.aId, device: 2), bundle: try w.a2.publishBundle())
+        try w.b1.initiateSession(peerIdentity: Session.peerReference(identity: w.aId, device: 2), bundle: try w.a2.publishBundle(for: w.bId))
         let t = SentTranscript(messageId: id(9), sentAtMillis: 1_800_000_000_000, recipient: w.bId, inner: Data([0x01, 0x41]))
         var plain = Data([RelayClient.InnerEnvelopeKind.sentTranscript.rawValue]); plain.append(t.encode())
         let sealed = try w.b1.encryptSealed(peer: w.aId, device: 2, messageId: id(9), plaintext: plain)
@@ -140,29 +201,37 @@ struct MultiDeviceConversationTests {
         let w = try World()
         try w.installLists()
         try w.connect(asker: w.a2, answerer: w.b1, answererIdentity: w.bId)
-        // A1 publishes [1] with counter 2.
-        let removed = try SignedDeviceList.sign(DeviceList(counter: 2, devices: [.init(id: 1, addedAt: 1)]), with: w.a1)
+        // A1 publishes [1] with the next counter.
+        let removed = try SignedDeviceList.sign(
+            counter: w.a1.nextListCounter() + 5,
+            entries: [.init(id: 1, addedAt: 1, devicePub: try w.a1.devicePublic())], with: w.a1,
+        )
         // A2 sees it as its own account's list from device 1.
         let atA2 = DeviceListPolicy.decide(
-            incoming: removed, owner: w.aId, senderDevice: 1, currentCounter: 1, currentDevices: [1, 2],
-            ownIdentity: w.aId, ownDevice: 2, verify: { $0.verify(identity: $1) },
+            incoming: removed, owner: w.aId, senderDevice: 1, hasList: true, currentDevices: [1, 2],
+            ownIdentity: w.aId, ownDevice: 2, ownDeviceKey: try w.a2.devicePublic(),
+            core: { l in do { try w.a2.applyDeviceList(owner: w.aId, signed: l.encode()); return .applied } catch { return .init(error) } },
         )
         #expect(atA2 == .removedFromAccount)
         // B1 sees it as a contact's list and narrows its gate.
         let atB = DeviceListPolicy.decide(
-            incoming: removed, owner: w.aId, senderDevice: 1, currentCounter: 1, currentDevices: [1, 2],
-            ownIdentity: w.bId, ownDevice: 1, verify: { $0.verify(identity: $1) },
+            incoming: removed, owner: w.aId, senderDevice: 1, hasList: true, currentDevices: [1, 2],
+            ownIdentity: w.bId, ownDevice: 1, ownDeviceKey: try w.b1.devicePublic(),
+            core: { l in do { try w.b1.applyDeviceList(owner: w.aId, signed: l.encode()); return .applied } catch { return .init(error) } },
         )
         #expect(atB == .accept)
-        try w.b1.setPeerDevices(identity: w.aId, devices: removed.list.deviceIDs)
         let sealed = try w.a2.encryptSealed(peer: w.bId, messageId: id(5), plaintext: Data([0x01, 0x41]))
-        #expect(throws: CryptoCoreError.self) { _ = try w.b1.decryptSealed(sealed) }
-        // A replayed older list (counter 1) is stale.
+        #expect(throws: CryptoCoreError.deviceGate) { _ = try w.b1.decryptSealed(sealed) }
+        // A replayed older list is stale.
         let replay = DeviceListPolicy.decide(
-            incoming: w.listA, owner: w.aId, senderDevice: 1, currentCounter: 2, currentDevices: [1],
-            ownIdentity: w.bId, ownDevice: 1, verify: { $0.verify(identity: $1) },
+            incoming: w.listA, owner: w.aId, senderDevice: 1, hasList: true, currentDevices: [1],
+            ownIdentity: w.bId, ownDevice: 1, ownDeviceKey: try w.b1.devicePublic(),
+            core: { l in do { try w.b1.applyDeviceList(owner: w.aId, signed: l.encode()); return .applied } catch { return .init(error) } },
         )
         #expect(replay == .ignoreStale)
+        // The host drops the removed device's session on its side.
+        try w.b1.forgetPeer(peerIdentity: w.aId, device: 2)
+        #expect(throws: (any Error).self) { _ = try w.b1.encryptSealed(peer: w.aId, device: 2, messageId: id(6), plaintext: Data([0x01])) }
     }
 
     @Test("group sender keys: A2's chain reaches B1 under device 2 and survives a snapshot")
@@ -187,7 +256,7 @@ struct MultiDeviceConversationTests {
         let w = try World()
         // B never published a list: A addresses device 1 and B's envelopes come from device 1.
         try w.connect(asker: w.a1, answerer: w.b1, answererIdentity: w.bId)
-        try w.b1.setPeerDevices(identity: w.aId, devices: [1])
+        try w.b1.registerPeer(peerIdentity: w.aId)
         let inner = Data([0x01, 0x41])
         #expect(try w.b1.decryptSealed(try w.a1.encryptSealed(peer: w.bId, messageId: id(1), plaintext: inner)).plaintext == inner)
         #expect(DeviceFanout.recipientDevices(contactList: nil) == [1])

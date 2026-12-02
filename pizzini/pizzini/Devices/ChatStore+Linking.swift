@@ -26,37 +26,44 @@ extension ChatStore {
         readyRelays.contains { $0.wireVersion == 4 } || relayWire.values.contains { $0.confirmedV4 }
     }
 
-    /// Build the provisioning for a new device named `name`. Nothing is published
-    /// and nothing changes on this device until `completeLinking`.
+    /// Build the provisioning for a new device named `name` whose own public key
+    /// (made on the new device, shown in its QR code) is `devicePub`. Nothing is
+    /// published and nothing changes on this device until `completeLinking`.
     @MainActor
-    func prepareLinking(name: String, historyDays: Int?) -> LinkProvisioning? {
+    func prepareLinking(name: String, devicePub: Data, historyDays: Int?) -> LinkProvisioning? {
         guard myDeviceID == 1, let session, let own = myIdentityPublicCached,
+              let myKey = try? session.devicePublic(),
+              devicePub.count == DeviceList.keyLength,
               let newID = nextFreeDeviceID() else { return nil }
-        let current = devices.lists[own]?.list ?? DeviceList.primaryOnly(counter: 0, addedAt: UInt64(Date().timeIntervalSince1970))
-        var entries = current.devices
-        entries.append(.init(id: newID, addedAt: UInt64(Date().timeIntervalSince1970)))
-        let list = DeviceList(counter: current.counter + 1, devices: entries.sorted { $0.id < $1.id })
-        guard let signed = try? SignedDeviceList.sign(list, with: session), signed.verify(identity: own) else { return nil }
+        var entries = ownListEntries(removing: [], deviceKey: myKey)
+        guard !entries.contains(where: { $0.devicePub == devicePub }) else { return nil }
+        entries.append(.init(id: newID, addedAt: UInt64(Date().timeIntervalSince1970), devicePub: devicePub))
+        entries.sort { $0.id < $1.id }
+        guard let signed = try? SignedDeviceList.sign(counter: session.nextListCounter(), entries: entries, with: session),
+              signed.verify(identity: own) else { return nil }
         do {
             // The new device's own libsignal store: the account identity and its
-            // device id; no session of this device is copied.
+            // device id; no session of this device is copied, and no list key.
+            // Its device key is the one it made itself: it puts it into this
+            // store after the import (`adoptImportedSnapshot`).
             let fresh = try Session(identitySeed: try session.identityKeypairBytes())
             try fresh.setLocalDevice(newID)
             for c in state.contacts { try fresh.registerPeer(peerIdentity: c.identityPub) }
             for (identity, l) in devices.lists where identity != own {
-                try fresh.setPeerDevices(identity: identity, devices: l.list.deviceIDs)
+                try? fresh.applyDeviceList(owner: identity, signed: l.encode())
             }
-            try fresh.setPeerDevices(identity: own, devices: list.deviceIDs.filter { $0 != newID })
-            let blob = try fresh.serialize()
+            try fresh.registerPeer(peerIdentity: own)
+            try fresh.applyDeviceList(owner: own, signed: signed.encode())
+            let blob = try fresh.serializeExport()
             var rows = devices.ownDevices
             if rows.isEmpty {
-                rows = [.init(id: 1, name: Self.defaultPrimaryName, addedAt: Date(timeIntervalSince1970: TimeInterval(current.devices.first?.addedAt ?? 0)), isLocal: true)]
+                rows = [.init(id: 1, name: Self.defaultPrimaryName, addedAt: Date(timeIntervalSince1970: TimeInterval(entries.first?.addedAt ?? 0)), isLocal: true)]
             }
             let rowsForNew = rows.map { LinkProvisioning.OwnDeviceRow(id: $0.id, name: $0.name, addedAt: $0.addedAt) }
                 + [LinkProvisioning.OwnDeviceRow(id: newID, name: name, addedAt: Date())]
             return LinkProvisioning(
                 deviceStoreBlob: blob, ownIdentity: try session.identityPublic(), newDeviceID: newID,
-                newList: signed, ownDevices: rowsForNew, historyDays: historyDays,
+                newDevicePub: devicePub, newList: signed, ownDevices: rowsForNew, historyDays: historyDays,
             )
         } catch {
             pzLog("[pizzini] could not prepare linking: \(error)")
@@ -68,8 +75,13 @@ extension ChatStore {
     @MainActor
     func completeLinking(_ provisioning: LinkProvisioning) -> Bool {
         let name = provisioning.ownDevices.first { $0.id == provisioning.newDeviceID }?.name ?? Self.defaultDeviceName(provisioning.newDeviceID)
-        let ok = publishOwnDeviceList(adding: (provisioning.newDeviceID, name), preSigned: provisioning.newList)
-        if ok { diagLog("devices", "linked device \(provisioning.newDeviceID) published") }
+        let ok = publishOwnDeviceList(adding: (provisioning.newDeviceID, name, provisioning.newDevicePub), preSigned: provisioning.newList)
+        if ok {
+            diagLog("devices", "linked device \(provisioning.newDeviceID) published")
+            // Keep repeating the list and the channel set-up until the new device
+            // answers (it erases itself if it hears nothing for 15 minutes).
+            watchLinkedDevice(provisioning.newDeviceID)
+        }
         return ok
     }
 

@@ -65,7 +65,7 @@ struct LinkedDevicesStorageTests {
         let store = try SQLiteStorage._bootstrapForTesting(path: tempPath(), rawKey: Data(repeating: 0x44, count: 32))
         let a = try Session(), b = try Session()
         let aId = try a.identityPublic(), bId = try b.identityPublic()
-        let list = try SignedDeviceList.sign(DeviceList(counter: 3, devices: [.init(id: 1, addedAt: 10), .init(id: 2, addedAt: 20)]), with: a)
+        let list = try SignedDeviceList.testList(counter: 3, for: a)
         try store.saveDeviceList(list, for: aId)
         // A row that does not verify against its identity is ignored on load.
         try store.saveDeviceList(list, for: bId)
@@ -130,7 +130,7 @@ struct LinkedDevicesStorageTests {
         let old = try SQLiteStorage._bootstrapForTesting(path: dir.appendingPathComponent("old.sqlite").path, rawKey: Data(repeating: 0x66, count: 32))
         let a = try Session()
         let aId = try a.identityPublic()
-        try old.saveDeviceList(try SignedDeviceList.sign(DeviceList(counter: 2, devices: [.init(id: 1, addedAt: 1), .init(id: 2, addedAt: 2)]), with: a), for: aId)
+        try old.saveDeviceList(try SignedDeviceList.testList(counter: 2, for: a), for: aId)
         try old.saveOwnDevices([.init(id: 1, name: "Phone", addedAt: Date(timeIntervalSince1970: 1), isLocal: true)])
         try old.saveDeviceChannel(.init(sessionEstablished: true, outboundChain: HashChainToken.mintChain(length: 8), lastChainServedAt: Date(), lastBundleServedAt: Date()),
                                   key: .init(identity: aId, device: 2))

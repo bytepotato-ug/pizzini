@@ -214,7 +214,10 @@ final class TransferReceiveFlow {
         // The fresh install's own throw-away identity must not stay online
         // while the imported one is about to replace it.
         ChatStore.shared.holdRelays(.transferIn)
-        let (payload, key) = TransferQRPayload.make()
+        var (payload, key) = TransferQRPayload.make()
+        // A phone that is about to be linked shows its own device key in the QR
+        // code; the main device lists exactly that key for it.
+        if kind == .linkedDevice { payload.devicePublic = try? ChatStore.shared.session?.devicePublic() }
         material = (payload, key)
         qrText = payload.encoded()
         phase = .waiting

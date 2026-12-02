@@ -516,6 +516,19 @@ final class ChatStore: NSObject {
     /// When a device-addressed BUNDLE_REQUEST was last started per (identity,
     /// device); the 10 minute limit lives in `ensureDeviceChannel`.
     var deviceBundleRequestedAt: [DeviceDirectory.Key: Date] = [:]
+    /// Since when we have wanted a channel to (identity, device) without getting one.
+    var deviceChannelWantedSince: [DeviceDirectory.Key: Date] = [:]
+    /// When an envelope proven by that sibling device's key last arrived.
+    var siblingLastHeard: [UInt8: Date] = [:]
+    /// Devices linked a moment ago that have not answered yet (main device), and
+    /// when we last repeated our list to each.
+    var linkWatch: [UInt8: Date] = [:]
+    var linkWatchRetried: [UInt8: Date] = [:]
+    /// Envelopes refused by the device gate that wait for a device list.
+    var gatedFrames = GatedFrameBuffer()
+    /// Counter of our own list as last sent to each contact (this launch only).
+    var ownListSentTo: [Data: UInt32] = [:]
+    var deviceMaintenanceTask: Task<Void, Never>?
     /// What this install has learned about each relay's protocol version.
     var relayWire: [String: RelayWireDecision.Knowledge] = [:]
 
@@ -659,6 +672,8 @@ final class ChatStore: NSObject {
             self.session = s
             self.myIdentityPublicCached = try s.identityPublic()
             applyDeviceGates()
+            ensureOwnDeviceList()
+            startDeviceMaintenance()
             connectRelay()
         } catch {
             self.initError = String(describing: error)
@@ -3952,6 +3967,9 @@ final class ChatStore: NSObject {
     /// encrypting with it would reuse message keys the peers already saw.
     @MainActor
     func adoptImportedSnapshot(kind: SnapshotKind) {
+        // A linked device keeps the key it made before the import (it is in the
+        // QR code the main device scanned); every other import makes a new one.
+        let carriedDeviceKey: Data? = kind == .linkedDevice ? (try? session?.devicePrivate()) : nil
         teardownRelay()
         session = nil
         myIdentityPublicCached = nil
@@ -3969,11 +3987,16 @@ final class ChatStore: NSObject {
             let s = try Storage.loadOrCreateSession()
             session = s
             myIdentityPublicCached = try s.identityPublic()
+            if let carriedDeviceKey { try s.setDevicePrivate(carriedDeviceKey) }
             applyDeviceGates()
+            persistSession()
+            if kind == .linkedDevice { beginLinkPending() }
+            ensureOwnDeviceList()
         } catch {
             initError = String(describing: error)
             return
         }
+        startDeviceMaintenance()
         if kind == .linkedDevice {
             // The group chains of the main device are not ours: forget them, a
             // new chain is made and distributed for this device when it first sends.
@@ -4671,7 +4694,7 @@ extension ChatStore: RelayClientDelegate {
     /// (the no-token pipe must not become an abuse vector for chat
     /// or other envelope kinds).
     @MainActor
-    private func handleChainSeedFrame(_ sealedCiphertext: Data, via client: RelayClient) {
+    func handleChainSeedFrame(_ sealedCiphertext: Data, via client: RelayClient, heldSince: Date? = nil) {
         diagLog(
             "chain",
             "FRAME_TYPE_CHAIN_SEED_DELIVERY received sealed=\(sealedCiphertext.count)B"
@@ -4683,6 +4706,9 @@ extension ChatStore: RelayClientDelegate {
         let received: Session.SealedReceived
         do {
             received = try session.decryptSealed(sealedCiphertext)
+        } catch CryptoCoreError.deviceGate {
+            holdGatedFrame(sealedCiphertext, isAckFrame: false, chainSeed: true, via: client, heldSince: heldSince)
+            return
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             diagLog("chain", "chain-seed-frame decrypt FAILED: ratchet — session refresh candidate")
             if device != 1 || peer == self.myIdentityPublicCached {
@@ -4698,6 +4724,8 @@ extension ChatStore: RelayClientDelegate {
         // libsignal's ratchet step happens during decrypt; persist
         // before any further work so a crash here doesn't desync.
         persistSession()
+        // The envelope may have carried a newer device list of its sender.
+        syncDeviceListFromCore(owner: received.peer)
         // A relay-queue redelivery of a chainSeedDelivery we've
         // already consumed surfaces here as `isDuplicate=true` with
         // an empty plaintext (the ratchet swallowed the duplicate
@@ -4721,6 +4749,8 @@ extension ChatStore: RelayClientDelegate {
         // A chain seed from another device of OUR OWN account (the sibling
         // channel): installed into the directory, never into a contact.
         if received.peer == self.myIdentityPublicCached {
+            self.siblingLastHeard[received.device] = Date()
+            if received.device == 1 { self.confirmLinkedIfPending() }
             if let kindByte = received.plaintext.first,
                kindByte == RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue {
                 installDeviceChain(payload: Data(received.plaintext.dropFirst()), peer: received.peer, device: received.device)
@@ -4841,11 +4871,16 @@ extension ChatStore: RelayClientDelegate {
 
 
     @MainActor
-    private func handleSealedFrame(_ sealedCiphertext: Data, isAckFrame: Bool, via client: RelayClient) {
+    func handleSealedFrame(_ sealedCiphertext: Data, isAckFrame: Bool, via client: RelayClient, heldSince: Date? = nil) {
         guard let session = self.session else { return }
         let received: Session.SealedReceived
         do {
             received = try session.decryptSealed(sealedCiphertext)
+        } catch CryptoCoreError.deviceGate {
+            // Known contact, but the device is not (yet) in its list or sent no valid
+            // proof: nothing was decrypted. Keep the bytes for the list.
+            holdGatedFrame(sealedCiphertext, isAckFrame: isAckFrame, chainSeed: false, via: client, heldSince: heldSince)
+            return
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             // The outer sealed-sender layer verified a known contact but the
             // inner ratchet could not be decrypted: a lost or restored
@@ -4868,6 +4903,8 @@ extension ChatStore: RelayClientDelegate {
         // or the peer's NEXT inbound to us reuses a chain key we've
         // already consumed and the whole conversation desyncs.
         persistSession()
+        // The envelope may have carried a newer device list of its sender.
+        syncDeviceListFromCore(owner: received.peer)
         // Block-list gate: a sealed SEND from a blocked peer is
         // dropped after the ratchet step (so the libsignal session
         // for THIS peer stays consistent even though we no longer
@@ -4893,6 +4930,11 @@ extension ChatStore: RelayClientDelegate {
                 + " — they are not in this device's contacts (you must QR-pair before they can"
                 + " send anything to you)")
             return
+        }
+        // The contact just showed it understands device keys: give it our list (once per change).
+        if let own = self.myIdentityPublicCached, let ownList = self.devices.lists[own],
+           self.myDeviceID == 1, self.ownListSentTo[received.peer] != ownList.list.counter {
+            self.sendCurrentDeviceList(toContactAt: idx)
         }
         if received.isDuplicate {
             // Relay-queue redelivery of a sealed frame we already
@@ -5533,7 +5575,7 @@ extension ChatStore: RelayClientDelegate {
                 return
             }
             do {
-                let bundle = try session.publishBundle()
+                let bundle = try session.publishBundle(for: fromPeer)
                 // D3 fanout: requester may be connected to a different
                 // subset of the fleet than we are. Fan the response
                 // out so the bundle reaches them via at least one

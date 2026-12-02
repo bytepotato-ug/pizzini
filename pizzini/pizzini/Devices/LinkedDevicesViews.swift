@@ -73,7 +73,9 @@ struct LinkedDevicesView: View {
                         }
                     }
                 } footer: {
-                    if !store.canLinkAnotherDevice {
+                    if store.deviceIDsExhausted {
+                        Text(verbatim: String(localized: "All device numbers of this identity are used, including those of devices you removed, and none is ever used twice. To link another device you need a new identity, which changes your safety number.", comment: "Footer shown when every device number of the account was used once and no further device can be linked"))
+                    } else if !store.canLinkAnotherDevice {
                         Text(verbatim: String(localized: "An account can have up to 5 devices.", comment: "Footer shown when no further device can be linked"))
                     }
                 }
@@ -113,7 +115,7 @@ struct LinkedDevicesView: View {
     }
 
     private var footer: String {
-        String(localized: "Every linked device can read your new messages and write as you until you remove it. Removing a device here takes effect for your contacts when they receive the new list.", comment: "Footer of the list of linked devices, the security note")
+        String(localized: "Every linked device can read your new messages and write as you until you remove it. Removing a device takes effect for each contact when they receive the new list. A removed device that stays offline keeps what it already received until it connects and erases itself.", comment: "Footer of the list of linked devices, the security note")
     }
 }
 

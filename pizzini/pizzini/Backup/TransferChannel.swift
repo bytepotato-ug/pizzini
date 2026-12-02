@@ -434,7 +434,10 @@ nonisolated final class TransferSecureChannel {
 
 /// What the new phone shows as a QR code: `pizzini-transfer:1:<base64url>` where
 /// the base64url part is `version(1) || x25519 public key(32) || code(32) ||
-/// service name (UTF-8, 8..32 bytes)`.
+/// service name (UTF-8, 8..32 bytes)`. A phone that is about to be LINKED as one
+/// more device of an account uses version 2, which adds the device's own public
+/// key (33 bytes) before the service name: `2 || key(32) || code(32) ||
+/// device_pub(33) || name`. The main device lists that key for the new device.
 nonisolated struct TransferQRPayload: Equatable {
     static let prefix = "pizzini-transfer:1:"
     static let serviceType = "_pizzini-xfer._tcp"
@@ -442,13 +445,16 @@ nonisolated struct TransferQRPayload: Equatable {
     var publicKey: Data
     var code: Data
     var serviceName: String
+    /// The new device's own key (linking only).
+    var devicePublic: Data? = nil
 
     enum ParseError: Error, Equatable { case notATransferCode, malformed }
 
     func encoded() -> String {
-        var d = Data([1])
+        var d = Data([devicePublic == nil ? 1 : 2])
         d.append(publicKey)
         d.append(code)
+        if let devicePublic { d.append(devicePublic) }
         d.append(Data(serviceName.utf8))
         return Self.prefix + d.base64URLEncoded()
     }
@@ -456,15 +462,27 @@ nonisolated struct TransferQRPayload: Equatable {
     static func parse(_ text: String) throws -> TransferQRPayload {
         guard text.hasPrefix(prefix) else { throw ParseError.notATransferCode }
         guard let raw = Data(base64URLEncoded: String(text.dropFirst(prefix.count))),
-              raw.count >= 1 + 32 + 32 + 8, raw.count <= 1 + 32 + 32 + 32, raw[raw.startIndex] == 1
+              raw.count >= 1 + 32 + 32 + 8, raw.count <= 1 + 32 + 32 + 33 + 32,
+              raw[raw.startIndex] == 1 || raw[raw.startIndex] == 2
         else { throw ParseError.malformed }
+        let withDevice = raw[raw.startIndex] == 2
         let key = raw.subdata(in: (raw.startIndex + 1)..<(raw.startIndex + 33))
         let code = raw.subdata(in: (raw.startIndex + 33)..<(raw.startIndex + 65))
-        guard let name = String(data: raw.suffix(from: raw.startIndex + 65), encoding: .utf8),
+        var nameStart = raw.startIndex + 65
+        var devicePublic: Data?
+        if withDevice {
+            guard raw.count >= 1 + 32 + 32 + 33 + 8 else { throw ParseError.malformed }
+            devicePublic = raw.subdata(in: nameStart..<(nameStart + 33))
+            nameStart += 33
+        } else if raw.count > 1 + 32 + 32 + 32 {
+            throw ParseError.malformed
+        }
+        guard let name = String(data: raw.suffix(from: nameStart), encoding: .utf8),
+              name.count >= 8, name.count <= 32,
               name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
         else { throw ParseError.malformed }
         guard (try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: key)) != nil else { throw ParseError.malformed }
-        return TransferQRPayload(publicKey: key, code: code, serviceName: name)
+        return TransferQRPayload(publicKey: key, code: code, serviceName: name, devicePublic: devicePublic)
     }
 
     /// Fresh key pair, code and service name for one transfer.

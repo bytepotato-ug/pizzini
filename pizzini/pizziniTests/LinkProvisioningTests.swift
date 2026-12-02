@@ -43,18 +43,20 @@ struct LinkProvisioningTests {
             ttl: 60, sentAt: Date(), retries: 0, deliveredAt: nil, failedAt: nil, relayedAt: nil,
         ))
         // A list the peer holds for itself: carried to the new device.
-        let peerList = try SignedDeviceList.sign(DeviceList(counter: 1, devices: [.init(id: 1, addedAt: 1), .init(id: 2, addedAt: 2)]), with: peer)
+        let peerList = try SignedDeviceList.testList(counter: 1, for: peer)
         try old.saveDeviceList(peerList, for: peerId)
 
         // What `prepareLinking` builds for device 2.
         let fresh = try Session(identitySeed: try main.identityKeypairBytes())
         try fresh.setLocalDevice(2)
         try fresh.registerPeer(peerIdentity: peerId)
-        try fresh.setPeerDevices(identity: peerId, devices: [1, 2])
-        try fresh.setPeerDevices(identity: mainId, devices: [1])
-        let newList = try SignedDeviceList.sign(DeviceList(counter: 1, devices: [.init(id: 1, addedAt: 10), .init(id: 2, addedAt: 20)]), with: main)
+        try fresh.applyDeviceList(owner: peerId, signed: peerList.encode())
+        let newList = try SignedDeviceList.testList(counter: 1, for: main, keys: [2: try fresh.devicePublic()])
+        try fresh.registerPeer(peerIdentity: mainId)
+        try fresh.applyDeviceList(owner: mainId, signed: newList.encode())
         let prov = LinkProvisioning(
-            deviceStoreBlob: try fresh.serialize(), ownIdentity: mainId, newDeviceID: 2, newList: newList,
+            deviceStoreBlob: try fresh.serializeExport(), ownIdentity: mainId, newDeviceID: 2,
+            newDevicePub: try fresh.devicePublic(), newList: newList,
             ownDevices: [.init(id: 1, name: "iPhone", addedAt: Date(timeIntervalSince1970: 10)), .init(id: 2, name: "iPad", addedAt: Date(timeIntervalSince1970: 20))],
             historyDays: nil,
         )
@@ -115,11 +117,12 @@ struct LinkProvisioningTests {
             side: .peer, text: "", kind: .attachment, bytes: 5,
             attachment: AttachmentInfo(attachmentId: Data(repeating: 5, count: 16), filename: "a.jpg", byteSize: 5, mime: "image/jpeg", tier: .mediaStripAndWarn, sandboxRelativePath: nil, isInbound: true),
         ))
-        let list = try SignedDeviceList.sign(DeviceList(counter: 1, devices: [.init(id: 1, addedAt: 1), .init(id: 2, addedAt: 2)]), with: main)
         let fresh = try Session(identitySeed: try main.identityKeypairBytes())
         try fresh.setLocalDevice(2)
+        let list = try SignedDeviceList.testList(counter: 1, for: main, keys: [2: try fresh.devicePublic()])
         let prov = LinkProvisioning(
-            deviceStoreBlob: try fresh.serialize(), ownIdentity: try main.identityPublic(), newDeviceID: 2, newList: list,
+            deviceStoreBlob: try fresh.serializeExport(), ownIdentity: try main.identityPublic(), newDeviceID: 2,
+            newDevicePub: try fresh.devicePublic(), newList: list,
             ownDevices: [.init(id: 1, name: "a", addedAt: Date()), .init(id: 2, name: "b", addedAt: Date())], historyDays: 30,
         )
         let plan = try SnapshotExporter.plan(db: old.db, kind: .linkedDevice, attachmentsRoot: nil, provisioning: prov)

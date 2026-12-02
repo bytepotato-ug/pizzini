@@ -188,7 +188,13 @@ nonisolated enum RelayWireDecision {
     enum Mode: Equatable, Sendable { case v3, v4 }
 
     /// A relay found to answer only version 3 is asked again for version 4 after this long.
-    static let reprobeInterval: TimeInterval = 6 * 3600
+    static let reprobeInterval: TimeInterval = 15 * 60
+    /// A relay is held to be version 3 only after two failed version 4 attempts
+    /// (each followed by a version 3 connection that got its STATUS answer) at
+    /// least this far apart: one dropped connection proves nothing.
+    static let evidenceSpacing: TimeInterval = 60
+    /// The first piece of evidence is forgotten after this long.
+    static let evidenceLifetime: TimeInterval = 30 * 60
 
     struct Knowledge: Equatable, Sendable {
         /// The relay answered a STATUS request on a version 4 connection with protocol version 4.
@@ -198,6 +204,9 @@ nonisolated enum RelayWireDecision {
         var provisionalV3 = false
         /// When the relay was last found to be version 3 only.
         var v3OnlySince: Date?
+        /// When a version 4 attempt failed and version 3 then answered: the first
+        /// of the two independent pieces of evidence.
+        var firstEvidenceAt: Date?
     }
 
     /// The HELLO version to use for the next connection.
@@ -232,13 +241,20 @@ nonisolated enum RelayWireDecision {
             k.confirmedV4 = true
             k.provisionalV3 = false
             k.v3OnlySince = nil
+            k.firstEvidenceAt = nil
         case .v4ClosedBeforeAnyFrame:
             k.confirmedV4 = false
             k.provisionalV3 = true
         case .v3StatusAnswered:
             if k.provisionalV3 {
                 k.provisionalV3 = false
-                k.v3OnlySince = now
+                if let first = k.firstEvidenceAt, now.timeIntervalSince(first) <= evidenceLifetime {
+                    // Evidence closer than `evidenceSpacing` to the first counts
+                    // as the same event: the next attempt may add the second.
+                    if now.timeIntervalSince(first) >= evidenceSpacing { k.v3OnlySince = now }
+                } else {
+                    k.firstEvidenceAt = now
+                }
             }
         }
         return k

@@ -174,6 +174,35 @@ extension SQLiteStorage {
         try db.prepare("INSERT INTO device_backlog (peer_identity, device, message_id, inner, ttl, created_at) VALUES (?, ?, ?, ?, ?, ?);")
             .bind(peer, at: 1).bind(Int64(device), at: 2).bind(messageId, at: 3).bind(inner, at: 4)
             .bind(Int64(ttl), at: 5).bind(Int64(date.timeIntervalSince1970 * 1000), at: 6).run()
+        // A device that never answers must not make us keep copies without end:
+        // the newest `maximumBacklogPerDevice` stay.
+        try db.prepare("""
+            DELETE FROM device_backlog WHERE peer_identity = ? AND device = ? AND id NOT IN
+                (SELECT id FROM device_backlog WHERE peer_identity = ? AND device = ? ORDER BY id DESC LIMIT ?);
+        """)
+        .bind(peer, at: 1).bind(Int64(device), at: 2).bind(peer, at: 3).bind(Int64(device), at: 4)
+        .bind(Int64(Self.maximumBacklogPerDevice), at: 5).run()
+    }
+
+    static let maximumBacklogPerDevice = 100
+
+    // MARK: Link pending (a device that was linked and has not yet heard from device 1)
+
+    func saveLinkPending(_ date: Date?) throws {
+        if let date {
+            var ms = UInt64(date.timeIntervalSince1970 * 1000).bigEndian
+            let blob = withUnsafeBytes(of: &ms) { Data($0) }
+            try db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('link_pending_since', ?);").bindAll(blob).run()
+        } else {
+            try db.prepare("DELETE FROM meta WHERE key = 'link_pending_since';").run()
+        }
+    }
+
+    func loadLinkPending() throws -> Date? {
+        let s = try db.prepare("SELECT value FROM meta WHERE key = 'link_pending_since';")
+        guard try s.step(), let blob = s.columnBlob(0), blob.count == 8 else { return nil }
+        let ms = blob.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        return Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
     }
 
     func backlog(peer: Data, device: UInt8) throws -> [BacklogItem] {

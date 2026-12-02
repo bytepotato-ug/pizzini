@@ -29,6 +29,8 @@ nonisolated struct LinkProvisioning: Sendable {
     let deviceStoreBlob: Data
     let ownIdentity: Data
     let newDeviceID: UInt8
+    /// The public key the new device made for itself (from its QR code).
+    let newDevicePub: Data
     let newList: SignedDeviceList
     let ownDevices: [OwnDeviceRow]
     /// Text history of the last N days to include; nil: none.
