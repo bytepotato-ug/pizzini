@@ -28,9 +28,9 @@ Missing for a flagship:
 
 | Area | Gap |
 | --- | --- |
-| Platforms | iOS only. No Android, no Mac. |
+| Platforms | iOS and a native Mac app (`docs/MAC.md`). Android: the Rust core has UniFFI bindings and a tested Kotlin module; the app itself is not built yet (`docs/ANDROID.md`). |
 | Everyday features | Voice notes, replies, edits, delete for everyone and reactions are built (Phase 2, item 1; `docs/PROTOCOL.md` 11.7). Open: verification on real devices and on a second phone. |
-| Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. Linked devices are built on the client (`docs/DEVICES-AND-BACKUP.md` section 3, `docs/PROTOCOL.md` 7.13, 11.9, 21.5); open: a real run with two devices against a relay that speaks protocol 4 (the live relays still speak 3), and the translations of the new strings. |
+| Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. Linked devices are built (`docs/DEVICES-AND-BACKUP.md` section 3, `docs/PROTOCOL.md` 7.13, 11.9, 21.5) and the live relays speak protocol 4 since 2026-12-02 (transparency log entry 6); open: a real run with two devices. |
 | Calls | None. |
 | Offline | No transport without internet. |
 | Metadata | Relays see recipient address, timing, size. One operator runs all relays. |
@@ -94,16 +94,19 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
 
 ### Phase 2: everyday messenger
 
-1. Voice notes (Opus), replies, edits, delete for everyone, reactions complete. Built in code with tests; still to do before it counts as done: a test on real devices (microphone, screenshot shield, context menus) and the 23 translations.
-2. Encrypted backup and device transfer (QR-initiated, local network). Built in code with tests, including session refresh; still to do before it counts as done: a run between two real phones and the 23 translations of the new strings.
-3. Linked devices (iPhone + iPad + Mac), following Signal's Sesame model.
+1. Voice notes (Opus), replies, edits, delete for everyone, reactions complete. Built with tests and translated into all 23 languages; still to do before it counts as done: a test on real devices (microphone, screenshot shield, context menus).
+2. Encrypted backup and device transfer (QR-initiated, local network). Built with tests, including session refresh, and translated; still to do before it counts as done: a run between two real phones.
+3. Linked devices (iPhone + iPad + Mac), following Signal's Sesame model. Built with tests and translated, relays on protocol 4 since 2026-12-02; still to do: a real run with two devices.
 
 ### Phase 3: platforms
 
-1. Mac app from the same SwiftUI code base. Built and unit tested as a native macOS app (`docs/MAC.md`); still to do before it counts as done: a run on a registered Mac signed with a provisioning profile, push and linking against a real iPhone, and the 9 new Mac strings in 23 languages.
+1. Mac app from the same SwiftUI code base. Built as a native macOS app (`docs/MAC.md`), translated, and run signed with a development profile on a registered Mac (keychain and Secure Enclave tests pass); still to do before it counts as done: push and linking against a real iPhone, and a Mac App Store archive.
 2. Android app in Kotlin/Compose on the same Rust core (UniFFI instead of the
    hand-written C ABI, shared with iOS). Reproducible build, F-Droid and Google
-   Play.
+   Play. Plan and stages in `docs/ANDROID.md`: the protocol and state logic moves
+   into a shared Rust client core instead of being ported to Kotlin. Stage 0
+   (UniFFI bindings, Kotlin module, CI with a reproducibility check) is done;
+   stage 1 (wire format and relay client in Rust) is in progress.
 3. No web client, deliberately: a browser cannot hold keys the way the Secure
    Enclave or StrongBox do. Stated in the FAQ.
 
