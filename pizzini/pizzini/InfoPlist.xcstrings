@@ -300,12 +300,150 @@
       }
     },
     "NSMicrophoneUsageDescription" : {
-      "comment" : "Info.plist: NSMicrophoneUsageDescription. Shown in the system permission dialog when the user first holds the microphone button to record a voice message",
+      "comment" : "Info.plist: NSMicrophoneUsageDescription. Shown in the system permission dialog",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pizzini uses the microphone only while you hold the microphone button to record a voice message. The recording stays on your phone, and a sent copy stays in the app for up to 7 days."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini používá mikrofon jen po dobu, kdy držíte tlačítko mikrofonu a nahráváte hlasovou zprávu. Nahrávka zůstává ve vašem telefonu a odeslaná kopie zůstává v aplikaci nejvýše 7 dní."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bruger kun mikrofonen, mens du holder mikrofonknappen nede for at optage en lydbesked. Optagelsen bliver på din telefon, og en sendt kopi bliver i appen i op til 7 dage."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini verwendet das Mikrofon nur, solange du die Mikrofontaste gedrückt hältst, um eine Sprachnachricht aufzunehmen. Die Aufnahme bleibt auf deinem Telefon, und eine gesendete Kopie bleibt bis zu 7 Tage in der App."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini χρησιμοποιεί το μικρόφωνο μόνο όσο κρατάτε πατημένο το κουμπί του μικροφώνου για να ηχογραφήσετε ένα φωνητικό μήνυμα. Η ηχογράφηση παραμένει στο τηλέφωνό σας και ένα αντίγραφο που στάλθηκε παραμένει στην εφαρμογή έως και 7 ημέρες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini usa el micrófono solo mientras mantienes pulsado el botón del micrófono para grabar un mensaje de voz. La grabación se queda en tu teléfono y una copia enviada permanece en la app hasta 7 días."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini käyttää mikrofonia vain sen ajan, kun pidät mikrofonipainiketta painettuna nauhoittaaksesi ääniviestin. Nauhoite pysyy puhelimessasi, ja lähetetty kopio säilyy sovelluksessa enintään 7 päivää."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini n’utilise le micro que tant que vous maintenez le bouton du micro pour enregistrer un message vocal. L’enregistrement reste sur votre téléphone, et une copie envoyée reste dans l’app jusqu’à 7 jours."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini koristi mikrofon samo dok držite tipku mikrofona za snimanje glasovne poruke. Snimka ostaje na vašem telefonu, a poslana kopija ostaje u aplikaciji do 7 dana."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini csak addig használja a mikrofont, amíg lenyomva tartja a mikrofon gombot hangüzenet rögzítéséhez. A felvétel a telefonján marad, az elküldött másolat pedig legfeljebb 7 napig marad az alkalmazásban."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini usa il microfono solo mentre tieni premuto il pulsante del microfono per registrare un messaggio vocale. La registrazione resta sul tuo telefono e una copia inviata resta nell’app fino a 7 giorni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizziniがマイクを使用するのは、ボイスメッセージを録音するためにマイクボタンを押している間だけです。録音はこの端末内にとどまり、送信したコピーは最長7日間アプリ内に残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini는 음성 메시지를 녹음하려고 마이크 버튼을 누르고 있는 동안에만 마이크를 사용해요. 녹음은 내 휴대폰에 남고, 보낸 사본은 앱에 최대 7일 동안 남아 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bruker mikrofonen bare mens du holder mikrofonknappen for å ta opp en talemelding. Opptaket blir på telefonen din, og en sendt kopi blir i appen i opptil 7 dager."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini gebruikt de microfoon alleen terwijl je de microfoonknop ingedrukt houdt om een spraakbericht op te nemen. De opname blijft op je telefoon en een verzonden kopie blijft maximaal 7 dagen in de app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini używa mikrofonu tylko wtedy, gdy trzymasz przycisk mikrofonu, aby nagrać wiadomość głosową. Nagranie zostaje na twoim telefonie, a wysłana kopia zostaje w aplikacji do 7 dni."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini usa o microfone apenas enquanto mantém premido o botão do microfone para gravar uma mensagem de voz. A gravação fica no seu telemóvel e uma cópia enviada fica na app até 7 dias."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini folosește microfonul doar cât timp mențineți apăsat butonul microfonului pentru a înregistra un mesaj vocal. Înregistrarea rămâne pe telefonul dumneavoastră, iar o copie trimisă rămâne în aplicație cel mult 7 zile."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini používa mikrofón iba dovtedy, kým držíte tlačidlo mikrofónu na nahrávanie hlasovej správy. Nahrávka zostáva vo vašom telefóne a odoslaná kópia zostáva v aplikácii najviac 7 dní."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini uporablja mikrofon samo, dokler držite gumb mikrofona za snemanje glasovnega sporočila. Posnetek ostane v vašem telefonu, poslana kopija pa ostane v aplikaciji do 7 dni."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini använder mikrofonen bara medan du håller in mikrofonknappen för att spela in ett röstmeddelande. Inspelningen stannar på din telefon, och en skickad kopia ligger kvar i appen i högst 7 dagar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini mikrofonu yalnızca bir sesli mesaj kaydetmek için mikrofon düğmesini basılı tuttuğunuz sürece kullanır. Kayıt telefonunuzda kalır ve gönderilen bir kopya uygulamada en fazla 7 gün kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini використовує мікрофон лише доки ви утримуєте кнопку мікрофона, щоб записати голосове повідомлення. Запис лишається на вашому телефоні, а надіслана копія лишається в застосунку до 7 днів."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 只會在你按住麥克風按鈕錄製語音訊息時使用麥克風。錄音會留在你的手機上，已傳送的副本最多會留在 App 內 7 天。"
           }
         }
       }
