@@ -74,7 +74,7 @@ struct SessionRefreshTests {
         do {
             _ = try bob2.decryptSealed(lost)
             Issue.record("decrypt must fail")
-        } catch CryptoCoreError.ratchetFailure(let peer) {
+        } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             #expect(peer == aliceId)
         }
 

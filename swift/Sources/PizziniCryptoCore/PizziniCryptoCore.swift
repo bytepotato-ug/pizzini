@@ -140,12 +140,16 @@ public final class Session: @unchecked Sendable {
 
     /// Drop a peer's session and remove from the persisted index. Future
     /// messages to or from this identity require a fresh PQXDH handshake.
-    public func forgetPeer(peerIdentity: Data) throws {
+    ///
+    /// With `device`, only that device's session and sender keys are dropped
+    /// and the contact stays (a device removed from a contact's device list).
+    public func forgetPeer(peerIdentity: Data, device: UInt8? = nil) throws {
         guard let handle else { throw CryptoCoreError.invalidArgument }
-        let rc = peerIdentity.withUnsafeBytes { ptr in
+        let ref = Session.peerReference(identity: peerIdentity, device: device ?? 1, forceQualified: device != nil && device != 1)
+        let rc = ref.withUnsafeBytes { ptr in
             pizzini_store_forget_peer(
                 handle,
-                ptr.bindMemory(to: UInt8.self).baseAddress, UInt(peerIdentity.count)
+                ptr.bindMemory(to: UInt8.self).baseAddress, UInt(ref.count)
             )
         }
         try mapRC(rc)
@@ -161,6 +165,61 @@ public final class Session: @unchecked Sendable {
                     handle,
                     peerPtr.bindMemory(to: UInt8.self).baseAddress, UInt(peerIdentity.count),
                     bundlePtr.bindMemory(to: UInt8.self).baseAddress, UInt(bundle.count)
+                )
+            }
+        }
+        try mapRC(rc)
+    }
+
+    /// Device-qualified peer reference: the 33-byte identity, plus one device
+    /// byte when the device is not 1 (docs/PROTOCOL.md 11.9). Device 1 stays
+    /// the plain identity so a single-device peer is addressed exactly as before.
+    public static func peerReference(identity: Data, device: UInt8, forceQualified: Bool = false) -> Data {
+        guard device != 1 || forceQualified else { return identity }
+        var d = identity
+        d.append(device)
+        return d
+    }
+
+    /// The device id a pre-key bundle names (bytes 5 to 8, big endian), or nil
+    /// for a malformed bundle. A version 3 peer's bundle names device 1.
+    public static func bundleDevice(_ bundle: Data) -> UInt8? {
+        guard bundle.count >= 9 else { return nil }
+        let b = [UInt8](bundle.prefix(9))
+        let raw = (UInt32(b[5]) << 24) | (UInt32(b[6]) << 16) | (UInt32(b[7]) << 8) | UInt32(b[8])
+        guard raw >= 1, raw <= UInt32(Session.maxDevices) else { return nil }
+        return UInt8(raw)
+    }
+
+    /// Devices per account (docs/PROTOCOL.md 7.13.6).
+    public static let maxDevices: UInt8 = 5
+
+    /// Set this install's device id (1 = primary). Only before any device
+    /// session exists; the store refuses afterwards.
+    public func setLocalDevice(_ device: UInt8) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        try mapRC(pizzini_store_set_local_device(handle, device))
+    }
+
+    /// This install's device id.
+    public func localDevice() throws -> UInt8 {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        var d: UInt8 = 0
+        try mapRC(pizzini_store_local_device(handle, &d))
+        return d
+    }
+
+    /// Replace the receive gate of `identity`: only these devices may open
+    /// envelopes for it (see `pizzini_store_set_peer_devices`). Pass the list
+    /// the host has verified; an identity that was never set accepts device 1.
+    public func setPeerDevices(identity: Data, devices: [UInt8]) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let rc = identity.withUnsafeBytes { idPtr in
+            devices.withUnsafeBufferPointer { dPtr in
+                pizzini_store_set_peer_devices(
+                    handle,
+                    idPtr.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count),
+                    dPtr.baseAddress, UInt(devices.count)
                 )
             }
         }
@@ -411,9 +470,13 @@ public final class Session: @unchecked Sendable {
     /// key. The relay forwards the returned bytes as the SEND v2
     /// payload — `from_id` and `is_prekey` no longer ride at the wire
     /// level.
-    public func encryptSealed(peer: Data, messageId: Data, plaintext: Data) throws -> Data {
+    ///
+    /// `device` addresses one device of `peer` (default 1): its own session,
+    /// its own ratchet. The sealed envelope is the same for the relay.
+    public func encryptSealed(peer peerIdentity: Data, device: UInt8 = 1, messageId: Data, plaintext: Data) throws -> Data {
         guard let handle else { throw CryptoCoreError.invalidArgument }
         guard messageId.count == 16 else { throw CryptoCoreError.invalidArgument }
+        let peer = Session.peerReference(identity: peerIdentity, device: device)
         var sealed = [UInt8](repeating: 0, count: max(plaintext.count + 1024, 4096))
         var sealedLen: UInt = 0
         var rc = peer.withUnsafeBytes { peerPtr -> Int32 in
@@ -462,7 +525,11 @@ public final class Session: @unchecked Sendable {
     /// + messageId are still populated so the host can re-emit a
     /// fresh ACK and shut down the sender's retry loop.
     public struct SealedReceived: Sendable {
+        /// The verified 33-byte identity of the sender.
         public let peer: Data
+        /// The sender's device id (1 = primary), from its sender certificate.
+        /// The gate has already checked it against the device list.
+        public let device: UInt8
         public let messageId: Data
         public let plaintext: Data
         public let isDuplicate: Bool
@@ -530,16 +597,25 @@ public final class Session: @unchecked Sendable {
         if rc == PIZZINI_ERR_RATCHET {
             // The outer sealed-sender layer verified a known contact; only the
             // inner ratchet failed. `sender` holds the verified identity.
-            throw CryptoCoreError.ratchetFailure(peer: Data(sender.prefix(Int(senderLen))))
+            let split = Session.splitPeerReference(Data(sender.prefix(Int(senderLen))))
+            throw CryptoCoreError.ratchetFailure(peer: split.identity, device: split.device)
         }
         try mapRC(rc)
+        let split = Session.splitPeerReference(Data(sender.prefix(Int(senderLen))))
         return SealedReceived(
-            peer: Data(sender.prefix(Int(senderLen))),
+            peer: split.identity,
+            device: split.device,
             messageId: Data(msgId),
             plaintext: Data(plaintext.prefix(Int(plaintextLen))),
             isDuplicate: isDuplicate != 0,
             wasPrekey: isPrekey != 0
         )
+    }
+
+    /// Inverse of `peerReference`.
+    public static func splitPeerReference(_ ref: Data) -> (identity: Data, device: UInt8) {
+        if ref.count == 34 { return (Data(ref.prefix(33)), ref[ref.startIndex + 33]) }
+        return (ref, 1)
     }
 
     private func readBlob(
@@ -611,10 +687,12 @@ public final class Session: @unchecked Sendable {
     /// can update its `ChatGroup.memberDistributionIds` in lockstep.
     @discardableResult
     public func senderKeyDistributionProcess(
-        senderIdentity: Data,
+        senderIdentity senderIdentityPlain: Data,
+        senderDevice: UInt8 = 1,
         skdm: Data,
     ) throws -> UUID {
         guard let handle else { throw CryptoCoreError.invalidArgument }
+        let senderIdentity = Session.peerReference(identity: senderIdentityPlain, device: senderDevice)
         var distBytes = [UInt8](repeating: 0, count: 16)
         let rc = senderIdentity.withUnsafeBytes { senderPtr -> Int32 in
             skdm.withUnsafeBytes { skdmPtr -> Int32 in
@@ -666,8 +744,9 @@ public final class Session: @unchecked Sendable {
     /// `senderKeyDistributionProcess(senderIdentity:skdm:)`. Throws
     /// `internalError` if the chain isn't installed (the host should
     /// trigger an SKDM exchange) or the signature fails.
-    public func groupDecrypt(senderIdentity: Data, ciphertext: Data) throws -> Data {
+    public func groupDecrypt(senderIdentity senderIdentityPlain: Data, senderDevice: UInt8 = 1, ciphertext: Data) throws -> Data {
         guard let handle else { throw CryptoCoreError.invalidArgument }
+        let senderIdentity = Session.peerReference(identity: senderIdentityPlain, device: senderDevice)
         let initial = max(ciphertext.count + 256, 1024)
         return try readBlob(initialCap: initial) { handle, buf, cap, len in
             senderIdentity.withUnsafeBytes { senderPtr -> Int32 in
@@ -924,6 +1003,6 @@ public enum CryptoCoreError: Error, Sendable {
     /// `decryptSealed`: the sealed-sender layer verified `peer` (a known
     /// contact) but the inner ratchet message could not be decrypted. The only
     /// case in which the host may start a session refresh.
-    case ratchetFailure(peer: Data)
+    case ratchetFailure(peer: Data, device: UInt8)
     case unknown(code: Int32)
 }

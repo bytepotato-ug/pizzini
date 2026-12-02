@@ -4608,7 +4608,7 @@ extension ChatStore: RelayClientDelegate {
         let received: Session.SealedReceived
         do {
             received = try session.decryptSealed(sealedCiphertext)
-        } catch CryptoCoreError.ratchetFailure(let peer) {
+        } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             diagLog("chain", "chain-seed-frame decrypt FAILED: ratchet — session refresh candidate")
             handleRatchetFailure(peer: peer)
             return
@@ -4756,7 +4756,7 @@ extension ChatStore: RelayClientDelegate {
         let received: Session.SealedReceived
         do {
             received = try session.decryptSealed(sealedCiphertext)
-        } catch CryptoCoreError.ratchetFailure(let peer) {
+        } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             // The outer sealed-sender layer verified a known contact but the
             // inner ratchet could not be decrypted: a lost or restored
             // session. Start a session refresh (rate limited; never for a
