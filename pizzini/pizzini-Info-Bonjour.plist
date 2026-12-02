@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged into the generated Info.plist (GENERATE_INFOPLIST_FILE = YES).
+	     INFOPLIST_KEY_* build settings cannot express an array, so the Bonjour
+	     service of the device transfer (docs/DEVICES-AND-BACKUP.md section 2)
+	     lives here. NSLocalNetworkUsageDescription is an INFOPLIST_KEY in the
+	     project. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pizzini-xfer._tcp</string>
+	</array>
+</dict>
+</plist>

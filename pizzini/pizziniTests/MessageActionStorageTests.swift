@@ -4,7 +4,7 @@ import Testing
 @testable import pizzini
 
 @MainActor
-@Suite("Message actions: storage and migrations v1 to v3")
+@Suite("Message actions: storage and migrations v1 to v4")
 struct MessageActionStorageTests {
     private let key = Data(repeating: 0xAB, count: 32)
     private func tempPath() -> String {
@@ -13,11 +13,40 @@ struct MessageActionStorageTests {
     private func bytes(_ u: UUID) -> Data { withUnsafeBytes(of: u.uuid) { Data($0) } }
     private func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
-    @Test("schema version is 3 and migrations are contiguous")
+    @Test("schema version is 5 and migrations are contiguous")
     func versions() {
-        #expect(Schema.currentVersion == 3)
-        #expect(Schema.migrations.map(\.from) == [0, 1, 2])
-        #expect(Schema.migrations.map(\.to) == [1, 2, 3])
+        #expect(Schema.currentVersion == 5)
+        #expect(Schema.migrations.map(\.from) == [0, 1, 2, 3, 4])
+        #expect(Schema.migrations.map(\.to) == [1, 2, 3, 4, 5])
+    }
+
+    @Test("a v3 database migrates to v4 and gets the session refresh log, keeping its rows")
+    func migratesV3() throws {
+        let path = tempPath()
+        let contactId = UUID()
+        do {
+            let db = try Database(path: path, rawKey: key)
+            try Migrator.run(on: db, target: 3)
+            let missing = try db.prepare("SELECT COUNT(*) FROM sqlite_master WHERE name = 'session_refresh_log';")
+            _ = try missing.step()
+            #expect(missing.columnInt64(0) == 0)
+            try db.execute("""
+                INSERT INTO contacts (id, identity_pub, display_name, session_established, added_at, ttl_seconds)
+                VALUES (x'\(hex(bytes(contactId)))', x'\(hex(Data(repeating: 9, count: 33)))', 'Bob', 1, 1700000000000, 3600);
+            """)
+        }
+        let store = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: key)
+        defer { SQLiteStorage._resetForTesting() }
+        #expect(try store.loadContacts().count == 1)
+        let peer = Data(repeating: 9, count: 33)
+        let now = Date()
+        try store.recordSessionRefreshLog(peer: peer, kind: .initiated, at: now)
+        #expect(try store.sessionRefreshLog(peer: peer, kind: .initiated, since: now.addingTimeInterval(-5)).count == 1)
+        #expect(try store.sessionRefreshLog(peer: peer, kind: .rowShown, since: now.addingTimeInterval(-5)).isEmpty)
+        // Old rows are pruned on the next write.
+        try store.recordSessionRefreshLog(peer: peer, kind: .initiated, at: now.addingTimeInterval(-3 * 24 * 3600))
+        try store.recordSessionRefreshLog(peer: peer, kind: .initiated, at: now.addingTimeInterval(1))
+        #expect(try store.sessionRefreshLog(peer: peer, kind: .initiated, since: now.addingTimeInterval(-10 * 24 * 3600)).count == 2)
     }
 
     @Test("a v2 database migrates to v3 and gets the ledger tables, keeping its rows")

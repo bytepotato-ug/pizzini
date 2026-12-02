@@ -1,14 +1,93 @@
 # Backup, device transfer and linked devices: design
 
-Status: design, 2026-12-02. Roadmap Phase 2, items 2 and 3. Nothing here is
-implemented yet. Each part lists the wire changes, so `docs/PROTOCOL.md` can be
-updated in the same change that implements it.
+Status: sections 1 and 2 are **implemented** (2026-12-02, see "Implementation
+status" below, wire formats in `docs/PROTOCOL.md` 11.8 and 21). Section 3 (linked
+devices) is still design only. Roadmap Phase 2, items 2 and 3. Each part lists the
+wire changes, so `docs/PROTOCOL.md` can be updated in the same change that
+implements it.
 
 The three features build on each other, so they ship in this order:
 
 1. Session refresh (prerequisite for both others).
 2. Device transfer and encrypted backup.
 3. Linked devices.
+
+## Implementation status and deviations (sections 1 and 2)
+
+Code: `pizzini/pizzini/SessionRefresh.swift`, `ChatStore+SessionRefresh.swift`,
+`pizzini/pizzini/Backup/`, `crypto-core/src/store.rs` (`SealReceiveError::Ratchet`),
+schema v4. Tests: `SessionRefreshTests`, `SnapshotTests`, `BackupFileTests`,
+`RecoveryKeyTests`, `TransferChannelTests`, `BackupHardeningTests` and the Rust tests in `crypto-core`.
+
+Where the implementation differs from, or adds to, the design text below:
+
+1. **Session refresh travels on the no-token chain-seed frame** (frame 13), not
+   as an ordinary SEND. After a restore the contact's chain for us is gone, and
+   a SEND without a token is dropped by the relay. The receiver accepts kinds
+   `0x0B` and `0x12` on that frame (PROTOCOL.md 7.8).
+2. **Detecting "authentic but undecryptable"** needed a crypto-core change: a new
+   FFI entry `pizzini_store_seal_receive_v2` returns `PIZZINI_ERR_RATCHET` with
+   the verified sender and reports whether the inner message was a PreKey
+   message. A changed identity key (`UntrustedIdentity`) is deliberately not a
+   ratchet failure.
+3. **Bundle cooldown.** The contact's 6-hour bundle-serve cooldown still applies
+   to the BUNDLE_REQUEST of a refresh. A refresh attempted inside that window
+   gets no bundle and is retried at the next failure within the rate limits
+   (1 per 10 minutes, 3 per day). Not changed here: relaxing the cooldown would
+   weaken the one-time pre-key budget it protects.
+4. **The transfer handshake is Noise NKpsk0, not plain NK**: the QR's random code
+   is the pre-shared key, so only someone who saw the QR can start one.
+   **Added: a six digit check number** derived from the handshake hash, shown on
+   both phones; both users confirm it before any data moves. Without it, whoever
+   connected first after the QR was photographed would be accepted as the old
+   phone.
+5. **The backup cipher is ChaCha20-Poly1305** (the design allowed either AEAD),
+   Argon2id with 128 MiB, 4 passes (the database key: 64 MiB, 3). The app keeps
+   the derived set key (not the recovery key) in the Keychain, `ThisDeviceOnly`,
+   so later backups need no typing, and a per-file random salt gives each file
+   its own key. The duress wipe erases that key.
+6. **What the snapshot contains** (PROTOCOL.md 21.1): the SQLCipher tables including
+   the libsignal store, the delivery outbox (so delivery ticks survive) and the
+   attachment files that chat rows reference. The delivery-token chain cursors
+   and serve timestamps of every contact are written as NULL; fresh chains are
+   minted, registered and shipped after the import (transfer) or together with
+   the session refresh (restore).
+7. **`onboarding_completed` and the Face ID flag are reset** by the import, so the
+   new phone finishes the notification and lock steps of onboarding itself.
+8. **Backup reminder** is an in-app banner plus the setting; Pizzini sends no
+   notification for it.
+9. `NSBonjourServices` is an array and cannot be written as an `INFOPLIST_KEY_*`
+   build setting; it lives in `pizzini/pizzini-Info-Bonjour.plist`, merged into the
+   generated Info.plist. `NSLocalNetworkUsageDescription` is an `INFOPLIST_KEY`.
+10. **A connection that drops after everything was sent is "outcome unknown", not
+    a failure** (PROTOCOL.md 21.3, rules 4 and 5). The old phone stays offline
+    (persisted, survives a relaunch) and asks the user; the new phone, if it
+    committed, stays offline too and tells the user to erase the old phone. A
+    late confirmation over a fresh handshake with the same QR material can settle
+    it within 10 minutes, also after a relaunch (the material is in the Keychain,
+    this device only, 10 minutes). This closes the case where a reset TCP connection on the
+    LAN left both phones with one identity and a message that said "nothing was
+    erased, try again".
+11. **The old phone is fully offline before the snapshot** (PROTOCOL.md 21.3, rule 1),
+    the new phone goes online only after CONFIRMED was sent, and the old phone
+    erases itself after a 10 second countdown with a Stop button. The scan screen
+    warns to scan only the code on one's own new phone.
+12. **A restored backup never reuses its sessions.** Every session is dropped
+    before the first connection and replaced through the refresh of section 1;
+    messages typed meanwhile are held in the encrypted database (table
+    `held_messages`, schema 5) and survive a relaunch. Group sender keys: the
+    restored own chain is forgotten, a new chain is minted and distributed once a
+    member session exists, group messages are held until then (PROTOCOL.md 11.8).
+13. **Settings from a snapshot are checked** (relay host, auto-lock), the screenshot
+    self-test cache is dropped, expired ledger entries are not restored, and a
+    table added after a backup was written may be absent from that backup.
+14. **Creating a backup and changing the recovery key ask for Face ID or the
+    passcode.** The set key stays on the phone, so this phone can create and read
+    its own backups until it is erased or the key is replaced; the recovery key is
+    what a new phone needs. The wipe counts a failed erase of that key as an
+    incomplete wipe and removes backup files, spools and import staging.
+15. **Refresh abuse:** replays of old PreKey envelopes do not trigger a refresh
+    (PROTOCOL.md 11.8), and a bundle is used at most once per peer.
 
 ## 1. Session refresh
 
@@ -59,11 +138,12 @@ device.
    internet). The channel is a Noise `NK`-style handshake: the old phone knows
    the new phone's static key from the QR, the code binds it to this session.
    Every byte is encrypted and authenticated (ChaCha20-Poly1305).
-3. The old phone streams the snapshot and the attachments, then deletes its
-   own identity and data with the same cryptographic erasure as the duress wipe,
-   but only after the new phone confirmed the complete, verified snapshot (hash
-   over all chunks).
-4. The new phone re-registers with the relays (HELLO with the same identity),
+3. The old phone goes offline, streams the snapshot and the attachments, then,
+   after a short countdown the user can stop, deletes its own identity and data
+   with the same cryptographic erasure as the duress wipe, but only after the new
+   phone confirmed the complete, verified snapshot (hash over all chunks). If the
+   answer never arrives it stays offline and asks the user (implementation note 10).
+4. Only then the new phone re-registers with the relays (HELLO with the same identity),
    registers fresh delivery-token chains and ships the seeds to every contact,
    and registers its own APNs token.
 
@@ -89,8 +169,9 @@ No relay, no Apple service and no internet sees any of it.
   the interval they picked (off, daily, weekly).
 - Restore: on a fresh install, "Restore from backup", pick the file, type the
   recovery key. Sessions in the backup are older than the peers' state, so the
-  app runs section 1 for every contact on the first message it cannot decrypt,
-  and proactively sends `sessionRefresh` to every contact after the restore.
+  app drops every restored session, holds outgoing messages until a new one
+  exists and sends `sessionRefresh` to every contact after the restore; section 1
+  also runs for any message it cannot decrypt.
   The FAQ says plainly that messages sent between the backup and the restore are
   lost.
 - The duress wipe does not touch backup files the user stored elsewhere; the

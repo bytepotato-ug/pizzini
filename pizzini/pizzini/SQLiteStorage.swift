@@ -424,6 +424,87 @@ final class SQLiteStorage {
         )
     }
 
+    // MARK: - Held messages
+
+    struct HeldMessage: Equatable {
+        let id: Int64
+        let scope: Data
+        let isGroup: Bool
+        let text: String
+        let replyTo: Data?
+    }
+
+    /// Keep a message that cannot be sent yet (see `Schema.v5HeldMessages`).
+    func appendHeldMessage(scope: Data, isGroup: Bool, text: String, replyTo: Data? = nil, at date: Date = Date()) throws {
+        let ins = try db.prepare("INSERT INTO held_messages (scope, kind, text, reply_to, created_at) VALUES (?, ?, ?, ?, ?);")
+        _ = try ins.bind(scope, at: 1)
+        _ = try ins.bind(Int64(isGroup ? 1 : 0), at: 2)
+        _ = try ins.bind(text, at: 3)
+        _ = try ins.bind(replyTo, at: 4)
+        _ = try ins.bind(Int64(date.timeIntervalSince1970 * 1000), at: 5)
+        try ins.run()
+    }
+
+    func heldMessages(scope: Data) throws -> [HeldMessage] {
+        let s = try db.prepare("SELECT id, scope, kind, text, reply_to FROM held_messages WHERE scope = ? ORDER BY id;")
+        _ = try s.bind(scope, at: 1)
+        var out: [HeldMessage] = []
+        while try s.step() {
+            out.append(HeldMessage(id: s.columnInt64(0), scope: s.columnBlob(1) ?? Data(), isGroup: s.columnInt64(2) == 1,
+                                   text: s.columnText(3) ?? "", replyTo: s.columnBlob(4)))
+        }
+        return out
+    }
+
+    func deleteHeldMessage(id: Int64) throws {
+        let d = try db.prepare("DELETE FROM held_messages WHERE id = ?;")
+        _ = try d.bind(id, at: 1)
+        try d.run()
+    }
+
+    // MARK: - Session refresh log
+
+    /// `kind` values of `session_refresh_log`.
+    enum SessionRefreshLogKind: Int64 {
+        /// We started a refresh towards the peer (counts against the limits).
+        case initiated = 0
+        /// We showed the "session renewed" row for an incoming refresh.
+        case rowShown = 1
+    }
+
+    /// Timestamps (newest last) of log rows for `peer` and `kind` since `since`.
+    func sessionRefreshLog(peer: Data, kind: SessionRefreshLogKind, since: Date) throws -> [Date] {
+        let stmt = try db.prepare(
+            "SELECT attempted_at FROM session_refresh_log WHERE peer = ? AND kind = ? AND attempted_at >= ? ORDER BY attempted_at;"
+        )
+        _ = try stmt.bind(peer, at: 1)
+        _ = try stmt.bind(kind.rawValue, at: 2)
+        _ = try stmt.bind(Int64(since.timeIntervalSince1970 * 1000), at: 3)
+        var out: [Date] = []
+        while try stmt.step() {
+            out.append(Date(timeIntervalSince1970: Double(stmt.columnInt64(0)) / 1000))
+        }
+        return out
+    }
+
+    /// Record one log row and drop rows older than two days (the longest
+    /// window any rule looks at is one day).
+    func recordSessionRefreshLog(peer: Data, kind: SessionRefreshLogKind, at date: Date) throws {
+        let ms = Int64(date.timeIntervalSince1970 * 1000)
+        try db.transaction { tx in
+            let ins = try tx.prepare(
+                "INSERT OR IGNORE INTO session_refresh_log (peer, kind, attempted_at) VALUES (?, ?, ?);"
+            )
+            _ = try ins.bind(peer, at: 1)
+            _ = try ins.bind(kind.rawValue, at: 2)
+            _ = try ins.bind(ms, at: 3)
+            try ins.run()
+            let del = try tx.prepare("DELETE FROM session_refresh_log WHERE attempted_at < ?;")
+            _ = try del.bind(ms - 2 * 24 * 3600 * 1000, at: 1)
+            try del.run()
+        }
+    }
+
     // MARK: - Settings (singleton row)
 
     /// Read the singleton settings row. Returns nil if no row exists

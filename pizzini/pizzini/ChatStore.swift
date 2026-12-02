@@ -496,6 +496,47 @@ final class ChatStore: NSObject {
     /// receive handler can mutate it.
     var groupAttachmentRouting: [Data: Data] = [:]
 
+    /// Session refreshes we started and whose BUNDLE_RESPONSE is still
+    /// awaited, keyed by the contact's identity. The bundle handler consults
+    /// this to run `initiateSession` even though a session already exists
+    /// (see `ChatStore+SessionRefresh.swift`). In memory only: a refresh that
+    /// does not finish within `SessionRefreshPolicy.bundleWaitLimit` is
+    /// dropped, the attempt stays counted in the persisted log.
+    var pendingSessionRefresh: [Data: PendingSessionRefresh] = [:]
+
+    /// Why this phone must not talk to the relays right now (docs/PROTOCOL.md
+    /// 21.4). While any hold is set `connectRelay()` does nothing, so no code
+    /// path (foreground, background refresh, reconnect after a network change,
+    /// a setting change) can bring the identity back online by accident.
+    /// - `transferOut`: the old phone is taking part in a device transfer. It
+    ///   is offline from before the snapshot is read until the transfer ended.
+    /// - `transferIn`: the new phone is importing; the fresh install's own
+    ///   throw-away identity must not stay connected, and the imported one must
+    ///   not connect before the old phone was told to erase itself.
+    /// - `inDoubt`: the old phone sent the whole snapshot but never learned
+    ///   whether the new phone committed it. Persisted, so a relaunch does not
+    ///   put two phones with one identity online.
+    enum RelayHold: String, Sendable {
+        case transferOut, transferIn, inDoubt
+    }
+
+    private(set) var relayHolds: Set<RelayHold> = []
+
+    /// The session object parked while `transferOut` holds. Nothing can encrypt
+    /// (and so advance a ratchet) while `session` is nil.
+    private var parkedSession: Session?
+
+    /// `UserDefaults` key of the persisted `inDoubt` hold. Not secret; dropped
+    /// with the standard defaults by the wipe.
+    static let transferInDoubtDefaultsKey = "pizzini.transferInDoubt"
+
+    var transferInDoubt: Bool { relayHolds.contains(.inDoubt) }
+
+    /// True when the `inDoubt` hold was restored from the defaults at launch,
+    /// that is when no transfer screen of this run is showing it. `ContentView`
+    /// then shows the standalone "is the identity on the other phone?" screen.
+    private(set) var transferInDoubtFromLaunch = false
+
     override init() {
         self.state = Storage.loadAppState()
         self.outbox = Storage.loadOutbox()
@@ -521,6 +562,10 @@ final class ChatStore: NSObject {
             forKey: Self.duressWipeIncompleteDefaultsKey,
         )
         super.init()
+        if UserDefaults.standard.string(forKey: Self.transferInDoubtDefaultsKey) != nil {
+            relayHolds.insert(.inDoubt)
+            transferInDoubtFromLaunch = true
+        }
         // Unrecoverable storage state — refuse to come up against
         // half-initialised defaults. Two causes, both meaning the
         // in-memory graph is NOT a faithful picture of what is on
@@ -1016,7 +1061,11 @@ final class ChatStore: NSObject {
         return [RelayDescriptor(label: String(localized: "Custom relay", comment: "Name of a user-entered relay server shown in Settings and Diagnostics"), host: canonical, port: Self.relayPort)]
     }
 
-    private func connectRelay() {
+    func connectRelay() {
+        guard relayHolds.isEmpty else {
+            pzLog("[pizzini] relay connect skipped: hold \(relayHolds.map(\.rawValue).sorted())")
+            return
+        }
         guard let session else { return }
         // Wipe the previous fleet completely before standing up new
         // clients. The clear-delegate-before-disconnect dance from
@@ -1803,7 +1852,7 @@ final class ChatStore: NSObject {
     /// inserted between disconnect and reconnect could let a queued
     /// retry tick fire on the OLD client with the new outbox state. Make
     /// the cleanup symmetric and explicit.
-    private func teardownRelay(keepRetryTimer: Bool = false) {
+    func teardownRelay(keepRetryTimer: Bool = false) {
         for r in relays {
             r.delegate = nil
             r.disconnect()
@@ -2100,7 +2149,7 @@ final class ChatStore: NSObject {
     /// captured hour is stale by the time we resume. Capture `relay`
     /// weakly via `self.relay` so an instance swap (relay-host change /
     /// reconnect) doesn't ship the proof to a torn-down client.
-    private func requestBundleWithHashcash(fromPeer peer: Data) {
+    func requestBundleWithHashcash(fromPeer peer: Data) {
         guard !relays.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Re-derive hour bucket here. If suspended for ≥1h between
@@ -2283,6 +2332,14 @@ final class ChatStore: NSObject {
 
     func send(_ text: String, to contact: Contact) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // After a restore the old session was dropped on purpose (see
+        // `invalidateRestoredSessions`): hold the message until a fresh one exists.
+        if !trimmed.isEmpty, session != nil,
+           let idx = contactIndex(forIdentity: contact.identityPub),
+           contactNeedsNewSession(state.contacts[idx]) {
+            queueUntilNewSession(text: trimmed, forContactAt: idx)
+            return
+        }
         guard !trimmed.isEmpty,
               let session,
               !readyRelays.isEmpty,
@@ -2863,6 +2920,77 @@ final class ChatStore: NSObject {
     /// lands. No parallel v1 fallback — this is the only path back
     /// to working sends when a chain is missing.
     @MainActor
+    /// Hold a one-to-one message until a new session and a chain exist. The text
+    /// is kept in the encrypted database (`held_messages`), so it survives a
+    /// relaunch; `flushHeldMessages` sends it.
+    private func queueUntilNewSession(text: String, forContactAt idx: Int) {
+        let contact = state.contacts[idx]
+        let scope = contact.id.heldScope
+        let held = (try? SQLiteStorage.shared?.heldMessages(scope: scope)) ?? []
+        guard held.count < Self.maxHeldMessagesPerScope else {
+            appendSystem(
+                String(localized: "Too many messages queued while reconnecting. Try again later.", comment: "System line shown inside a one-to-one chat conversation when too many outgoing messages are waiting for a connection refresh"),
+                to: idx,
+            )
+            return
+        }
+        do { try SQLiteStorage.shared?.appendHeldMessage(scope: scope, isGroup: false, text: text) } catch {
+            appendSystem(
+                String(localized: "Couldn't encrypt this message. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a group message failed"),
+                to: idx,
+            )
+            return
+        }
+        if held.isEmpty {
+            appendSystem(
+                String(localized: "Waiting for a new secure session with this contact. Your message will be sent as soon as it is ready.", comment: "System line shown inside a one-to-one chat after a restore, when a message is held back until a new secure session with the contact exists"),
+                to: idx,
+            )
+        }
+        if relayHolds.isEmpty, !readyRelays.isEmpty {
+            startSessionRefresh(forContactAt: idx, reshipChain: true)
+        }
+    }
+
+    static let maxHeldMessagesPerScope = 50
+
+    /// Persisted held messages of a contact or group (tests and UI).
+    func heldMessageTexts(scope: Data) -> [String] {
+        ((try? SQLiteStorage.shared?.heldMessages(scope: scope)) ?? []).map(\.text)
+    }
+
+    /// Send what was held back, once it can go out under a NEW session or chain:
+    /// - one-to-one: the contact has a session again (not "needs new session"),
+    ///   an outbound chain and a ready relay;
+    /// - group: our own sender-key chain was renewed (`renewGroupChainAfterRestore`)
+    ///   and a ready relay exists.
+    /// Called on every relay connect, after a bundle and after a chain seed arrived.
+    @MainActor
+    func flushHeldMessages() {
+        guard relayHolds.isEmpty, session != nil, !readyRelays.isEmpty, let store = SQLiteStorage.shared else { return }
+        for idx in state.contacts.indices {
+            let contact = state.contacts[idx]
+            guard !contactNeedsNewSession(contact), contact.outboundTokenChain != nil else { continue }
+            let rows = (try? store.heldMessages(scope: contact.id.heldScope)) ?? []
+            for row in rows where !row.isGroup {
+                try? store.deleteHeldMessage(id: row.id)
+                send(row.text, to: contact)
+            }
+        }
+        for gIdx in state.groups.indices {
+            let group = state.groups[gIdx]
+            let rows = (try? store.heldMessages(scope: group.id)) ?? []
+            guard !rows.isEmpty else { continue }
+            if group.myCurrentDistributionId == nil { renewGroupChainAfterRestore(groupId: group.id) }
+            guard state.groups.first(where: { $0.id == group.id })?.myCurrentDistributionId != nil else { continue }
+            for row in rows where row.isGroup {
+                if sendGroupMessage(groupId: group.id, text: row.text, replyTo: row.replyTo) {
+                    try? store.deleteHeldMessage(id: row.id)
+                }
+            }
+        }
+    }
+
     private func refreshChainAndQueue(text: String, forContactAt idx: Int) {
         let contact = state.contacts[idx]
         let queue = pendingV2Sends[contact.id] ?? []
@@ -3026,6 +3154,7 @@ final class ChatStore: NSObject {
         // re-enters `send(_:to:)`, which now finds the chain and
         // takes the v2 path.
         drainPendingV2Sends(forContactAt: idx)
+        flushHeldMessages()
     }
 
     /// Mint a fresh outbound chain for the named peer and ship the seed
@@ -3226,6 +3355,17 @@ final class ChatStore: NSObject {
         // win the cooldown window even though no chain was shipped.
         state.contacts[idx].lastChainServedAt = Date()
         Storage.upsertContact(state.contacts[idx])
+    }
+
+    /// Mint a fresh delivery-token chain for `peer`, register it with the
+    /// connected relays and ship the seed over the current session, ignoring
+    /// the serve cooldown. Used after a restore or a device transfer, when the
+    /// peer's copy of our chain state is gone or stale, and after a session
+    /// refresh (`ChatStore+SessionRefresh.swift`).
+    @MainActor
+    func reshipDeliveryChain(toPeer peer: Data, via relay: RelayClient) {
+        guard let session else { return }
+        serveChain(forPeer: peer, via: relay, session: session, cooldown: 0)
     }
 
     /// Drain the "owe peer a chain seed but couldn't ship yet" state.
@@ -3663,6 +3803,194 @@ final class ChatStore: NSObject {
         refreshAppBadge()
     }
 
+    // MARK: - Relay holds (device transfer)
+
+    /// Which phone of a transfer is in doubt, persisted next to the hold.
+    enum TransferDoubtRole: String, Sendable {
+        /// Old phone: everything was sent, the new phone's answer never arrived.
+        case oldPhone = "old"
+        /// New phone: the snapshot was committed, the old phone was not told.
+        case newPhone = "new"
+    }
+
+    /// The persisted role of an `inDoubt` hold, if any.
+    var transferDoubtRole: TransferDoubtRole? {
+        UserDefaults.standard.string(forKey: Self.transferInDoubtDefaultsKey).flatMap(TransferDoubtRole.init(rawValue:))
+    }
+
+    /// Take this phone off the relays and keep it off until `releaseRelays`.
+    /// For `transferOut` the session is parked too, so nothing can encrypt (and
+    /// advance a ratchet) while the snapshot is read and sent.
+    @MainActor
+    func holdRelays(_ hold: RelayHold) {
+        relayHolds.insert(hold)
+        teardownRelay()
+        if hold == .transferOut, let s = session {
+            parkedSession = s
+            session = nil
+        }
+    }
+
+    /// Persist that this phone cannot know whether the other one holds the
+    /// identity now. Survives a relaunch; the relays stay off until the user decides.
+    @MainActor
+    func markTransferInDoubt(_ role: TransferDoubtRole) {
+        UserDefaults.standard.set(role.rawValue, forKey: Self.transferInDoubtDefaultsKey)
+        relayHolds.insert(.inDoubt)
+    }
+
+    /// Lift one hold. When the last one goes the relays connect again
+    /// (`reconnect: false` for a phone that is about to be wiped).
+    @MainActor
+    func releaseRelays(_ hold: RelayHold, reconnect: Bool = true) {
+        relayHolds.remove(hold)
+        if hold == .inDoubt {
+            TransferResumeStore.erase()
+            UserDefaults.standard.removeObject(forKey: Self.transferInDoubtDefaultsKey)
+            transferInDoubtFromLaunch = false
+        }
+        if hold == .transferOut, session == nil, let parked = parkedSession {
+            session = parked
+            parkedSession = nil
+        }
+        if reconnect, relayHolds.isEmpty { connectRelay() }
+    }
+
+    /// The old phone learned the transfer did NOT happen: undo the freeze.
+    @MainActor
+    func resumeAfterFailedTransfer() {
+        releaseRelays(.inDoubt, reconnect: false)
+        releaseRelays(.transferOut)
+    }
+
+    // MARK: - Adopting an imported snapshot
+
+    /// `UserDefaults` key naming what still has to happen towards the contacts
+    /// after a snapshot was imported: "transfer" (ship fresh delivery-token
+    /// chains) or "restore" (session refresh to every contact). Cleared once
+    /// done. Not secret, and dropped by the duress wipe with the rest of the
+    /// standard defaults.
+    static let postImportTaskDefaultsKey = "pizzini.postImportTask"
+
+    /// Spacing between the contacts of a post-import round, so a restore with
+    /// many contacts does not start many hashcash computations and bundle
+    /// requests at the same moment.
+    nonisolated static let postImportPacing: TimeInterval = 2
+    private var postImportRunning = false
+
+    /// Called after `SnapshotImporter.apply` committed a snapshot (a device
+    /// transfer or a restored backup): reload everything from the database and
+    /// remember the follow-up work for when a relay is ready
+    /// (`performPostImportTasksIfNeeded`). Onboarding continues from the lock
+    /// step because the import resets `onboardingCompleted` and the Face ID flag.
+    ///
+    /// The relays are NOT touched here for a transfer: `holdRelays(.transferIn)`
+    /// stays in force until the old phone was told to erase itself
+    /// (`releaseRelays`), so two phones never connect with one identity.
+    ///
+    /// For a restored backup every session is dropped (`invalidateRestoredSessions`)
+    /// before anything connects: its ratchet state is older than the peers', and
+    /// encrypting with it would reuse message keys the peers already saw.
+    @MainActor
+    func adoptImportedSnapshot(kind: SnapshotKind) {
+        teardownRelay()
+        session = nil
+        myIdentityPublicCached = nil
+        pendingSessionRefresh.removeAll()
+        pendingActionEntries.removeAll()
+        pendingV2Sends.removeAll()
+        Storage.clearColdLoadError()
+        state = Storage.loadAppState()
+        outbox = Storage.loadOutbox()
+        actionLedger = Storage.loadActionLedger()
+        initError = nil
+        do {
+            let s = try Storage.loadOrCreateSession()
+            session = s
+            myIdentityPublicCached = try s.identityPublic()
+        } catch {
+            initError = String(describing: error)
+            return
+        }
+        if kind == .backup, !invalidateRestoredSessions() {
+            // Fail closed: without a persisted drop the restored ratchet state
+            // could be used after the next launch.
+            initError = String(localized: "Pizzini could not renew the secure sessions after the restore. Restart the app and try again.", comment: "Error shown after restoring a backup when the old secure sessions could not be removed")
+            return
+        }
+        UserDefaults.standard.set(kind == .transfer ? "transfer" : "restore", forKey: Self.postImportTaskDefaultsKey)
+        connectRelay()
+        refreshAppBadge()
+    }
+
+    /// Drop every restored libsignal session, mark each contact as needing a new
+    /// PreKey session and persist. A dropped session cannot encrypt, so no code
+    /// path can send with a restored ratchet; `send` queues until a new session
+    /// exists (`contactNeedsNewSession`).
+    @MainActor
+    @discardableResult
+    func invalidateRestoredSessions() -> Bool {
+        guard let session else { return false }
+        for idx in state.contacts.indices {
+            let peer = state.contacts[idx].identityPub
+            do {
+                try session.forgetPeer(peerIdentity: peer)
+                try session.registerPeer(peerIdentity: peer)
+            } catch {
+                return false
+            }
+            state.contacts[idx].sessionEstablished = false
+            state.contacts[idx].outboundTokenChain = nil
+            Storage.upsertContact(state.contacts[idx])
+        }
+        invalidateRestoredGroupChains()
+        return persistSession()
+    }
+
+    /// True for a contact whose pairing was complete (we hold the peer's verify
+    /// key) but whose session is gone: after a restore, until the new session exists.
+    func contactNeedsNewSession(_ contact: Contact) -> Bool {
+        !contact.sessionEstablished && contact.peerVerifyKey != nil
+    }
+
+    /// The contact-facing half of an import, run once a relay is ready:
+    /// - transfer: every contact gets a fresh delivery-token chain (registered
+    ///   with the relays, seed shipped over the existing session), because the
+    ///   chain cursors are not part of the snapshot;
+    /// - restore: every contact gets a session refresh (the backup's sessions are
+    ///   gone, see `invalidateRestoredSessions`), which also ships a fresh chain.
+    /// Contacts are handled one after the other, `postImportPacing` apart. The
+    /// task stays recorded until the last contact was handled, so a relaunch in
+    /// between picks it up again.
+    @MainActor
+    func performPostImportTasksIfNeeded() {
+        guard !postImportRunning,
+              let task = UserDefaults.standard.string(forKey: Self.postImportTaskDefaultsKey),
+              relayHolds.isEmpty, readyRelays.first != nil, session != nil else { return }
+        postImportRunning = true
+        let peers = state.contacts.map(\.identityPub)
+        Task { @MainActor [weak self] in
+            for peer in peers {
+                guard let self else { return }
+                guard self.relayHolds.isEmpty, let relay = self.readyRelays.first, self.session != nil else {
+                    self.postImportRunning = false
+                    return   // relays went away: the task stays recorded, the next connect resumes it
+                }
+                if let idx = self.contactIndex(forIdentity: peer), !self.isIdentityBlocked(peer) {
+                    if task == "transfer" {
+                        self.reshipDeliveryChain(toPeer: peer, via: relay)
+                    } else {
+                        self.startSessionRefresh(forContactAt: idx, reshipChain: true)
+                    }
+                    try? await Task.sleep(nanoseconds: UInt64(Self.postImportPacing * 1_000_000_000))
+                }
+            }
+            guard let self else { return }
+            UserDefaults.standard.removeObject(forKey: Self.postImportTaskDefaultsKey)
+            self.postImportRunning = false
+        }
+    }
+
     // MARK: - Duress wipe
 
     /// Trigger the cryptographic-erasure path. Called when the user
@@ -3703,6 +4031,10 @@ final class ChatStore: NSObject {
     func duressWipe() {
         let snapshot = state
         teardownRelay()
+        relayHolds.removeAll()
+        transferInDoubtFromLaunch = false
+        parkedSession = nil
+        pendingV2Sends.removeAll()
         session = nil
         myIdentityPublicCached = nil
         // Reset the identity-reset banner flag BEFORE the wipe. The
@@ -3755,6 +4087,8 @@ final class ChatStore: NSObject {
         // read. Kept as queryable state for diagnostics / a future
         // safe-context recovery prompt.
         duressWipeIncomplete = !wipeComplete
+        BackupManager.shared.reload()
+        pendingSessionRefresh.removeAll()
         state = Storage.loadAppState()
         outbox = Storage.loadOutbox()
         actionLedger = Storage.loadActionLedger()
@@ -4186,6 +4520,10 @@ extension ChatStore: RelayClientDelegate {
             {
                 self.requestBundleWithHashcash(fromPeer: c.identityPub)
             }
+            // After a device transfer or a restored backup: chains / session
+            // refresh towards every contact (see `performPostImportTasksIfNeeded`).
+            self.performPostImportTasksIfNeeded()
+            self.flushHeldMessages()
             // F-502: also kick the outbox retry walk immediately on
             // reconnect rather than waiting up to 30s for the next
             // timer tick. `runRetryWalk` is idempotent — if no
@@ -4270,6 +4608,10 @@ extension ChatStore: RelayClientDelegate {
         let received: Session.SealedReceived
         do {
             received = try session.decryptSealed(sealedCiphertext)
+        } catch CryptoCoreError.ratchetFailure(let peer) {
+            diagLog("chain", "chain-seed-frame decrypt FAILED: ratchet — session refresh candidate")
+            handleRatchetFailure(peer: peer)
+            return
         } catch {
             diagLog("chain", "chain-seed-frame decrypt FAILED: \(error)")
             return
@@ -4302,6 +4644,19 @@ extension ChatStore: RelayClientDelegate {
                 "chain",
                 "chain-seed-frame from UNKNOWN peer \(short(received.peer)) — drop (not in contacts)"
             )
+            return
+        }
+        // The no-token pipe carries exactly two inner kinds: chain seeds and
+        // session refreshes (PROTOCOL.md 7.8, 11.8).
+        if let kindByte = received.plaintext.first,
+           kindByte == RelayClient.InnerEnvelopeKind.sessionRefresh.rawValue,
+           let idx = self.contactIndex(forIdentity: received.peer) {
+            self.handleSessionRefreshEnvelope(
+                payload: Data(received.plaintext.dropFirst()),
+                wasPrekey: received.wasPrekey,
+                contactIdx: idx,
+            )
+            _ = client
             return
         }
         guard let kindByte = received.plaintext.first,
@@ -4401,6 +4756,14 @@ extension ChatStore: RelayClientDelegate {
         let received: Session.SealedReceived
         do {
             received = try session.decryptSealed(sealedCiphertext)
+        } catch CryptoCoreError.ratchetFailure(let peer) {
+            // The outer sealed-sender layer verified a known contact but the
+            // inner ratchet could not be decrypted: a lost or restored
+            // session. Start a session refresh (rate limited; never for a
+            // blocked or unknown contact). No key material or content here.
+            pzLog("[pizzini] sealed decrypt failed: ratchet (sealed=\(sealedCiphertext.count) bytes, isAckFrame=\(isAckFrame))")
+            handleRatchetFailure(peer: peer)
+            return
         } catch {
             pzLog("[pizzini] sealed decrypt failed: \(error) (sealed=\(sealedCiphertext.count) bytes, isAckFrame=\(isAckFrame))")
             return
@@ -4511,6 +4874,12 @@ extension ChatStore: RelayClientDelegate {
             self.handleGroupFileChunk(payload: Data(payload), fromPeer: received.peer)
         case .chainSeedDelivery:
             self.handleChainSeedDelivery(payload: Data(payload), contactIdx: idx)
+        case .sessionRefresh:
+            self.handleSessionRefreshEnvelope(
+                payload: Data(payload),
+                wasPrekey: received.wasPrekey,
+                contactIdx: idx,
+            )
         case .chainRefreshRequest:
             // Audit M1. Sender's outbound chain to us hit the
             // rotation threshold; mint + ship a fresh chain via the
@@ -5118,7 +5487,20 @@ extension ChatStore: RelayClientDelegate {
                 // duplicate-ACK runaway: relay's at-least-once
                 // redelivery hitting an idempotency boundary the
                 // earlier code didn't gate.
-                if self.state.contacts[idx].sessionEstablished,
+                // A session refresh we started overrides the gate: the
+                // existing session is the broken one, so the bundle must be
+                // processed even though the verify key did not change.
+                // The wire format has no request id, so a relay could replay an
+                // old authentic bundle inside our pending window. A bundle we
+                // already used for this peer is never used again.
+                if self.pendingSessionRefresh[fromPeer] != nil,
+                   BundleReplayGuard.shared.wasUsed(bundle, peer: fromPeer) {
+                    pzLog("[pizzini] BUNDLE_RESPONSE for a pending refresh ignored: bundle already used")
+                    return
+                }
+                let refresh = self.consumePendingSessionRefresh(forPeer: fromPeer)
+                if refresh == nil,
+                   self.state.contacts[idx].sessionEstablished,
                    priorVerifyKey != nil,
                    priorVerifyKey == verifyKey {
                     pzLog(
@@ -5136,6 +5518,7 @@ extension ChatStore: RelayClientDelegate {
                 }
 
                 try session.initiateSession(peerIdentity: fromPeer, bundle: bundle)
+                BundleReplayGuard.shared.markUsed(bundle, peer: fromPeer)
                 // A bundle from a peer who's rotated their identity
                 // invalidates our outbound chain to them: its root is
                 // registered with the relay under the peer's prior
@@ -5148,6 +5531,12 @@ extension ChatStore: RelayClientDelegate {
                 self.state.contacts[idx].peerVerifyKey = verifyKey
                 self.state.contacts[idx].sessionEstablished = true
                 self.persistContactSlice(at: idx)
+                self.flushHeldMessages()
+                if let refresh {
+                    // Our side of the new session exists; tell the peer, so it
+                    // replaces its session too.
+                    self.sendSessionRefresh(toPeer: fromPeer, reshipChain: refresh.reshipChain)
+                }
                 // Now that we have an outbound session, drain any
                 // chain serve that was deferred because the peer
                 // asked for our bundle before we had their bundle.
@@ -5179,4 +5568,9 @@ extension ChatStore: RelayClientDelegate {
     nonisolated func hex(_ data: Data) -> String {
         data.map { String(format: "%02x", $0) }.joined()
     }
+}
+
+extension UUID {
+    /// The 16 bytes of the id, used as the `scope` of a held message.
+    nonisolated var heldScope: Data { withUnsafeBytes(of: uuid) { Data($0) } }
 }

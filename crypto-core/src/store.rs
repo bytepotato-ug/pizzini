@@ -306,6 +306,11 @@ pub struct SealReceived {
     pub message_id: [u8; 16],
     pub plaintext: Vec<u8>,
     pub is_duplicate: bool,
+    /// True when the inner ratchet message was a PreKey message (a session
+    /// was created or replaced by this envelope). The host uses it to apply
+    /// the `sessionRefresh` receiver rule (docs/PROTOCOL.md 11.8): such an
+    /// envelope only counts when it arrived as a PreKey message.
+    pub was_prekey: bool,
 }
 
 /// Failure modes of `seal_receive`, kept distinct so the FFI can hand
@@ -325,6 +330,17 @@ pub enum SealReceiveError {
     BadSignature(SignalProtocolError),
     /// Any other failure — indistinguishable from a benign internal error.
     Internal(SignalProtocolError),
+    /// The outer sealed-sender layer verified (known contact, valid
+    /// certificate) but the inner ratchet message could not be decrypted:
+    /// no session, a session that diverged from the peer's, a consumed or
+    /// unknown one-time pre-key. `sender` is the verified 33-byte identity.
+    /// The host may answer with a session refresh (docs/PROTOCOL.md 11.8).
+    /// Never produced for an unknown sender, a failed certificate check, a
+    /// malformed envelope or a changed identity key.
+    Ratchet {
+        sender: Vec<u8>,
+        source: SignalProtocolError,
+    },
 }
 
 impl From<SignalProtocolError> for SealReceiveError {
@@ -1067,6 +1083,7 @@ impl DeviceStore {
                     message_id,
                     plaintext: Vec::new(),
                     is_duplicate: true,
+                    was_prekey: is_prekey,
                 });
             }
             Err(e) => {
@@ -1075,7 +1092,32 @@ impl DeviceStore {
                     hex_lower(&claimed_bytes),
                     hex_lower(&message_id),
                 );
-                return Err(SealReceiveError::Internal(e));
+                // The envelope is authentic (known contact, valid cert), so the
+                // failure is a ratchet problem the host can repair, except
+                // when the peer's identity key changed (a refresh cannot fix
+                // that and must not paper over it).
+                if matches!(e, SignalProtocolError::UntrustedIdentity(_)) {
+                    return Err(SealReceiveError::Internal(e));
+                }
+                // A PreKey message that names a one-time or Kyber pre-key we no
+                // longer hold is what a replay of an old authentic envelope
+                // looks like (the pre-key was consumed when the first copy was
+                // processed). A relay must not be able to force a refresh by
+                // replaying one, so this is reported as a plain failure, not
+                // as a repairable ratchet problem.
+                if is_prekey
+                    && matches!(
+                        e,
+                        SignalProtocolError::InvalidPreKeyId
+                            | SignalProtocolError::InvalidKyberPreKeyId
+                    )
+                {
+                    return Err(SealReceiveError::Internal(e));
+                }
+                return Err(SealReceiveError::Ratchet {
+                    sender: claimed_bytes,
+                    source: e,
+                });
             }
         };
 
@@ -1084,6 +1126,7 @@ impl DeviceStore {
             message_id,
             plaintext: pt,
             is_duplicate: false,
+            was_prekey: is_prekey,
         })
     }
 
@@ -1968,6 +2011,89 @@ mod tests {
         assert!(second.plaintext.is_empty());
         assert_eq!(second.sender_identity_pub, alice_id);
         assert_eq!(second.message_id, msg_id);
+    }
+
+    /// Session refresh (docs/DEVICES-AND-BACKUP.md section 1): an authentic
+    /// envelope whose ratchet message cannot be decrypted is reported as
+    /// `Ratchet` with the verified sender, and a PreKey message from the side
+    /// that lost its state repairs the session in both directions.
+    #[test]
+    fn ratchet_failure_reports_verified_sender_and_refresh_repairs_it() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        bob.register_peer(&alice_id);
+        // Bob's state before any session exists (what a restored backup
+        // taken earlier, or a reinstall, looks like).
+        let bob_old = bob.serialize().unwrap();
+
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let m1 = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        assert!(bob.seal_receive(&m1).unwrap().was_prekey);
+        // Bob answers; from now on Alice sends plain ratchet messages.
+        let reply = bob.seal_send(&alice_id, &[2u8; 16], b"reply").unwrap();
+        let r = alice.seal_receive(&reply).unwrap();
+        assert!(!r.was_prekey);
+        let m2 = alice.seal_send(&bob_id, &[3u8; 16], b"two").unwrap();
+
+        // Bob lost his session: the outer layer verifies, the ratchet does not.
+        let mut bob2 = DeviceStore::from_serialized(&bob_old).unwrap();
+        match bob2.seal_receive(&m2) {
+            Err(SealReceiveError::Ratchet { sender, .. }) => assert_eq!(sender, alice_id),
+            other => panic!("expected Ratchet, got {other:?}"),
+        }
+
+        // Refresh: Bob fetches Alice's bundle and sends a PreKey message.
+        bob2.initiate_session(&alice_id, &alice.publish_bundle().unwrap()).unwrap();
+        let refresh = bob2.seal_send(&alice_id, &[4u8; 16], &[0x12]).unwrap();
+        let got = alice.seal_receive(&refresh).unwrap();
+        assert!(got.was_prekey, "a refresh must arrive as a PreKey message");
+        assert_eq!(got.plaintext, vec![0x12]);
+
+        // Messages flow again in both directions.
+        let m3 = alice.seal_send(&bob_id, &[5u8; 16], b"three").unwrap();
+        assert_eq!(bob2.seal_receive(&m3).unwrap().plaintext, b"three");
+        let m4 = bob2.seal_send(&alice_id, &[6u8; 16], b"four").unwrap();
+        assert_eq!(alice.seal_receive(&m4).unwrap().plaintext, b"four");
+    }
+
+    /// A replayed old PreKey envelope (its one-time pre-key was consumed by
+    /// the first copy and the session is gone) is NOT a repairable ratchet
+    /// failure: a relay must not be able to force session refreshes by
+    /// replaying authentic envelopes.
+    #[test]
+    fn replayed_prekey_envelope_is_not_a_ratchet_failure() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        bob.register_peer(&alice_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let m1 = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        assert!(bob.seal_receive(&m1).unwrap().was_prekey);
+        // Bob's session with Alice is gone (restore, eviction); the pre-key is consumed.
+        bob.forget_peer(&alice_id);
+        bob.register_peer(&alice_id);
+        match bob.seal_receive(&m1) {
+            Err(SealReceiveError::Internal(_)) => {}
+            other => panic!("a replayed PreKey envelope must not report Ratchet, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_sender_is_never_a_ratchet_failure() {
+        // No oracle for strangers: an unknown sender stays BadSignature even
+        // though its ratchet message would not decrypt either.
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let bob_id = bob.identity_public_bytes();
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let sealed = alice.seal_send(&bob_id, &[9u8; 16], b"x").unwrap();
+        assert!(matches!(
+            bob.seal_receive(&sealed).unwrap_err(),
+            SealReceiveError::BadSignature(_)
+        ));
     }
 
     #[test]

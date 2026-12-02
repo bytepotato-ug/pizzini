@@ -529,6 +529,11 @@ enum Storage {
     /// key-material delete could not be confirmed (e.g.
     /// `errSecInteractionNotAllowed` mid-wipe) — the duress caller
     /// must NOT report a completed wipe in that case.
+    /// The wipe is complete only when every secret it holds was confirmed erased.
+    nonisolated static func wipeConfirmed(keyMaterial: Bool, backupKey: Bool) -> Bool {
+        keyMaterial && backupKey
+    }
+
     @discardableResult
     static func eraseAndReinitialize(
         preserving snapshot: AppState? = nil,
@@ -558,6 +563,26 @@ enum Storage {
             keyEraseRetries += 1
             keyMaterialErased = DBKey.eraseKeyMaterial()
         }
+        // 1b. The backup set key (derived from the recovery key, kept in the
+        //     Keychain so later backups need no typing). Without it nothing on
+        //     this device can write or open a backup any more. The backup
+        //     files the user stored elsewhere are outside the app's reach.
+        //     Its result counts like the key material's: a set key that could not
+        //     be confirmed erased makes the wipe incomplete, and the erase is
+        //     retried like the key material's.
+        var backupKeyErased = BackupKeyStore.erase()
+        var backupKeyRetries = 0
+        while !backupKeyErased && backupKeyRetries < 2 {
+            backupKeyRetries += 1
+            backupKeyErased = BackupKeyStore.erase()
+        }
+        keyMaterialErased = wipeConfirmed(keyMaterial: keyMaterialErased, backupKey: backupKeyErased)
+        // 1c. Leftovers of a backup or a transfer in flight: the backup file in
+        //     the temporary directory, the receive spool and the import
+        //     staging directory. All hold (encrypted or plain) chat data.
+        BackupTempFiles.purge()
+        // The transfer's late-confirmation material (a pre-shared key).
+        TransferResumeStore.erase()
         // 2. Passcode slots (duress path only). Cleared right after
         //    the key material so the lock-gate surface and the key
         //    material vanish together. A kill between steps 1 and 2

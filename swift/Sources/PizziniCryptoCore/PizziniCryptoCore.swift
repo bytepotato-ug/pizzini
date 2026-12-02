@@ -466,6 +466,9 @@ public final class Session: @unchecked Sendable {
         public let messageId: Data
         public let plaintext: Data
         public let isDuplicate: Bool
+        /// True when the inner ratchet message was a PreKey message, i.e. the
+        /// envelope created or replaced the session with `peer`.
+        public let wasPrekey: Bool
     }
 
     /// Sealed-sender RECEIVE. Validates the embedded cert against the
@@ -481,17 +484,18 @@ public final class Session: @unchecked Sendable {
         var plaintext = [UInt8](repeating: 0, count: max(sealed.count + 256, 1024))
         var plaintextLen: UInt = 0
         var isDuplicate: UInt8 = 0
+        var isPrekey: UInt8 = 0
         var rc = sealed.withUnsafeBytes { sealedPtr -> Int32 in
             sender.withUnsafeMutableBufferPointer { sPtr in
                 msgId.withUnsafeMutableBufferPointer { mPtr in
                     plaintext.withUnsafeMutableBufferPointer { pPtr in
-                        pizzini_store_seal_receive(
+                        pizzini_store_seal_receive_v2(
                             handle,
                             sealedPtr.bindMemory(to: UInt8.self).baseAddress, UInt(sealed.count),
                             sPtr.baseAddress, UInt(sPtr.count), &senderLen,
                             mPtr.baseAddress,
                             pPtr.baseAddress, UInt(pPtr.count), &plaintextLen,
-                            &isDuplicate
+                            &isDuplicate, &isPrekey
                         )
                     }
                 }
@@ -510,25 +514,31 @@ public final class Session: @unchecked Sendable {
                 sender.withUnsafeMutableBufferPointer { sPtr in
                     msgId.withUnsafeMutableBufferPointer { mPtr in
                         plaintext.withUnsafeMutableBufferPointer { pPtr in
-                            pizzini_store_seal_receive(
+                            pizzini_store_seal_receive_v2(
                                 handle,
                                 sealedPtr.bindMemory(to: UInt8.self).baseAddress, UInt(sealed.count),
                                 sPtr.baseAddress, UInt(sPtr.count), &senderLen,
                                 mPtr.baseAddress,
                                 pPtr.baseAddress, UInt(pPtr.count), &plaintextLen,
-                                &isDuplicate
+                                &isDuplicate, &isPrekey
                             )
                         }
                     }
                 }
             }
         }
+        if rc == PIZZINI_ERR_RATCHET {
+            // The outer sealed-sender layer verified a known contact; only the
+            // inner ratchet failed. `sender` holds the verified identity.
+            throw CryptoCoreError.ratchetFailure(peer: Data(sender.prefix(Int(senderLen))))
+        }
         try mapRC(rc)
         return SealedReceived(
             peer: Data(sender.prefix(Int(senderLen))),
             messageId: Data(msgId),
             plaintext: Data(plaintext.prefix(Int(plaintextLen))),
-            isDuplicate: isDuplicate != 0
+            isDuplicate: isDuplicate != 0,
+            wasPrekey: isPrekey != 0
         )
     }
 
@@ -911,5 +921,9 @@ public enum CryptoCoreError: Error, Sendable {
     case invalidArgument
     case bufferTooSmall(required: Int)
     case internalError
+    /// `decryptSealed`: the sealed-sender layer verified `peer` (a known
+    /// contact) but the inner ratchet message could not be decrypted. The only
+    /// case in which the host may start a session refresh.
+    case ratchetFailure(peer: Data)
     case unknown(code: Int32)
 }

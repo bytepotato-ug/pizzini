@@ -196,6 +196,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case wipingData
     case messageActions
     case duressPasscode
+    case backupAndTransfer
     case transparencyLog
     case notYetShipped
     // ── Advanced-only (no deep-links) ─────────────────────────────
@@ -218,7 +219,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .noPreview, .mediaStripping, .prnu, .documentMetadata,
              .blockedTypes, .executableWarning:
             return .filesAndMedia
-        case .panicMode, .duressPasscode, .deviceIntegrity:
+        case .panicMode, .duressPasscode, .deviceIntegrity, .backupAndTransfer:
             return .safetyFeatures
         case .notYetShipped, .threatModelLimits:
             return .knownLimits
@@ -259,6 +260,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .panicMode:         return String(localized: "Panic mode (triple-tap to wipe a chat)", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .duressPasscode:    return String(localized: "The duress passcode (silent wipe)", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .deviceIntegrity:   return String(localized: "Device-integrity warnings", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .backupAndTransfer: return String(localized: "New phone and backups", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .notYetShipped:     return String(localized: "What Pizzini doesn't do yet", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .cryptoPrimitives:  return String(localized: "Cryptography primitives", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .tokenChains:       return String(localized: "Hash-chain delivery tokens", comment: "Title of an FAQ section in Settings, Help, FAQ")
@@ -646,6 +648,74 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             email attachment from an unknown sender — assume \
             malicious until verified.
             """, comment: "Answer text of the FAQ section titled Files marked executable on desktop in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
+        case .backupAndTransfer:
+            return String(localized: """
+            There are two ways to bring Pizzini to a new phone: a \
+            direct transfer from the old phone, or an encrypted backup \
+            file. Pizzini never uploads either one anywhere.
+
+            Transfer to a new phone (both phones in your hands):
+
+            \u{2022} On the new phone choose "Transfer from my old \
+            phone". It shows a code. On the old phone open Settings, \
+            then "Transfer to a new phone", confirm with Face ID or \
+            your passcode and scan the code.
+            \u{2022} The data goes straight from phone to phone over \
+            your local network, encrypted, not over the internet. Both \
+            phones show a six digit number; confirm that it is the same, \
+            with the new phone in front of you. Scan only the code on \
+            your own new phone, never one that someone sent you.
+            \u{2022} What moves: your identity and secret keys, all \
+            contacts and groups, chats, the attachments you kept and \
+            your settings. What does not: the app passcode, the duress \
+            passcode, Face ID and the notification setup. You set those \
+            up again on the new phone.
+            \u{2022} From the moment you confirm the number, the old \
+            phone is offline, so no message can change it after the \
+            snapshot. When the new phone has checked and saved \
+            everything, the old phone counts down ten seconds, which \
+            you can stop, and then erases itself the way the duress \
+            passcode erases it. The new phone goes online only after \
+            that. Two phones must never share one identity, because \
+            their message keys would drift apart.
+            \u{2022} If the connection breaks after everything was sent, \
+            the old phone cannot know whether the new phone saved it. \
+            It then stays offline and asks you: if the new phone shows \
+            your chats, erase the old phone; if the new phone shows an \
+            error or is empty, say so and the old phone comes back.
+
+            Encrypted backup (for a lost phone, or when the old one is \
+            gone):
+
+            \u{2022} In Settings, "Backup and transfer", turn on backups. \
+            Pizzini shows a recovery key of 8 groups of 4 characters \
+            once. Write it on paper. Pizzini does not store it. Without \
+            it nobody can restore a backup on a new phone, not even us. \
+            This phone keeps a key derived from it, so it can make and \
+            open its own backups until it is erased or you make a new \
+            recovery key. Creating a backup and changing the recovery \
+            key ask for Face ID or your passcode.
+            \u{2022} "Create backup now" makes one encrypted file with \
+            the same content that a transfer moves. You save it \
+            through the Files app, for example on a USB drive.
+            \u{2022} To restore, install Pizzini on the new phone, choose \
+            "Restore from backup", pick the file and type the recovery \
+            key.
+            \u{2022} Messages that people sent you after the backup was \
+            made are not in it and are lost. Messages you deleted after \
+            the backup was made, and chats you removed, come back, \
+            because the backup is a copy of that moment. Pizzini drops \
+            the old secure sessions and sets up a new one with each \
+            contact; messages you write meanwhile wait until it is \
+            ready, and a few messages around that moment may be \
+            missing. Your safety number does not change.
+            \u{2022} The duress passcode cannot reach a backup file you \
+            stored somewhere else, for example on a laptop or a USB \
+            drive. Keep backup files and the recovery key apart, and \
+            somewhere you can control.
+            """, comment: "Answer text of the FAQ section titled New phone and backups in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
 
         case .panicMode:
             return String(localized: """
@@ -1035,7 +1105,45 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             • A forensic image taken before the wipe.
             • Messages already in flight at other relays.
             • Copies of your QR photographed or sent via another app.
+            • Backup files you saved somewhere else (a USB drive, a \
+            laptop, a cloud folder). They stay encrypted, but only the \
+            recovery key protects them. See "New phone and backups".
             """, comment: "Answer text of the FAQ section titled The duress passcode (silent wipe) in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
+        case .backupAndTransfer:
+            return String(localized: """
+            Transfer channel: the new phone shows a QR code with a fresh \
+            X25519 public key, a random 32-byte code and the name of a \
+            Bonjour service. The old phone connects over the local \
+            network (peer-to-peer Wi-Fi allowed, cellular refused). The \
+            handshake is Noise NKpsk0 with X25519, ChaCha20-Poly1305 \
+            and SHA-256: the code is the pre-shared key, and the service \
+            name and a hash of the code are in the transcript. Every \
+            frame is authenticated with a counter nonce, so a replayed, \
+            dropped or reordered frame is rejected. The six digit \
+            number is derived from the handshake hash.
+
+            The snapshot is the SQLCipher content (including the \
+            libsignal store with the identity key and every session), \
+            the attachment files, cut into 64 KiB chunks. The new phone \
+            checks every chunk's position and a SHA-256 over the whole \
+            stream, writes everything in one database transaction and \
+            only then confirms. The old phone erases itself after that \
+            confirmation and never before.
+
+            Backup file: the recovery key (128 bits) is turned into a key \
+            with Argon2id (128 MiB, 4 passes), then every 64 KiB chunk is \
+            sealed with ChaCha20-Poly1305. The file header, the chunk \
+            number and the number of chunks are authenticated with each \
+            chunk, so a cut-off file, swapped or reordered chunks and \
+            chunks from another backup are detected. A backup made \
+            under an older recovery key stays locked with that key.
+
+            Delivery-token chains are tied to relay state and are not \
+            copied. After a transfer or restore Pizzini sets up fresh \
+            ones with every contact.
+            """, comment: "Answer text of the FAQ section titled New phone and backups in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
 
         case .panicMode:
             return String(localized: """

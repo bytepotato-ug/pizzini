@@ -41,6 +41,11 @@ struct ContentView: View {
     @State private var integrity = DeviceIntegrityMonitor.shared
     @State private var retentionAdvisory = NotificationRetentionAdvisoryState.shared
     @State private var selectedTab: TabKind = .chats
+    @State private var doubtChecking = false
+    /// Backup reminder (Settings, Backup and transfer). Hidden for the rest of
+    /// this launch after "Later"; it comes back when the app starts again.
+    private let backupManager = BackupManager.shared
+    @State private var backupReminderHidden = false
     @State private var showScanner = false
     /// What the in-flight "Add contact" alert is keyed on: the
     /// validated card AND the source path it arrived on (QR scan vs
@@ -86,6 +91,32 @@ struct ContentView: View {
             // the time `isLocked` flips to true on a foreground transition,
             // `isShielded` is also still true (cleared only after this),
             // so any frame in between renders the shield, not the chat.
+            // A transfer that ended without an answer, found again after a relaunch:
+            // this phone is offline until the user says where the identity is.
+            if store.transferInDoubt, store.transferInDoubtFromLaunch, let role = store.transferDoubtRole {
+                TransferInDoubtView(
+                    role: role == .oldPhone ? .oldPhone : .newPhone,
+                    checking: doubtChecking,
+                    onCheckAgain: (role == .oldPhone && TransferResumeStore.load() != nil) ? {
+                        guard let m = TransferResumeStore.load() else { return }
+                        doubtChecking = true
+                        Task {
+                            let ok = await TransferSendFlow.askNewPhone(payload: m.payload, hash: m.snapshotHash)
+                            doubtChecking = false
+                            if ok { store.duressWipe(); BackupManager.shared.reload() }
+                        }
+                    } : nil,
+                    onErase: {
+                        store.duressWipe()
+                        BackupManager.shared.reload()
+                    },
+                    onResolved: {
+                        if role == .oldPhone { store.resumeAfterFailedTransfer() } else { store.releaseRelays(.inDoubt) }
+                    },
+                )
+                .background(Color(.systemBackground))
+            }
+
             if lockManager.isLocked {
                 LockOverlayView(lockManager: lockManager, store: store)
             }
@@ -155,7 +186,7 @@ struct ContentView: View {
             NotificationHygiene.clearDelivered()
         }
         .fullScreenCover(isPresented: Binding(
-            get: { !store.state.onboardingCompleted && store.initError == nil },
+            get: { !store.state.onboardingCompleted && store.initError == nil && !store.transferInDoubtFromLaunch },
             set: { _ in }
         )) {
             OnboardingView { enableBiometric in
@@ -292,6 +323,9 @@ struct ContentView: View {
                 }
                 if retentionAdvisory.shouldShow {
                     osNotificationAdvisoryBanner
+                }
+                if backupManager.reminderDue(), !backupReminderHidden {
+                    backupReminderBanner
                 }
                 // Captive-portal probe verdict. Fires only after a
                 // genuine stall (Tor bootstrap <50% for >30 s) — the
@@ -463,6 +497,44 @@ struct ContentView: View {
     /// because the user may not be able to update immediately. (i)
     /// deep-links the notifications FAQ, which explains the residue in
     /// plain language.
+    private var backupReminderBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .foregroundStyle(.white)
+                .imageScale(.large)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: String(localized: "Time for a backup", comment: "Headline of the banner that reminds the user to make an encrypted backup"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text(verbatim: String(localized: "Your newest backup is older than the interval you chose. Messages after it would be lost in a restore.", comment: "Text of the backup reminder banner"))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.95))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button {
+                selectedTab = .settings
+            } label: {
+                Text(verbatim: String(localized: "Open Settings", comment: "Button on the backup reminder banner that opens Settings"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            Button {
+                backupReminderHidden = true
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.white)
+                    .imageScale(.large)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: String(localized: "Remind me later", comment: "VoiceOver label of the button that hides the backup reminder banner until the next launch")))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.blue)
+    }
+
     private var osNotificationAdvisoryBanner: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "bell.badge.slash.fill")

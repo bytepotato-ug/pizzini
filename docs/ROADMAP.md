@@ -30,7 +30,7 @@ Missing for a flagship:
 | --- | --- |
 | Platforms | iOS only. No Android, no Mac. |
 | Everyday features | Voice notes, replies, edits, delete for everyone and reactions are built (Phase 2, item 1; `docs/PROTOCOL.md` 11.7). Open: verification on real devices and on a second phone. |
-| Devices | No linked devices, no encrypted backup or device transfer. |
+| Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. No linked devices yet. |
 | Calls | None. |
 | Offline | No transport without internet. |
 | Metadata | Relays see recipient address, timing, size. One operator runs all relays. |
@@ -95,7 +95,7 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
 ### Phase 2: everyday messenger
 
 1. Voice notes (Opus), replies, edits, delete for everyone, reactions complete. Built in code with tests; still to do before it counts as done: a test on real devices (microphone, screenshot shield, context menus) and the 23 translations.
-2. Encrypted backup and device transfer (QR-initiated, local network or Tor).
+2. Encrypted backup and device transfer (QR-initiated, local network). Built in code with tests, including session refresh; still to do before it counts as done: a run between two real phones and the 23 translations of the new strings.
 3. Linked devices (iPhone + iPad + Mac), following Signal's Sesame model.
 
 ### Phase 3: platforms

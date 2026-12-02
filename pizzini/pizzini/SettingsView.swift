@@ -80,6 +80,8 @@ struct SettingsView: View {
                 }
             }
 
+            BackupAndTransferSection(store: store)
+
             Section {
                 Toggle(isOn: Binding(
                     get: { store.state.notificationsMuted },
