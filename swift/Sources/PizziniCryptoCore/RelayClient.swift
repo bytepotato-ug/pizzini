@@ -745,7 +745,7 @@ public final class RelayClient: @unchecked Sendable {
             guard let self else { return }
             switch s {
             case .ready:
-                self.sendHello()
+                guard self.sendHello() else { return }
                 if let token = self.pushToken { self.sendRegisterPush(token: token) }
                 self.state = .connected
                 self.scheduleRead()
@@ -948,7 +948,7 @@ public final class RelayClient: @unchecked Sendable {
                         self.readBuffer.append(trailing)
                     }
                     relayLog.info("socks: REP=0x00 success — sending HELLO")
-                    self.sendHello()
+                    guard self.sendHello() else { return }
                     if let token = self.pushToken {
                         self.sendRegisterPush(token: token)
                     }
@@ -1234,8 +1234,9 @@ public final class RelayClient: @unchecked Sendable {
         writeFrame(payload, on: connection)
     }
 
-    private func sendHello() {
-        guard let connection else { return }
+    /// Returns false when no HELLO went out (the state is then `.failed`).
+    private func sendHello() -> Bool {
+        guard let connection else { return false }
         // F-203: build the possession-proof payload and sign with the
         // IdentityKey private half before assembling the wire frame.
         let timestampSecs = UInt64(Date().timeIntervalSince1970)
@@ -1251,7 +1252,7 @@ public final class RelayClient: @unchecked Sendable {
         // Version 3 reaches device 1 only; a device other than 1 never speaks it.
         guard version == 4 || deviceID == 1 else {
             state = .failed("This relay is too old for linked devices.")
-            return
+            return false
         }
         let signingPayload = RelayWire.helloSigningPayload(
             version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
@@ -1262,7 +1263,7 @@ public final class RelayClient: @unchecked Sendable {
             // and a half-open TCP connection is worse than a clean
             // failure. Mark .failed so the UI surfaces the error.
             state = .failed("Couldn't sign in to this relay (identity key unavailable).")
-            return
+            return false
         }
 
         wireVersion = version
@@ -1272,6 +1273,7 @@ public final class RelayClient: @unchecked Sendable {
             timestamp: timestampSecs, nonce: nonce, deviceID: deviceID, signature: signature,
         )
         writeFrame(payload, on: connection)
+        return true
     }
 
     private func writeFrame(_ payload: Data, on connection: NWConnection) {
