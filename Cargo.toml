@@ -1,5 +1,5 @@
 [workspace]
-members = ["crypto-core", "relay", "device-list", "ffi-uniffi"]
+members = ["crypto-core", "relay", "device-list", "ffi-uniffi", "client-core"]
 resolver = "2"
 
 # Arti's tor-memquota needs only the total memory from `sysinfo`, and
@@ -43,3 +43,35 @@ opt-level = 3
 # turns out to be reachable and unfixable at the source.
 [profile.dev]
 panic = "abort"
+
+# Android only (docs/ANDROID.md 3.3 point 2, decision of 2026-12-02, measured):
+# the Android library is built with these two profiles (`android/build-rust.sh`),
+# everything else, the iOS XCFramework and the relay included, stays on `abort`
+# above. Why `unwind` there, and only there:
+#
+#  * With `abort`, a panic in a long lived client task (a relay link) or in the
+#    callback shim around a Kotlin listener ends the process, which on Android is
+#    the foreground service and every conversation with it. Measured: an
+#    exception thrown by a Kotlin listener ended the JVM with SIGABRT (exit 134);
+#    a panicking task under `abort` is exit 134 as well.
+#  * With `unwind`, `pizzini-client-core` restarts the one link that panicked
+#    (`client::supervise`) and UniFFI's `catch_unwind` turns a panic in an
+#    exported call into an exception instead of a dead process.
+#  * It stays memory safe at the FFI boundary: a panic that would unwind out of an
+#    `extern "C"` function aborts anyway ("panic in a function that cannot
+#    unwind", measured with `client-core/examples/panic_probe.rs extern`: exit 134
+#    in both modes), which is what the `abort` rule above was protecting.
+#  * Cost, measured: the host release `libpizzini_ffi` grows from 2,002,432 to
+#    2,449,088 bytes (+22 %); the codec hot path shows no difference (3.4 to 3.6
+#    million encode+decode+parse per second in both).
+#
+# A panic that unwinds through the crypto core may poison the mutex of a store;
+# every later call on that store then fails with `Internal` (fail closed), it
+# does not read half updated state.
+[profile.android-dev]
+inherits = "dev"
+panic = "unwind"
+
+[profile.android-release]
+inherits = "release"
+panic = "unwind"

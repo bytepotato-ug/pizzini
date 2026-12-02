@@ -17,6 +17,11 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 pizzini-crypto-core = { path = "../crypto-core" }
 pizzini-device-list = { path = "../device-list" }
+# The shared client core (relay wire codec, relay client, fleet): the stage 1 slice of docs/ANDROID.md 3.2.
+pizzini-client-core = { path = "../client-core" }
+# The client owns a small runtime of its own, so a foreign caller needs no Rust async runtime.
+# Same tokio the workspace already resolves, only the features this crate adds.
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync"] }
 # The same libsignal pin as crypto-core (already in Cargo.lock): needed for the
 # error type of DeviceStore and the domain-separated identity signature.
 libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.7", features = ["mlkem1024"] }
@@ -43,7 +48,14 @@ base64 = { version = "0.22", default-features = false, features = ["std"] }
 default = []
 # Embedded Arti Tor client (forwards to crypto-core). Without it the
 # tor_* functions return PizziniError::Unsupported.
-arti = ["pizzini-crypto-core/arti"]
+arti = ["pizzini-crypto-core/arti", "pizzini-client-core/arti"]
+# Plain TCP to 127.0.0.1 as a client transport, for the JVM tests against a local relay. The host
+# library of the Gradle tests is built with it; no Android or iOS build enables it.
+loopback-transport = ["pizzini-client-core/loopback-transport"]
+
+[dev-dependencies]
+# The client tests need the loopback transport; a self dependency enables the feature for tests only.
+pizzini-ffi = { path = ".", features = ["loopback-transport"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -19,15 +19,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/android/core/build/rust"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 API=29
-PROFILE=debug
-CARGO_PROFILE_ARG=()
+# Cargo profiles android-dev / android-release (root Cargo.toml): the workspace profiles with panic = "unwind"
+# (docs/ANDROID.md 3.3 point 2). iOS and the relay keep `abort`.
+PROFILE=android-dev
+CARGO_PROFILE_ARG=(--profile android-dev)
 FEATURES=()
 TARGETS="aarch64-linux-android x86_64-linux-android"
 HOST_ONLY=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --release) PROFILE=release; CARGO_PROFILE_ARG=(--release) ;;
+        --release) PROFILE=android-release; CARGO_PROFILE_ARG=(--profile android-release) ;;
         --arti) FEATURES=(--features arti) ;;
         --targets) TARGETS="$2"; shift ;;
         --host-only) HOST_ONLY=1 ;;
@@ -49,8 +51,14 @@ fi
 # (`strip = "symbols"`) produces a macOS dylib that dyld refuses ("mis-aligned
 # LINKEDIT string pool", measured on macOS 27), and the bindings do not depend
 # on the profile.
-cargo build -p pizzini-ffi ${FEATURES[@]+"${FEATURES[@]}"}
-HOST_DIR="$TARGET_DIR/debug"
+# The host library also carries the loopback transport (plain TCP to 127.0.0.1) so the JVM tests can
+# talk to a relay started on this machine; the Android libraries below never do. The relay binary the
+# tests start is built here too (docs/ANDROID.md, stage 1).
+HOST_FEATURES="loopback-transport"
+[[ ${#FEATURES[@]} -gt 0 ]] && HOST_FEATURES="arti,$HOST_FEATURES"
+cargo build -p pizzini-ffi --profile android-dev --features "$HOST_FEATURES"
+cargo build -p pizzini-relay
+HOST_DIR="$TARGET_DIR/android-dev"
 mkdir -p "$OUT/host" "$OUT/kotlin"
 case "$(uname -s)" in
     Darwin) HOST_LIB="libpizzini_ffi.dylib" ;;

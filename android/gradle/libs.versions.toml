@@ -5,12 +5,15 @@
 agp = "9.5.1"
 jna = "5.19.1"
 junit = "4.13.2"
+# kotlinx.coroutines 1.10.2 (2025-04): the UniFFI Kotlin bindings of async functions are written against it.
+coroutines = "1.10.2"
 
 [libraries]
 # The jar carries the host libraries the JVM unit tests load; the @aar variant
 # (declared in core/build.gradle.kts) carries libjnidispatch.so for the device.
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit = { module = "junit:junit", version.ref = "junit" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 
 [plugins]
 android-library = { id = "com.android.library", version.ref = "agp" }

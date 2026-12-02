@@ -3400,6 +3400,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
+name = "pizzini-client-core"
+version = "1.0.0"
+dependencies = [
+ "blake3",
+ "futures-util",
+ "libsignal-protocol",
+ "pizzini-client-core",
+ "pizzini-crypto-core",
+ "pizzini-device-list",
+ "rand 0.9.5",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "pizzini-crypto-core"
 version = "1.0.0"
 dependencies = [
@@ -3436,10 +3452,13 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "libsignal-protocol",
+ "pizzini-client-core",
  "pizzini-crypto-core",
  "pizzini-device-list",
+ "pizzini-ffi",
  "rand 0.9.5",
  "serde_json",
+ "tokio",
  "uniffi",
  "zeroize",
 ]

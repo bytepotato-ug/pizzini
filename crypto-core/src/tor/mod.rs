@@ -97,6 +97,10 @@ struct Shared {
     /// circuits; the base client stays alive in the runtime thread.
     current: RwLock<Option<Arc<TorClient<PreferredRuntime>>>>,
     base: RwLock<Option<Arc<TorClient<PreferredRuntime>>>>,
+    /// Handle of the runtime Arti runs on. In-process callers
+    /// (`connect_onion`) start their connect on it, because Arti's timers
+    /// and tasks need that runtime to be the current one.
+    runtime: RwLock<Option<tokio::runtime::Handle>>,
 }
 
 struct Running {
@@ -207,6 +211,7 @@ pub fn start(state_dir: &Path, cache_dir: &Path, socket_path: &Path) -> Result<(
         status: Mutex::new(Status::idle()),
         current: RwLock::new(None),
         base: RwLock::new(None),
+        runtime: RwLock::new(None),
     });
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), StartError>>();
@@ -295,6 +300,7 @@ fn run(
             }
         };
 
+        *shared.runtime.write().expect("tor runtime lock") = Some(tokio::runtime::Handle::current());
         *shared.base.write().expect("tor base lock") = Some(client.clone());
         *shared.current.write().expect("tor current lock") = Some(client.clone());
 
@@ -347,6 +353,7 @@ fn run(
         let _ = serve_task.await;
         *shared.current.write().expect("tor current lock") = None;
         *shared.base.write().expect("tor base lock") = None;
+        *shared.runtime.write().expect("tor runtime lock") = None;
         drop(client);
     });
 
@@ -354,6 +361,44 @@ fn run(
     // releases the last TorClient clones and with them the state lock.
     rt.shutdown_timeout(Duration::from_secs(5));
     let _ = std::fs::remove_file(&socket_path);
+}
+
+/// Open an Arti stream to a v3 onion service, for in-process callers (the
+/// shared client core) that need no SOCKS5 hop. Same rules as the SOCKS
+/// server: onion only (anything else is `InvalidInput`), onion connections
+/// enabled, the current isolation group (`retire_circuits`), the same
+/// `CONNECT_TIMEOUT`. `NotConnected` when Arti is not running (call `start`
+/// first; bootstrap may still be in progress, the connect then waits for it).
+pub async fn connect_onion(host: &str, port: u16) -> io::Result<arti_client::DataStream> {
+    if !socks::is_v3_onion(host) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a v3 onion address"));
+    }
+    let (upstream, handle) = {
+        let guard = STATE.lock().map_err(|_| io::Error::other("tor state lock"))?;
+        let Some(running) = guard.as_ref() else {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "tor is not running"));
+        };
+        let handle = running.shared.runtime.read().ok().and_then(|g| g.clone());
+        let Some(handle) = handle else {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "tor runtime is not up"));
+        };
+        (ArtiUpstream { shared: running.shared.clone() }, handle)
+    };
+    let target = Target { host: host.to_ascii_lowercase(), port };
+    let joined = handle.spawn(async move { upstream.connect(&target).await }).await;
+    match joined {
+        Ok(Ok(stream)) => Ok(stream),
+        Ok(Err(reply)) => Err(io::Error::new(
+            match reply {
+                Reply::ConnectionRefused => io::ErrorKind::ConnectionRefused,
+                Reply::TtlExpired => io::ErrorKind::TimedOut,
+                Reply::NetworkUnreachable | Reply::HostUnreachable => io::ErrorKind::NotConnected,
+                _ => io::ErrorKind::Other,
+            },
+            format!("onion connect failed: {reply:?}"),
+        )),
+        Err(_) => Err(io::Error::other("tor runtime stopped")),
+    }
 }
 
 /// Current status snapshot (all zero and "starting" when not running).

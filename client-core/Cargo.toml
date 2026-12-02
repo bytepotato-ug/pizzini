@@ -1,0 +1,46 @@
+[package]
+name = "pizzini-client-core"
+description = "Pizzini shared client core, stage 1: relay wire codec, relay client, relay fleet. Pure Rust, no UI, no platform APIs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# Hashcash prover (and, with the `arti` feature, the Arti stream) of the crypto core.
+pizzini-crypto-core = { path = "../crypto-core" }
+# Same tokio the workspace already resolves; only the features this crate uses.
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync", "macros"] }
+# join_all for the fanout. Already in Cargo.lock through crypto-core.
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# Hashcash challenge (PROTOCOL 8.1) and the relay-scoped delivery token namespace.
+blake3 = { version = "1", default-features = false }
+rand = "0.9"
+
+[features]
+default = []
+# Dial relays through the in-process Arti client of crypto-core (onion only).
+arti = ["pizzini-crypto-core/arti"]
+# Plain TCP to 127.0.0.1 for tests and local relays. Never enabled in a shipped
+# build: the same rule as `connectLoopbackForTesting` of the Swift client
+# (F-TOR-01, no relay traffic outside Tor).
+loopback-transport = []
+
+[dev-dependencies]
+# The integration tests need the loopback transport; a self dependency turns the feature on for tests only.
+pizzini-client-core = { path = ".", features = ["loopback-transport"] }
+# Per-test relay state directories.
+tempfile = "3"
+# Golden vectors are JSON files.
+serde_json = "1"
+# The same libsignal pin as crypto-core: the test signer is a real XEd25519 identity.
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.7", features = ["mlkem1024"] }
+pizzini-device-list = { path = "../device-list" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

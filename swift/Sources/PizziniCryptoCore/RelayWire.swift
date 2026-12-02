@@ -11,8 +11,19 @@ public enum RelayWire {
     public static let frameSend: UInt8 = 2
     public static let frameBundleRequest: UInt8 = 3
     public static let frameBundleResponse: UInt8 = 4
+    public static let frameRegisterPush: UInt8 = 5
     public static let frameAck: UInt8 = 6
+    public static let frameStatusRequest: UInt8 = 8
+    public static let frameStatusResponse: UInt8 = 9
+    public static let frameCover: UInt8 = 10
+    public static let frameDeregisterPush: UInt8 = 11
+    public static let frameRegisterChain: UInt8 = 12
     public static let frameChainSeedDelivery: UInt8 = 13
+
+    /// Body length of a COVER frame (matches `COVER_PAYLOAD_LEN` in the relay).
+    public static let coverPayloadLen = 256
+    /// Width of the binary SHA-256 in STATUS_RESPONSE.
+    public static let statusBinHashLen = 32
 
     /// HELLO signing tags. The tag and, for version 4, the trailing device byte
     /// are the whole of the domain separation (7.13.2).
@@ -111,7 +122,72 @@ public enum RelayWire {
         return d
     }
 
+    // MARK: Frames that are identical in version 3 and 4
+
+    /// `u32_be(len) || payload`: what goes on the socket (`RelayClient.writeFrame`).
+    public static func framed(_ payload: Data) -> Data {
+        var frame = Data(capacity: 4 + payload.count)
+        frame.append(contentsOf: be(UInt32(payload.count)))
+        frame.append(payload)
+        return frame
+    }
+
+    /// REGISTER_PUSH: `u16blob token`.
+    public static func registerPush(token: Data) -> Data {
+        var d = Data([frameRegisterPush])
+        appendBlob(&d, token)
+        return d
+    }
+
+    /// DEREGISTER_PUSH: the type byte alone.
+    public static func deregisterPush() -> Data { Data([frameDeregisterPush]) }
+
+    /// STATUS_REQUEST: the type byte alone.
+    public static func statusRequest() -> Data { Data([frameStatusRequest]) }
+
+    /// REGISTER_CHAIN: `chain_id(16) || root(32) || u32_be length`.
+    public static func registerChain(chainID: Data, root: Data, length: UInt32) -> Data {
+        precondition(chainID.count == 16, "chainID must be 16 bytes")
+        precondition(root.count == 32, "root must be 32 bytes")
+        var d = Data([frameRegisterChain])
+        d.append(chainID)
+        d.append(root)
+        d.append(contentsOf: be(length))
+        return d
+    }
+
+    /// COVER: the type byte and `body` (`coverPayloadLen` random bytes in production).
+    public static func cover(body: Data) -> Data {
+        var d = Data([frameCover])
+        d.append(body)
+        return d
+    }
+
     // MARK: Parsing (frames the relay hands to a client)
+
+    public struct ParsedStatus: Equatable {
+        public let protocolVersion: UInt8
+        public let gitDirty: UInt8
+        public let crateVersion: Data
+        public let gitSha: Data
+        public let binarySha256: Data
+        public init(protocolVersion: UInt8, gitDirty: UInt8, crateVersion: Data, gitSha: Data, binarySha256: Data) {
+            self.protocolVersion = protocolVersion; self.gitDirty = gitDirty
+            self.crateVersion = crateVersion; self.gitSha = gitSha; self.binarySha256 = binarySha256
+        }
+    }
+
+    /// STATUS_RESPONSE body (after the type byte): `u8 protocol_version, u8 git_dirty,
+    /// u16blob crate_version, u16blob git_sha, u8 hash_len (== 32), hash`. Strict about
+    /// the hash length and truncation, ignores bytes after the hash.
+    public static func parseStatusResponse(body: Data) -> ParsedStatus? {
+        var r = Reader(body)
+        guard let protocolVersion = r.u8(), let gitDirty = r.u8(),
+              let crate = r.blob(), let sha = r.blob(),
+              let hashLen = r.u8(), Int(hashLen) == statusBinHashLen,
+              let hash = r.take(Int(hashLen)) else { return nil }
+        return ParsedStatus(protocolVersion: protocolVersion, gitDirty: gitDirty, crateVersion: crate, gitSha: sha, binarySha256: hash)
+    }
 
     public struct ParsedRouted: Equatable {
         public let toDevice: UInt8
@@ -165,6 +241,13 @@ public enum RelayWire {
         return (from, fromDevice)
     }
 
+    /// Largest signed device list a v4 HELLO may carry: header 6, list key 33,
+    /// five entries of 42, counter 4, two signatures of 64. Same bound as the
+    /// relay (`device_auth_store::MAX_LIST_BYTES`) and PROTOCOL 7.13.2; the
+    /// client used 400 before 2026-12-02, so a list between 382 and 400 bytes
+    /// would have been sent and then refused by the relay.
+    public static let maxDeviceListBytes = 6 + 33 + 5 * 42 + 4 + 2 * 64
+
     // MARK: Helpers
 
     private static func be<T: FixedWidthInteger>(_ v: T) -> [UInt8] {
@@ -196,6 +279,11 @@ public enum RelayWire {
             guard pos + 2 + n <= buf.count else { return nil }
             defer { pos += 2 + n }
             return Data(buf[(pos + 2)..<(pos + 2 + n)])
+        }
+        mutating func take(_ n: Int) -> Data? {
+            guard pos + n <= buf.count else { return nil }
+            defer { pos += n }
+            return Data(buf[pos..<(pos + n)])
         }
         mutating func rest() -> Data { Data(buf[pos...]) }
     }

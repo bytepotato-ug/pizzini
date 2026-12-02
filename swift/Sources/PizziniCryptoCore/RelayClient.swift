@@ -592,7 +592,7 @@ public final class RelayClient: @unchecked Sendable {
         state = .failed("This relay isn't a Tor address.")
     }
 
-    private static func deliveryTokenNamespace(host: String, port: UInt16) -> Data {
+    public static func deliveryTokenNamespace(host: String, port: UInt16) -> Data {
         var out = Data("pizzini.relay-target.v2".utf8)
         let canonicalHost = OnionHost.canonical(host) ?? host.lowercased()
         let hostBytes = Data(canonicalHost.utf8)
@@ -1172,13 +1172,7 @@ public final class RelayClient: @unchecked Sendable {
         precondition(chainID.count == 16, "chainID must be 16 bytes")
         precondition(root.count == 32, "root must be 32 bytes")
         guard let connection, state == .connected else { return }
-        var payload = Data()
-        payload.append(Self.frameTypeRegisterChain)
-        payload.append(chainID)
-        payload.append(root)
-        var lengthBE = length.bigEndian
-        withUnsafeBytes(of: &lengthBE) { payload.append(contentsOf: $0) }
-        writeFrame(payload, on: connection)
+        writeFrame(RelayWire.registerChain(chainID: chainID, root: root, length: length), on: connection)
     }
 
     /// Ask the relay which build it is running. The relay
@@ -1187,13 +1181,11 @@ public final class RelayClient: @unchecked Sendable {
     /// pattern (the Settings panel reads the latest snapshot).
     public func requestStatus() {
         guard let connection, state == .connected else { return }
-        var payload = Data()
-        payload.append(Self.frameTypeStatusRequest)
         // Empty body — frame-type byte is the entire payload. The
         // relay tolerates trailing bytes for forward compatibility;
         // we don't send any so an older relay implementation can't
         // be fed a length-prefix that desynchronises its parser.
-        writeFrame(payload, on: connection)
+        writeFrame(RelayWire.statusRequest(), on: connection)
     }
 
     /// Publishes our APNs device token so the relay can wake us when a
@@ -1237,17 +1229,12 @@ public final class RelayClient: @unchecked Sendable {
         relayLog.info(
             "deregisterPush → \(self.lastTargetHost.prefix(12), privacy: .public)… (connected — sending DEREGISTER_PUSH)"
         )
-        var payload = Data()
-        payload.append(Self.frameTypeDeregisterPush)
-        writeFrame(payload, on: connection)
+        writeFrame(RelayWire.deregisterPush(), on: connection)
     }
 
     private func sendRegisterPush(token: Data) {
         guard let connection else { return }
-        var payload = Data()
-        payload.append(Self.frameTypeRegisterPush)
-        appendU16Blob(&payload, token)
-        writeFrame(payload, on: connection)
+        writeFrame(RelayWire.registerPush(token: token), on: connection)
     }
 
     /// Returns false when no HELLO went out (the state is then `.failed`).
@@ -1273,7 +1260,7 @@ public final class RelayClient: @unchecked Sendable {
         var auth: DeviceHelloAuth?
         if version == 4 {
             auth = deviceAuth?()
-            guard let a = auth, a.devicePublic.count == 33, a.list.count <= 400 else {
+            guard let a = auth, a.devicePublic.count == 33, a.list.count <= RelayWire.maxDeviceListBytes else {
                 state = .failed("Couldn't sign in to this relay (device key unavailable).")
                 return false
             }
@@ -1311,10 +1298,7 @@ public final class RelayClient: @unchecked Sendable {
     }
 
     private func writeFrame(_ payload: Data, on connection: NWConnection) {
-        var frame = Data(capacity: 4 + payload.count)
-        let len = UInt32(payload.count).bigEndian
-        withUnsafeBytes(of: len) { frame.append(contentsOf: $0) }
-        frame.append(payload)
+        let frame = RelayWire.framed(payload)
         // Every outgoing frame — real or cover — pushes
         // `lastFrameSentAt` forward so the cover timer skips
         // emission for at least `coverInterval` afterwards.
@@ -1368,8 +1352,6 @@ public final class RelayClient: @unchecked Sendable {
         guard state == .connected, let connection else { return }
         let elapsed = Date().timeIntervalSince(lastFrameSentAt)
         guard elapsed >= Self.coverInterval else { return }
-        var payload = Data(capacity: 1 + Self.coverPayloadLen)
-        payload.append(Self.frameTypeCover)
         // Random body. SecRandomCopyBytes returns errSecSuccess on
         // every supported iOS device; a hypothetical failure is
         // benign — we'd just send a zero-filled frame, which the
@@ -1379,8 +1361,7 @@ public final class RelayClient: @unchecked Sendable {
         _ = random.withUnsafeMutableBytes { buf in
             SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
         }
-        payload.append(random)
-        writeFrame(payload, on: connection)
+        writeFrame(RelayWire.cover(body: random), on: connection)
     }
 
     // ─── End-to-end dial budget ───────────────────────────────────────
@@ -1537,28 +1518,16 @@ public final class RelayClient: @unchecked Sendable {
                 )
             }
         case Self.frameTypeStatusResponse:
-            // Payload after frame-type byte:
-            //   u8  protocol_version
-            //   u8  git_dirty                  (0 clean / 1 dirty / 2 unknown)
-            //   u16 crate_version_len + bytes
-            //   u16 git_sha_len + bytes
-            //   u8  binary_sha256_len          (always statusBinHashLen)
-            //   [N] binary_sha256
-            guard let protocolVersion = cursor.u8() else { return }
-            guard let gitDirty = cursor.u8() else { return }
-            guard let crateBytes = cursor.u16Blob() else { return }
-            guard let shaBytes = cursor.u16Blob() else { return }
-            guard let hashLen = cursor.u8(), Int(hashLen) == Self.statusBinHashLen else { return }
-            guard let binarySha256 = cursor.take(Int(hashLen)) else { return }
-            // Parsing is intentionally strict — a truncated /
-            // malformed STATUS_RESPONSE is a relay implementation
-            // bug, not a value the host should attempt to display.
+            // Layout and strictness: `RelayWire.parseStatusResponse` — a truncated /
+            // malformed STATUS_RESPONSE is a relay implementation bug, not a value
+            // the host should attempt to display.
+            guard let parsed = RelayWire.parseStatusResponse(body: Data(payload.dropFirst())) else { return }
             let status = RelayStatus(
-                protocolVersion: protocolVersion,
-                gitDirty: gitDirty,
-                crateVersion: String(data: crateBytes, encoding: .utf8) ?? "",
-                gitSha: String(data: shaBytes, encoding: .utf8) ?? "",
-                binarySha256: binarySha256,
+                protocolVersion: parsed.protocolVersion,
+                gitDirty: parsed.gitDirty,
+                crateVersion: String(data: parsed.crateVersion, encoding: .utf8) ?? "",
+                gitSha: String(data: parsed.gitSha, encoding: .utf8) ?? "",
+                binarySha256: parsed.binarySha256,
             )
             DispatchQueue.main.async {
                 delegate?.relayClient(client, didReceiveStatus: status)
