@@ -614,6 +614,149 @@ pub unsafe extern "C" fn pizzini_store_mark_device_assigned(store: *mut DeviceSt
     PIZZINI_OK
 }
 
+/// Pin the 16-byte list-key fingerprint a contact card carried (docs/PROTOCOL.md
+/// 11.9). `*out_pinned` = 1 if pinned, 0 if refused (not a contact, or a list
+/// under another key is already accepted).
+///
+/// # Safety
+/// `store` live; `identity` readable for `identity_len`; `fp` readable for 16; `out_pinned` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pin_list_fingerprint(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    fp: *const u8,
+    out_pinned: *mut u8,
+) -> i32 {
+    if store.is_null() || identity.is_null() || fp.is_null() || out_pinned.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    let mut f = [0u8; 16];
+    f.copy_from_slice(unsafe { std::slice::from_raw_parts(fp, 16) });
+    unsafe { *out_pinned = (&mut *store).pin_list_fingerprint(id, &f) as u8 };
+    PIZZINI_OK
+}
+
+/// Fingerprint (16 bytes) of the list key of `identity` (a contact), or of our own
+/// account when `identity_len` is 0. `*out_from_list` = 1 when it comes from an
+/// accepted list, 0 when it is only the one pinned from a card. Returns
+/// `PIZZINI_ERR_INVALID_ARG` when there is none.
+///
+/// # Safety
+/// `store` live; `identity` readable for `identity_len` (NULL when 0); `out_fp` 16 bytes; `out_from_list` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_list_fingerprint(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out_fp: *mut u8,
+    out_from_list: *mut u8,
+) -> i32 {
+    if store.is_null() || out_fp.is_null() || out_from_list.is_null() || (identity.is_null() && identity_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let found = if identity_len == 0 {
+        s.own_list_fingerprint().map(|f| (f, true))
+    } else {
+        let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+        s.list_fingerprint(id)
+    };
+    match found {
+        Some((f, from_list)) => {
+            unsafe {
+                std::ptr::copy_nonoverlapping(f.as_ptr(), out_fp, 16);
+                *out_from_list = from_list as u8;
+            }
+            PIZZINI_OK
+        }
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Fingerprint of an arbitrary list public key (33 bytes), the same function the
+/// contact card uses.
+///
+/// # Safety
+/// `list_pub` readable for `len`; `out_fp` writable for 16.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_list_key_fingerprint(list_pub: *const u8, len: usize, out_fp: *mut u8) -> i32 {
+    if list_pub.is_null() || out_fp.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(list_pub, len) };
+    let f = device_list::list_key_fingerprint(b);
+    unsafe { std::ptr::copy_nonoverlapping(f.as_ptr(), out_fp, 16) };
+    PIZZINI_OK
+}
+
+/// 1 if loading this serialized store gives a primary WITHOUT its list key (a
+/// blob older than version 5), else 0. The restore flow asks this before it
+/// restores, to explain what that does to contacts that pinned the old key.
+///
+/// # Safety
+/// `blob` readable for `len`; `out` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_blob_lacks_list_key(blob: *const u8, len: usize, out: *mut u8) -> i32 {
+    if blob.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(blob, len) };
+    unsafe { *out = DeviceStore::blob_lacks_list_key(b) as u8 };
+    PIZZINI_OK
+}
+
+/// Make this primary's list key if it has none. `*out_made` = 1 if one was made.
+/// Never called implicitly: loading a store does not make one.
+///
+/// # Safety
+/// `store` live; `out_made` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_generate_list_key(store: *mut DeviceStore, out_made: *mut u8) -> i32 {
+    if store.is_null() || out_made.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out_made = (&mut *store).generate_list_key() as u8 };
+    PIZZINI_OK
+}
+
+/// Never hand out a device id at or below `max_id` again.
+///
+/// # Safety
+/// `store` live.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_raise_assigned_watermark(store: *mut DeviceStore, max_id: u8) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { (&mut *store).raise_assigned_watermark(max_id) };
+    PIZZINI_OK
+}
+
+/// Sign `msg` with this device's key (64 bytes). Used for the second signature of HELLO v4.
+///
+/// # Safety
+/// `store` live; `msg` readable for `msg_len`; out as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_device_sign(
+    store: *mut DeviceStore,
+    msg: *const u8,
+    msg_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || msg.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let m = unsafe { std::slice::from_raw_parts(msg, msg_len) };
+    match unsafe { &*store }.device_sign(m) {
+        Ok(sig) => unsafe { copy_or_size_out(&sig, out_buf, out_buf_cap, out_len) },
+        Err(_) => PIZZINI_ERR_INTERNAL,
+    }
+}
+
 /// Shared "copy bytes into caller buffer or report required size" tail.
 ///
 /// # Safety

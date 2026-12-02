@@ -150,20 +150,6 @@
  */
 #define PIZZINI_DISTRIBUTION_ID_LEN 16
 
-#define LIST_VERSION 2
-
-#define SIG_LEN 64
-
-#define KEY_LEN 33
-
-/**
- * A list counter more than this many seconds ahead of the receiver's clock is
- * refused. Counters are unix seconds (`max(last + 1, now)`), so a primary
- * whose clock is wrong by days would otherwise pin every contact at a
- * counter nobody can follow.
- */
-#define MAX_COUNTER_SKEW_SECS (((2 * 24) * 60) * 60)
-
 /**
  * Default hashcash difficulty in leading-zero bits.
  * Raised from 18 → 22. Phone-side cost stays under ~1s on the
@@ -518,6 +504,84 @@ int32_t pizzini_store_next_free_device_id(struct DeviceStore *store,
  * `store` live.
  */
 int32_t pizzini_store_mark_device_assigned(struct DeviceStore *store, uint8_t id);
+
+/**
+ * Pin the 16-byte list-key fingerprint a contact card carried (docs/PROTOCOL.md
+ * 11.9). `*out_pinned` = 1 if pinned, 0 if refused (not a contact, or a list
+ * under another key is already accepted).
+ *
+ * # Safety
+ * `store` live; `identity` readable for `identity_len`; `fp` readable for 16; `out_pinned` valid.
+ */
+int32_t pizzini_store_pin_list_fingerprint(struct DeviceStore *store,
+                                           const uint8_t *identity,
+                                           uintptr_t identity_len,
+                                           const uint8_t *fp,
+                                           uint8_t *out_pinned);
+
+/**
+ * Fingerprint (16 bytes) of the list key of `identity` (a contact), or of our own
+ * account when `identity_len` is 0. `*out_from_list` = 1 when it comes from an
+ * accepted list, 0 when it is only the one pinned from a card. Returns
+ * `PIZZINI_ERR_INVALID_ARG` when there is none.
+ *
+ * # Safety
+ * `store` live; `identity` readable for `identity_len` (NULL when 0); `out_fp` 16 bytes; `out_from_list` valid.
+ */
+int32_t pizzini_store_list_fingerprint(struct DeviceStore *store,
+                                       const uint8_t *identity,
+                                       uintptr_t identity_len,
+                                       uint8_t *out_fp,
+                                       uint8_t *out_from_list);
+
+/**
+ * Fingerprint of an arbitrary list public key (33 bytes), the same function the
+ * contact card uses.
+ *
+ * # Safety
+ * `list_pub` readable for `len`; `out_fp` writable for 16.
+ */
+int32_t pizzini_list_key_fingerprint(const uint8_t *list_pub, uintptr_t len, uint8_t *out_fp);
+
+/**
+ * 1 if loading this serialized store gives a primary WITHOUT its list key (a
+ * blob older than version 5), else 0. The restore flow asks this before it
+ * restores, to explain what that does to contacts that pinned the old key.
+ *
+ * # Safety
+ * `blob` readable for `len`; `out` valid.
+ */
+int32_t pizzini_blob_lacks_list_key(const uint8_t *blob, uintptr_t len, uint8_t *out);
+
+/**
+ * Make this primary's list key if it has none. `*out_made` = 1 if one was made.
+ * Never called implicitly: loading a store does not make one.
+ *
+ * # Safety
+ * `store` live; `out_made` valid.
+ */
+int32_t pizzini_store_generate_list_key(struct DeviceStore *store, uint8_t *out_made);
+
+/**
+ * Never hand out a device id at or below `max_id` again.
+ *
+ * # Safety
+ * `store` live.
+ */
+int32_t pizzini_store_raise_assigned_watermark(struct DeviceStore *store, uint8_t max_id);
+
+/**
+ * Sign `msg` with this device's key (64 bytes). Used for the second signature of HELLO v4.
+ *
+ * # Safety
+ * `store` live; `msg` readable for `msg_len`; out as usual.
+ */
+int32_t pizzini_store_device_sign(struct DeviceStore *store,
+                                  const uint8_t *msg,
+                                  uintptr_t msg_len,
+                                  uint8_t *out_buf,
+                                  uintptr_t out_buf_cap,
+                                  uintptr_t *out_len);
 
 /**
  * Snapshot the entire store (identity + prekeys + sessions) to a versioned

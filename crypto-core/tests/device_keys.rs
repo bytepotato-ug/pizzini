@@ -310,14 +310,18 @@ fn a_new_key_reaches_a_contact_that_has_not_seen_the_list_yet() {
     restored.initiate_session(&w.b_id, &w.b1.publish_bundle_for(&w.a_id).unwrap()).unwrap();
     // B has NOT received the list. The first envelope carries it, and is accepted.
     assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(t0() as u32));
-    let m = restored.seal_send(&w.b_id, &id(31), b"first after the restore").unwrap();
-    assert_eq!(w.b1.seal_receive(&m).unwrap().plaintext, b"first after the restore");
+    // (the list sits inside the padding, so the message must leave room for it:
+    // 300 bytes use the 1024 byte bucket, which has it)
+    let text = vec![b'm'; 300];
+    let m = restored.seal_send(&w.b_id, &id(31), &text).unwrap();
+    assert_eq!(w.b1.seal_receive(&m).unwrap().plaintext, text);
     assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(s_counter(&s)));
-    // The attachment stops after three envelopes per recipient and list.
+    // The attachment stops after three envelopes per recipient and list, and the
+    // size of the envelope never shows whether a list is inside: all five are alike.
     let sizes: Vec<usize> = (0..5)
-        .map(|i| restored.seal_send(&w.b_id, &id(40 + i), b"x").unwrap().len())
+        .map(|i| restored.seal_send(&w.b_id, &id(40 + i), &text).unwrap().len())
         .collect();
-    assert!(sizes[0] == sizes[1] && sizes[1] > sizes[3] && sizes[3] == sizes[4], "{sizes:?}");
+    assert!(sizes.iter().all(|n| *n == sizes[0]), "{sizes:?}");
     // A forged attachment (the thief's own list key) is ignored and the envelope refused.
     let mut thief = DeviceStore::from_identity(&w.a1.identity_keypair_bytes()).unwrap();
     thief.register_peer(&w.b_id);
@@ -334,7 +338,7 @@ fn a_new_key_reaches_a_contact_that_has_not_seen_the_list_yet() {
     let l = evil.private_key.calculate_signature(&signing_input(TAG_LIST, &bytes), &mut rng).unwrap();
     thief.apply_device_list(&w.a_id, &encode_signed(&bytes, &i, &l), t0()).unwrap();
     thief.initiate_session(&w.b_id, &w.b1.publish_bundle_for(&w.a_id).unwrap()).unwrap();
-    let forged = thief.seal_send(&w.b_id, &id(60), b"thief").unwrap();
+    let forged = thief.seal_send(&w.b_id, &id(60), &vec![b't'; 300]).unwrap();
     assert!(matches!(w.b1.seal_receive(&forged), Err(SealReceiveError::DeviceProof)));
     assert_eq!(w.b1.peer_list(&w.a_id).unwrap().list_pub, w.a1.list_public_bytes().unwrap());
 }
@@ -426,7 +430,14 @@ fn bundles_stay_parseable_for_apps_without_lists() {
     let before = a1.publish_bundle_for(&c_id).unwrap();
     assert!(split_bundle_proof(&before).unwrap().1.is_none());
     c.initiate_session(&a_id, &a1.publish_bundle().unwrap()).unwrap();
+    // A proof alone proves nothing without a list to check it against, so it does not count.
     let m = c.seal_send(&a_id, &id(50), b"hello").unwrap();
+    a1.seal_receive(&m).unwrap();
+    assert!(!a1.peer_understands_device_keys(&c_id), "an unverifiable proof is not a capability");
+    // Once c's list reaches us (here attached inside the padding) and the proof checks out, it is.
+    let c_list = c.sign_device_list(c.next_list_counter(t0()), &entries(&[(1, &c)])).unwrap();
+    c.apply_device_list(&c_id, &c_list, t0()).unwrap();
+    let m = c.seal_send(&a_id, &id(51), &vec![b'h'; 300]).unwrap();
     a1.seal_receive(&m).unwrap();
     assert!(a1.peer_understands_device_keys(&c_id));
     assert!(split_bundle_proof(&a1.publish_bundle_for(&c_id).unwrap()).unwrap().1.is_some());
