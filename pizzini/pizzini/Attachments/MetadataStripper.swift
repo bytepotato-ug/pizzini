@@ -48,6 +48,12 @@ enum MetadataStripper {
         if lowerExt == "pdf" {
             return try stripPDFMetadata(data)
         }
+        if lowerExt == "caf" {
+            // Voice notes: keep only the chunks needed to play the audio.
+            // A CAF that does not parse passes through untouched, like
+            // every other type without a strip pipeline.
+            return (try? CAFAudio.stripped(data)) ?? data
+        }
         let tier = AttachmentTierClassifier.tier(forFilename: filename)
         guard tier == .mediaStripAndWarn else {
             // Tier 1, 2, the rest of Tier 4 (Office), 5 → pass-through.

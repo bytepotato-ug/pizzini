@@ -540,6 +540,9 @@ enum Storage {
         //    orphans by now; clearing them is cleanup, not a
         //    confidentiality boundary.
         AttachmentSandbox.eraseEverything()
+        // 3b. Voice notes: stop a recording in progress and delete any
+        //     temporary recording.
+        VoiceNoteRecorder.purgeForWipe()
         // 4. Unlink the SQLCipher database file + WAL + SHM sidecars.
         SQLiteStorage.unlinkDatabaseFiles()
         // 5. Scrub the app-wide persistence surfaces that are not the

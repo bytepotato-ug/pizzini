@@ -372,6 +372,10 @@ enum ChatSearch {
     /// attachment rows — of `message.attachment?.filename`. Case- and
     /// diacritic-insensitive throughout.
     private static func matches(message: PersistedMessage, query: String) -> Bool {
+        // A message deleted for everyone is a tombstone: nothing of it is
+        // searchable. An edited message is searched by its current text,
+        // which replaced the original (no history is kept).
+        if message.deletedAt != nil { return false }
         if message.text.range(
             of: query, options: [.caseInsensitive, .diacriticInsensitive],
         ) != nil {

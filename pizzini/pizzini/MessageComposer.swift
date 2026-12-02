@@ -60,15 +60,55 @@ struct MessageComposer<AttachContent: View>: View {
 
     @FocusState.Binding var focused: Bool
 
+    /// Reply or edit banner shown above the field.
+    var banner: ComposerBanner? = nil
+    var onCancelBanner: (() -> Void)? = nil
+    /// Voice recorder. When set, an empty draft shows a press-and-hold
+    /// microphone in place of the send button.
+    var voice: VoiceNoteRecorder? = nil
+
+    private var recording: Bool { voice?.isRecording == true }
+    private var showMic: Bool {
+        voice != nil && !composerDisabled && sendDisabled && banner?.kind != .edit
+    }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            attachButton
-            inputField
+        VStack(spacing: 0) {
+            if let banner, let onCancelBanner {
+                ComposerBannerView(banner: banner, onCancel: onCancelBanner)
+            }
+            if let voice, let hint = voice.hint {
+                VoiceHintView(hint: hint, onDismiss: { voice.clearHint() })
+            }
+            HStack(alignment: .bottom, spacing: 10) {
+                // One child whatever the state, so the trailing button
+                // (and the touch that drives it) keeps its identity while
+                // the field is swapped for the recording bar.
+                Group {
+                    if recording, let voice {
+                        VoiceRecorderBar(recorder: voice)
+                    } else {
+                        HStack(alignment: .bottom, spacing: 10) {
+                            attachButton
+                            inputField
+                        }
+                    }
+                }
+                trailingButton
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var trailingButton: some View {
+        if showMic, let voice {
+            VoiceMicButton(recorder: voice)
+        } else {
             sendButton
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
     }
 
     private var attachButton: some View {
@@ -123,7 +163,7 @@ struct MessageComposer<AttachContent: View>: View {
 
     private var sendButton: some View {
         Button(action: onSend) {
-            Image(systemName: "arrow.up")
+            Image(systemName: banner?.kind == .edit ? "checkmark" : "arrow.up")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(.systemBackground))
                 .frame(width: 36, height: 36)
@@ -134,6 +174,6 @@ struct MessageComposer<AttachContent: View>: View {
         .buttonStyle(.plain)
         .disabled(composerDisabled || sendDisabled)
         .opacity((composerDisabled || sendDisabled) ? 0.4 : 1.0)
-        .accessibilityLabel("Send message")
+        .accessibilityLabel(banner?.kind == .edit ? "Save edit" : "Send message")
     }
 }

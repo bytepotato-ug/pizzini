@@ -818,7 +818,7 @@ extension ChatStore {
     /// 5. Append a single `.attachment` `PersistedMessage` to the
     ///    group log. Outbox+retry is deferred to v2 (the brief is
     ///    explicit: each chunk is fire-and-forget at the sender).
-    func sendGroupAttachment(groupId: Data, attachmentURL: URL, caption: String?) {
+    func sendGroupAttachment(groupId: Data, attachmentURL: URL, caption: String?, prefetched: Data? = nil, mimeOverride: String? = nil) {
         // Precondition: session + relay must exist so the off-main
         // strip pass isn't wasted; we re-resolve both inside
         // `shipPreparedGroupAttachment` after the hop because those
@@ -850,7 +850,7 @@ extension ChatStore {
             Storage.upsertGroup(state.groups[gIdx])
             return
         }
-        let mime = mimeTypeForFilename(safeName)
+        let mime = mimeOverride ?? mimeTypeForFilename(safeName)
         let tier = AttachmentTierClassifier.tier(forFilename: safeName)
         let captionText = caption?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
@@ -867,7 +867,7 @@ extension ChatStore {
             // Off-main: read + (optionally) strip metadata.
             let raw: Data
             do {
-                raw = try Data(contentsOf: attachmentURL, options: [.mappedIfSafe])
+                raw = try prefetched ?? Data(contentsOf: attachmentURL, options: [.mappedIfSafe])
             } catch {
                 Task { @MainActor [weak self] in
                     self?.appendGroupSystem(groupId: groupId, text: String(localized: "Couldn't read \(safeName). Try sending it again.", comment: "System line shown inside a group conversation when an attachment file could not be read. The placeholder is the file name"))

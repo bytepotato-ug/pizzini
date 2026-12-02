@@ -2441,7 +2441,7 @@ final class ChatStore: NSObject {
     /// `relay.sendSealed` calls — one OutboxEntry per chunk, all
     /// sharing the attachmentId for UI rollup via
     /// `OutboxStore.attachmentStatus(forId:)`.
-    func sendFile(_ url: URL, to contact: Contact, caption: String?) {
+    func sendFile(_ url: URL, to contact: Contact, caption: String?, prefetched: Data? = nil, mimeOverride: String? = nil) {
         // Existence guards — the actual session/relay handles are
         // re-fetched on the MainActor hop in `shipPreparedAttachment`,
         // so we only need to know they exist before kicking off the
@@ -2475,7 +2475,7 @@ final class ChatStore: NSObject {
         // Preserve the recipient and contact identity OUT of the
         // background closure — we'll re-resolve on the main hop after.
         let peerId = contact.identityPub
-        let mime = mimeTypeForFilename(safeName)
+        let mime = mimeOverride ?? mimeTypeForFilename(safeName)
         let tier = AttachmentTierClassifier.tier(forFilename: safeName)
         let ttlForChunks = state.contacts[idx].ttlSeconds
         let captionText = caption?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -2486,7 +2486,7 @@ final class ChatStore: NSObject {
             // responsive while it runs is non-negotiable.
             let raw: Data
             do {
-                raw = try Data(contentsOf: url, options: [.mappedIfSafe])
+                raw = try prefetched ?? Data(contentsOf: url, options: [.mappedIfSafe])
             } catch {
                 Task { @MainActor [weak self] in
                     self?.appendSystem(String(localized: "Couldn't read \(safeName). Try sending it again.", comment: "System line shown inside a one-to-one chat conversation when an attachment file could not be read. The placeholder is the file name"), to: idx)

@@ -298,6 +298,17 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Info.plist: NSMicrophoneUsageDescription. Shown in the system permission dialog when the user first holds the microphone button to record a voice message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini uses the microphone only while you hold the microphone button to record a voice message. A recording stays on your phone until you send it."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
