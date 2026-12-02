@@ -181,6 +181,7 @@ extension ChatStore {
         // to-back let the relay correlate "one fan-out, group of
         // size N" by burst timing. Tor's circuit-isolation defaults
         // and per-recipient delivery jitter are the v2 mitigation.
+        mirrorGroupOpToSiblings(signedBytes)
         for c in initialContacts {
             broadcastGroupOp(signedBytes, toPeer: c.identityPub, session: session)
             broadcastSenderKeyDistribution(
@@ -238,7 +239,7 @@ extension ChatStore {
         // broadcast fails partway through. Capture side effects so
         // the post-apply hook can ship our SKDM to the newcomer (the
         // newcomer is now in `newActiveMembers`).
-        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId)
+        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId, localDevice: myDeviceID)
         if case .applied = state.groups[gIdx].apply(signedOp, sideEffects: &sx) {} else {
             return false
         }
@@ -262,6 +263,7 @@ extension ChatStore {
         let recipients = state.groups[gIdx].activeMembers
             .map(\.peerId)
             .filter { $0 != myCard.peerId }
+        mirrorGroupOpToSiblings(signedBytes)
         for peer in recipients {
             broadcastGroupOp(signedBytes, toPeer: peer, session: session)
         }
@@ -303,7 +305,7 @@ extension ChatStore {
             kind: kind,
         ) else { return false }
 
-        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId)
+        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId, localDevice: myDeviceID)
         if case let .rejectedMalformed(reason) = state.groups[gIdx].apply(signedOp, sideEffects: &sx) {
             // Last-admin protection (or any other reject) surfaces
             // here; tell the user instead of silently failing
@@ -314,6 +316,7 @@ extension ChatStore {
         }
 
         guard let signedBytes = try? signedOp.encoded() else { return false }
+        mirrorGroupOpToSiblings(signedBytes)
         for member in state.groups[gIdx].activeMembers
             where member.peerId != myCard.peerId {
             broadcastGroupOp(signedBytes, toPeer: member.peerId, session: session)
@@ -351,11 +354,12 @@ extension ChatStore {
             kind: kind,
         ) else { return false }
 
-        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId)
+        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId, localDevice: myDeviceID)
         if case .applied = state.groups[gIdx].apply(signedOp, sideEffects: &sx) {} else {
             return false
         }
         guard let signedBytes = try? signedOp.encoded() else { return false }
+        mirrorGroupOpToSiblings(signedBytes)
         for member in state.groups[gIdx].activeMembers
             where member.peerId != myCard.peerId {
             broadcastGroupOp(signedBytes, toPeer: member.peerId, session: session)
@@ -409,7 +413,7 @@ extension ChatStore {
             kind: kind,
         ) else { return false }
 
-        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId)
+        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId, localDevice: myDeviceID)
         switch state.groups[gIdx].apply(signedOp, sideEffects: &sx) {
         case .applied:
             break
@@ -424,6 +428,7 @@ extension ChatStore {
             return false
         }
         guard let signedBytes = try? signedOp.encoded() else { return false }
+        mirrorGroupOpToSiblings(signedBytes)
         for member in state.groups[gIdx].activeMembers
             where member.peerId != myCard.peerId {
             broadcastGroupOp(signedBytes, toPeer: member.peerId, session: session)
@@ -441,7 +446,7 @@ extension ChatStore {
     /// moment on, peers can decrypt our messages and our composer
     /// is unlocked. No-op if the group isn't pending.
     @discardableResult
-    func acceptGroupInvitation(groupId: Data) -> Bool {
+    func acceptGroupInvitation(groupId: Data, syncToSiblings: Bool = true) -> Bool {
         guard let session, let myCard,
               let gIdx = groupIndex(forId: groupId)
         else { return false }
@@ -458,6 +463,8 @@ extension ChatStore {
         )
         enrolMyChainOnFirstJoin(groupAt: gIdx, session: session)
         Storage.upsertGroup(state.groups[gIdx])
+        // Our other devices join too, each with a chain of its own (13.9).
+        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .accepted)) }
         return true
     }
 
@@ -468,9 +475,10 @@ extension ChatStore {
     /// constraint as `leaveGroup` (peer-to-peer can't enforce
     /// removal at the other end). No-op if the group isn't pending.
     @discardableResult
-    func declineGroupInvitation(groupId: Data) -> Bool {
+    func declineGroupInvitation(groupId: Data, syncToSiblings: Bool = true) -> Bool {
         guard let gIdx = groupIndex(forId: groupId) else { return false }
         guard state.groups[gIdx].pendingInvitation else { return false }
+        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .declined)) }
         pzLog("[pizzini.group] decline \(short(groupId)): removing local group state")
         state.groups.remove(at: gIdx)
         forgetActionLedger(scope: groupId)
@@ -494,9 +502,11 @@ extension ChatStore {
     /// receipts OFF for us simply drops the claim.
     func markGroupRead(groupID: Data) {
         guard let gIdx = groupIndex(forId: groupID) else { return }
-        state.groups[gIdx].lastSeenAt = Date()
+        let readAt = Date()
+        state.groups[gIdx].lastSeenAt = readAt
         Storage.upsertGroup(state.groups[gIdx])
         refreshAppBadge()
+        sendReadSync(scope: groupID, upTo: nil, at: readAt)
         // Per-sender highest-messageId scan over the group log.
         var highestPerSender: [Data: (messageId: Data, timestamp: Date)] = [:]
         for row in state.groups[gIdx].log
@@ -534,11 +544,13 @@ extension ChatStore {
     /// have to scroll up — your participation is unchanged."
     func deleteGroupChat(groupId: Data) {
         guard let gIdx = groupIndex(forId: groupId) else { return }
+        let clearedAt = Date()
         state.groups[gIdx].log.removeAll()
         state.groups[gIdx].lastMessageAt = nil
-        state.groups[gIdx].lastSeenAt = Date()
+        state.groups[gIdx].lastSeenAt = clearedAt
         Storage.deleteAllGroupMessages(groupId: groupId)
         Storage.upsertGroup(state.groups[gIdx])
+        sendAccountSync(.chatCleared(scope: groupId), at: clearedAt)
     }
 
     /// Local-only leave: drop the group from this device. We rotate
@@ -553,8 +565,9 @@ extension ChatStore {
     /// fallback when that's not possible (e.g. compromised admin,
     /// urgency, ghosting).
     @discardableResult
-    func leaveGroup(groupId: Data) -> Bool {
+    func leaveGroup(groupId: Data, syncToSiblings: Bool = true) -> Bool {
         guard let gIdx = groupIndex(forId: groupId) else { return false }
+        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .left)) }
         // Best-effort rotation before we drop the group. If we have
         // no chain yet (never sent a message) the rotation is a
         // no-op.
@@ -798,6 +811,15 @@ extension ChatStore {
             state.groups[gIdx].log.append(myRow)
             state.groups[gIdx].lastMessageAt = Date()
             Storage.appendGroupMessage(groupId: state.groups[gIdx].id, myRow)
+        }
+        // Our other devices show the same message (the plaintext, not the sender-key
+        // ciphertext: they hold no chain of this device, and need none).
+        if let transcript = MessageActionCodec.transcriptInner(groupKind: kind, groupPlaintext: plaintext) {
+            sendTranscripts(
+                recipient: groupId,
+                messageId: MessageActionCodec.groupReferenceId(groupId: groupId, senderIdentity: myCard.peerId, senderKeyMessage: ciphertext),
+                sentAt: now, inner: transcript,
+            )
         }
         state.groups[gIdx].sentSinceRotation &+= 1
         if !skipped.isEmpty {
@@ -1046,6 +1068,11 @@ extension ChatStore {
                 groupId: groupId, senderKeyMessage: ciphertext)
             var inner = Data([RelayClient.InnerEnvelopeKind.groupFileChunk.rawValue])
             inner.append(body)
+            // Our other devices get the chunk in the clear (inside their own sealed channel).
+            sendTranscripts(
+                recipient: groupId, messageId: ChatStore.makeGroupMessageId(), sentAt: now,
+                inner: Data([RelayClient.InnerEnvelopeKind.fileChunk.rawValue]) + plaintext, backlog: false,
+            )
             // Per-recipient pairwise wrap + send.
             for recipient in recipients {
                 guard let cIdx = state.contacts.firstIndex(where: { $0.identityPub == recipient }) else {
@@ -1395,6 +1422,24 @@ extension ChatStore {
         guard let newSKDM = try? session.senderKeyDistributionCreate(distributionId: newDist) else {
             return
         }
+        if myDeviceID != 1 {
+            // A linked device rotates its own chain without a signed operation: the
+            // operation chain has one writer per account for this (13.9), so two
+            // devices of one account cannot fork it. The new SKDM goes to every
+            // device of every member.
+            state.groups[gIdx].myCurrentDistributionId = newDist
+            state.groups[gIdx].memberDistributionIds[myCard.peerId] = newDist
+            state.groups[gIdx].sentSinceRotation = 0
+            state.groups[gIdx].lastRotatedAt = Date()
+            state.groups[gIdx].mySkdmRecipients = []
+            state.groups[gIdx].skdmDeviceRecipients = []
+            persistSession()
+            for member in state.groups[gIdx].activeMembers where member.peerId != myCard.peerId {
+                broadcastSenderKeyDistribution(groupId: groupId, skdm: newSKDM, toPeer: member.peerId, session: session, groupAt: gIdx)
+            }
+            Storage.upsertGroup(state.groups[gIdx])
+            return
+        }
         let kind = GroupOpKind.rotateSenderKey(newDistributionId: newDist)
         guard let signedOp = signOp(
             session: session,
@@ -1405,7 +1450,7 @@ extension ChatStore {
             priorMemberSetRoot: state.groups[gIdx].memberSetRoot,
             kind: kind,
         ) else { return }
-        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId)
+        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId, localDevice: myDeviceID)
         if case .applied = state.groups[gIdx].apply(signedOp, sideEffects: &sx) {} else {
             return
         }
@@ -1424,6 +1469,7 @@ extension ChatStore {
             Storage.upsertGroup(state.groups[gIdx])
             return
         }
+        mirrorGroupOpToSiblings(signedBytes)
         for member in state.groups[gIdx].activeMembers
             where member.peerId != myCard.peerId {
             broadcastGroupOp(signedBytes, toPeer: member.peerId, session: session)
@@ -1528,7 +1574,10 @@ extension ChatStore {
                     + " (forwarding not allowed for Create)")
                 return
             }
-            guard state.contacts.contains(where: { $0.identityPub == op.operatorIdentity }) else {
+            // A group created on another device of our own account arrives mirrored
+            // (13.9): its operator is us, not a contact.
+            let fromOwnDevice = sender == myCard.peerId
+            guard fromOwnDevice || state.contacts.contains(where: { $0.identityPub == op.operatorIdentity }) else {
                 diagLog("group", "Create REJECTED — operator \(short(op.operatorIdentity))"
                     + " is not in our 1:1 contacts")
                 return
@@ -1550,6 +1599,10 @@ extension ChatStore {
                   initialMembers.contains(where: { $0.peerId == myCard.peerId })
             else {
                 diagLog("group", "Create REJECTED — local user not in initialMembers")
+                return
+            }
+            if fromOwnDevice {
+                adoptGroupCreatedOnSibling(op)
                 return
             }
             guard let signedBytes = try? op.encoded(),
@@ -1601,7 +1654,7 @@ extension ChatStore {
                     + " forwarding on behalf of \(short(op.operatorIdentity))",
             )
         }
-        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId)
+        var sx = ChatGroup.ApplySideEffects(localIdentityPub: myCard.peerId, localDevice: myDeviceID)
         let outcome = state.groups[gIdx].apply(op, sideEffects: &sx)
 
         switch outcome {
@@ -1891,7 +1944,9 @@ extension ChatStore {
         // sender-key message still in flight under the sender's PREVIOUS
         // chain (libsignal keeps old chains) isn't dropped by the binding
         // gate after this rotation. See `ChatGroup.acceptsDistId`.
-        state.groups[gIdx].setMemberDistId(dist, for: sender)
+        // A chain of a device other than 1 of the member has its own slot (13.9):
+        // it must not replace the chain of device 1, which is still in use.
+        state.groups[gIdx].setDeviceDistId(dist, for: sender, device: inboundDevice)
         // Mark the sender as .active now that we can decrypt them.
         if let mIdx = state.groups[gIdx].members.firstIndex(where: {
             $0.peerId == sender && $0.status == .pendingSKDM
@@ -1905,9 +1960,72 @@ extension ChatStore {
         // Reciprocal SKDM exchange (audit HIGH-2): if we are an
         // active member of this group, ensure the sender has our
         // current SKDM so they can decrypt our messages too.
-        let mySxStub = ChatGroup.ApplySideEffects(localIdentityPub: myCard?.peerId)
+        let mySxStub = ChatGroup.ApplySideEffects(localIdentityPub: myCard?.peerId, localDevice: myDeviceID)
         applyPostMutationSideEffects(groupAt: gIdx, sideEffects: mySxStub, session: session)
+        // A device other than 1 of the sender announced a chain: it has none of ours
+        // yet, whatever we sent to the member before it existed.
+        if inboundDevice != 1 {
+            ensureMySKDMReachesDevice(groupAt: gIdx, peer: sender, device: inboundDevice, session: session)
+        }
         Storage.upsertGroup(state.groups[gIdx])
+    }
+
+    /// Our current chain to ONE device of a member (a device other than 1 that
+    /// has just announced its own chain). Once per device and chain.
+    private func ensureMySKDMReachesDevice(groupAt gIdx: Int, peer: Data, device: UInt8, session: Session) {
+        guard !state.groups[gIdx].pendingInvitation,
+              let myDist = state.groups[gIdx].myCurrentDistributionId,
+              let cIdx = state.contacts.firstIndex(where: { $0.identityPub == peer }),
+              state.groups[gIdx].skdmDeviceRecipients.insert(.init(peer: peer, device: device)).inserted,
+              let skdm = try? session.senderKeyDistributionCreate(distributionId: myDist)
+        else { return }
+        persistSession()
+        var inner = Data([RelayClient.InnerEnvelopeKind.groupKeyDistribution.rawValue])
+        inner.append(GroupEnvelope.encodeKeyDistribution(groupId: state.groups[gIdx].id, skdm: skdm))
+        sendToDevice(identity: peer, device: device, plaintext: inner, messageId: ChatStore.makeGroupMessageId(), ttl: state.contacts[cIdx].ttlSeconds)
+    }
+
+    /// A signed operation we made, for our other devices (they apply it like any member does).
+    @MainActor
+    func mirrorGroupOpToSiblings(_ signedBytes: Data) {
+        var inner = Data([RelayClient.InnerEnvelopeKind.groupOp.rawValue])
+        inner.append(signedBytes)
+        mirrorToSiblings(inner: inner)
+    }
+
+    /// The `Create` operation of a group that another device of OUR account made
+    /// (the caller has checked that it came from one). No invitation: this
+    /// account is the creator, so the group is joined at once, and this device
+    /// gets a sender-key chain of its own and sends it to the members.
+    @discardableResult
+    func adoptGroupCreatedOnSibling(_ op: GroupOp) -> Bool {
+        guard let session, let myCard, op.operatorIdentity == myCard.peerId,
+              groupIndex(forId: op.groupId) == nil,
+              (try? op.verifySignature()) == true,
+              case let .create(_, initialMembers) = op.kind,
+              initialMembers.contains(where: { $0.peerId == myCard.peerId }),
+              let signedBytes = try? op.encoded(),
+              var group = ChatGroup.create(fromCreate: op, signedBytes: signedBytes, localIdentityPub: myCard.peerId)
+        else {
+            diagLog("group", "Create from another device of this account REJECTED")
+            return false
+        }
+        group.pendingInvitation = false
+        state.groups.append(group)
+        Storage.upsertGroup(group)
+        if let gIdx = groupIndex(forId: group.id) {
+            enrolMyChainOnFirstJoin(groupAt: gIdx, session: session)
+            Storage.upsertGroup(state.groups[gIdx])
+        }
+        diagLog("group", "group \(short(op.groupId)) created on another device of this account")
+        return true
+    }
+
+    /// A group operation another device of our own account made.
+    @MainActor
+    func handleSiblingGroupEnvelope(kind: RelayClient.InnerEnvelopeKind, payload: Data) {
+        guard kind == .groupOp, let own = myIdentityPublicCached else { return }
+        handleGroupOp(payload: payload, fromPeer: own)
     }
 
     /// Decrypt a `groupChat` (0x06) inner envelope and append to the

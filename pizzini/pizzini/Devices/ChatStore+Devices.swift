@@ -194,39 +194,50 @@ extension ChatStore {
         }
     }
 
-    /// `sentTranscript` to every other device of our own account.
+    /// `sentTranscript` to every other device of our own account. `recipient` is
+    /// a contact's identity (33 bytes) or a group id (16 bytes). `backlog: false`
+    /// is for the chunks of a file: a device without a ready channel misses the
+    /// file (a catch-up of up to 1024 chunks would not fit the backlog).
     @MainActor
-    func sendTranscripts(recipient: Data, messageId: Data, sentAt: Date, inner: Data) {
+    func sendTranscripts(recipient: Data, messageId: Data, sentAt: Date, inner: Data, backlog: Bool = true) {
         guard let own = myIdentityPublicCached else { return }
         let siblings = devices.siblings(ownIdentity: own)
         guard !siblings.isEmpty, let kind = inner.first, SentTranscript.allowedInnerKinds.contains(kind) else { return }
         let t = SentTranscript(messageId: messageId, sentAtMillis: UInt64(sentAt.timeIntervalSince1970 * 1000), recipient: recipient, inner: inner)
         var plain = Data([RelayClient.InnerEnvelopeKind.sentTranscript.rawValue])
         plain.append(t.encode())
-        for d in siblings { sendToSibling(device: d, plaintext: plain, messageId: Self.makeMessageId()) }
+        for d in siblings { sendToSibling(device: d, plaintext: plain, messageId: Self.makeMessageId(), allowBacklog: backlog) }
     }
 
     /// Send `plaintext` (kind byte first) to one of our own other devices, now
     /// if its channel is ready, else from the backlog when it is.
     @MainActor
-    func sendToSibling(device: UInt8, plaintext: Data, messageId: Data, ttl: UInt32 = 3 * 86_400) {
-        guard let own = myIdentityPublicCached, let session else { return }
-        guard deviceChannelReady(own, device), let token = mintToken(forPeer: own, device: device) else {
-            Storage.appendBacklog(peer: own, device: device, messageId: messageId, inner: plaintext, ttl: ttl)
-            ensureDeviceChannel(identity: own, device: device)
+    func sendToSibling(device: UInt8, plaintext: Data, messageId: Data, ttl: UInt32 = 3 * 86_400, allowBacklog: Bool = true) {
+        guard let own = myIdentityPublicCached else { return }
+        sendToDevice(identity: own, device: device, plaintext: plaintext, messageId: messageId, ttl: ttl, allowBacklog: allowBacklog)
+    }
+
+    /// Send `plaintext` (kind byte first) to ONE device of an identity (a contact's
+    /// or our own), now if the channel to it is ready, else from the backlog when it is.
+    @MainActor
+    func sendToDevice(identity: Data, device: UInt8, plaintext: Data, messageId: Data, ttl: UInt32 = 3 * 86_400, allowBacklog: Bool = true) {
+        guard let session else { return }
+        guard deviceChannelReady(identity, device), let token = mintToken(forPeer: identity, device: device) else {
+            if allowBacklog { Storage.appendBacklog(peer: identity, device: device, messageId: messageId, inner: plaintext, ttl: ttl) }
+            ensureDeviceChannel(identity: identity, device: device)
             return
         }
         do {
-            let sealed = try session.encryptSealed(peer: own, device: device, messageId: messageId, plaintext: plaintext)
+            let sealed = try session.encryptSealed(peer: identity, device: device, messageId: messageId, plaintext: plaintext)
             guard persistSession() else {
-                rollbackToken(forPeer: own, device: device, mintedIndex: token.index)
+                rollbackToken(forPeer: identity, device: device, mintedIndex: token.index)
                 return
             }
-            let n = sendSealedToRelays(toPeer: own, toDevice: device, sealedCiphertext: sealed, ttlSeconds: ttl, baseToken: HashChainToken.encode(token))
-            if n == 0 { rollbackToken(forPeer: own, device: device, mintedIndex: token.index) }
+            let n = sendSealedToRelays(toPeer: identity, toDevice: device, sealedCiphertext: sealed, ttlSeconds: ttl, baseToken: HashChainToken.encode(token))
+            if n == 0 { rollbackToken(forPeer: identity, device: device, mintedIndex: token.index) }
         } catch {
-            rollbackToken(forPeer: own, device: device, mintedIndex: token.index)
-            Storage.appendBacklog(peer: own, device: device, messageId: messageId, inner: plaintext, ttl: ttl)
+            rollbackToken(forPeer: identity, device: device, mintedIndex: token.index)
+            if allowBacklog { Storage.appendBacklog(peer: identity, device: device, messageId: messageId, inner: plaintext, ttl: ttl) }
         }
     }
 
@@ -451,6 +462,11 @@ extension ChatStore {
             devices.channels[key] = nil
             deviceBundleRequestedAt[key] = nil
             Storage.deleteDeviceChannel(key: key)
+            // The device's sender-key chain in every group goes with it (13.9).
+            for g in state.groups.indices where state.groups[g].deviceDistributionIds[owner]?[d] != nil {
+                state.groups[g].forgetDeviceChain(of: owner, device: d)
+                Storage.upsertGroup(state.groups[g])
+            }
         }
         persistSession()
         for d in added { deviceChannelWantedSince[.init(identity: owner, device: d)] = nil }
@@ -692,51 +708,18 @@ extension ChatStore {
         case .readSync:
             guard DeviceReceiveRules.isOwnSibling(sender: received.peer, senderDevice: received.device, ownIdentity: own, ownDevice: myDeviceID, ownDevices: devices.devices(of: own)) else { return }
             handleReadSync(payload)
+        case .accountSync:
+            guard DeviceReceiveRules.isOwnSibling(sender: received.peer, senderDevice: received.device, ownIdentity: own, ownDevice: myDeviceID, ownDevices: devices.devices(of: own)) else { return }
+            handleAccountSync(payload)
+        case .groupOp:
+            // Group state of our own account, mirrored from another device (13.9).
+            guard DeviceReceiveRules.isOwnSibling(sender: received.peer, senderDevice: received.device, ownIdentity: own, ownDevice: myDeviceID, ownDevices: devices.devices(of: own)) else { return }
+            handleSiblingGroupEnvelope(kind: kind, payload: payload)
         case .chainSeedDelivery:
             installDeviceChain(payload: payload, peer: own, device: received.device)
         default:
             // Nothing else is meaningful between two devices of one account.
             diagLog("devices", "ignored kind \(kind) from a sibling device")
-        }
-    }
-
-    @MainActor
-    func handleSentTranscript(_ payload: Data) {
-        guard let t = SentTranscript.decode(payload),
-              DeviceReceiveRules.isPlausible(sentAtMillis: t.sentAtMillis, now: Date()),
-              case .peer(let identity)? = t.scope,
-              let idx = contactIndex(forIdentity: identity) else { return }
-        // Already shown (a duplicate, or the same message from two relays).
-        guard !state.contacts[idx].log.contains(where: { $0.side == .me && $0.messageId == t.messageId }) else { return }
-        let body = Data(t.inner.dropFirst())
-        let when = Date(timeIntervalSince1970: TimeInterval(t.sentAtMillis) / 1000)
-        var row: PersistedMessage
-        switch t.innerKind {
-        case RelayClient.InnerEnvelopeKind.chat.rawValue:
-            row = PersistedMessage(side: .me, text: String(data: body, encoding: .utf8) ?? "", kind: .whisper, bytes: t.inner.count, timestamp: when, messageId: t.messageId)
-        case RelayClient.InnerEnvelopeKind.reply.rawValue:
-            guard body.count > 16 else { return }
-            row = PersistedMessage(side: .me, text: String(data: body.dropFirst(16), encoding: .utf8) ?? "", kind: .whisper, bytes: t.inner.count, timestamp: when, messageId: t.messageId, replyTo: Data(body.prefix(16)))
-        default:
-            return
-        }
-        // A copy of something this account sent: it counts as delivered to the
-        // account, not as a pending message of this device.
-        state.contacts[idx].log.append(row)
-        state.contacts[idx].log.sort { $0.timestamp < $1.timestamp }
-        state.contacts[idx].lastMessageAt = max(state.contacts[idx].lastMessageAt ?? when, when)
-        persistContactSliceAndAppended(row, at: idx)
-    }
-
-    @MainActor
-    func handleReadSync(_ payload: Data) {
-        guard let s = ReadSync.decode(payload), s.scope.count == 33,
-              let idx = contactIndex(forIdentity: s.scope) else { return }
-        let at = min(Date(timeIntervalSince1970: TimeInterval(s.readAtMillis) / 1000), Date())
-        if (state.contacts[idx].lastSeenAt ?? .distantPast) < at {
-            state.contacts[idx].lastSeenAt = at
-            Storage.upsertContact(state.contacts[idx])
-            refreshAppBadge()
         }
     }
 

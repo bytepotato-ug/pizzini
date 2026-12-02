@@ -467,6 +467,9 @@ final class ChatStore: NSObject {
     /// from `groupAttachmentRouting` to look up the destination
     /// group.
     let groupReassembler = AttachmentReassembler(namespace: Data("group".utf8))
+    /// Reassembly of the files and voice notes another device of OUR account sent
+    /// (docs/PROTOCOL.md 11.9), kept apart from the two above for the same reason.
+    let siblingReassembler = AttachmentReassembler(namespace: Data("sibling".utf8))
     /// Which chat surface the user is currently looking at, if any.
     /// Used by the receive path to suppress the in-app haptic when a
     /// message arrives in the chat the user is already in (the
@@ -2149,6 +2152,8 @@ final class ChatStore: NSObject {
         if relayState == .connected {
             requestBundleWithHashcash(fromPeer: card.peerId)
         }
+        // Our other devices get the same contact.
+        syncContactAdded(at: state.contacts.count - 1)
     }
 
     /// Mark a contact as out-of-band verified — the user has compared
@@ -2160,6 +2165,7 @@ final class ChatStore: NSObject {
         guard let idx = state.contacts.firstIndex(where: { $0.id == contactId }) else { return }
         state.contacts[idx].verifiedAt = when
         Storage.upsertContact(state.contacts[idx])
+        syncContactChanged(at: idx)
     }
 
     /// Reverse the verification, e.g. the user pressed "doesn't match"
@@ -2169,6 +2175,7 @@ final class ChatStore: NSObject {
         guard let idx = state.contacts.firstIndex(where: { $0.id == contactId }) else { return }
         state.contacts[idx].verifiedAt = nil
         Storage.upsertContact(state.contacts[idx])
+        syncContactChanged(at: idx)
     }
 
     /// Symmetric 60-digit safety number for the (local, peer) identity
@@ -2834,6 +2841,10 @@ final class ChatStore: NSObject {
                     ttlSeconds: ttl,
                     baseToken: token,
                 )
+                // The contact's other devices and ours get the chunk too (a device
+                // whose channel is not ready misses the file; there is no catch-up).
+                sendBestEffortCompanions(forContactAt: idx, inner: inner, ttl: ttl)
+                sendTranscripts(recipient: contactId, messageId: messageId, sentAt: now, inner: inner, backlog: false)
                 // Only mark the chunk relayed if a relay actually took it.
                 // `readyRelays` can empty between the entry guard and here
                 // (a relay drops mid-attachment); stamping relayedAt
@@ -3466,16 +3477,19 @@ final class ChatStore: NSObject {
 
     func deleteChat(_ contact: Contact) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
+        let clearedAt = Date()
         state.contacts[idx].log.removeAll()
         state.contacts[idx].lastMessageAt = nil
-        state.contacts[idx].lastSeenAt = Date()
+        state.contacts[idx].lastSeenAt = clearedAt
         Storage.deleteAllContactMessages(contactId: state.contacts[idx].id)
         Storage.upsertContact(state.contacts[idx])
         refreshAppBadge()
+        sendAccountSync(.chatCleared(scope: contact.identityPub), at: clearedAt)
     }
 
-    func deleteContact(_ contact: Contact) {
+    func deleteContact(_ contact: Contact, syncToSiblings: Bool = true) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
+        if syncToSiblings { sendAccountSync(.contactRemoved(identity: contact.identityPub)) }
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
@@ -3496,6 +3510,7 @@ final class ChatStore: NSObject {
             state.contacts[i].lastSeenAt = now
             Storage.deleteAllContactMessages(contactId: state.contacts[i].id)
             Storage.upsertContact(state.contacts[i])
+            sendAccountSync(.chatCleared(scope: state.contacts[i].identityPub), at: now)
         }
         refreshAppBadge()
     }
@@ -3520,6 +3535,7 @@ final class ChatStore: NSObject {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
         state.contacts[idx].ttlSeconds = seconds
         Storage.upsertContact(state.contacts[idx])
+        syncContactChanged(at: idx)
     }
 
     /// Set the per-chat read-receipts override. Three modes:
@@ -3530,6 +3546,7 @@ final class ChatStore: NSObject {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
         state.contacts[idx].readReceiptsMode = mode
         Storage.upsertContact(state.contacts[idx])
+        syncContactChanged(at: idx)
     }
 
     /// App-wide default for read receipts. Flips immediately apply to
@@ -3539,6 +3556,7 @@ final class ChatStore: NSObject {
         guard state.defaultReadReceiptsEnabled != enabled else { return }
         state.defaultReadReceiptsEnabled = enabled
         Storage.upsertSettings(state)
+        syncDefaultReadReceipts()
     }
 
     /// Toggle per-contact mute. When muted, inbound messages from this
@@ -3549,6 +3567,7 @@ final class ChatStore: NSObject {
         state.contacts[idx].mutedAt = muted ? Date() : nil
         Storage.upsertContact(state.contacts[idx])
         refreshAppBadge()
+        syncContactChanged(at: idx)
     }
 
     /// App-wide notifications mute. Suppresses the NSE badge bump and
@@ -3563,7 +3582,8 @@ final class ChatStore: NSObject {
     /// Block a peer by identityPub. Stronger than `deleteContact`:
     /// survives re-pair, dropped at every receive-side gate.
     /// Idempotent.
-    func blockIdentity(_ identityPub: Data) {
+    func blockIdentity(_ identityPub: Data, syncToSiblings: Bool = true) {
+        if syncToSiblings { sendAccountSync(.blockChanged(identity: identityPub, blocked: true)) }
         if !state.blockedIdentities.contains(identityPub) {
             state.blockedIdentities.append(identityPub)
         }
@@ -3587,7 +3607,8 @@ final class ChatStore: NSObject {
     /// Lift a block. The peer remains unknown until they re-pair —
     /// blocking removes the contact row, so an unblock is "stop
     /// dropping at the gate" not "restore the relationship".
-    func unblockIdentity(_ identityPub: Data) {
+    func unblockIdentity(_ identityPub: Data, syncToSiblings: Bool = true) {
+        if syncToSiblings { sendAccountSync(.blockChanged(identity: identityPub, blocked: false)) }
         state.blockedIdentities.removeAll { $0 == identityPub }
         Storage.unblockIdentity(identityPub)
     }
@@ -3692,6 +3713,7 @@ final class ChatStore: NSObject {
         else { return }
         state.contacts[idx].displayName = trimmed
         Storage.upsertContact(state.contacts[idx])
+        syncContactChanged(at: idx)
     }
 
     // MARK: - Onboarding + security settings
