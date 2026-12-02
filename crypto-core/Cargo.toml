@@ -59,8 +59,10 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # Ed25519 one, so a break of elliptic curves or of lattices alone does not
 # let anyone forge a relay release (ROADMAP Phase 1, item 2). CryptoKit has
 # no SLH-DSA. New supply-chain delta: slh-dsa and its RustCrypto helpers
-# (hybrid-array, signature pre-release). Cargo.lock pins signature
-# 2.3.0-pre.4 because later pre-releases break slh-dsa 0.1.0.
+# (hybrid-array, signature 3). 0.2.0-rc.5 replaces 0.1.0 because 0.1.0
+# needs signature 2.3.0-pre.4, which cannot share a lockfile with the rsa
+# crate Arti uses (signature below 2.3). Same FIPS 205 verification, same
+# OpenSSL known-answer vector in the tests.
 slh-dsa = { version = "=0.2.0-rc.5", default-features = false }
 
 # ───── Embedded Tor client (Arti), feature `arti`, default off ─────────

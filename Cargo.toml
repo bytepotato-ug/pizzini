@@ -2,6 +2,12 @@
 members = ["crypto-core", "relay"]
 resolver = "2"
 
+# Arti's tor-memquota needs only the total memory from `sysinfo`, and
+# sysinfo 0.38.4 does not build for iOS against libc 0.2.190 or later.
+# See third_party/sysinfo/README.md. Only linked with the `arti` feature.
+[patch.crates-io]
+sysinfo = { path = "third_party/sysinfo" }
+
 [workspace.package]
 version = "1.0.0"
 edition = "2021"

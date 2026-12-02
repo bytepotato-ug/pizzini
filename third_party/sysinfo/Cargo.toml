@@ -1,0 +1,16 @@
+[package]
+name = "sysinfo"
+# Must equal the version tor-memquota resolves (^0.38.4) so that
+# [patch.crates-io] in the workspace manifest selects this crate.
+version = "0.38.4"
+edition = "2021"
+license = "MIT"
+description = "Pizzini stand-in for the sysinfo crate: total physical memory only. See README.md in this directory."
+publish = false
+
+[features]
+default = []
+system = []
+
+[dependencies]
+libc = "0.2"
