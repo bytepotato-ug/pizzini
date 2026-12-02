@@ -147,6 +147,11 @@ class PizziniClientTest {
         cleanup += { client.shutdown(); client.close() }
         client.connect()
         log.next { (it as? ClientEvent.StateChanged)?.takeIf { s -> s.state == LinkStateRecord.Connected } }
+        // Connected only means the HELLO is written. The relay handles one connection's frames in order and registers
+        // the route before its frame loop, so a STATUS answer proves registration; without it a bundle request from
+        // the other peer can arrive first and is dropped (seen once in CI, 2026-12-02).
+        runBlocking { client.requestStatus("127.0.0.1") }
+        log.next { it as? ClientEvent.Status }
         return Peer(store, client, log)
     }
 
