@@ -116,6 +116,190 @@ public final class Session: @unchecked Sendable {
         }
     }
 
+    /// Bundle for one requester: carries this device's proof behind it when the
+    /// requester's app understands device lists (we hold its list, or it has
+    /// sent us a proof). Anyone else gets the plain bundle old apps parse.
+    public func publishBundle(for requester: Data) throws -> Data {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        var buf = [UInt8](repeating: 0, count: 4096)
+        var len: UInt = 0
+        func call() -> Int32 {
+            requester.withUnsafeBytes { rp in
+                buf.withUnsafeMutableBufferPointer { op in
+                    pizzini_store_publish_bundle_for(
+                        handle, rp.bindMemory(to: UInt8.self).baseAddress, UInt(requester.count),
+                        op.baseAddress, UInt(op.count), &len)
+                }
+            }
+        }
+        var rc = call()
+        if rc == PIZZINI_ERR_BUFFER_TOO_SMALL { buf = [UInt8](repeating: 0, count: Int(len)); rc = call() }
+        try mapRC(rc)
+        return Data(buf.prefix(Int(len)))
+    }
+
+    // ─── Device keys, list key, device lists (docs/PROTOCOL.md 11.9) ──
+
+    /// This device's own public key (33 bytes). It never leaves the device.
+    public func devicePublic() throws -> Data {
+        try readBlob(initialCap: 64) { handle, buf, cap, len in pizzini_store_device_public(handle, buf, cap, len) }
+    }
+
+    /// The raw device private key, for the single case of a NEW device moving
+    /// its key from its throw-away store into the provisioned store.
+    public func devicePrivate() throws -> Data {
+        try readBlob(initialCap: 64) { handle, buf, cap, len in pizzini_store_device_private(handle, buf, cap, len) }
+    }
+
+    public func setDevicePrivate(_ key: Data) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let rc = key.withUnsafeBytes { p in
+            pizzini_store_set_device_private(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(key.count))
+        }
+        try mapRC(rc)
+    }
+
+    /// The account's list public key, or nil on a device without the list key
+    /// (every device but device 1).
+    public func listPublic() -> Data? {
+        try? readBlob(initialCap: 64) { handle, buf, cap, len in pizzini_store_list_public(handle, buf, cap, len) }
+    }
+
+    /// The store as it leaves the device in a backup or a device transfer:
+    /// without this device's own key, with the list key.
+    public func serializeExport() throws -> Data {
+        try readBlob(initialCap: 16384) { handle, buf, cap, len in
+            pizzini_store_serialize_export(handle, buf, cap, len)
+        }
+    }
+
+    /// Rewrite a persisted store blob into its export form (no device key).
+    public static func exportBlob(_ blob: Data) throws -> Data {
+        try Session(serialized: blob).serializeExport()
+    }
+
+    /// One entry of a device list as the signer states it.
+    public struct DeviceListEntryInput: Sendable {
+        public let id: UInt8
+        public let addedAt: UInt64
+        public let devicePublic: Data
+        public init(id: UInt8, addedAt: UInt64, devicePublic: Data) {
+            self.id = id; self.addedAt = addedAt; self.devicePublic = devicePublic
+        }
+    }
+
+    /// Sign a device list (device 1 only, with the list key). Returns the
+    /// signed list in wire form.
+    public func signDeviceList(counter: UInt32, entries: [DeviceListEntryInput]) throws -> Data {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        var raw = Data()
+        for e in entries {
+            guard e.devicePublic.count == 33 else { throw CryptoCoreError.invalidArgument }
+            raw.append(e.id)
+            var at = e.addedAt.bigEndian
+            withUnsafeBytes(of: &at) { raw.append(contentsOf: $0) }
+            raw.append(e.devicePublic)
+        }
+        var buf = [UInt8](repeating: 0, count: 1024)
+        var len: UInt = 0
+        func call() -> Int32 {
+            raw.withUnsafeBytes { rp in
+                buf.withUnsafeMutableBufferPointer { op in
+                    pizzini_store_sign_device_list(
+                        handle, counter, rp.bindMemory(to: UInt8.self).baseAddress, UInt(entries.count),
+                        op.baseAddress, UInt(op.count), &len)
+                }
+            }
+        }
+        var rc = call()
+        if rc == PIZZINI_ERR_BUFFER_TOO_SMALL { buf = [UInt8](repeating: 0, count: Int(len)); rc = call() }
+        try mapRC(rc)
+        return Data(buf.prefix(Int(len)))
+    }
+
+    /// Verify and adopt a signed device list of `owner` (a contact or our own
+    /// identity): format, both signatures, the pinned list key (trust on first
+    /// use), a counter strictly above the newest accepted one and at most two
+    /// days ahead of `now`. On success the receive gate follows the list.
+    public func applyDeviceList(owner: Data, signed: Data, now: Date = Date()) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let rc = owner.withUnsafeBytes { op in
+            signed.withUnsafeBytes { sp in
+                pizzini_store_apply_device_list(
+                    handle, op.bindMemory(to: UInt8.self).baseAddress, UInt(owner.count),
+                    sp.bindMemory(to: UInt8.self).baseAddress, UInt(signed.count),
+                    UInt64(max(0, now.timeIntervalSince1970)))
+            }
+        }
+        try mapRC(rc)
+    }
+
+    /// Counter of the newest accepted list of `identity`.
+    public func peerListCounter(identity: Data) -> UInt32? {
+        guard let handle else { return nil }
+        var has: UInt8 = 0
+        var counter: UInt32 = 0
+        let rc = identity.withUnsafeBytes { p in
+            pizzini_store_peer_list_counter(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count), &has, &counter)
+        }
+        return rc == PIZZINI_OK && has != 0 ? counter : nil
+    }
+
+    /// The newest accepted list of `identity` as accepted (signed wire form).
+    /// An envelope may carry a newer list than the one the host stores: after
+    /// every receive the host compares counters and persists this.
+    public func peerListWire(identity: Data) -> Data? {
+        try? readBlob(initialCap: 512) { handle, buf, cap, len in
+            identity.withUnsafeBytes { p in
+                pizzini_store_peer_list_wire(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count), buf, cap, len)
+            }
+        }
+    }
+
+    /// True once `identity` has shown that its app understands device keys (we
+    /// hold its list, or one of its envelopes carried a proof). Device lists go
+    /// only to such contacts: an older app would show an unknown message type.
+    public func peerUnderstandsDeviceKeys(identity: Data) -> Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        let rc = identity.withUnsafeBytes { p in
+            pizzini_store_peer_understands_device_keys(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count), &v)
+        }
+        return rc == PIZZINI_OK && v != 0
+    }
+
+    /// `max(last published + 1, unix seconds)`.
+    public func nextListCounter(now: Date = Date()) -> UInt32 {
+        guard let handle else { return 0 }
+        var c: UInt32 = 0
+        _ = pizzini_store_next_list_counter(handle, UInt64(max(0, now.timeIntervalSince1970)), &c)
+        return c
+    }
+
+    /// True iff our own accepted list names this device with its current key.
+    public func ownDeviceKeyListed() -> Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        _ = pizzini_store_own_device_key_listed(handle, &v)
+        return v != 0
+    }
+
+    /// Lowest device id (2 to 5) never assigned and not in `inUse`; nil when none is left.
+    public func nextFreeDeviceID(inUse: [UInt8]) -> UInt8? {
+        guard let handle else { return nil }
+        var id: UInt8 = 0
+        let rc = inUse.withUnsafeBufferPointer { p in
+            pizzini_store_next_free_device_id(handle, p.baseAddress, UInt(inUse.count), &id)
+        }
+        return rc == PIZZINI_OK && id != 0 ? id : nil
+    }
+
+    /// Remember that `id` was assigned to a device: never handed out again.
+    public func markDeviceAssigned(_ id: UInt8) {
+        guard let handle else { return }
+        _ = pizzini_store_mark_device_assigned(handle, id)
+    }
+
     /// Snapshot the full store (identity, prekeys, sessions) for persisting
     /// to Keychain. Pair with `init(serialized:)` on the next launch.
     public func serialize() throws -> Data {
@@ -770,6 +954,11 @@ public final class Session: @unchecked Sendable {
         case PIZZINI_ERR_INVALID_ARG: throw CryptoCoreError.invalidArgument
         case PIZZINI_ERR_BUFFER_TOO_SMALL: throw CryptoCoreError.bufferTooSmall(required: 0)
         case PIZZINI_ERR_INTERNAL: throw CryptoCoreError.internalError
+        case PIZZINI_ERR_DEVICE_GATE: throw CryptoCoreError.deviceGate
+        case PIZZINI_ERR_LIST_STALE: throw CryptoCoreError.listStale
+        case PIZZINI_ERR_LIST_KEY: throw CryptoCoreError.listKeyMismatch
+        case PIZZINI_ERR_LIST_FUTURE: throw CryptoCoreError.listCounterTooFar
+        case PIZZINI_ERR_BAD_SIGNATURE: throw CryptoCoreError.badSignature
         default: throw CryptoCoreError.unknown(code: rc)
         }
     }
@@ -996,7 +1185,7 @@ public enum Argon2id {
     }
 }
 
-public enum CryptoCoreError: Error, Sendable {
+public enum CryptoCoreError: Error, Sendable, Equatable {
     case invalidArgument
     case bufferTooSmall(required: Int)
     case internalError
@@ -1004,5 +1193,18 @@ public enum CryptoCoreError: Error, Sendable {
     /// contact) but the inner ratchet message could not be decrypted. The only
     /// case in which the host may start a session refresh.
     case ratchetFailure(peer: Data, device: UInt8)
+    /// `decryptSealed`: the envelope came from a known contact but the device
+    /// gate refused it (device not in the contact's list, or no valid proof by
+    /// the listed device key). Nothing was decrypted. The newest list may still
+    /// be on its way: hold the sealed bytes briefly and try again after a list.
+    case deviceGate
+    /// `applyDeviceList`: not newer than the list already accepted.
+    case listStale
+    /// `applyDeviceList`: signed by a list key other than the pinned one.
+    case listKeyMismatch
+    /// `applyDeviceList`: the counter is more than two days ahead of this clock.
+    case listCounterTooFar
+    /// A signature did not verify.
+    case badSignature
     case unknown(code: Int32)
 }
