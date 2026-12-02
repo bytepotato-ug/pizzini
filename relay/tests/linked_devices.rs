@@ -52,22 +52,56 @@ impl Relay {
         r
     }
 
+    /// Start the relay and wait until THIS process has bound its port.
+    ///
+    /// The port is picked by binding port 0 and releasing it, so another test
+    /// running in parallel can take it before our relay binds. A plain
+    /// "can I connect?" probe then succeeds against the other test's relay
+    /// while ours has already exited, and the test fails later with
+    /// "connection refused" once that other relay stops. So we wait for our
+    /// own child's "listening on" line (printed only after a successful
+    /// bind) and, if the child exits first, retry on a fresh port. A restart
+    /// keeps the port as long as it is still free.
     fn spawn(&mut self) {
-        let child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
-            .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
-            .env("PIZZINI_RELAY_HEALTH_BIND", "off")
-            .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn relay");
-        self.child = Some(child);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < deadline {
-            if TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
-                return;
+        for attempt in 0..5 {
+            if attempt > 0 {
+                let l = TcpListener::bind("127.0.0.1:0").unwrap();
+                self.port = l.local_addr().unwrap().port();
             }
-            std::thread::sleep(Duration::from_millis(50));
+            let mut child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
+                .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
+                .env("PIZZINI_RELAY_HEALTH_BIND", "off")
+                .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn relay");
+            let stdout = child.stdout.take().expect("relay stdout");
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                let mut tx = Some(tx);
+                for line in std::io::BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if line.contains(" listening on ") {
+                        if let Some(tx) = tx.take() {
+                            let _ = tx.send(());
+                        }
+                    }
+                    // Keep draining so the relay never blocks on a full pipe.
+                }
+            });
+            match rx.recv_timeout(Duration::from_secs(20)) {
+                Ok(()) => {
+                    self.child = Some(child);
+                    return;
+                }
+                Err(_) => {
+                    // EOF before the line (bind failed) or no line in time.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
         }
         panic!("relay did not start listening");
     }
