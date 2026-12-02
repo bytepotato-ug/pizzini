@@ -20,6 +20,25 @@ public enum Keychain {
         case unhandled(OSStatus)
     }
 
+    /// Extra attributes every Keychain query of this app must carry.
+    ///
+    /// On macOS, `SecItem*` talks to the legacy file-based login keychain
+    /// unless `kSecUseDataProtectionKeychain` is set. That keychain has no
+    /// `kSecAttrAccessible` classes, ignores the device-bound,
+    /// after-first-unlock posture the rest of this file asserts, and does
+    /// not hold Secure Enclave keys with access-control flags. Setting it
+    /// puts the Mac on the same data-protection keychain iOS uses, so the
+    /// wrapper behaves identically on both. It is not set on iOS, where
+    /// the data-protection keychain is the only one (the key is documented
+    /// as having no effect there) and the queries stay exactly as they were.
+    public static var platformAttributes: [String: Any] {
+        #if os(macOS)
+        return [kSecUseDataProtectionKeychain as String: true]
+        #else
+        return [:]
+        #endif
+    }
+
     public static func read(account: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String:             kSecClassGenericPassword,
@@ -32,7 +51,7 @@ public enum Keychain {
             kSecAttrSynchronizable as String: false,
             kSecReturnData as String:        true,
             kSecMatchLimit as String:        kSecMatchLimitOne,
-        ]
+        ].merging(platformAttributes) { current, _ in current }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess else { return nil }
@@ -49,7 +68,7 @@ public enum Keychain {
             // Scope the match to non-synchronizable rows so the
             // update targets the item this wrapper owns.
             kSecAttrSynchronizable as String: false,
-        ]
+        ].merging(platformAttributes) { current, _ in current }
         let updateAttrs: [String: Any] = [
             kSecValueData as String:          data,
             kSecAttrAccessible as String:     kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -80,7 +99,7 @@ public enum Keychain {
             // leave an orphan behind just because some prior build (or
             // a restore) marked the item synchronizable.
             kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
-        ]
+        ].merging(platformAttributes) { current, _ in current }
         let status = SecItemDelete(query as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }

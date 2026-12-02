@@ -529,7 +529,7 @@ struct BackupHardeningTests {
         #expect(newDist != oldDist)
     }
 
-    @Test("the transfer's resume material round-trips, expires after ten minutes and is not readable afterwards")
+    @Test("the transfer's resume material round-trips, expires after ten minutes and is not readable afterwards", .enabled(if: KeychainTestSupport.usable, KeychainTestSupport.skipReason))
     func resumeMaterial() throws {
         let (payload, _) = TransferQRPayload.make()
         let hash = Data(repeating: 0x42, count: 32)

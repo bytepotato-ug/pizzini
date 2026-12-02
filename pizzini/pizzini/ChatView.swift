@@ -1,6 +1,13 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 import QuickLook
+#if os(macOS)
+import QuickLookUI
+#endif
 
 struct ChatView: View {
     @Bindable var store: ChatStore
@@ -144,7 +151,7 @@ struct ChatView: View {
                     .simultaneousGesture(
                         TapGesture(count: 3).onEnded {
                             guard store.state.panicModeEnabled else { return }
-                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                            Platform.heavyHaptic()
                             let captured = contact
                             dismiss()
                             store.deleteChat(captured)
@@ -214,7 +221,7 @@ struct ChatView: View {
             // view; leaving the pill visible would either clip the
             // textfield or float over draft text. iOS pops it back in
             // automatically on `.popToRoot`.
-            .toolbar(.hidden, for: .tabBar)
+            .hidingTabBar()
             .onAppear {
                 store.activeSurface = .oneOnOne(peerIdentity: contact.identityPub)
                 voice.onFinished = { url, _ in sendVoiceNote(url) }
@@ -302,28 +309,11 @@ struct ChatView: View {
             .sheet(item: $faqAnchor) { anchor in
                 FAQView(initialSection: anchor) { faqAnchor = nil }
             }
-            .sheet(isPresented: $showPhotoPicker) {
-                PhotoVideoPicker(
-                    onPick: { url, name in
-                        showPhotoPicker = false
-                        if let d = AttachmentDraft(url: url, filename: name) {
-                            attachmentDraft = d
-                        }
-                    },
-                    onCancel: { showPhotoPicker = false },
-                )
-            }
-            .sheet(isPresented: $showDocumentPicker) {
-                DocumentPicker(
-                    onPick: { url, name in
-                        showDocumentPicker = false
-                        if let d = AttachmentDraft(url: url, filename: name) {
-                            attachmentDraft = d
-                        }
-                    },
-                    onCancel: { showDocumentPicker = false },
-                )
-            }
+            .attachmentPickers(
+                showPhoto: $showPhotoPicker,
+                showDocument: $showDocumentPicker,
+                onDraft: { attachmentDraft = $0 }
+            )
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -1952,6 +1942,7 @@ extension View {
     }
 }
 
+#if os(iOS)
 private struct QLPreviewWrapper: UIViewControllerRepresentable {
     let url: URL
     let onDismiss: () -> Void
@@ -2045,3 +2036,93 @@ struct DocumentInteractionPresenter: UIViewControllerRepresentable {
         }
     }
 }
+
+#else
+// MARK: - macOS: Quick Look view and "Save as…"
+
+/// The Mac stand-in for `QLPreviewController`: a Quick Look view in a sheet
+/// of its own, with a Done button. Only reachable when the user has opted
+/// into rendering (attachment preview mode), as on iOS.
+private struct QLPreviewWrapper: View {
+    let url: URL
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            MacQuickLookView(url: url)
+            HStack {
+                Spacer()
+                Button(String(localized: "Done", comment: "Button that closes a sheet on the Mac")) { onDismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(10)
+        }
+        .frame(minWidth: 640, minHeight: 480)
+    }
+}
+
+private struct MacQuickLookView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> QLPreviewView {
+        let view = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
+        view.previewItem = url as NSURL
+        return view
+    }
+
+    func updateNSView(_ view: QLPreviewView, context: Context) {
+        if (view.previewItem as? NSURL) as URL? != url { view.previewItem = url as NSURL }
+    }
+
+    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
+        view.close()
+    }
+}
+
+/// The Mac counterpart of the iOS "Save to Files / Open in" menu: a save
+/// panel. The user picks the place; the app sandbox grants write access to
+/// exactly that file (user-selected read/write entitlement). It never opens
+/// the bytes in another app and never renders them, so it honours the strict
+/// preview mode the same way the iOS menu does.
+struct DocumentInteractionPresenter: View {
+    @Binding var isPresented: Bool
+    let url: URL?
+    /// Not used on the Mac: there is no preview fallback to suppress.
+    var allowPreviewFallback: Bool = false
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: isPresented) { _, on in
+                guard on else { return }
+                present()
+            }
+    }
+
+    private func present() {
+        defer { isPresented = false }
+        guard let url else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = url.lastPathComponent
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        let source = url
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let destination = panel.url else { return }
+            do {
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.copyItem(at: source, to: destination)
+            } catch {
+                pzLog("[pizzini] save attachment failed: \(error)")
+            }
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            panel.begin(completionHandler: finish)
+        }
+    }
+}
+#endif

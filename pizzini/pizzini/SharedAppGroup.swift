@@ -8,7 +8,16 @@ import Foundation
 /// Mirror of `pizziniNotificationService/NotificationService.swift`.
 /// Keep both in sync.
 enum SharedAppGroup {
+    #if os(macOS)
+    /// macOS app groups are team-prefixed (`<TeamID>.group.…`): that form
+    /// needs no portal registration and, since macOS 15, never raises the
+    /// "would like to access data from other apps" prompt, which an
+    /// unprovisioned `group.…` identifier does. Must equal the entitlement
+    /// in `pizzini-macOS.entitlements` (`$(TeamIdentifierPrefix)group.…`).
+    static let identifier = "N3WYDR67GB.group.com.bytepotato.pizzini"
+    #else
     static let identifier = "group.com.bytepotato.pizzini"
+    #endif
     static let unreadCountKey = "unreadCount"
     /// Per-resync floor for NSE bumps. Main app writes
     /// `state.totalUnread` here on every `refreshAppBadge`; the NSE

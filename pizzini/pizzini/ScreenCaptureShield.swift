@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Opaque overlay shown above chat / contacts / settings whenever
 /// `ScreenCaptureMonitor.isRecording` or `.hasExternalDisplay` is true.

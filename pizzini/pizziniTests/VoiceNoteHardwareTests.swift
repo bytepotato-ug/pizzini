@@ -19,16 +19,14 @@ struct VoiceNoteHardwareTests {
         let dir = try VoiceNoteRecorder.makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent(VoiceNoteRecorder.fileName)
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [])
-        try session.setActive(true)
+        try PlatformAudioSession.beginRecording()
         let rec = try AVAudioRecorder(url: url, settings: VoiceNoteRecorder.recorderSettings)
         #expect(rec.record())
         // Blocking on purpose: an `await` here would let other main-actor
         // suites run (and reset shared storage) in the middle of the test.
         Thread.sleep(forTimeInterval: 1.6)
         rec.stop()
-        try? session.setActive(false)
+        PlatformAudioSession.end()
 
         let data = try Data(contentsOf: url)
         #expect(data.count > 100)

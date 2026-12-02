@@ -1,7 +1,11 @@
 import Foundation
 import ImageIO
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Guard set + decode helper for the `.inlineThumbnail` preview tier.
 ///

@@ -61,12 +61,18 @@ struct LinkedDevicesView: View {
 
             if store.myDeviceID == 1 {
                 Section {
+                    #if os(iOS)
+                    // Linking starts with this device scanning the new
+                    // device's QR code. The Mac build has no camera, so a
+                    // Mac is linked FROM the iPhone and never links others
+                    // (docs/MAC.md).
                     Button {
                         linking = true
                     } label: {
                         Label(String(localized: "Link a new device", comment: "Button that starts linking another device to this account"), systemImage: "plus.circle")
                     }
                     .disabled(!store.canLinkAnotherDevice)
+                    #endif
                     if rows.count > 1 {
                         Button(role: .destructive) { confirmRemoveAll = true } label: {
                             Label(String(localized: "Remove all other devices", comment: "Button that removes every linked device except this one"), systemImage: "xmark.circle")

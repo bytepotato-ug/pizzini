@@ -1,3 +1,4 @@
+#if os(iOS)
 import BackgroundTasks
 import Foundation
 import os
@@ -189,3 +190,4 @@ enum BackgroundRefresh {
         }
     }
 }
+#endif

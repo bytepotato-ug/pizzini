@@ -1,3 +1,4 @@
+#if os(iOS)
 //  BackgroundRefreshTests.swift
 //  pizziniTests
 //
@@ -116,3 +117,6 @@ struct BackgroundRefreshTests {
         )
     }
 }
+#else
+// BGTaskScheduler does not exist on macOS (docs/MAC.md): nothing to test.
+#endif

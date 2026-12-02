@@ -6,7 +6,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 import PizziniCryptoCore
 
 /// SwiftUI bridge for the model-layer `AppearanceMode`. Kept on this
@@ -83,7 +87,11 @@ struct ContentView: View {
                 } else if let err = store.initError {
                     errorState(err)
                 } else {
+                    #if os(macOS)
+                    macSurface
+                    #else
                     tabSurface
+                    #endif
                 }
             }
 
@@ -142,11 +150,12 @@ struct ContentView: View {
         // is why Form / `.insetGrouped` List backgrounds extend
         // through the safe areas correctly. Sheets and covers do NOT
         // need a per-presentation modifier — they share the window.
-        .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: AppLifecycle.willDeactivate)) { _ in
             lockManager.handleWillDeactivate()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: AppLifecycle.didEnterBackground)) { _ in
             lockManager.handleDidEnterBackground()
+            #if os(iOS)
             // Close the relay socket cleanly. Apple's networking layer
             // doesn't keep TCP alive across iOS suspension; if we
             // leave the connection open, the queued `.failed` callback
@@ -163,12 +172,24 @@ struct ContentView: View {
             // gated inside `BackgroundRefresh.submit` via the
             // scheduler's own dedup.
             BackgroundRefresh.submit()
+            #endif
+            // macOS: nothing to tear down. The Mac has no suspension to
+            // outlive and no BGTaskScheduler; the relay connection stays
+            // up while the app runs, and the NSE plus APNs cover the time
+            // it does not (docs/MAC.md).
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: AppLifecycle.willEnterForeground)) { _ in
             lockManager.handleWillEnterForeground()
+            #if os(iOS)
             store.reconnectAfterBackground()
+            #else
+            // The relay socket was never closed; only the badge needs
+            // reconciling (`reconnectAfterBackground` would tear a healthy
+            // connection down).
+            store.refreshAppBadge()
+            #endif
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: AppLifecycle.didActivate)) { _ in
             lockManager.handleDidActivate()
             // PZ-M13: the device is necessarily unlocked when a scene
             // activates (cold launch or resume), so the Keychain is
@@ -185,14 +206,16 @@ struct ContentView: View {
             // seen the banners yet and they must stay up.
             NotificationHygiene.clearDelivered()
         }
-        .fullScreenCover(isPresented: Binding(
-            get: { !store.state.onboardingCompleted && store.initError == nil && !store.transferInDoubtFromLaunch },
-            set: { _ in }
-        )) {
-            OnboardingView { enableBiometric in
+        .modifier(OnboardingPresenter(
+            isPresented: Binding(
+                get: { !store.state.onboardingCompleted && store.initError == nil && !store.transferInDoubtFromLaunch },
+                set: { _ in }
+            ),
+            onFinish: { enableBiometric in
                 store.completeOnboarding(enableBiometric: enableBiometric)
             }
-        }
+        ))
+        #if os(iOS)
         .sheet(isPresented: $showScanner) {
             QRScannerView(
                 onScanned: { value in
@@ -209,6 +232,7 @@ struct ContentView: View {
                 onCancel: { showScanner = false }
             )
         }
+        #endif
         .alert(
             "Add contact",
             isPresented: Binding(
@@ -263,6 +287,7 @@ struct ContentView: View {
     /// TabView container via `.safeAreaInset(.top)` so they show
     /// regardless of which tab is active. The floating pill at the
     /// bottom doesn't clip them.
+    #if os(iOS)
     private var tabSurface: some View {
         TabView(selection: $selectedTab) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill", value: TabKind.chats) {
@@ -306,6 +331,77 @@ struct ContentView: View {
         // get no indicator; Settings → Trusted relays is the canonical
         // detail surface.
         .safeAreaInset(edge: .top, spacing: 0) {
+            bannerStack
+        }
+    }
+    #endif
+
+    #if os(macOS)
+    /// The Mac main window: contacts and groups in the sidebar, the chat in
+    /// the detail column (docs/MAC.md, "Layout"). The sidebar is the same
+    /// `ContactsListView` the iPhone shows; because it sits directly in a
+    /// `NavigationSplitView` column (no `NavigationStack` around it), its
+    /// `NavigationLink`s open the chat in the detail column. Settings live in
+    /// their own window (the `Settings` scene), "My code" in a sheet.
+    @State private var showMyCode = false
+    @Environment(\.openSettings) private var openSettings
+
+    private var macSurface: some View {
+        NavigationSplitView {
+            ContactsListView(
+                store: store,
+                showScanner: $showScanner,
+                onPasteContact: { card in
+                    promptForName(card: card, source: .pastedText)
+                },
+                onRevealMyQR: { showMyCode = true },
+                onOpenSupport: { openSettings() }
+            )
+            .navigationSplitViewColumnWidth(min: 270, ideal: 320, max: 460)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack(spacing: 8) {
+                    Button {
+                        showMyCode = true
+                    } label: {
+                        Label(String(localized: "My code", comment: "Button at the bottom of the Mac sidebar that shows the user's own QR code and contact link"), systemImage: "qrcode")
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        openSettings()
+                    } label: {
+                        Label(String(localized: "Settings", comment: "Button at the bottom of the Mac sidebar that opens the settings window"), systemImage: "gearshape")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help(String(localized: "Settings", comment: "Button at the bottom of the Mac sidebar that opens the settings window"))
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
+        } detail: {
+            MacDetailPlaceholder()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            bannerStack
+        }
+        .sheet(isPresented: $showMyCode) {
+            NavigationStack {
+                ProfileView(card: store.myCard)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "Done", comment: "Button that closes a sheet on the Mac")) { showMyCode = false }
+                        }
+                    }
+            }
+            .frame(minWidth: 480, minHeight: 640)
+            .screenCaptureShielded()
+        }
+    }
+    #endif
+
+    /// The global banners, shared by the iOS tab surface and the Mac split view.
+    private var bannerStack: some View {
             VStack(spacing: 0) {
                 // Tor restart CTA outranks every other banner — the
                 // user can't send a single message until they tap it.
@@ -338,7 +434,6 @@ struct ContentView: View {
                     captivePortalBanner(copy: copy)
                 }
             }
-        }
     }
 
     private func promptForName(card: ContactCard, source: ContactSource) {
@@ -764,7 +859,7 @@ struct ProfileView: View {
         // the privacy-warning copy makes.
         .onReceive(
             NotificationCenter.default.publisher(
-                for: UIScene.willDeactivateNotification,
+                for: AppLifecycle.willDeactivate,
             ),
         ) { _ in
             revealed = false
@@ -923,26 +1018,11 @@ struct ProfileView: View {
                     // correctness, so we no longer need post-write
                     // verification on every tap.
                     let cardLen = card.encoded.count
-                    UIPasteboard.general.setObjects(
-                        [card.encoded],
-                        localOnly: true,
-                        expirationDate: Date().addingTimeInterval(Self.pasteboardExpirySeconds),
+                    PlatformPasteboard.writeLocalOnly(
+                        card.encoded,
+                        expiringAfter: Self.pasteboardExpirySeconds,
+                        log: "[pizzini.paste] copy card: cleared expired pasteboard entry"
                     )
-                    // Capture the generation counter from the write we
-                    // just made (a metadata-only accessor — does not
-                    // trigger the paste banner). At the expiry deadline
-                    // we clear the pasteboard ourselves, but only if it
-                    // hasn't changed since: if `changeCount` moved, the
-                    // user (or another app) replaced the contents and
-                    // wiping would destroy whatever they put there.
-                    let writeGeneration = UIPasteboard.general.changeCount
-                    DispatchQueue.main.asyncAfter(
-                        deadline: .now() + Self.pasteboardExpirySeconds
-                    ) {
-                        guard UIPasteboard.general.changeCount == writeGeneration else { return }
-                        UIPasteboard.general.items = []
-                        pzLog("[pizzini.paste] copy card: cleared expired pasteboard entry")
-                    }
                     pzLog(
                         "[pizzini.paste] copy card: wrote cardLen=\(cardLen)"
                         + " (no pasteboard read — would trigger Handoff banner)"
@@ -981,6 +1061,54 @@ struct ProfileView: View {
         }
     }
 }
+
+/// Presents onboarding: full screen cover on iOS, a sheet on macOS (which has
+/// no full screen cover) that cannot be dismissed, as before.
+private struct OnboardingPresenter: ViewModifier {
+    @Binding var isPresented: Bool
+    let onFinish: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.sheet(isPresented: $isPresented) {
+            OnboardingView(onComplete: onFinish)
+                .interactiveDismissDisabled(true)
+                .frame(minWidth: 560, idealWidth: 620, minHeight: 700, idealHeight: 760)
+        }
+        #else
+        content.fullScreenCover(isPresented: $isPresented) {
+            OnboardingView(onComplete: onFinish)
+        }
+        #endif
+    }
+}
+
+#if os(macOS)
+/// What the detail column shows while no chat is selected.
+private struct MacDetailPlaceholder: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image("AppLogo")
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 72, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .opacity(0.9)
+                .accessibilityHidden(true)
+            Text(String(localized: "Select a chat", comment: "Headline of the empty right-hand side of the Mac window while no chat is open"))
+                .font(.title3.weight(.semibold))
+            Text(String(localized: "Choose a contact or group in the sidebar, or add a new one.", comment: "Explanation under the headline of the empty right-hand side of the Mac window"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground))
+    }
+}
+#endif
 
 #Preview {
     ContentView()

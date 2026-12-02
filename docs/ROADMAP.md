@@ -100,7 +100,7 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
 
 ### Phase 3: platforms
 
-1. Mac app from the same SwiftUI code base.
+1. Mac app from the same SwiftUI code base. Built and unit tested as a native macOS app (`docs/MAC.md`); still to do before it counts as done: a run on a registered Mac signed with a provisioning profile, push and linking against a real iPhone, and the 9 new Mac strings in 23 languages.
 2. Android app in Kotlin/Compose on the same Rust core (UniFFI instead of the
    hand-written C ABI, shared with iOS). Reproducible build, F-Droid and Google
    Play.

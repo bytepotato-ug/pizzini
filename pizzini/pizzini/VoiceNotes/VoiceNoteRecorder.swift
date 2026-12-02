@@ -1,6 +1,10 @@
 import AVFoundation
 import Observation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 extension Notification.Name {
     /// Posted by the duress wipe. Stops a running recording and playback.
@@ -75,18 +79,20 @@ final class VoiceNoteRecorder {
         let nc = NotificationCenter.default
         // Resigning active is what the microphone permission prompt does,
         // so it is a different event from really going to the background.
-        observers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        observers.append(nc.addObserver(forName: AppLifecycle.willDeactivate, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.send(.resignedActive) }
         })
-        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+        observers.append(nc.addObserver(forName: AppLifecycle.didEnterBackground, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.send(.backgrounded) }
         })
+        #if os(iOS)
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
                 == AVAudioSession.InterruptionType.began.rawValue
             guard began else { return }
             MainActor.assumeIsolated { self?.send(.interrupted) }
         })
+        #endif
         observers.append(nc.addObserver(forName: .pizziniVoiceWipe, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.send(.wipe)
@@ -175,9 +181,7 @@ final class VoiceNoteRecorder {
         do {
             let dir = try Self.makeTemporaryDirectory()
             let url = dir.appendingPathComponent(Self.fileName)
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: [])
-            try session.setActive(true)
+            try PlatformAudioSession.beginRecording()
             let rec = try AVAudioRecorder(url: url, settings: Self.recorderSettings)
             guard rec.record(forDuration: VoiceNoteMachine.maxDuration + 2) else {
                 try? FileManager.default.removeItem(at: dir)
@@ -210,7 +214,7 @@ final class VoiceNoteRecorder {
         rec?.stop()
         recorder = nil
         directory = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        PlatformAudioSession.end()
         guard let dir else { return }
         adopt(directory: dir, duration: duration, mode: mode)
     }
@@ -305,7 +309,7 @@ final class VoiceNotePlayer {
 
     private init() {
         let nc = NotificationCenter.default
-        observers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        observers.append(nc.addObserver(forName: AppLifecycle.willDeactivate, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.stop() }
         })
         observers.append(nc.addObserver(forName: .pizziniVoiceWipe, object: nil, queue: .main) { [weak self] _ in
@@ -326,9 +330,7 @@ final class VoiceNotePlayer {
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setActive(true)
+            try PlatformAudioSession.beginPlayback()
             let p = try AVAudioPlayer(contentsOf: url)
             guard p.play() else { failedId = id; return }
             player = p
@@ -355,6 +357,6 @@ final class VoiceNotePlayer {
         player = nil
         playingId = nil
         progress = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        PlatformAudioSession.end()
     }
 }

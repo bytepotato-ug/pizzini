@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Chat view for a single `ChatGroup`. Mirrors the 1:1 `ChatView`'s
 /// shape — message bubbles + inline composer — but pulls from
@@ -106,7 +110,7 @@ struct GroupChatView: View {
             .simultaneousGesture(
                 TapGesture(count: 3).onEnded {
                     guard store.state.panicModeEnabled else { return }
-                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                    Platform.heavyHaptic()
                     let captured = groupID
                     dismiss()
                     store.deleteGroupChat(groupId: captured)
@@ -174,7 +178,7 @@ struct GroupChatView: View {
         // Hide the floating tab pill while a group chat is on screen.
         // Same reasoning as 1:1 ChatView — the composer owns the
         // bottom of the surface.
-        .toolbar(.hidden, for: .tabBar)
+        .hidingTabBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -201,28 +205,11 @@ struct GroupChatView: View {
         .sheet(item: $faqAnchor) { anchor in
             FAQView(initialSection: anchor) { faqAnchor = nil }
         }
-        .sheet(isPresented: $showPhotoPicker) {
-            PhotoVideoPicker(
-                onPick: { url, name in
-                    showPhotoPicker = false
-                    if let d = AttachmentDraft(url: url, filename: name) {
-                        attachmentDraft = d
-                    }
-                },
-                onCancel: { showPhotoPicker = false },
-            )
-        }
-        .sheet(isPresented: $showDocumentPicker) {
-            DocumentPicker(
-                onPick: { url, name in
-                    showDocumentPicker = false
-                    if let d = AttachmentDraft(url: url, filename: name) {
-                        attachmentDraft = d
-                    }
-                },
-                onCancel: { showDocumentPicker = false },
-            )
-        }
+        .attachmentPickers(
+            showPhoto: $showPhotoPicker,
+            showDocument: $showDocumentPicker,
+            onDraft: { attachmentDraft = $0 }
+        )
         .onAppear {
             // Mark the group as seen for unread tracking. If the
             // group is gone (e.g. we left from settings before this

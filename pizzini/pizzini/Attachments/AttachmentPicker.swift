@@ -1,8 +1,69 @@
 import SwiftUI
+#if os(iOS)
 import PhotosUI
+#endif
 import UniformTypeIdentifiers
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
+/// The content types the "File" attach action offers. One list for the iOS
+/// document picker and the Mac open panel, so the two cannot drift.
+enum AttachmentPickerTypes {
+    /// Curated allowlist — we present the picker with these top-level
+    /// UTTypes and rely on the system's content-type matching to fan
+    /// out (e.g. `.image` matches HEIC + JPEG + PNG).
+    ///
+    /// Excluded by design:
+    ///   - `.mobileconfig` (UTType("com.apple.mobileconfig")) — installs
+    ///     iOS configuration profiles when tapped.
+    ///   - `.shortcut` (UTType("com.apple.shortcut")) — runs in
+    ///     Shortcuts.
+    ///   - `.svg` (UTType.svg) — Quick Look opens via WebKit which can
+    ///     execute inline scripts.
+    ///
+    /// **`.data` is deliberately NOT in this list.** `UTType.data` is
+    /// the root of the data hierarchy — `.svg`, `.mobileconfig`, and
+    /// `.shortcut` all conform to it. Including `.data` would surface
+    /// those types in the picker (the runtime
+    /// `isBlockedAtSend` check would catch them at send, but the
+    /// picker should refuse to show them in the first place so the
+    /// user isn't lured into tapping a file they then can't send).
+    /// Users who need to attach an exotic file type missing from this
+    /// allowlist can convert to one of the supported types — Pizzini
+    /// doesn't want to be a transport for arbitrary opaque blobs.
+    static let documents: [UTType] = {
+        var types: [UTType] = [
+            .image, .movie, .audio,
+            .pdf,
+            .plainText, .text, .sourceCode, .json, .xml, .commaSeparatedText,
+            .archive, .zip, .gzip,
+            // Office. UTType has no built-in for Office types, but we
+            // accept them via dynamic identifiers. Fall back to
+            // `.content` (not `.data`) if the dynamic UTType lookup
+            // fails — `.content` is narrower than `.data` and doesn't
+            // pull in `.svg` / `.mobileconfig` / `.shortcut`.
+            UTType("com.microsoft.word.doc") ?? .content,
+            UTType("org.openxmlformats.wordprocessingml.document") ?? .content,
+            UTType("com.microsoft.excel.xls") ?? .content,
+            UTType("org.openxmlformats.spreadsheetml.sheet") ?? .content,
+            UTType("com.microsoft.powerpoint.ppt") ?? .content,
+            UTType("org.openxmlformats.presentationml.presentation") ?? .content,
+        ]
+        // De-dup.
+        var seen = Set<String>()
+        types = types.filter { seen.insert($0.identifier).inserted }
+        return types
+    }()
+
+    /// "Photo or video" on a Mac: there is no PHPicker, the open panel's
+    /// Media section serves the Photos library.
+    static let photoOrVideo: [UTType] = [.image, .movie]
+}
+
+#if os(iOS)
 /// SwiftUI sheet wrapping `PHPickerViewController` for the
 /// "Photo or video" branch of the attach action sheet.
 ///
@@ -121,7 +182,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
     let onCancel: () -> Void
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let vc = UIDocumentPickerViewController(forOpeningContentTypes: Self.allowedTypes)
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: AttachmentPickerTypes.documents)
         vc.allowsMultipleSelection = false
         vc.delegate = context.coordinator
         // Default mode opens content; bytes copy to a system temp on
@@ -135,51 +196,6 @@ struct DocumentPicker: UIViewControllerRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    /// Curated allowlist — we present the picker with these top-level
-    /// UTTypes and rely on the system's content-type matching to fan
-    /// out (e.g. `.image` matches HEIC + JPEG + PNG).
-    ///
-    /// Excluded by design:
-    ///   - `.mobileconfig` (UTType("com.apple.mobileconfig")) — installs
-    ///     iOS configuration profiles when tapped.
-    ///   - `.shortcut` (UTType("com.apple.shortcut")) — runs in
-    ///     Shortcuts.
-    ///   - `.svg` (UTType.svg) — Quick Look opens via WebKit which can
-    ///     execute inline scripts.
-    ///
-    /// **`.data` is deliberately NOT in this list.** `UTType.data` is
-    /// the root of the data hierarchy — `.svg`, `.mobileconfig`, and
-    /// `.shortcut` all conform to it. Including `.data` would surface
-    /// those types in the picker (the runtime
-    /// `isBlockedAtSend` check would catch them at send, but the
-    /// picker should refuse to show them in the first place so the
-    /// user isn't lured into tapping a file they then can't send).
-    /// Users who need to attach an exotic file type missing from this
-    /// allowlist can convert to one of the supported types — Pizzini
-    /// doesn't want to be a transport for arbitrary opaque blobs.
-    private static let allowedTypes: [UTType] = {
-        var types: [UTType] = [
-            .image, .movie, .audio,
-            .pdf,
-            .plainText, .text, .sourceCode, .json, .xml, .commaSeparatedText,
-            .archive, .zip, .gzip,
-            // Office. UTType has no built-in for Office types, but we
-            // accept them via dynamic identifiers. Fall back to
-            // `.content` (not `.data`) if the dynamic UTType lookup
-            // fails — `.content` is narrower than `.data` and doesn't
-            // pull in `.svg` / `.mobileconfig` / `.shortcut`.
-            UTType("com.microsoft.word.doc") ?? .content,
-            UTType("org.openxmlformats.wordprocessingml.document") ?? .content,
-            UTType("com.microsoft.excel.xls") ?? .content,
-            UTType("org.openxmlformats.spreadsheetml.sheet") ?? .content,
-            UTType("com.microsoft.powerpoint.ppt") ?? .content,
-            UTType("org.openxmlformats.presentationml.presentation") ?? .content,
-        ]
-        // De-dup.
-        var seen = Set<String>()
-        types = types.filter { seen.insert($0.identifier).inserted }
-        return types
-    }()
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
         let parent: DocumentPicker
@@ -216,6 +232,99 @@ struct DocumentPicker: UIViewControllerRepresentable {
         }
     }
 }
+#endif
+
+/// Presents the attach pickers: the PHPicker and document picker sheets on
+/// iOS, one open panel (`fileImporter`) on macOS. The call sites only flip
+/// the two flags and receive the finished draft.
+extension View {
+    func attachmentPickers(
+        showPhoto: Binding<Bool>,
+        showDocument: Binding<Bool>,
+        onDraft: @escaping (AttachmentDraft) -> Void
+    ) -> some View {
+        #if os(iOS)
+        self
+            .sheet(isPresented: showPhoto) {
+                PhotoVideoPicker(
+                    onPick: { url, name in
+                        showPhoto.wrappedValue = false
+                        if let d = AttachmentDraft(url: url, filename: name) { onDraft(d) }
+                    },
+                    onCancel: { showPhoto.wrappedValue = false },
+                )
+            }
+            .sheet(isPresented: showDocument) {
+                DocumentPicker(
+                    onPick: { url, name in
+                        showDocument.wrappedValue = false
+                        if let d = AttachmentDraft(url: url, filename: name) { onDraft(d) }
+                    },
+                    onCancel: { showDocument.wrappedValue = false },
+                )
+            }
+        #else
+        self.modifier(MacAttachmentPickers(showPhoto: showPhoto, showDocument: showDocument, onDraft: onDraft))
+        #endif
+    }
+}
+
+#if os(macOS)
+/// One `fileImporter` serving both attach actions. (Two importers on one
+/// view do not both work in SwiftUI; the flags pick the type list.) The
+/// chosen file is copied into the app's own temporary folder under the
+/// sanitised name before the security scope ends, exactly as the iOS
+/// document picker does, so the draft stays readable while the user types
+/// a caption.
+private struct MacAttachmentPickers: ViewModifier {
+    @Binding var showPhoto: Bool
+    @Binding var showDocument: Bool
+    let onDraft: (AttachmentDraft) -> Void
+    @State private var presented = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: showPhoto) { _, on in if on { presented = true } }
+            .onChange(of: showDocument) { _, on in if on { presented = true } }
+            // Drag and drop: a file dropped on the chat becomes the draft,
+            // through the same copy, name sanitising and type checks as a
+            // file chosen in the panel.
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let url = urls.first, url.isFileURL else { return false }
+                return adopt(url)
+            }
+            .fileImporter(
+                isPresented: $presented,
+                allowedContentTypes: showPhoto ? AttachmentPickerTypes.photoOrVideo : AttachmentPickerTypes.documents,
+                allowsMultipleSelection: false
+            ) { result in
+                showPhoto = false
+                showDocument = false
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                _ = adopt(url)
+            }
+    }
+
+    /// Copies a file the user picked or dropped into the app's temporary
+    /// folder under its sanitised name and hands the draft on.
+    private func adopt(_ url: URL) -> Bool {
+        let needsScope = url.startAccessingSecurityScopedResource()
+        defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
+        let safeName = FilenameSanitizer.sanitize(url.lastPathComponent)
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appending(path: "doc-\(UUID().uuidString)-\(safeName)", directoryHint: .notDirectory)
+        do {
+            try FileManager.default.copyItem(at: url, to: tmp)
+        } catch {
+            pzLog("[pizzini] attachment copy failed: \(error)")
+            return false
+        }
+        guard let d = AttachmentDraft(url: tmp, filename: safeName) else { return false }
+        onDraft(d)
+        return true
+    }
+}
+#endif
 
 /// Pre-send composer state. Pizzini deliberately does NOT show an
 /// image preview — Pegasus 2021 was a zero-click iMessage exploit via

@@ -3,7 +3,11 @@ import Foundation
 import MachO
 import os.log
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Best-effort runtime checks for a compromised iOS environment —
 /// jailbreak indicators, debugger attach, suspicious dynamic libraries.
@@ -91,7 +95,7 @@ final class DeviceIntegrityMonitor {
         // MainActor where `self` is reachable.
         let monitor = self
         NotificationCenter.default.addObserver(
-            forName: UIScene.didActivateNotification,
+            forName: AppLifecycle.didActivate,
             object: nil,
             queue: nil,
         ) { _ in
@@ -158,7 +162,16 @@ final class DeviceIntegrityMonitor {
     /// to avoid burning IO on a clean device. Simulator returns false
     /// unconditionally (the sim doesn't emulate jailbreak indicators).
     nonisolated static func checkJailbroken() -> Bool {
-        #if targetEnvironment(simulator)
+        #if os(macOS)
+        // Not applicable on a Mac. The iOS indicators below (/bin/bash,
+        // sshd, a writable /private) are all normal on macOS and would
+        // flag every machine; macOS has its own, stronger story: the App
+        // Sandbox and the hardened runtime are enforced by the kernel for
+        // the signed app, and a modified or unsigned build does not get
+        // the keychain access group, so it cannot read the database key
+        // at all. docs/MAC.md, "Device integrity".
+        return false
+        #elseif targetEnvironment(simulator)
         return false
         #else
         // Indicator file paths commonly present on a jailbroken iOS.
@@ -252,6 +265,13 @@ final class DeviceIntegrityMonitor {
         for i in 0..<count {
             guard let cstr = _dyld_get_image_name(i) else { continue }
             let name = String(cString: cstr).lowercased()
+            #if os(macOS)
+            // macOS system libraries live under these prefixes and some
+            // carry words from the needle list as ordinary names; a hook
+            // framework has to be loaded from somewhere else to be one.
+            if name.hasPrefix("/system/") || name.hasPrefix("/usr/lib/")
+                || name.hasPrefix("/library/apple/") { continue }
+            #endif
             for needle in needles where name.contains(needle) {
                 return true
             }

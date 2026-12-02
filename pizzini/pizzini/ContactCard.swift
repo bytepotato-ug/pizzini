@@ -1,7 +1,11 @@
 import CoreImage.CIFilterBuiltins
 import Foundation
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Wire payload encoded into the discovery QR. Tiny: peer-id + relay
 /// host. The bundle itself rides over the relay (BUNDLE_REQUEST /

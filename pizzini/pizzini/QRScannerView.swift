@@ -1,3 +1,4 @@
+#if os(iOS)
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -216,3 +217,22 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         Task { @MainActor in onScanned?(value) }
     }
 }
+#else
+import SwiftUI
+
+/// The Mac build has no camera and no QR scanner (docs/MAC.md: the Mac is
+/// linked from the iPhone, which does the scanning, and contacts are added
+/// by pasting a contact link). The two screens that scan are not reachable
+/// on a Mac; this stand-in keeps them compiling and, should one ever be
+/// shown, closes it at once instead of asking for a camera it cannot have.
+struct QRScannerView: View {
+    let onScanned: (String) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .onAppear { onCancel() }
+    }
+}
+#endif

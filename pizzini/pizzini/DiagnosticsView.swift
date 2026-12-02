@@ -1,6 +1,10 @@
 import SwiftUI
 import PizziniCryptoCore
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// In-app diagnostic view for debugging the group-chat plumbing
 /// without wiring up Console.app. Surfaces:
@@ -358,6 +362,7 @@ private struct ExportTargets: Identifiable {
 /// Files, Messages, third-party apps) without us having to spell
 /// any of them out. The `.completionWithItemsHandler` is left nil
 /// — there's no post-share state we need to mutate locally.
+#if os(iOS)
 private struct ActivityShareSheet: UIViewControllerRepresentable {
     let urls: [URL]
 
@@ -367,4 +372,20 @@ private struct ActivityShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
+#else
+/// macOS (DEBUG builds only): one share link per exported file.
+private struct ActivityShareSheet: View {
+    let urls: [URL]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(urls, id: \.self) { url in
+                ShareLink(item: url)
+            }
+        }
+        .padding(24)
+        .frame(minWidth: 320)
+    }
+}
+#endif
 #endif

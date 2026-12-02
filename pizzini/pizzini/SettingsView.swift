@@ -90,12 +90,14 @@ struct SettingsView: View {
                 )) {
                     Label("Pause notifications", systemImage: "bell.slash")
                 }
+                #if os(iOS)
                 Toggle(isOn: Binding(
                     get: { store.state.inAppHapticsEnabled },
                     set: { store.setInAppHapticsEnabled($0) }
                 )) {
                     Label("Haptic on new messages", systemImage: "iphone.radiowaves.left.and.right")
                 }
+                #endif
             } header: {
                 Text("Notifications")
             } footer: {
@@ -139,7 +141,7 @@ struct SettingsView: View {
                 } label: {
                     Label("Theme", systemImage: "circle.lefthalf.filled")
                 }
-                .pickerStyle(.navigationLink)
+                .navigationLinkPickerStyle()
             } header: {
                 Text("Appearance")
             } footer: {
@@ -171,7 +173,7 @@ struct SettingsView: View {
                 } label: {
                     Label("Attachment preview", systemImage: "eye")
                 }
-                .pickerStyle(.navigationLink)
+                .navigationLinkPickerStyle()
             } header: {
                 Text("Chats")
             } footer: {
@@ -638,7 +640,7 @@ private struct ReconnectButton: View {
 
     var body: some View {
         Button {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Platform.mediumHaptic()
             tappedAt = Date()
             store.forceReconnectRelays()
         } label: {

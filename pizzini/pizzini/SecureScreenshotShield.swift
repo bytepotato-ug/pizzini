@@ -1,3 +1,4 @@
+#if os(iOS)
 import os
 import SwiftUI
 import UIKit
@@ -232,3 +233,4 @@ enum SecureScreenshotSelfTest {
         os.split(separator: ".").first.map(String.init) ?? os
     }
 }
+#endif
