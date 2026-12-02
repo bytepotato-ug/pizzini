@@ -28,7 +28,7 @@ Missing for a flagship:
 
 | Area | Gap |
 | --- | --- |
-| Platforms | iOS and a native Mac app (`docs/MAC.md`). Android: the Rust core has UniFFI bindings and a tested Kotlin module; the app itself is not built yet (`docs/ANDROID.md`). |
+| Platforms | iOS and a native Mac app (`docs/MAC.md`). Android: a first usable app for 1:1 text over Tor (`docs/ANDROID-APP.md`) on a shared Rust client core that already holds the relay protocol, envelopes, tokens, groups, message actions and attachments (`docs/ANDROID.md`). Not yet: push on Android, storage in Rust, linked devices and backup on Android, the iOS app on the shared core. |
 | Everyday features | Voice notes, replies, edits, delete for everyone and reactions are built (Phase 2, item 1; `docs/PROTOCOL.md` 11.7). Open: verification on real devices and on a second phone. |
 | Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. Linked devices are built (`docs/DEVICES-AND-BACKUP.md` section 3, `docs/PROTOCOL.md` 7.13, 11.9, 21.5) and the live relays speak protocol 4 since 2026-12-02 (transparency log entry 6); open: a real run with two devices. |
 | Calls | None. |
@@ -104,9 +104,15 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
 2. Android app in Kotlin/Compose on the same Rust core (UniFFI instead of the
    hand-written C ABI, shared with iOS). Reproducible build, F-Droid and Google
    Play. Plan and stages in `docs/ANDROID.md`: the protocol and state logic moves
-   into a shared Rust client core instead of being ported to Kotlin. Stage 0
-   (UniFFI bindings, Kotlin module, CI with a reproducibility check) is done;
-   stage 1 (wire format and relay client in Rust) is in progress.
+   into a shared Rust client core instead of being ported to Kotlin. Done
+   (2026-12-02): stage 0 (UniFFI bindings, Kotlin module, CI with a
+   reproducibility check), stage 1 (relay wire format and client, envelopes,
+   tokens, contact cards, session refresh, outbox) and stage 2 (groups, message
+   actions, attachments), each replaying golden vectors recorded by the Swift
+   app; a first Android app for 1:1 text over Tor (`docs/ANDROID-APP.md`). Next:
+   the Android app on the stage 2 API, push for Android (relay change), storage
+   in Rust (stage 3), devices and backup (stage 4), then the iOS app moves onto
+   the shared core.
 3. No web client, deliberately: a browser cannot hold keys the way the Secure
    Enclave or StrongBox do. Stated in the FAQ.
 
