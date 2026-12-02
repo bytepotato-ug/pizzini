@@ -457,6 +457,21 @@ int32_t pizzini_store_peer_list_counter(struct DeviceStore *store,
                                         uint32_t *out_counter);
 
 /**
+ * The newest accepted list of `identity` exactly as accepted (the signed wire
+ * form), or `PIZZINI_ERR_INVALID_ARG` when there is none. The host persists it
+ * after an envelope may have carried a newer list than the one it holds.
+ *
+ * # Safety
+ * `store` live; `identity` readable; out buffer as usual.
+ */
+int32_t pizzini_store_peer_list_wire(struct DeviceStore *store,
+                                     const uint8_t *identity,
+                                     uintptr_t identity_len,
+                                     uint8_t *out_buf,
+                                     uintptr_t out_buf_cap,
+                                     uintptr_t *out_len);
+
+/**
  * `max(last published + 1, now_secs)` for the next list of this account.
  *
  * # Safety

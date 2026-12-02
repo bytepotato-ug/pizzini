@@ -349,7 +349,14 @@ pub struct DeviceStore {
     /// from: they run an app that understands proofs, so a bundle we serve
     /// them may carry ours. At most `MAX_PROOF_CAPABLE` (oldest dropped).
     proof_capable: Vec<Vec<u8>>,
+    /// `(recipient identity, our own list counter, times attached)`: our newest
+    /// list rides along with the first `LIST_ATTACH_TIMES` envelopes to each
+    /// recipient after every list change. Not persisted.
+    list_attach: Vec<(Vec<u8>, u32, u8)>,
 }
+
+/// How many envelopes per recipient and list change carry our device list.
+const LIST_ATTACH_TIMES: u8 = 3;
 
 /// Cap of `proof_capable`.
 const MAX_PROOF_CAPABLE: usize = 512;
@@ -363,6 +370,9 @@ pub struct PeerList {
     pub counter: u32,
     /// `(device id, device public key)`, ascending ids.
     pub devices: Vec<(u8, Vec<u8>)>,
+    /// The signed list exactly as accepted (re-attached to envelopes, handed
+    /// back to the host to persist).
+    pub wire: Vec<u8>,
 }
 
 /// Result of `seal_receive`: the claimed sender's identity_pub (verified
@@ -468,6 +478,7 @@ impl DeviceStore {
             peer_lists: Vec::new(),
             assigned_ids: 0,
             proof_capable: Vec::new(),
+            list_attach: Vec::new(),
         })
     }
 
@@ -495,6 +506,7 @@ impl DeviceStore {
             peer_lists: Vec::new(),
             assigned_ids: 0,
             proof_capable: Vec::new(),
+            list_attach: Vec::new(),
         })
     }
 
@@ -1042,6 +1054,7 @@ impl DeviceStore {
             list_pub: list.body.list_pub.clone(),
             counter: list.body.counter,
             devices: list.body.entries.iter().map(|e| (e.id, e.device_pub.clone())).collect(),
+            wire: signed.to_vec(),
         };
         match existing {
             Some(i) => self.peer_lists[i] = entry,
@@ -1448,7 +1461,29 @@ impl DeviceStore {
         // Proof that THIS device (not just a holder of the shared identity key)
         // sent these bytes to this recipient device. Carried in the sealed-sender
         // `group_id` field, which an older app ignores.
-        let proof = self.envelope_proof(peer_identity, peer_device, &content)?;
+        let mut proof = self.envelope_proof(peer_identity, peer_device, &content)?;
+        // Our newest device list rides along with the first few envelopes to
+        // this recipient after each change: the list is self-authenticating
+        // (signed), so a recipient that has not seen it yet (a restored
+        // primary's new device key, a new device) can adopt it before it
+        // checks the proof, instead of dropping the envelope.
+        let own = self.identity_public_bytes();
+        if let Some((counter, wire)) = self.peer_list(&own).map(|l| (l.counter, l.wire.clone())) {
+            let slot = match self.list_attach.iter().position(|(i, _, _)| i.as_slice() == peer_identity) {
+                Some(i) => i,
+                None => {
+                    self.list_attach.push((peer_identity.to_vec(), counter, 0));
+                    self.list_attach.len() - 1
+                }
+            };
+            if self.list_attach[slot].1 != counter {
+                self.list_attach[slot] = (peer_identity.to_vec(), counter, 0);
+            }
+            if self.list_attach[slot].2 < LIST_ATTACH_TIMES && !wire.is_empty() {
+                self.list_attach[slot].2 += 1;
+                proof.extend_from_slice(&wire);
+            }
+        }
         let usmc = UnidentifiedSenderMessageContent::new(
             inner.message_type(),
             cert,
@@ -1601,6 +1636,14 @@ impl DeviceStore {
             );
             return Err(SealReceiveError::UnknownDevice);
         }
+        // A device list attached to the proof field is adopted first (it is
+        // verified like any other list, so a bad or stale one changes nothing).
+        if let Some(g) = usmc.group_id()? {
+            if g.len() > 1 + 64 && g[0] == PROOF_VERSION {
+                let tail = g[65..].to_vec();
+                let _ = self.apply_device_list(&claimed_bytes, &tail, now_millis() / 1000);
+            }
+        }
         // Device proof: for an identity whose device list carries device keys,
         // only the device that holds the listed key can speak as that device.
         // The shared identity key signs the certificate, so by itself it does
@@ -1611,7 +1654,7 @@ impl DeviceStore {
                 return Err(SealReceiveError::UnknownDevice);
             };
             let device_pub = device_pub.clone();
-            let proof = usmc.group_id()?;
+            let proof = usmc.group_id()?.map(|g| &g[..g.len().min(65)]);
             if !self.envelope_proof_valid(
                 &claimed_bytes,
                 sender_device,
@@ -1627,7 +1670,7 @@ impl DeviceStore {
             }
         }
 
-        if matches!(usmc.group_id()?, Some(g) if g.len() == 65 && g[0] == PROOF_VERSION)
+        if matches!(usmc.group_id()?, Some(g) if g.len() >= 65 && g[0] == PROOF_VERSION)
             && !self.proof_capable.iter().any(|p| p.as_slice() == claimed_bytes.as_slice())
         {
             if self.proof_capable.len() >= MAX_PROOF_CAPABLE {
@@ -2018,6 +2061,7 @@ impl DeviceStore {
                 out.push(*id);
                 out.extend_from_slice(pubkey);
             }
+            write_u16_blob(&mut out, &l.wire);
         }
 
         Ok(out)
@@ -2326,7 +2370,8 @@ impl DeviceStore {
                     }
                     devices.push((id, pubkey));
                 }
-                peer_lists.push(PeerList { identity, list_pub, counter, devices });
+                let wire = r.u16_blob()?.to_vec();
+                peer_lists.push(PeerList { identity, list_pub, counter, devices, wire });
             }
         }
         {
@@ -2355,6 +2400,7 @@ impl DeviceStore {
             peer_lists,
             assigned_ids,
             proof_capable,
+            list_attach: Vec::new(),
         })
     }
 }

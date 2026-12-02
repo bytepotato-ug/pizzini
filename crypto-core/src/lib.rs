@@ -504,6 +504,32 @@ pub unsafe extern "C" fn pizzini_store_peer_list_counter(
     PIZZINI_OK
 }
 
+/// The newest accepted list of `identity` exactly as accepted (the signed wire
+/// form), or `PIZZINI_ERR_INVALID_ARG` when there is none. The host persists it
+/// after an envelope may have carried a newer list than the one it holds.
+///
+/// # Safety
+/// `store` live; `identity` readable; out buffer as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peer_list_wire(
+    store: *mut DeviceStore,
+    identity: *const u8,
+    identity_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || identity.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let id = unsafe { std::slice::from_raw_parts(identity, identity_len) };
+    match s.peer_list(id) {
+        Some(l) => unsafe { copy_or_size_out(&l.wire, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
 /// `max(last published + 1, now_secs)` for the next list of this account.
 ///
 /// # Safety

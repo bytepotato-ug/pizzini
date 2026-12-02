@@ -12,14 +12,18 @@ use pizzini_crypto_core::{peer_ref, split_bundle_proof, DeviceStore, SealReceive
 use rand::rngs::OsRng;
 use rand::TryRngCore as _;
 
-const T0: u64 = 1_800_000_000;
+/// Start of the test clock: the real clock, rounded down (the receiver also
+/// bounds list counters against its own clock when a list rides on an envelope).
+fn t0() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 1000 * 1000
+}
 
 fn id(n: u8) -> [u8; 16] {
     [n; 16]
 }
 
 fn entries(devs: &[(u8, &DeviceStore)]) -> Vec<(u8, u64, Vec<u8>)> {
-    devs.iter().map(|(i, s)| (*i, T0, s.device_public_bytes())).collect()
+    devs.iter().map(|(i, s)| (*i, t0(), s.device_public_bytes())).collect()
 }
 
 struct World {
@@ -50,16 +54,16 @@ fn world() -> World {
     b1.register_peer(&a_id);
 
     // B (a new app too) has published its own list, which A1 and A2 hold.
-    let b_list = b1.sign_device_list(b1.next_list_counter(T0), &entries(&[(1, &b1)])).unwrap();
+    let b_list = b1.sign_device_list(b1.next_list_counter(t0()), &entries(&[(1, &b1)])).unwrap();
     for s in [&mut a1, &mut a2, &mut r] {
-        s.apply_device_list(&b_id, &b_list, T0).unwrap();
+        s.apply_device_list(&b_id, &b_list, t0()).unwrap();
     }
     let signed = a1
-        .sign_device_list(a1.next_list_counter(T0), &entries(&[(1, &a1), (2, &a2)]))
+        .sign_device_list(a1.next_list_counter(t0()), &entries(&[(1, &a1), (2, &a2)]))
         .unwrap();
-    a1.apply_device_list(&a_id, &signed, T0).unwrap();
-    a2.apply_device_list(&a_id, &signed, T0).unwrap();
-    b1.apply_device_list(&a_id, &signed, T0).unwrap();
+    a1.apply_device_list(&a_id, &signed, t0()).unwrap();
+    a2.apply_device_list(&a_id, &signed, t0()).unwrap();
+    b1.apply_device_list(&a_id, &signed, t0()).unwrap();
 
     // B <-> A1, B <-> A2, A1 <-> A2: every bundle is the requester-specific one.
     a1.initiate_session(&b_id, &b1.publish_bundle_for(&a_id).unwrap()).unwrap();
@@ -126,15 +130,15 @@ fn a_removed_device_cannot_speak_as_device_one_or_any_listed_id() {
 fn a_removed_device_cannot_publish_a_list_or_a_bundle_for_another_id() {
     let mut w = world();
     // No list key on a linked device.
-    assert!(w.r.sign_device_list(T0 as u32 + 5, &entries(&[(1, &w.r)])).is_err());
-    assert!(w.a2.sign_device_list(T0 as u32 + 5, &entries(&[(1, &w.a2)])).is_err());
+    assert!(w.r.sign_device_list(t0() as u32 + 5, &entries(&[(1, &w.r)])).is_err());
+    assert!(w.a2.sign_device_list(t0() as u32 + 5, &entries(&[(1, &w.a2)])).is_err());
     // Forged by hand: identity key (it has it) plus a list key of its own.
     let id_kp = IdentityKeyPair::try_from(w.r.identity_keypair_bytes().as_slice()).unwrap();
     let evil = KeyPair::generate(&mut OsRng.unwrap_err());
     let body = ListBody {
-        counter: T0 as u32 + 10,
+        counter: t0() as u32 + 10,
         list_pub: evil.public_key.serialize().to_vec(),
-        entries: vec![ListEntry { id: 1, added_at: T0, device_pub: w.r.device_public_bytes() }],
+        entries: vec![ListEntry { id: 1, added_at: t0(), device_pub: w.r.device_public_bytes() }],
     };
     let bytes = body.encode();
     let mut rng = OsRng.unwrap_err();
@@ -142,34 +146,34 @@ fn a_removed_device_cannot_publish_a_list_or_a_bundle_for_another_id() {
     let lsig = evil.private_key.calculate_signature(&signing_input(TAG_LIST, &bytes), &mut rng).unwrap();
     let forged = encode_signed(&bytes, &isig, &lsig);
     assert!(decode_signed(&forged, 5).is_ok(), "well formed and correctly signed, by the wrong list key");
-    assert_eq!(w.b1.apply_device_list(&w.a_id, &forged, T0).unwrap_err(), ListError::ListKeyMismatch);
-    assert_eq!(w.a2.apply_device_list(&w.a_id, &forged, T0).unwrap_err(), ListError::ListKeyMismatch);
+    assert_eq!(w.b1.apply_device_list(&w.a_id, &forged, t0()).unwrap_err(), ListError::ListKeyMismatch);
+    assert_eq!(w.a2.apply_device_list(&w.a_id, &forged, t0()).unwrap_err(), ListError::ListKeyMismatch);
     // The counter 0xFFFFFFFF lock-out is not possible either.
     let body = ListBody { counter: u32::MAX, ..body };
     let bytes = body.encode();
     let isig = id_kp.private_key().calculate_signature(&signing_input(TAG_IDENTITY, &bytes), &mut rng).unwrap();
     let lsig = evil.private_key.calculate_signature(&signing_input(TAG_LIST, &bytes), &mut rng).unwrap();
     assert_eq!(
-        w.b1.apply_device_list(&w.a_id, &encode_signed(&bytes, &isig, &lsig), T0).unwrap_err(),
+        w.b1.apply_device_list(&w.a_id, &encode_signed(&bytes, &isig, &lsig), t0()).unwrap_err(),
         ListError::ListKeyMismatch
     );
-    assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(T0 as u32), "B's accepted list did not move");
+    assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(t0() as u32), "B's accepted list did not move");
 
     // A bundle for another id: R claims device 1, and device 2 and 3.
     let mut as_one = DeviceStore::from_identity(&w.r.identity_keypair_bytes()).unwrap();
     let fake_one = as_one.publish_bundle_for(&w.b_id).unwrap();
     assert!(w.b1.initiate_session(&w.a_id, &fake_one).is_err(), "no proof at all");
     // With R's own proof (it only has its own key): valid signature, wrong key.
-    as_one.apply_device_list(&w.a_id, &w.a1.sign_device_list(w.a1.next_list_counter(T0), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap(), T0).unwrap();
+    as_one.apply_device_list(&w.a_id, &w.a1.sign_device_list(w.a1.next_list_counter(t0()), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap(), t0()).unwrap();
     let proved = as_one.publish_bundle_for(&w.a_id).unwrap();
     assert!(split_bundle_proof(&proved).unwrap().1.is_some());
     assert!(w.b1.initiate_session(&w.a_id, &proved).is_err(), "R's key is not the key listed for device 1");
     let mut as_two = DeviceStore::from_identity(&w.r.identity_keypair_bytes()).unwrap();
     as_two.set_local_device(2).unwrap();
-    as_two.apply_device_list(&w.a_id, &w.a1.sign_device_list(w.a1.next_list_counter(T0), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap(), T0).unwrap();
+    as_two.apply_device_list(&w.a_id, &w.a1.sign_device_list(w.a1.next_list_counter(t0()), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap(), t0()).unwrap();
     assert!(w.b1.initiate_session(&peer_ref(&w.a_id, 2), &as_two.publish_bundle_for(&w.a_id).unwrap()).is_err());
     let mut as_three = w.r;
-    as_three.apply_device_list(&w.a_id, &w.a1.sign_device_list(w.a1.next_list_counter(T0), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap(), T0).unwrap();
+    as_three.apply_device_list(&w.a_id, &w.a1.sign_device_list(w.a1.next_list_counter(t0()), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap(), t0()).unwrap();
     assert!(w.b1.initiate_session(&peer_ref(&w.a_id, 3), &as_three.publish_bundle_for(&w.a_id).unwrap()).is_err(), "device 3 is not listed");
     // The plain entry point cannot be used to dodge the check.
     assert!(w.b1.initiate_session(&w.a_id, &w.a1.publish_bundle().unwrap()).is_err());
@@ -181,10 +185,10 @@ fn a_removed_device_cannot_publish_a_list_or_a_bundle_for_another_id() {
 fn a_removal_list_cuts_the_removed_device_off() {
     let mut w = world();
     // A1 removes device 2: new list with device 1 only. B and A1 apply it.
-    let c = w.a1.next_list_counter(T0 + 60);
+    let c = w.a1.next_list_counter(t0() + 60);
     let signed = w.a1.sign_device_list(c, &entries(&[(1, &w.a1)])).unwrap();
-    w.a1.apply_device_list(&w.a_id, &signed, T0 + 60).unwrap();
-    w.b1.apply_device_list(&w.a_id, &signed, T0 + 60).unwrap();
+    w.a1.apply_device_list(&w.a_id, &signed, t0() + 60).unwrap();
+    w.b1.apply_device_list(&w.a_id, &signed, t0() + 60).unwrap();
     // The removed A2 still has its old gate, but B refuses it before decrypting.
     let m = w.a2.seal_send(&w.b_id, &id(20), b"I was removed").unwrap();
     assert!(matches!(w.b1.seal_receive(&m), Err(SealReceiveError::UnknownDevice)));
@@ -200,10 +204,10 @@ fn a_removal_list_cuts_the_removed_device_off() {
 fn list_key_is_pinned_on_first_use_and_counter_rules_hold() {
     let mut w = world();
     // Stale: the same list again, and an older counter.
-    let same = w.a1.sign_device_list(T0 as u32, &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap();
-    assert_eq!(w.b1.apply_device_list(&w.a_id, &same, T0).unwrap_err(), ListError::Stale);
-    let older = w.a1.sign_device_list(T0 as u32 - 1, &entries(&[(1, &w.a1)])).unwrap();
-    assert_eq!(w.b1.apply_device_list(&w.a_id, &older, T0).unwrap_err(), ListError::Stale);
+    let same = w.a1.sign_device_list(t0() as u32, &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap();
+    assert_eq!(w.b1.apply_device_list(&w.a_id, &same, t0()).unwrap_err(), ListError::Stale);
+    let older = w.a1.sign_device_list(t0() as u32 - 1, &entries(&[(1, &w.a1)])).unwrap();
+    assert_eq!(w.b1.apply_device_list(&w.a_id, &older, t0()).unwrap_err(), ListError::Stale);
     // Counter derived from time: max(last + 1, now).
     assert_eq!(next_counter(None, 1_000), 1_000);
     assert_eq!(next_counter(Some(1_000), 1_000), 1_001, "two lists in one second");
@@ -211,15 +215,15 @@ fn list_key_is_pinned_on_first_use_and_counter_rules_hold() {
     assert_eq!(next_counter(Some(1_000), 5_000), 5_000);
     assert_eq!(next_counter(Some(u32::MAX), 5_000), u32::MAX, "saturates");
     // A counter more than two days ahead of the receiver's clock is refused.
-    let far = w.a1.sign_device_list((T0 + 3 * 86_400) as u32, &entries(&[(1, &w.a1)])).unwrap();
-    assert_eq!(w.b1.apply_device_list(&w.a_id, &far, T0).unwrap_err(), ListError::CounterTooFar);
+    let far = w.a1.sign_device_list((t0() + 3 * 86_400) as u32, &entries(&[(1, &w.a1)])).unwrap();
+    assert_eq!(w.b1.apply_device_list(&w.a_id, &far, t0()).unwrap_err(), ListError::CounterTooFar);
     // Within two days is fine.
-    let near = w.a1.sign_device_list((T0 + 86_400) as u32, &entries(&[(1, &w.a1)])).unwrap();
-    assert!(w.b1.apply_device_list(&w.a_id, &near, T0).is_ok());
+    let near = w.a1.sign_device_list((t0() + 86_400) as u32, &entries(&[(1, &w.a1)])).unwrap();
+    assert!(w.b1.apply_device_list(&w.a_id, &near, t0()).is_ok());
     // A brand-new contact pins the key of the first list it ever accepts (TOFU) ...
     let mut c = DeviceStore::fresh().unwrap();
     c.register_peer(&w.a_id);
-    c.apply_device_list(&w.a_id, &near, T0).unwrap();
+    c.apply_device_list(&w.a_id, &near, t0()).unwrap();
     assert_eq!(c.peer_list(&w.a_id).unwrap().list_pub, w.a1.list_public_bytes().unwrap());
     // ... and then only that key: a primary that lost its list key and made a new
     // one (a backup from before the key existed) is refused by everyone who pinned.
@@ -229,7 +233,7 @@ fn list_key_is_pinned_on_first_use_and_counter_rules_hold() {
         let body = ListBody {
             counter,
             list_pub: evil.public_key.serialize().to_vec(),
-            entries: vec![ListEntry { id: 1, added_at: T0, device_pub: w.a1.device_public_bytes() }],
+            entries: vec![ListEntry { id: 1, added_at: t0(), device_pub: w.a1.device_public_bytes() }],
         };
         let bytes = body.encode();
         let mut rng = OsRng.unwrap_err();
@@ -237,24 +241,24 @@ fn list_key_is_pinned_on_first_use_and_counter_rules_hold() {
         let l = evil.private_key.calculate_signature(&signing_input(TAG_LIST, &bytes), &mut rng).unwrap();
         encode_signed(&bytes, &i, &l)
     };
-    assert_eq!(c.apply_device_list(&w.a_id, &forged(T0 as u32 + 500_000), T0).unwrap_err(), ListError::ListKeyMismatch);
+    assert_eq!(c.apply_device_list(&w.a_id, &forged(t0() as u32 + 500_000), t0()).unwrap_err(), ListError::ListKeyMismatch);
     // The honest limit of trust on first use: a contact that has NOT yet accepted any
     // list takes whichever valid list reaches it first (identity key holders only).
     let mut late = DeviceStore::fresh().unwrap();
     late.register_peer(&w.a_id);
-    late.apply_device_list(&w.a_id, &forged(T0 as u32), T0).unwrap();
-    assert_eq!(late.apply_device_list(&w.a_id, &near, T0).unwrap_err(), ListError::ListKeyMismatch);
+    late.apply_device_list(&w.a_id, &forged(t0() as u32), t0()).unwrap();
+    assert_eq!(late.apply_device_list(&w.a_id, &near, t0()).unwrap_err(), ListError::ListKeyMismatch);
     // A list for an owner that is not a contact is refused.
     let stranger = DeviceStore::fresh().unwrap();
     let mut d = DeviceStore::fresh().unwrap();
-    let sl = stranger.sign_device_list(T0 as u32, &entries(&[(1, &stranger)])).unwrap();
+    let sl = stranger.sign_device_list(t0() as u32, &entries(&[(1, &stranger)])).unwrap();
     assert_eq!(
-        d.apply_device_list(&stranger.identity_public_bytes(), &sl, T0).unwrap_err(),
+        d.apply_device_list(&stranger.identity_public_bytes(), &sl, t0()).unwrap_err(),
         ListError::UnknownOwner
     );
     // A list signed for another identity does not verify as ours.
     assert_eq!(
-        w.b1.apply_device_list(&w.a_id, &sl, T0).unwrap_err(),
+        w.b1.apply_device_list(&w.a_id, &sl, t0()).unwrap_err(),
         ListError::BadIdentitySignature
     );
 }
@@ -262,24 +266,24 @@ fn list_key_is_pinned_on_first_use_and_counter_rules_hold() {
 #[test]
 fn a_restored_primary_publishes_lists_contacts_accept() {
     let mut w = world();
-    // Backup at counter T0; afterwards the primary publishes two more lists
-    // (counters T0+1 and T0+2 are what "last + 1" would give inside one second).
+    // Backup at counter t0(); afterwards the primary publishes two more lists
+    // (counters t0()+1 and t0()+2 are what "last + 1" would give inside one second).
     let backup = w.a1.serialize_export().unwrap();
-    for (i, t) in [(1u32, T0 + 1), (2, T0 + 2)] {
+    for (i, t) in [(1u32, t0() + 1), (2, t0() + 2)] {
         let s = w.a1.sign_device_list(w.a1.next_list_counter(t), &entries(&[(1, &w.a1), (2, &w.a2)])).unwrap();
-        assert_eq!(w.a1.peer_list_counter(&w.a_id), Some(T0 as u32 + i - 1));
+        assert_eq!(w.a1.peer_list_counter(&w.a_id), Some(t0() as u32 + i - 1));
         w.a1.apply_device_list(&w.a_id, &s, t).unwrap();
         w.b1.apply_device_list(&w.a_id, &s, t).unwrap();
     }
-    assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(T0 as u32 + 2));
+    assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(t0() as u32 + 2));
     // Restore on a new phone: the export has the list key but not the device key.
     let mut restored = DeviceStore::from_serialized(&backup).unwrap();
     assert!(restored.holds_list_key());
     assert_ne!(restored.device_public_bytes(), w.a1.device_public_bytes(), "a restore makes a new device key");
     assert!(!restored.own_device_key_listed(), "the list still names the old key");
-    assert_eq!(restored.peer_list_counter(&w.a_id), Some(T0 as u32), "the backup is behind the contacts");
+    assert_eq!(restored.peer_list_counter(&w.a_id), Some(t0() as u32), "the backup is behind the contacts");
     // A week later (the restore happens in the future), it publishes with the clock.
-    let now = T0 + 7 * 86_400;
+    let now = t0() + 7 * 86_400;
     let c = restored.next_list_counter(now);
     assert_eq!(c as u64, now, "the counter follows the clock, not the stale copy");
     let s = restored.sign_device_list(c, &entries(&[(1, &restored), (2, &w.a2)])).unwrap();
@@ -291,8 +295,52 @@ fn a_restored_primary_publishes_lists_contacts_accept() {
     restored.initiate_session(&w.b_id, &w.b1.publish_bundle_for(&w.a_id).unwrap()).unwrap();
     let m = restored.seal_send(&w.b_id, &id(30), b"back from a backup").unwrap();
     assert_eq!(w.b1.seal_receive(&m).unwrap().plaintext, b"back from a backup");
-    // Before the list reached B, the same envelope would have been refused
-    // as a proof failure (the host holds it for the list, see PIZZINI_ERR_DEVICE_GATE).
+}
+
+#[test]
+fn a_new_key_reaches_a_contact_that_has_not_seen_the_list_yet() {
+    let mut w = world();
+    let backup = w.a1.serialize_export().unwrap();
+    let mut restored = DeviceStore::from_serialized(&backup).unwrap();
+    let now = t0() + 86_400;
+    let s = restored
+        .sign_device_list(restored.next_list_counter(now), &entries(&[(1, &restored), (2, &w.a2)]))
+        .unwrap();
+    restored.apply_device_list(&w.a_id, &s, now).unwrap();
+    restored.initiate_session(&w.b_id, &w.b1.publish_bundle_for(&w.a_id).unwrap()).unwrap();
+    // B has NOT received the list. The first envelope carries it, and is accepted.
+    assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(t0() as u32));
+    let m = restored.seal_send(&w.b_id, &id(31), b"first after the restore").unwrap();
+    assert_eq!(w.b1.seal_receive(&m).unwrap().plaintext, b"first after the restore");
+    assert_eq!(w.b1.peer_list_counter(&w.a_id), Some(s_counter(&s)));
+    // The attachment stops after three envelopes per recipient and list.
+    let sizes: Vec<usize> = (0..5)
+        .map(|i| restored.seal_send(&w.b_id, &id(40 + i), b"x").unwrap().len())
+        .collect();
+    assert!(sizes[0] == sizes[1] && sizes[1] > sizes[3] && sizes[3] == sizes[4], "{sizes:?}");
+    // A forged attachment (the thief's own list key) is ignored and the envelope refused.
+    let mut thief = DeviceStore::from_identity(&w.a1.identity_keypair_bytes()).unwrap();
+    thief.register_peer(&w.b_id);
+    let evil = KeyPair::generate(&mut OsRng.unwrap_err());
+    let id_kp = IdentityKeyPair::try_from(w.a1.identity_keypair_bytes().as_slice()).unwrap();
+    let body = ListBody {
+        counter: t0() as u32 + 100_000,
+        list_pub: evil.public_key.serialize().to_vec(),
+        entries: vec![ListEntry { id: 1, added_at: t0(), device_pub: thief.device_public_bytes() }],
+    };
+    let bytes = body.encode();
+    let mut rng = OsRng.unwrap_err();
+    let i = id_kp.private_key().calculate_signature(&signing_input(TAG_IDENTITY, &bytes), &mut rng).unwrap();
+    let l = evil.private_key.calculate_signature(&signing_input(TAG_LIST, &bytes), &mut rng).unwrap();
+    thief.apply_device_list(&w.a_id, &encode_signed(&bytes, &i, &l), t0()).unwrap();
+    thief.initiate_session(&w.b_id, &w.b1.publish_bundle_for(&w.a_id).unwrap()).unwrap();
+    let forged = thief.seal_send(&w.b_id, &id(60), b"thief").unwrap();
+    assert!(matches!(w.b1.seal_receive(&forged), Err(SealReceiveError::DeviceProof)));
+    assert_eq!(w.b1.peer_list(&w.a_id).unwrap().list_pub, w.a1.list_public_bytes().unwrap());
+}
+
+fn s_counter(signed: &[u8]) -> u32 {
+    decode_signed(signed, 5).unwrap().body.counter
 }
 
 #[test]
@@ -363,8 +411,8 @@ fn bundles_stay_parseable_for_apps_without_lists() {
     assert!(split_bundle_proof(&for_b).unwrap().1.is_none());
     assert_eq!(for_b.len(), plain.len());
     // Once we hold the requester's list, the proof is appended (66 bytes).
-    let b_list = b1.sign_device_list(b1.next_list_counter(T0), &entries(&[(1, &b1)])).unwrap();
-    a1.apply_device_list(&b_id, &b_list, T0).unwrap();
+    let b_list = b1.sign_device_list(b1.next_list_counter(t0()), &entries(&[(1, &b1)])).unwrap();
+    a1.apply_device_list(&b_id, &b_list, t0()).unwrap();
     let for_b = a1.publish_bundle_for(&b_id).unwrap();
     let (bundle, proof) = split_bundle_proof(&for_b).unwrap();
     assert_eq!(proof.unwrap().len(), 64);
@@ -402,7 +450,7 @@ fn a_contact_without_a_list_keeps_todays_behaviour_as_device_one() {
 #[test]
 fn list_format_is_strict() {
     let a1 = DeviceStore::fresh().unwrap();
-    let good = a1.sign_device_list(T0 as u32, &entries(&[(1, &a1)])).unwrap();
+    let good = a1.sign_device_list(t0() as u32, &entries(&[(1, &a1)])).unwrap();
     assert!(decode_signed(&good, 5).is_ok());
     for cut in [0, 1, 38, good.len() - 1] {
         assert!(decode_signed(&good[..cut], 5).is_err());
@@ -415,7 +463,7 @@ fn list_format_is_strict() {
     assert!(decode_signed(&v1, 5).is_err());
     // Device 1 must be the key of the signer; a list without device 1 is not signable.
     let a2 = DeviceStore::from_identity(&a1.identity_keypair_bytes()).unwrap();
-    assert!(a1.sign_device_list(T0 as u32, &entries(&[(1, &a2)])).is_err(), "device 1 must carry the signer's own key");
-    assert!(a1.sign_device_list(T0 as u32, &[(2, T0, a2.device_public_bytes())]).is_err());
-    assert!(a1.sign_device_list(T0 as u32, &[]).is_err());
+    assert!(a1.sign_device_list(t0() as u32, &entries(&[(1, &a2)])).is_err(), "device 1 must carry the signer's own key");
+    assert!(a1.sign_device_list(t0() as u32, &[(2, t0(), a2.device_public_bytes())]).is_err());
+    assert!(a1.sign_device_list(t0() as u32, &[]).is_err());
 }
