@@ -36,6 +36,7 @@
 //! once-per-app-foreground event — not on the hot send path — so
 //! the cost is amortised away.
 
+use crate::devices;
 use crate::encrypted_file;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -86,8 +87,17 @@ struct StoredEntry {
 /// peer-id so the file is human-inspectable during dev — encryption
 /// in-flight to the disk is the secrecy mechanism, JSON readability
 /// is for the operator's debugging convenience after decryption.
+/// On-disk document version. Absent (0) means a pre-version-4 relay wrote
+/// it, with `entries` keyed by `<peer hex>` only; version 2 keys entries by
+/// `<peer hex>:<device id>`. Both key forms are accepted on load (see
+/// `devices::key_from_string`), so the version field only decides whether the
+/// file is rewritten (and a `.pre-v4` copy kept) after loading.
+const DOC_VERSION: u32 = 2;
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct StoreDoc {
+    #[serde(default)]
+    version: u32,
     entries: HashMap<String, StoredEntry>,
 }
 
@@ -101,6 +111,7 @@ struct StoreDoc {
 pub struct PushTokenStore {
     tokens_path: PathBuf,
     key: [u8; encrypted_file::KEY_LEN],
+    /// Keyed by `devices::store_key(peer_id, device_id)`.
     map: HashMap<Vec<u8>, (Vec<u8>, u64)>,
     /// PZ-H2: mutations set this and return; the periodic flush task
     /// in `main.rs` (and `Drop`) does the actual rewrite, so the hot
@@ -157,6 +168,7 @@ impl PushTokenStore {
 
         let key = encrypted_file::load_or_create_key(&key_path, "push-token")?;
 
+        let mut migrated = false;
         let map = match fs::read(&tokens_path) {
             Ok(bytes) => {
                 // Try the domain-AAD decrypt first; on failure (pre-
@@ -167,6 +179,12 @@ impl PushTokenStore {
                 let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
                     .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
                 let doc: StoreDoc = serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                if doc.version < DOC_VERSION {
+                    // Written by a relay older than protocol version 4: every
+                    // entry is for device 1. Keep the old file once.
+                    encrypted_file::backup_before_migration(&tokens_path)?;
+                    migrated = true;
+                }
                 purge_stale(doc, MAX_TOKEN_AGE)
             }
             Err(e) if e.kind() == ErrorKind::NotFound => HashMap::new(),
@@ -177,7 +195,8 @@ impl PushTokenStore {
             tokens_path,
             key,
             map,
-            dirty: false,
+            // A migrated file is rewritten in the new format by the next flush.
+            dirty: migrated,
         })
     }
 
@@ -247,10 +266,11 @@ impl PushTokenStore {
     /// mid-write can never corrupt the canonical file — the rename
     /// is the commit point.
     fn persist(&self) -> io::Result<()> {
-        let mut doc = StoreDoc::default();
+        let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
         for (peer_id, (token, ts)) in &self.map {
+            let Some(key_str) = devices::key_to_string(peer_id) else { continue };
             doc.entries.insert(
-                encrypted_file::hex_encode(peer_id),
+                key_str,
                 StoredEntry {
                     token_hex: encrypted_file::hex_encode(token),
                     last_refreshed_unix: *ts,
@@ -319,7 +339,7 @@ fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (Vec<u8>, u
         if is_stale(entry.last_refreshed_unix, cutoff) {
             continue;
         }
-        let peer_id = match encrypted_file::hex_decode(&peer_hex) {
+        let peer_id = match devices::key_from_string(&peer_hex) {
             Some(p) => p,
             None => continue,
         };
@@ -354,7 +374,7 @@ mod tests {
     #[test]
     fn round_trip_persist_and_reload() {
         let dir = fresh_state_dir("roundtrip");
-        let peer = vec![0xAA; 33];
+        let peer = devices::store_key(&[0xAA; 32], 1);
         let token = vec![0xBB; 32];
         {
             let mut store = PushTokenStore::load_or_create(&dir).unwrap();
@@ -372,7 +392,7 @@ mod tests {
     #[test]
     fn second_insert_overwrites_first() {
         let dir = fresh_state_dir("overwrite");
-        let peer = vec![0xCC; 33];
+        let peer = devices::store_key(&[0xCC; 32], 1);
         let mut store = PushTokenStore::load_or_create(&dir).unwrap();
         store.insert(peer.clone(), vec![0x01; 32]).unwrap();
         store.insert(peer.clone(), vec![0x02; 32]).unwrap();
@@ -397,7 +417,7 @@ mod tests {
         let dir = fresh_state_dir("tampered");
         {
             let mut store = PushTokenStore::load_or_create(&dir).unwrap();
-            store.insert(vec![0xDD; 33], vec![0xEE; 32]).unwrap();
+            store.insert(devices::store_key(&[0xDD; 32], 1), vec![0xEE; 32]).unwrap();
         }
         let tokens_path = dir.join(TOKENS_FILE_NAME);
         let mut bytes = fs::read(&tokens_path).unwrap();
@@ -416,8 +436,8 @@ mod tests {
     #[test]
     fn ttl_drops_entries_past_max_age_on_load() {
         let dir = fresh_state_dir("ttl");
-        let stale_peer = vec![0x11; 33];
-        let fresh_peer = vec![0x22; 33];
+        let stale_peer = devices::store_key(&[0x11; 32], 1);
+        let fresh_peer = devices::store_key(&[0x22; 32], 1);
         {
             let mut store = PushTokenStore::load_or_create(&dir).unwrap();
             store.insert(stale_peer.clone(), vec![0xAA; 32]).unwrap();
@@ -448,7 +468,7 @@ mod tests {
     #[test]
     fn remove_drops_entry_and_persists() {
         let dir = fresh_state_dir("remove");
-        let peer = vec![0xEE; 33];
+        let peer = devices::store_key(&[0xEE; 32], 1);
         {
             let mut store = PushTokenStore::load_or_create(&dir).unwrap();
             store.insert(peer.clone(), vec![0xFF; 32]).unwrap();
@@ -467,7 +487,7 @@ mod tests {
     fn remove_missing_returns_false() {
         let dir = fresh_state_dir("remove-missing");
         let mut store = PushTokenStore::load_or_create(&dir).unwrap();
-        let removed = store.remove(&[0x00; 33]).unwrap();
+        let removed = store.remove(&devices::store_key(&[0x00; 32], 1)).unwrap();
         assert!(!removed, "remove should return false for absent entry");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -479,7 +499,7 @@ mod tests {
         let dir = fresh_state_dir("debounce");
         let mut store = PushTokenStore::load_or_create(&dir).unwrap();
         store
-            .insert(vec![0x11; 33], vec![0x22; 32])
+            .insert(devices::store_key(&[0x11; 32], 1), vec![0x22; 32])
             .unwrap();
         // Pre-flush: the snapshot file hasn't been written yet (first
         // mutation, so no file exists yet).
@@ -497,7 +517,7 @@ mod tests {
         {
             let snap = PushTokenStore::load_or_create(&dir).unwrap();
             assert_eq!(snap.len(), 1);
-            assert_eq!(snap.get_cloned(&[0x11; 33]), Some(vec![0x22; 32]));
+            assert_eq!(snap.get_cloned(&devices::store_key(&[0x11; 32], 1)), Some(vec![0x22; 32]));
         }
         // flush() on a clean store is idempotent + no-op.
         store.flush().unwrap();
@@ -517,5 +537,53 @@ mod tests {
             "exactly at cutoff is stale (PZ-L4: was kept under the old `< cutoff`)",
         );
         assert!(!is_stale(cutoff + 1, cutoff), "newer than cutoff is kept");
+    }
+
+    // ─── Protocol v4: per-device tokens and migration ──────────────────
+
+    #[test]
+    fn legacy_state_dir_migrates_the_token_to_device_one() {
+        let dir = devices::legacy_fixture_dir();
+        let original = fs::read(dir.path().join(TOKENS_FILE_NAME)).unwrap();
+        let d1 = devices::store_key(&[0x05; 33], 1);
+        let expected = vec![
+            0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x67,
+            0x89, 0x10, 0x20,
+        ];
+        {
+            let store = PushTokenStore::load_or_create(dir.path()).unwrap();
+            assert_eq!(store.len(), 1);
+            assert_eq!(store.get_cloned(&d1), Some(expected.clone()));
+            assert_eq!(store.get_cloned(&devices::store_key(&[0x05; 33], 2)), None);
+            assert_eq!(
+                fs::read(dir.path().join("push_tokens.bin.pre-v4")).unwrap(),
+                original,
+                "the old file is kept byte for byte",
+            );
+        } // drop flushes the migrated file in the new format
+        let store = PushTokenStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(store.get_cloned(&d1), Some(expected));
+        assert_eq!(fs::read(dir.path().join("push_tokens.bin.pre-v4")).unwrap(), original);
+    }
+
+    #[test]
+    fn tokens_are_per_device_and_removal_is_per_device() {
+        let dir = fresh_state_dir("per-device");
+        let peer = [0x31u8; 33];
+        let (d1, d2) = (devices::store_key(&peer, 1), devices::store_key(&peer, 2));
+        {
+            let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+            store.insert(d1.clone(), vec![0x01; 20]).unwrap();
+            store.insert(d2.clone(), vec![0x02; 20]).unwrap();
+            assert_eq!(store.len(), 2);
+            assert!(store.remove(&d1).unwrap());
+            assert_eq!(store.get_cloned(&d2), Some(vec![0x02; 20]));
+            assert_eq!(store.get_cloned(&d1), None);
+        }
+        let store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get_cloned(&d2), Some(vec![0x02; 20]));
+        assert!(!dir.join("push_tokens.bin.pre-v4").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

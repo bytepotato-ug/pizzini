@@ -18,6 +18,7 @@
 //! mutation, TTL purge on load. Wall-clock seconds for `last_used`
 //! so a process restart can correctly age out abandoned chains.
 
+use crate::devices;
 use crate::encrypted_file;
 use serde::{Deserialize, Serialize};
 // Chain primitive is BLAKE3 — keeps the app-code hash audit surface
@@ -103,8 +104,17 @@ struct StoredEntry {
     last_used_unix: u64,
 }
 
+/// On-disk document version. Without the field (0) the snapshot and journal
+/// keys are `<peer hex>:<chain hex>` (device 1); version 2 writes
+/// `<peer hex>:<device id>:<chain hex>`. Both key forms are read (see
+/// `decode_entry`); a legacy snapshot or journal is backed up once as
+/// `*.pre-v4` and compacted into the new format at startup.
+const DOC_VERSION: u32 = 2;
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct StoreDoc {
+    #[serde(default)]
+    version: u32,
     entries: HashMap<String, StoredEntry>,
 }
 
@@ -182,12 +192,16 @@ impl ChainValidatorStore {
         let key_path = state_dir.join(KEY_FILE_NAME);
         let key = encrypted_file::load_or_create_key(&key_path, "chain-validator")?;
 
+        let mut legacy = false;
         let mut map = match fs::read(&path) {
             Ok(bytes) => {
                 let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
                     .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
                 let doc: StoreDoc =
                     serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                if doc.version < DOC_VERSION {
+                    legacy = true;
+                }
                 purge_stale(doc, max_age)
             }
             Err(e) if e.kind() == ErrorKind::NotFound => HashMap::new(),
@@ -200,7 +214,12 @@ impl ChainValidatorStore {
         // truncate is safe (the stale records are <= the snapshot and are
         // ignored).
         let journal_path = state_dir.join(JOURNAL_FILE_NAME);
-        let replayed = replay_journal(&journal_path, &key, max_age, &mut map)?;
+        let (replayed, journal_legacy) =
+            replay_journal(&journal_path, &key, max_age, &mut map)?;
+        if legacy || journal_legacy {
+            encrypted_file::backup_before_migration(&path)?;
+            encrypted_file::backup_before_migration(&journal_path)?;
+        }
 
         let mut store = ChainValidatorStore {
             path,
@@ -215,7 +234,7 @@ impl ChainValidatorStore {
         store.ensure_journal_durable_exists()?;
         // If we just folded a non-empty journal, compact once at startup so
         // the snapshot is current and the journal starts small.
-        if replayed > 0 {
+        if replayed > 0 || legacy {
             store.compact()?;
         }
         Ok(store)
@@ -229,12 +248,29 @@ impl ChainValidatorStore {
     /// re-registering the same key with the same root/length is a
     /// no-op; conflicting registrations (same key, different root)
     /// are refused so a relay-MITM can't quietly swap chains.
+    /// Register for the primary device. Production code goes through
+    /// `register_for`; this is the pre-version-4 call shape kept for tests.
+    #[cfg(test)]
     pub fn register(&mut self, reg: ChainRegistration) -> io::Result<RegisterOutcome> {
+        self.register_for(reg, devices::PRIMARY_DEVICE)
+    }
+
+    /// Register a chain for `(reg.peer_id, device)`. The caps below
+    /// (`MAX_CHAINS_PER_PEER`, `MAX_TOTAL_CHAINS`) count per `(peer, device)`.
+    pub fn register_for(
+        &mut self,
+        reg: ChainRegistration,
+        device: u8,
+    ) -> io::Result<RegisterOutcome> {
+        if !devices::is_valid_device(device) {
+            return Ok(RegisterOutcome::BadDevice);
+        }
+        let owner = devices::store_key(&reg.peer_id, device);
         if reg.length == 0 || reg.length > MAX_CHAIN_LENGTH {
             return Ok(RegisterOutcome::BadLength);
         }
         let now = encrypted_file::unix_now();
-        let key = (reg.peer_id.to_vec(), reg.chain_id);
+        let key = (owner.clone(), reg.chain_id);
         if let Some(existing) = self.map.get(&key) {
             if existing.root == reg.root && existing.length == reg.length {
                 return Ok(RegisterOutcome::AlreadyRegistered);
@@ -250,7 +286,7 @@ impl ChainValidatorStore {
         let per_peer = self
             .map
             .keys()
-            .filter(|(p, _)| p.as_slice() == reg.peer_id.as_slice())
+            .filter(|(p, _)| *p == owner)
             .take(MAX_CHAINS_PER_PEER)
             .count();
         if per_peer >= MAX_CHAINS_PER_PEER {
@@ -265,7 +301,7 @@ impl ChainValidatorStore {
             last_used_unix: now,
         };
         self.map.insert(key, state.clone());
-        self.append_journal(&reg.peer_id, &reg.chain_id, &state)?;
+        self.append_journal(&owner, &reg.chain_id, &state)?;
         Ok(RegisterOutcome::Registered)
     }
 
@@ -273,6 +309,9 @@ impl ChainValidatorStore {
     /// AND persisted atomically (write-then-rename) so a crash mid-
     /// validation can never leave the on-disk state ahead of the
     /// in-memory state.
+    /// Validate against the primary device's chains. Production code goes
+    /// through `validate_for`; kept for tests.
+    #[cfg(test)]
     pub fn validate(
         &mut self,
         peer_id: &[u8],
@@ -280,7 +319,22 @@ impl ChainValidatorStore {
         index: u32,
         value: &[u8; CHAIN_VALUE_LEN],
     ) -> io::Result<ValidateOutcome> {
-        let key = (peer_id.to_vec(), *chain_id);
+        self.validate_for(peer_id, devices::PRIMARY_DEVICE, chain_id, index, value)
+    }
+
+    /// Validate a presented token against the chain registered for
+    /// `(peer_id, device)`. A chain registered by one device never validates
+    /// a frame addressed to another.
+    pub fn validate_for(
+        &mut self,
+        peer_id: &[u8],
+        device: u8,
+        chain_id: &[u8; CHAIN_ID_LEN],
+        index: u32,
+        value: &[u8; CHAIN_VALUE_LEN],
+    ) -> io::Result<ValidateOutcome> {
+        let owner = devices::store_key(peer_id, device);
+        let key = (owner.clone(), *chain_id);
         let Some(state) = self.map.get_mut(&key) else {
             return Ok(ValidateOutcome::UnknownChain);
         };
@@ -335,7 +389,7 @@ impl ChainValidatorStore {
         // PZ-H2: persist the advance via an O(1) fsync'd journal append.
         // The append is durable BEFORE we return `Accepted` — that is the
         // replay guarantee (a crash after the OK can't roll the cursor back).
-        self.append_journal(peer_id, chain_id, &advanced)?;
+        self.append_journal(&owner, chain_id, &advanced)?;
         Ok(ValidateOutcome::Accepted)
     }
 
@@ -366,12 +420,12 @@ impl ChainValidatorStore {
     /// compaction once the journal passes `JOURNAL_COMPACT_THRESHOLD`.
     fn append_journal(
         &mut self,
-        peer_id: &[u8],
+        owner: &[u8],
         chain_id: &[u8; CHAIN_ID_LEN],
         state: &ChainState,
     ) -> io::Result<()> {
         let rec = JournalRecord {
-            key: composite_key(peer_id, chain_id),
+            key: composite_key(owner, chain_id),
             entry: stored_entry_of(state),
         };
         let plaintext = serde_json::to_vec(&rec).map_err(io::Error::other)?;
@@ -417,10 +471,10 @@ impl ChainValidatorStore {
     /// This is the (now rare) O(n) write; the per-mutation hot path is
     /// `append_journal`.
     fn write_snapshot(&self) -> io::Result<()> {
-        let mut doc = StoreDoc::default();
-        for ((peer_id, chain_id), state) in &self.map {
+        let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
+        for ((owner, chain_id), state) in &self.map {
             doc.entries
-                .insert(composite_key(peer_id, chain_id), stored_entry_of(state));
+                .insert(composite_key(owner, chain_id), stored_entry_of(state));
         }
         let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
         let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
@@ -481,14 +535,16 @@ pub enum RegisterOutcome {
     /// global (`MAX_TOTAL_CHAINS`) chain cap is already reached. Bounds
     /// flooding of the persistent store by a free HELLO identity / Sybil.
     RejectedCap,
+    /// Device id outside `1..=5`.
+    BadDevice,
 }
 
 /// Composite hex key `{peer_hex}:{chain_hex}` used in the JSON snapshot
 /// and journal records.
-fn composite_key(peer_id: &[u8], chain_id: &[u8]) -> String {
+fn composite_key(owner: &[u8], chain_id: &[u8]) -> String {
     format!(
         "{}:{}",
-        encrypted_file::hex_encode(peer_id),
+        devices::key_to_string(owner).unwrap_or_default(),
         encrypted_file::hex_encode(chain_id),
     )
 }
@@ -513,8 +569,10 @@ fn decode_entry(
     composite: &str,
     entry: &StoredEntry,
 ) -> Option<((Vec<u8>, [u8; CHAIN_ID_LEN]), ChainState)> {
-    let (peer_hex, chain_hex) = composite.split_once(':')?;
-    let peer = encrypted_file::hex_decode(peer_hex)?;
+    // `<peer hex>:<device>:<chain hex>` (version 2) or the older
+    // `<peer hex>:<chain hex>` (device 1).
+    let (owner_str, chain_hex) = composite.rsplit_once(':')?;
+    let peer = devices::key_from_string(owner_str)?;
     let chain_id_vec = encrypted_file::hex_decode(chain_hex)?;
     if chain_id_vec.len() != CHAIN_ID_LEN {
         return None;
@@ -572,15 +630,16 @@ fn replay_journal(
     key: &[u8; encrypted_file::KEY_LEN],
     max_age: Duration,
     map: &mut HashMap<(Vec<u8>, [u8; CHAIN_ID_LEN]), ChainState>,
-) -> io::Result<u64> {
+) -> io::Result<(u64, bool)> {
     let bytes = match fs::read(path) {
         Ok(b) => b,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok((0, false)),
         Err(e) => return Err(e),
     };
     let now = encrypted_file::unix_now();
     let cutoff = now.saturating_sub(max_age.as_secs());
     let mut applied = 0u64;
+    let mut saw_legacy = false;
     let mut off = 0usize;
     while off + 4 <= bytes.len() {
         let len = u32::from_be_bytes(bytes[off..off + 4].try_into().unwrap()) as usize;
@@ -597,6 +656,9 @@ fn replay_journal(
             break;
         };
         applied += 1;
+        if rec.key.matches(':').count() == 1 {
+            saw_legacy = true;
+        }
         if rec.entry.last_used_unix <= cutoff {
             continue;
         }
@@ -604,7 +666,7 @@ fn replay_journal(
             apply_monotonic(map, k, state);
         }
     }
-    Ok(applied)
+    Ok((applied, saw_legacy))
 }
 
 /// Insert/overwrite only if it does not regress an existing cursor. This is
@@ -1069,5 +1131,102 @@ mod tests {
         // explicit blake3 applications.
         let (root, _) = fresh_chain(seed, 2);
         assert_eq!(&root, h2.as_bytes());
+    }
+
+    // ─── Protocol v4: per-device chains and migration ───────────────────
+
+    fn chain_positions(seed: [u8; 32], len: u32) -> Vec<[u8; 32]> {
+        let (_, positions) = fresh_chain(seed, len);
+        positions
+    }
+
+    #[test]
+    fn legacy_state_dir_migrates_chains_and_cursors_to_device_one() {
+        let dir = devices::legacy_fixture_dir();
+        let snap = fs::read(dir.path().join(FILE_NAME)).unwrap();
+        let journal = fs::read(dir.path().join(JOURNAL_FILE_NAME)).unwrap();
+        let px = chain_positions([0x11; 32], 16);
+        let py = chain_positions([0x22; 32], 16);
+        let peer = [0x05u8; 33];
+        let max_age = Duration::from_secs(86_400 * 36500);
+        for round in 0..2 {
+            // Round 0 loads the legacy files; round 1 loads what round 0 wrote.
+            let mut store = ChainValidatorStore::load_or_create(dir.path(), max_age).unwrap();
+            assert_eq!(store.len(), 2, "round {round}: both chains present");
+            // Chain X had advanced to index 2 in the old journal: that cursor
+            // survived the migration, so 1 and 2 are replays...
+            assert_eq!(
+                store.validate_for(&peer, 1, &[0xB1; 16], 2, &px[14]).unwrap(),
+                ValidateOutcome::OutOfRange,
+            );
+            // ...and 3 is the next valid index, for device 1 only.
+            assert_eq!(
+                store.validate_for(&peer, 2, &[0xB1; 16], 3, &px[13]).unwrap(),
+                ValidateOutcome::UnknownChain,
+                "the legacy chain belongs to device 1, not to device 2",
+            );
+            if round == 0 {
+                assert_eq!(
+                    store.validate_for(&peer, 1, &[0xB1; 16], 3, &px[13]).unwrap(),
+                    ValidateOutcome::Accepted,
+                );
+            } else {
+                assert_eq!(
+                    store.validate_for(&peer, 1, &[0xB1; 16], 3, &px[13]).unwrap(),
+                    ValidateOutcome::OutOfRange,
+                    "the advance made in round 0 is durable",
+                );
+                assert_eq!(
+                    store.validate_for(&peer, 1, &[0xB1; 16], 4, &px[12]).unwrap(),
+                    ValidateOutcome::Accepted,
+                );
+            }
+            // Chain Y was only in the journal: registered, idempotent re-register.
+            let ry = ChainRegistration { peer_id: peer, chain_id: [0xB2; 16], root: py[16], length: 16 };
+            assert_eq!(store.register_for(ry, 1).unwrap(), RegisterOutcome::AlreadyRegistered);
+            // Both original files were kept once, untouched.
+            assert_eq!(fs::read(dir.path().join("chain_validators.bin.pre-v4")).unwrap(), snap);
+            assert_eq!(fs::read(dir.path().join("chain_validators.journal.pre-v4")).unwrap(), journal);
+        }
+    }
+
+    #[test]
+    fn chains_are_per_device_and_caps_count_per_device() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let peer = [0x77u8; 33];
+        let (root, positions) = fresh_chain([0x44; 32], 16);
+        let reg = ChainRegistration { peer_id: peer, chain_id: [0xC0; 16], root, length: 16 };
+        // The same chain id can exist for two devices, independently.
+        assert_eq!(store.register_for(reg, 1).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(reg, 2).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(reg, 2).unwrap(), RegisterOutcome::AlreadyRegistered);
+        let t1 = token_at(&positions, 16, 1);
+        assert_eq!(store.validate_for(&peer, 1, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::Accepted);
+        // Device 2's cursor did not move with device 1's.
+        assert_eq!(store.validate_for(&peer, 2, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::Accepted);
+        assert_eq!(store.validate_for(&peer, 3, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::UnknownChain);
+        // Device ids outside 1..=5 cannot register.
+        assert_eq!(store.register_for(reg, 0).unwrap(), RegisterOutcome::BadDevice);
+        assert_eq!(store.register_for(reg, 6).unwrap(), RegisterOutcome::BadDevice);
+        // The per-peer chain cap applies per (peer, device).
+        for i in 0..MAX_CHAINS_PER_PEER as u8 {
+            let mut r = reg;
+            r.chain_id = [i.wrapping_add(1); 16];
+            r.chain_id[15] = 0xEE;
+            store.register_for(r, 4).unwrap();
+        }
+        let mut over = reg;
+        over.chain_id = [0xFE; 16];
+        assert_eq!(store.register_for(over, 4).unwrap(), RegisterOutcome::RejectedCap);
+        assert_eq!(store.register_for(over, 5).unwrap(), RegisterOutcome::Registered, "other devices have their own budget");
+
+        // Everything survives a reload (snapshot + journal).
+        drop(store);
+        let mut store = make_store(tmp.path());
+        assert_eq!(store.validate_for(&peer, 1, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::OutOfRange);
+        let t2 = token_at(&positions, 16, 2);
+        assert_eq!(store.validate_for(&peer, 2, &[0xC0; 16], 2, &t2).unwrap(), ValidateOutcome::Accepted);
+        assert!(!tmp.path().join("chain_validators.bin.pre-v4").exists(), "fresh v2 state is not legacy");
     }
 }
