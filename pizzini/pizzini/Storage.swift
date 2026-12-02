@@ -558,6 +558,11 @@ enum Storage {
             keyEraseRetries += 1
             keyMaterialErased = DBKey.eraseKeyMaterial()
         }
+        // 1b. The backup set key (derived from the recovery key, kept in the
+        //     Keychain so later backups need no typing). Without it nothing on
+        //     this device can write or open a backup any more. The backup
+        //     files the user stored elsewhere are outside the app's reach.
+        _ = BackupKeyStore.erase()
         // 2. Passcode slots (duress path only). Cleared right after
         //    the key material so the lock-gate surface and the key
         //    material vanish together. A kill between steps 1 and 2

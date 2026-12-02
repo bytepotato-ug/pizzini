@@ -22,7 +22,7 @@ enum Schema {
     /// Current schema version — read by SQLiteStorage at open time
     /// to decide whether the migration runner needs to fire. Bump
     /// when adding a new migration; never decrease.
-    static let currentVersion: Int32 = 3
+    static let currentVersion: Int32 = 4
 
     /// All migrations, ordered. Index `i` is `from version i`.
     /// Migration 0 → 1 is the initial schema; subsequent entries
@@ -38,7 +38,23 @@ enum Schema {
         Migration(from: 0, to: 1, sql: v1InitialSchema),
         Migration(from: 1, to: 2, sql: v2MessageActions),
         Migration(from: 2, to: 3, sql: v3ActionLedger),
+        Migration(from: 3, to: 4, sql: v4SessionRefreshLog),
     ]
+
+    /// v4: session refresh bookkeeping (docs/DEVICES-AND-BACKUP.md section 1).
+    /// One row per refresh attempt we started (`kind` 0) and per "session
+    /// renewed" system row we showed for an incoming refresh (`kind` 1), so the
+    /// rate limits (1 per contact per 10 minutes, 3 per contact per day)
+    /// survive a restart. Rows older than a day are pruned. The table is local
+    /// state and is NOT part of a backup or a device transfer.
+    static let v4SessionRefreshLog = """
+    CREATE TABLE session_refresh_log (
+        peer         BLOB    NOT NULL,
+        kind         INTEGER NOT NULL,
+        attempted_at INTEGER NOT NULL,
+        PRIMARY KEY (peer, kind, attempted_at)
+    ) STRICT;
+    """
 
     /// v2: message actions (replies, edits, delete for everyone,
     /// reactions). Forward-only and additive: existing rows keep their

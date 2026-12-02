@@ -424,6 +424,49 @@ final class SQLiteStorage {
         )
     }
 
+    // MARK: - Session refresh log
+
+    /// `kind` values of `session_refresh_log`.
+    enum SessionRefreshLogKind: Int64 {
+        /// We started a refresh towards the peer (counts against the limits).
+        case initiated = 0
+        /// We showed the "session renewed" row for an incoming refresh.
+        case rowShown = 1
+    }
+
+    /// Timestamps (newest last) of log rows for `peer` and `kind` since `since`.
+    func sessionRefreshLog(peer: Data, kind: SessionRefreshLogKind, since: Date) throws -> [Date] {
+        let stmt = try db.prepare(
+            "SELECT attempted_at FROM session_refresh_log WHERE peer = ? AND kind = ? AND attempted_at >= ? ORDER BY attempted_at;"
+        )
+        _ = try stmt.bind(peer, at: 1)
+        _ = try stmt.bind(kind.rawValue, at: 2)
+        _ = try stmt.bind(Int64(since.timeIntervalSince1970 * 1000), at: 3)
+        var out: [Date] = []
+        while try stmt.step() {
+            out.append(Date(timeIntervalSince1970: Double(stmt.columnInt64(0)) / 1000))
+        }
+        return out
+    }
+
+    /// Record one log row and drop rows older than two days (the longest
+    /// window any rule looks at is one day).
+    func recordSessionRefreshLog(peer: Data, kind: SessionRefreshLogKind, at date: Date) throws {
+        let ms = Int64(date.timeIntervalSince1970 * 1000)
+        try db.transaction { tx in
+            let ins = try tx.prepare(
+                "INSERT OR IGNORE INTO session_refresh_log (peer, kind, attempted_at) VALUES (?, ?, ?);"
+            )
+            _ = try ins.bind(peer, at: 1)
+            _ = try ins.bind(kind.rawValue, at: 2)
+            _ = try ins.bind(ms, at: 3)
+            try ins.run()
+            let del = try tx.prepare("DELETE FROM session_refresh_log WHERE attempted_at < ?;")
+            _ = try del.bind(ms - 2 * 24 * 3600 * 1000, at: 1)
+            try del.run()
+        }
+    }
+
     // MARK: - Settings (singleton row)
 
     /// Read the singleton settings row. Returns nil if no row exists

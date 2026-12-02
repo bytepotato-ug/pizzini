@@ -1,0 +1,658 @@
+import CryptoKit
+import Foundation
+import PizziniDB
+
+/// The snapshot: everything another Pizzini install needs to continue as this
+/// one (docs/DEVICES-AND-BACKUP.md section 2, docs/PROTOCOL.md 21), as ONE byte
+/// stream that is cut into 64 KiB chunks. The same stream is carried by a device
+/// transfer (`TransferChannel`) and sealed into a backup file (`BackupFileWriter`).
+///
+/// ```
+/// stream  = header table* files trailer
+/// header  = "PZSNAP01" || u32 schema_version || u8 kind || u64 created_at_ms || u16 table_count
+/// table   = 0x01 || u16 len || name || u16 column_count || (u16 len || column name)* ||
+///           u32 row_count || row*
+/// row     = value per column: 0x00 (NULL) | 0x01 i64 | 0x02 u32 len, UTF-8 | 0x03 u32 len, bytes | 0x04 f64 bits
+/// files   = 0x03 || u32 file_count || (0x02 || u16 len || relative path || u64 size || bytes)*
+/// trailer = 0xFF || SHA-256("pizzini.snapshot.v1" || every byte before the 0xFF)
+/// ```
+///
+/// Tables are copied row by row from the SQLCipher database (so the libsignal
+/// store with the identity key and the sessions, contacts, chats, settings and the
+/// delivery state travel together), plus the attachment files the chat rows point
+/// at. What is NOT in the snapshot: the `meta` table and `session_refresh_log`
+/// (local bookkeeping), the app passcode, the duress passcode, the Secure
+/// Enclave key wrap and the APNs token (all bound to the device), and the
+/// delivery-token chain cursors and serve timestamps in `contacts` (written as
+/// NULL; the new install gets fresh chains, see `SnapshotRules`).
+enum SnapshotKind: UInt8, Equatable, Sendable {
+    case transfer = 1
+    case backup = 2
+}
+
+enum SnapshotError: Error, Equatable {
+    case notASnapshot
+    case newerThanApp(snapshot: UInt32, app: UInt32)
+    case malformed(String)
+    case hashMismatch
+    case notEmptyInstall
+    case sourceChanged
+    case tooLarge
+    case chunkOrderViolation
+    case storage(String)
+}
+
+/// What is copied, in dependency order, and what is rewritten on the way.
+enum SnapshotRules {
+    enum Override: Equatable {
+        case null
+        case int(Int64)
+    }
+
+    struct Table {
+        let name: String
+        let overrides: [String: Override]
+    }
+
+    /// Order matters for foreign keys: parents first. `meta` and
+    /// `session_refresh_log` are deliberately absent.
+    static let tables: [Table] = [
+        // The new install runs the rest of onboarding (lock choice, notifications)
+        // itself: the Face ID flag belongs to the old device's enrolment and the
+        // passcode is not transferred.
+        Table(name: "settings", overrides: ["biometric_lock_enabled": .int(0), "onboarding_completed": .int(0)]),
+        Table(name: "device_store", overrides: [:]),
+        // Delivery-token chain cursors are bound to relay state; the serve
+        // timestamps would make the new install skip re-shipping chains. NULL
+        // them; `ChatStore.performPostImportTasks` ships fresh seeds.
+        Table(name: "contacts", overrides: [
+            "outbound_token_chain": .null, "last_chain_served_at": .null, "last_bundle_served_at": .null,
+        ]),
+        Table(name: "blocked_identities", overrides: [:]),
+        Table(name: "groups", overrides: [:]),
+        Table(name: "group_members", overrides: [:]),
+        Table(name: "group_pending_ops", overrides: [:]),
+        Table(name: "group_op_digests", overrides: [:]),
+        Table(name: "messages", overrides: [:]),
+        Table(name: "message_reactions", overrides: [:]),
+        Table(name: "outbox", overrides: [:]),
+        Table(name: "action_tombstones", overrides: [:]),
+        Table(name: "action_pending", overrides: [:]),
+    ]
+
+    static func table(named name: String) -> Table? { tables.first { $0.name == name } }
+
+    /// An attachment path as stored in `messages.attachment_sandbox_path`:
+    /// `incoming|outgoing/<directory>/<file>`, three clean components. Anything
+    /// else is refused on import (a snapshot must not be able to point the app
+    /// at files outside its sandbox).
+    static func isValidAttachmentPath(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, ["incoming", "outgoing"].contains(parts[0]) else { return false }
+        for p in parts where p.isEmpty || p == "." || p == ".." || p.utf8.count > 255 || p.contains("\0") || p.contains("\\") {
+            return false
+        }
+        return true
+    }
+
+    static let maximumFileSize: UInt64 = 512 * 1024 * 1024
+    static let maximumFiles = 100_000
+    static let maximumTotalLength: UInt64 = BackupHeader.maximumTotalLength
+}
+
+// MARK: - Chunk sources
+
+protocol SnapshotChunkIterator: AnyObject {
+    /// The next plaintext chunk, or nil at the end. Throws on any
+    /// authentication, ordering or length violation of the underlying carrier.
+    func next() throws -> Data?
+}
+
+/// Something that can be read from the start more than once: a backup file, or
+/// the encrypted spool of a transfer. Verification and application are two passes.
+protocol SnapshotChunkSource {
+    func makeIterator() throws -> SnapshotChunkIterator
+}
+
+/// In-memory source, for tests.
+final class MemoryChunkSource: SnapshotChunkSource {
+    let chunks: [Data]
+    init(_ chunks: [Data]) { self.chunks = chunks }
+    func makeIterator() throws -> SnapshotChunkIterator { It(chunks) }
+    private final class It: SnapshotChunkIterator {
+        var rest: ArraySlice<Data>
+        init(_ c: [Data]) { rest = ArraySlice(c) }
+        func next() throws -> Data? { rest.popFirst() }
+    }
+}
+
+/// Temporary storage for a stream that arrives once (the transfer). Every chunk
+/// is sealed with a random key that only lives in memory, so the received
+/// snapshot never touches the disk in the clear; the file has complete file
+/// protection, is excluded from backups and is removed by `destroy()`.
+final class EncryptedChunkSpool: SnapshotChunkSource {
+    private let url: URL
+    private let key = SymmetricKey(size: .bits256)
+    private var handle: FileHandle?
+    private(set) var count: UInt32 = 0
+    private(set) var plaintextLength: UInt64 = 0
+
+    init(directory: URL = FileManager.default.temporaryDirectory) throws {
+        url = directory.appendingPathComponent("pizzini-spool-\(UUID().uuidString)", isDirectory: false)
+        guard FileManager.default.createFile(
+            atPath: url.path, contents: nil,
+            attributes: [.protectionKey: FileProtectionType.complete],
+        ) else { throw SnapshotError.storage("spool") }
+        var u = url
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? u.setResourceValues(v)
+        handle = try FileHandle(forWritingTo: url)
+    }
+
+    func append(_ chunk: Data) throws {
+        guard let handle else { throw SnapshotError.storage("spool closed") }
+        let sealed = try ChaChaPoly.seal(chunk, using: key, nonce: BackupCrypto.nonce(index: count))
+        var rec = Data()
+        rec.appendBE(UInt32(sealed.ciphertext.count + sealed.tag.count))
+        rec.append(sealed.ciphertext)
+        rec.append(sealed.tag)
+        try handle.write(contentsOf: rec)
+        count += 1
+        plaintextLength += UInt64(chunk.count)
+    }
+
+    func makeIterator() throws -> SnapshotChunkIterator {
+        try handle?.synchronize()
+        return It(url: url, key: key, count: count)
+    }
+
+    func destroy() {
+        try? handle?.close()
+        handle = nil
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    deinit { destroy() }
+
+    private final class It: SnapshotChunkIterator {
+        let h: FileHandle?
+        let key: SymmetricKey
+        let count: UInt32
+        var index: UInt32 = 0
+        init(url: URL, key: SymmetricKey, count: UInt32) {
+            h = try? FileHandle(forReadingFrom: url); self.key = key; self.count = count
+        }
+        deinit { try? h?.close() }
+        func next() throws -> Data? {
+            guard index < count else { return nil }
+            guard let h, let lenData = try h.read(upToCount: 4), lenData.count == 4 else { throw SnapshotError.storage("spool truncated") }
+            let len = Int(lenData.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian })
+            guard len > 16, let rec = try h.read(upToCount: len), rec.count == len else { throw SnapshotError.storage("spool truncated") }
+            let box = try ChaChaPoly.SealedBox(
+                nonce: BackupCrypto.nonce(index: index),
+                ciphertext: rec.prefix(len - 16), tag: rec.suffix(16),
+            )
+            index += 1
+            return try ChaChaPoly.open(box, using: key)
+        }
+    }
+}
+
+// MARK: - Exporter
+
+/// A prepared export: the exact length is known before the first byte is
+/// produced (the backup header and the transfer BEGIN frame carry it).
+struct SnapshotPlan: Sendable {
+    fileprivate enum Segment: Sendable {
+        case memory(Data)
+        case file(url: URL, size: UInt64)
+    }
+
+    let kind: SnapshotKind
+    let totalLength: UInt64
+    fileprivate let segments: [Segment]
+
+    var chunkCount: UInt32 {
+        UInt32((totalLength + UInt64(BackupHeader.chunkSize) - 1) / UInt64(BackupHeader.chunkSize))
+    }
+
+    /// Produce the stream as chunks. Every chunk but the last is exactly
+    /// `BackupHeader.chunkSize` bytes. Returns the SHA-256 that the trailer
+    /// carries (the "total hash").
+    @discardableResult
+    func produce(emit: (Data) async throws -> Void) async throws -> Data {
+        var hasher = SHA256()
+        hasher.update(data: SnapshotTrailer.domain)
+        var buffer = Data()
+        var produced: UInt64 = 0
+        func push(_ bytes: Data) async throws {
+            produced += UInt64(bytes.count)
+            var offset = bytes.startIndex
+            let end = bytes.endIndex
+            if !buffer.isEmpty {
+                let take = min(BackupHeader.chunkSize - buffer.count, end - offset)
+                buffer.append(bytes[offset..<(offset + take)])
+                offset += take
+                if buffer.count == BackupHeader.chunkSize {
+                    try await emit(buffer)
+                    buffer = Data()
+                }
+            }
+            while end - offset >= BackupHeader.chunkSize {
+                try await emit(Data(bytes[offset..<(offset + BackupHeader.chunkSize)]))
+                offset += BackupHeader.chunkSize
+            }
+            if offset < end { buffer.append(bytes[offset..<end]) }
+        }
+        for segment in segments {
+            switch segment {
+            case .memory(let data):
+                hasher.update(data: data)
+                try await push(data)
+            case .file(let url, let size):
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                var left = size
+                while left > 0 {
+                    guard let part = try handle.read(upToCount: Int(min(left, 256 * 1024))), !part.isEmpty else {
+                        throw SnapshotError.sourceChanged
+                    }
+                    left -= UInt64(part.count)
+                    hasher.update(data: part)
+                    try await push(part)
+                }
+                // The file must not have grown either: the plan promised `size`.
+                if let extra = try handle.read(upToCount: 1), !extra.isEmpty { throw SnapshotError.sourceChanged }
+            }
+        }
+        let digest = Data(hasher.finalize())
+        var trailer = Data([SnapshotTag.trailer])
+        trailer.append(digest)
+        try await push(trailer)
+        guard produced == totalLength else { throw SnapshotError.sourceChanged }
+        if !buffer.isEmpty { try await emit(buffer) }
+        return digest
+    }
+}
+
+enum SnapshotTag {
+    static let table: UInt8 = 0x01
+    static let file: UInt8 = 0x02
+    static let files: UInt8 = 0x03
+    static let trailer: UInt8 = 0xFF
+}
+
+enum SnapshotTrailer {
+    static let domain = Data("pizzini.snapshot.v1".utf8)
+    static let magic = Data("PZSNAP01".utf8)
+    static let length = 1 + 32
+}
+
+enum SnapshotExporter {
+    /// Read the database (one transaction, so the tables agree with each
+    /// other) and stat the attachment files. Throws if the database cannot be
+    /// read; attachment files that no longer exist are simply not included.
+    static func plan(db: Database, kind: SnapshotKind, attachmentsRoot: URL?, now: Date = Date()) throws -> SnapshotPlan {
+        var memory = Data()
+        var attachmentPaths: [String] = []
+        memory.append(SnapshotTrailer.magic)
+        memory.appendBE(Schema.currentVersion.asUInt32)
+        memory.append(kind.rawValue)
+        memory.appendBE(UInt64(now.timeIntervalSince1970 * 1000))
+        memory.appendBE(UInt16(SnapshotRules.tables.count))
+
+        try db.transaction { tx in
+            for table in SnapshotRules.tables {
+                let stmt = try tx.prepare("SELECT * FROM \(table.name);")
+                var columns: [String] = []
+                var rows = Data()
+                var rowCount: UInt32 = 0
+                var pathColumn: Int32 = -1
+                var first = true
+                while try stmt.step() {
+                    if first {
+                        for i in 0..<stmt.columnCount { columns.append(stmt.columnName(i)) }
+                        pathColumn = Int32(columns.firstIndex(of: "attachment_sandbox_path") ?? -1)
+                        first = false
+                    }
+                    for i in 0..<stmt.columnCount {
+                        let name = columns[Int(i)]
+                        if let o = table.overrides[name] {
+                            switch o {
+                            case .null: rows.append(0x00)
+                            case .int(let v): rows.append(0x01); rows.appendBE(v)
+                            }
+                            continue
+                        }
+                        switch stmt.columnKind(i) {
+                        case .null: rows.append(0x00)
+                        case .integer: rows.append(0x01); rows.appendBE(stmt.columnInt64(i))
+                        case .real: rows.append(0x04); rows.appendBE(stmt.columnDouble(i).bitPattern)
+                        case .text:
+                            let bytes = Data((stmt.columnText(i) ?? "").utf8)
+                            rows.append(0x02); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
+                        case .blob:
+                            let bytes = stmt.columnBlob(i) ?? Data()
+                            rows.append(0x03); rows.appendBE(UInt32(bytes.count)); rows.append(bytes)
+                        }
+                    }
+                    if pathColumn >= 0, let p = stmt.columnText(pathColumn) { attachmentPaths.append(p) }
+                    rowCount += 1
+                }
+                if first {
+                    // No rows: take the column names from the schema.
+                    let info = try tx.prepare("SELECT name FROM pragma_table_info('\(table.name)');")
+                    while try info.step() { columns.append(info.columnText(0) ?? "") }
+                }
+                memory.append(SnapshotTag.table)
+                memory.appendBE(UInt16(table.name.utf8.count)); memory.append(Data(table.name.utf8))
+                memory.appendBE(UInt16(columns.count))
+                for c in columns { memory.appendBE(UInt16(c.utf8.count)); memory.append(Data(c.utf8)) }
+                memory.appendBE(rowCount)
+                memory.append(rows)
+            }
+        }
+
+        // Attachment files the chat rows point at (deduplicated, validated, existing).
+        var files: [(rel: String, url: URL, size: UInt64)] = []
+        var seen = Set<String>()
+        if let root = attachmentsRoot {
+            for rel in attachmentPaths where SnapshotRules.isValidAttachmentPath(rel) && seen.insert(rel).inserted {
+                let url = root.appendingPathComponent(rel, isDirectory: false)
+                guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                      (attrs[.type] as? FileAttributeType) == .typeRegular,
+                      let size = (attrs[.size] as? NSNumber)?.uint64Value,
+                      size <= SnapshotRules.maximumFileSize
+                else { continue }
+                files.append((rel, url, size))
+                if files.count > SnapshotRules.maximumFiles { throw SnapshotError.tooLarge }
+            }
+        }
+
+        var segments: [SnapshotPlan.Segment] = []
+        var filesHeader = Data([SnapshotTag.files])
+        filesHeader.appendBE(UInt32(files.count))
+        memory.append(filesHeader)
+        var total = UInt64(memory.count)
+        segments.append(.memory(memory))
+        for f in files {
+            var head = Data([SnapshotTag.file])
+            head.appendBE(UInt16(f.rel.utf8.count)); head.append(Data(f.rel.utf8))
+            head.appendBE(f.size)
+            segments.append(.memory(head))
+            segments.append(.file(url: f.url, size: f.size))
+            total += UInt64(head.count) + f.size
+        }
+        total += UInt64(SnapshotTrailer.length)
+        guard total <= SnapshotRules.maximumTotalLength else { throw SnapshotError.tooLarge }
+        return SnapshotPlan(kind: kind, totalLength: total, segments: segments)
+    }
+}
+
+// MARK: - Importer
+
+/// Pull-style byte reader over a chunk iterator.
+final class SnapshotStreamReader {
+    private let iterator: SnapshotChunkIterator
+    private var buffer = Data()
+    private var position = 0
+    private(set) var consumed: UInt64 = 0
+
+    init(_ iterator: SnapshotChunkIterator) { self.iterator = iterator }
+
+    private func fill(_ n: Int) throws {
+        while buffer.count - position < n {
+            guard let next = try iterator.next() else { throw SnapshotError.malformed("stream ends early") }
+            if position > 0 { buffer.removeFirst(position); position = 0 }
+            buffer.append(next)
+        }
+    }
+
+    func read(_ n: Int) throws -> Data {
+        guard n >= 0 else { throw SnapshotError.malformed("negative length") }
+        try fill(n)
+        defer { position += n; consumed += UInt64(n) }
+        return buffer.subdata(in: (buffer.startIndex + position)..<(buffer.startIndex + position + n))
+    }
+
+    func u8() throws -> UInt8 { try read(1)[0] }
+    func u16() throws -> UInt16 { try read(2).reduce(0) { ($0 << 8) | UInt16($1) } }
+    func u32() throws -> UInt32 { try read(4).reduce(0) { ($0 << 8) | UInt32($1) } }
+    func u64() throws -> UInt64 { try read(8).reduce(0) { ($0 << 8) | UInt64($1) } }
+
+    /// True if no byte is left (after the trailer).
+    func atEnd() throws -> Bool {
+        if buffer.count - position > 0 { return false }
+        return try iterator.next() == nil
+    }
+
+    /// Copy `count` bytes into `handle` without holding them all in memory.
+    func copy(count: UInt64, to handle: FileHandle) throws {
+        var left = count
+        while left > 0 {
+            let n = Int(min(left, 256 * 1024))
+            try handle.write(contentsOf: try read(n))
+            left -= UInt64(n)
+        }
+    }
+}
+
+struct SnapshotSummary: Equatable {
+    let kind: SnapshotKind
+    let schemaVersion: UInt32
+    let createdAt: Date
+    let totalLength: UInt64
+    let chunkCount: Int
+    /// SHA-256 carried by the trailer.
+    let hash: Data
+}
+
+enum SnapshotImporter {
+    /// Pass 1: read every chunk, check the stream's shape at both ends and the
+    /// total hash. Nothing is written anywhere.
+    static func verify(_ source: SnapshotChunkSource) throws -> SnapshotSummary {
+        let it = try source.makeIterator()
+        var hasher = SHA256()
+        hasher.update(data: SnapshotTrailer.domain)
+        var tail = Data()
+        var header = Data()
+        var total: UInt64 = 0
+        var chunks = 0
+        while let chunk = try it.next() {
+            chunks += 1
+            total += UInt64(chunk.count)
+            guard total <= SnapshotRules.maximumTotalLength else { throw SnapshotError.tooLarge }
+            if header.count < 8 + 4 + 1 + 8 + 2 { header.append(chunk.prefix(8 + 4 + 1 + 8 + 2 - header.count)) }
+            // Hold back the last `trailer length` bytes: they are the digest itself.
+            tail.append(chunk)
+            if tail.count > SnapshotTrailer.length {
+                let cut = tail.count - SnapshotTrailer.length
+                hasher.update(data: tail.prefix(cut))
+                tail.removeFirst(cut)
+            }
+        }
+        guard header.count >= 23, header.prefix(8) == SnapshotTrailer.magic else { throw SnapshotError.notASnapshot }
+        guard tail.count == SnapshotTrailer.length, tail.first == SnapshotTag.trailer else {
+            throw SnapshotError.malformed("missing trailer")
+        }
+        let digest = Data(hasher.finalize())
+        guard digest == tail.suffix(32) else { throw SnapshotError.hashMismatch }
+        var r = ByteReader(header)
+        _ = try r.take(8)
+        let schema = try r.u32()
+        guard let kind = SnapshotKind(rawValue: try r.u8()) else { throw SnapshotError.malformed("kind") }
+        let created = try r.u64()
+        return SnapshotSummary(
+            kind: kind, schemaVersion: schema,
+            createdAt: Date(timeIntervalSince1970: Double(created) / 1000),
+            totalLength: total, chunkCount: chunks, hash: digest,
+        )
+    }
+
+    /// Pass 2: parse the (already verified) stream and write it into `db` in one
+    /// transaction. Attachment files are staged next to `attachmentsRoot`, moved
+    /// into place just before the commit, and removed again on any failure, so
+    /// either everything is imported or nothing is.
+    ///
+    /// The target must be an empty install (no contacts, groups or messages).
+    @discardableResult
+    static func apply(
+        _ source: SnapshotChunkSource,
+        verified summary: SnapshotSummary,
+        db: Database,
+        attachmentsRoot: URL,
+        stagingParent: URL,
+    ) throws -> SnapshotSummary {
+        guard summary.schemaVersion <= Schema.currentVersion.asUInt32 else {
+            throw SnapshotError.newerThanApp(snapshot: summary.schemaVersion, app: Schema.currentVersion.asUInt32)
+        }
+        let reader = SnapshotStreamReader(try source.makeIterator())
+        guard try reader.read(8) == SnapshotTrailer.magic else { throw SnapshotError.notASnapshot }
+        _ = try reader.u32(); _ = try reader.u8(); _ = try reader.u64()
+        let tableCount = Int(try reader.u16())
+        guard tableCount == SnapshotRules.tables.count else { throw SnapshotError.malformed("table count") }
+
+        let fm = FileManager.default
+        let staging = stagingParent.appendingPathComponent("pizzini-import-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.complete])
+        var movedPaths: [URL] = []
+        var committed = false
+        defer {
+            if !committed { for url in movedPaths { try? fm.removeItem(at: url) } }
+            try? fm.removeItem(at: staging)
+        }
+
+        do {
+            try db.execute("BEGIN IMMEDIATE;")
+            do {
+                try requireEmptyInstall(db)
+                // Remove what a fresh install created (its own settings and identity),
+                // children before parents.
+                for table in SnapshotRules.tables.reversed() { try db.execute("DELETE FROM \(table.name);") }
+
+                var seenTables = Set<String>()
+                var lastIndex = -1
+                for _ in 0..<tableCount {
+                    guard try reader.u8() == SnapshotTag.table else { throw SnapshotError.malformed("table tag") }
+                    let name = String(decoding: try reader.read(Int(try reader.u16())), as: UTF8.self)
+                    guard let rule = SnapshotRules.table(named: name), seenTables.insert(name).inserted,
+                          let idx = SnapshotRules.tables.firstIndex(where: { $0.name == name }), idx > lastIndex
+                    else { throw SnapshotError.malformed("unexpected table") }
+                    lastIndex = idx
+                    try importTable(rule, from: reader, into: db)
+                }
+
+                guard try reader.u8() == SnapshotTag.files else { throw SnapshotError.malformed("files tag") }
+                let fileCount = Int(try reader.u32())
+                guard fileCount <= SnapshotRules.maximumFiles else { throw SnapshotError.tooLarge }
+                var staged: [(rel: String, url: URL)] = []
+                var seenPaths = Set<String>()
+                var totalFileBytes: UInt64 = 0
+                for n in 0..<fileCount {
+                    guard try reader.u8() == SnapshotTag.file else { throw SnapshotError.malformed("file tag") }
+                    let rel = String(decoding: try reader.read(Int(try reader.u16())), as: UTF8.self)
+                    guard SnapshotRules.isValidAttachmentPath(rel), seenPaths.insert(rel).inserted else {
+                        throw SnapshotError.malformed("attachment path")
+                    }
+                    let size = try reader.u64()
+                    totalFileBytes += size
+                    guard size <= SnapshotRules.maximumFileSize, totalFileBytes <= summary.totalLength else { throw SnapshotError.tooLarge }
+                    let url = staging.appendingPathComponent("f\(n)", isDirectory: false)
+                    guard fm.createFile(atPath: url.path, contents: nil,
+                                        attributes: [.protectionKey: FileProtectionType.complete]) else {
+                        throw SnapshotError.storage("staging")
+                    }
+                    let handle = try FileHandle(forWritingTo: url)
+                    do { try reader.copy(count: size, to: handle); try handle.close() } catch { try? handle.close(); throw error }
+                    staged.append((rel, url))
+                }
+                // The trailer was verified in pass 1; here only its position matters.
+                guard try reader.u8() == SnapshotTag.trailer else { throw SnapshotError.malformed("trailer tag") }
+                guard try reader.read(32) == summary.hash else { throw SnapshotError.hashMismatch }
+                guard try reader.atEnd() else { throw SnapshotError.malformed("data after trailer") }
+
+                // Move the files into place; then commit. A failure here rolls the
+                // database back and the `defer` above removes what was moved.
+                for f in staged {
+                    let dest = attachmentsRoot.appendingPathComponent(f.rel, isDirectory: false)
+                    try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                           attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                    if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                    try fm.moveItem(at: f.url, to: dest)
+                    movedPaths.append(dest)
+                    try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                          ofItemAtPath: dest.path)
+                }
+                try db.execute("COMMIT;")
+                committed = true
+            } catch {
+                try? db.execute("ROLLBACK;")
+                throw error
+            }
+        } catch let e as SnapshotError {
+            throw e
+        } catch {
+            throw SnapshotError.storage("\(error)")
+        }
+        return summary
+    }
+
+    private static func requireEmptyInstall(_ db: Database) throws {
+        for table in ["contacts", "groups", "messages"] {
+            let s = try db.prepare("SELECT COUNT(*) FROM \(table);")
+            if try s.step(), s.columnInt64(0) > 0 { throw SnapshotError.notEmptyInstall }
+        }
+    }
+
+    private static func importTable(_ rule: SnapshotRules.Table, from reader: SnapshotStreamReader, into db: Database) throws {
+        let colCount = Int(try reader.u16())
+        var names: [String] = []
+        for _ in 0..<colCount {
+            names.append(String(decoding: try reader.read(Int(try reader.u16())), as: UTF8.self))
+        }
+        // Every column must exist locally; the local table may have more (an older
+        // snapshot): those take their defaults.
+        let info = try db.prepare("SELECT name FROM pragma_table_info('\(rule.name)');")
+        var local = Set<String>()
+        while try info.step() { local.insert(info.columnText(0) ?? "") }
+        guard !names.isEmpty, names.allSatisfy({ local.contains($0) }), Set(names).count == names.count else {
+            throw SnapshotError.malformed("columns of \(rule.name)")
+        }
+        let quoted = names.map { "\"\($0)\"" }.joined(separator: ", ")
+        let marks = Array(repeating: "?", count: names.count).joined(separator: ", ")
+        let insert = try db.prepare("INSERT INTO \(rule.name) (\(quoted)) VALUES (\(marks));")
+        let rows = Int(try reader.u32())
+        let pathColumn = names.firstIndex(of: "attachment_sandbox_path")
+        for _ in 0..<rows {
+            for (i, name) in names.enumerated() {
+                let tag = try reader.u8()
+                var value: SQLBindable?
+                switch tag {
+                case 0x00: value = nil
+                case 0x01: value = Int64(bitPattern: try reader.u64())
+                case 0x02: value = String(decoding: try reader.read(Int(try reader.u32())), as: UTF8.self)
+                case 0x03: value = try reader.read(Int(try reader.u32()))
+                case 0x04: value = Double(bitPattern: try reader.u64())
+                default: throw SnapshotError.malformed("value tag")
+                }
+                if let o = rule.overrides[name] {
+                    switch o {
+                    case .null: value = nil
+                    case .int(let v): value = v
+                    }
+                }
+                if i == pathColumn, let s = value as? String, !SnapshotRules.isValidAttachmentPath(s) {
+                    value = nil
+                }
+                try insert.bind(value, at: Int32(i + 1))
+            }
+            try insert.run()
+        }
+    }
+}
+
+extension Int32 {
+    var asUInt32: UInt32 { UInt32(bitPattern: self) }
+}
