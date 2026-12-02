@@ -548,6 +548,8 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a contact's QR code";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Pizzini uses Face ID to keep your messages private. You can change this in Security settings.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pizzini uses the microphone only while you hold the microphone button to record a voice message. The recording stays on your phone, and a sent copy stays in the app for up to 7 days.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pizzini uses the local network only while you move your data to a new phone, directly between the two phones. Nothing goes over the internet.";
+				INFOPLIST_FILE = "pizzini-Info-Bonjour.plist";
 				INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers = "app.pizzini.bgrefresh";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -588,6 +590,8 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan a contact's QR code";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Pizzini uses Face ID to keep your messages private. You can change this in Security settings.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pizzini uses the microphone only while you hold the microphone button to record a voice message. The recording stays on your phone, and a sent copy stays in the app for up to 7 days.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pizzini uses the local network only while you move your data to a new phone, directly between the two phones. Nothing goes over the internet.";
+				INFOPLIST_FILE = "pizzini-Info-Bonjour.plist";
 				INFOPLIST_KEY_BGTaskSchedulerPermittedIdentifiers = "app.pizzini.bgrefresh";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

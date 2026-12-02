@@ -39,6 +39,16 @@ struct OnboardingView: View {
     /// init time because the controller is `@MainActor`-isolated and
     /// `@State` defaults aren't.
     @State private var torProgress: Int = 0
+    /// "Transfer from my old phone" / "Restore from backup", offered on the
+    /// welcome step. Either one brings the user's data over; onboarding then
+    /// continues at the notifications step (lock choice follows), because the
+    /// identity, contacts and sessions are already in place.
+    @State private var restoreSheet: RestoreSheet?
+
+    private enum RestoreSheet: String, Identifiable {
+        case transfer, backup
+        var id: String { rawValue }
+    }
 
     private enum Step { case welcome, network, icons, notifications, biometric }
 
@@ -63,6 +73,20 @@ struct OnboardingView: View {
         // view disappears (the cover dismiss path).
         .onReceive(TorController.shared.$bootstrapProgress) { progress in
             torProgress = progress
+        }
+        .fullScreenCover(item: $restoreSheet) { sheet in
+            switch sheet {
+            case .transfer:
+                TransferFromOldPhoneView(
+                    onFinished: { restoreSheet = nil; step = .notifications },
+                    onCancel: { restoreSheet = nil },
+                )
+            case .backup:
+                RestoreFromBackupView(
+                    onFinished: { restoreSheet = nil; step = .notifications },
+                    onCancel: { restoreSheet = nil },
+                )
+            }
         }
     }
 
@@ -217,6 +241,23 @@ struct OnboardingView: View {
                     .prominentLabelText()
             }
             .buttonStyle(.borderedProminent)
+            VStack(spacing: 4) {
+                Button {
+                    restoreSheet = .transfer
+                } label: {
+                    Text(verbatim: String(localized: "Transfer from my old phone", comment: "Button on the first onboarding screen that moves Pizzini over from an old phone"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                Button {
+                    restoreSheet = .backup
+                } label: {
+                    Text(verbatim: String(localized: "Restore from backup", comment: "Button on the first onboarding screen that restores an encrypted backup file"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+            }
+            .buttonStyle(.bordered)
             .padding(.bottom, 24)
         }
     }

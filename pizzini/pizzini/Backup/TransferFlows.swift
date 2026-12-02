@@ -284,7 +284,7 @@ final class TransferSendFlow {
             try await TransferSession.send(
                 plan: plan, over: channel,
                 userConfirmed: { },
-                progress: { p in Task { @MainActor in self.phase = .sending(progress: p) } },
+                progress: { p in Task { @MainActor in self.phase = p >= 1 ? .waitingForNewPhone : .sending(progress: p) } },
             )
             // The new phone confirmed the verified, committed snapshot. Only now.
             phase = .erasing
