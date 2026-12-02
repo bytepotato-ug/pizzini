@@ -4983,7 +4983,7 @@ extension ChatStore: RelayClientDelegate {
         switch kind {
         case .deviceList:
             self.handleDeviceListEnvelope(payload: Data(payload), from: received)
-        case .sentTranscript, .readSync:
+        case .sentTranscript, .readSync, .accountSync:
             // Only our own other devices may send these (11.9): from a contact
             // they are dropped without a trace in the chat.
             self.diagLog("devices", "dropped \(kind) from a contact device")

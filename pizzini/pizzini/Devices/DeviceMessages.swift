@@ -20,13 +20,14 @@ nonisolated struct SentTranscript: Equatable, Sendable {
     static let messageIdLength = 16
     static let identityLength = 33
     static let groupIdLength = 16
-    /// Inner kinds a transcript may carry: chat text and replies (edits, deletes
-    /// and reactions reach the peer from the device that makes them but are not mirrored to
-    /// our other devices in this version). Everything else is refused
-    /// (acks, receipts, chain material, group keys,
-    /// and above all device lists and transcripts themselves) is refused, so a
-    /// transcript can never become a general tunnel.
-    static let allowedInnerKinds: Set<UInt8> = [0x01, 0x0D]
+    /// Inner kinds a transcript may carry: everything a user does in a chat
+    /// that the other own devices must show too (docs/PROTOCOL.md 11.9): chat
+    /// text `0x01`, one chunk of a file or voice note `0x05`, reply `0x0D`,
+    /// edit `0x0E`, delete for everyone `0x0F` and reaction `0x10`. Everything
+    /// else (acks, receipts, chain material, group keys and operations, and
+    /// above all device lists, transcripts and account syncs themselves) is
+    /// refused, so a transcript can never become a general tunnel.
+    static let allowedInnerKinds: Set<UInt8> = [0x01, 0x05, 0x0D, 0x0E, 0x0F, 0x10]
     /// Largest accepted transcript body: a chat message in the biggest padding bucket.
     static let maximumInnerLength = 262_144
 

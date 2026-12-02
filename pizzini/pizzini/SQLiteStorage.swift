@@ -1035,6 +1035,7 @@ final class SQLiteStorage {
                 return (loaded.peerId.peerId, d)
             })
             let skdmRecips = unpack33ByteSet(stmt.columnBlob(10) ?? Data())
+            let deviceChains = try loadGroupDeviceChains(groupId: gid)
 
             groups.append(ChatGroup(
                 id: gid,
@@ -1054,6 +1055,7 @@ final class SQLiteStorage {
                 mySkdmRecipients: skdmRecips,
                 recentOpDigests: digests,
                 pendingInvitation: stmt.columnBool(11),
+                deviceDistributionIds: deviceChains,
             ))
         }
         return groups
@@ -1063,6 +1065,7 @@ final class SQLiteStorage {
         try db.transaction { tx in
             try Self.upsertGroupRow(g, on: tx)
             try Self.replaceGroupMembers(g, on: tx)
+            try Self.replaceGroupDeviceChains(g, on: tx)
         }
     }
 
@@ -1167,6 +1170,30 @@ final class SQLiteStorage {
                 .bind(member.addedBy, at: 7)
                 .bind(g.memberDistributionIds[member.peerId].map { $0.data }, at: 8)
                 .run()
+        }
+    }
+
+    // MARK: - Group device chains
+
+    private func loadGroupDeviceChains(groupId: Data) throws -> [Data: [UInt8: UUID]] {
+        let stmt = try db.prepare("SELECT peer_id, device, distribution_id FROM group_device_chains WHERE group_id = ?;")
+        try stmt.bindAll(groupId)
+        var out: [Data: [UInt8: UUID]] = [:]
+        while try stmt.step() {
+            guard let peer = stmt.columnBlob(0), let device = UInt8(exactly: stmt.columnInt64(1)),
+                  let dist = stmt.columnBlob(2).flatMap({ $0.asUUID() }) else { continue }
+            out[peer, default: [:]][device] = dist
+        }
+        return out
+    }
+
+    private static func replaceGroupDeviceChains(_ g: ChatGroup, on tx: Database) throws {
+        try tx.prepare("DELETE FROM group_device_chains WHERE group_id = ?;").bindAll(g.id).run()
+        let ins = try tx.prepare("INSERT INTO group_device_chains (group_id, peer_id, device, distribution_id) VALUES (?, ?, ?, ?);")
+        for (peer, perDevice) in g.deviceDistributionIds {
+            for (device, dist) in perDevice where (2...5).contains(device) {
+                try ins.bind(g.id, at: 1).bind(peer, at: 2).bind(Int(device), at: 3).bind(dist.data, at: 4).run()
+            }
         }
     }
 

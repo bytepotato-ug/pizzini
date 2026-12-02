@@ -1816,6 +1816,7 @@ extension ChatStore {
             // collision, else it can be spliced across groups (the
             // F-GRP-05 history gap).
             return $0.memberDistributionIds[sender] == dist
+                || ($0.deviceDistributionIds[sender]?.values.contains(dist) ?? false)
                 || ($0.previousMemberDistributionIds[sender]?.contains(dist) ?? false)
         }
     }

@@ -282,6 +282,9 @@ public final class RelayClient: @unchecked Sendable {
         case sentTranscript = 0x14
         /// "Read up to here" from another device of our account (11.9).
         case readSync = 0x15
+        /// A change of account level state made on another device of our own
+        /// account: contact, block, chat cleared, group decision, settings (11.9).
+        case accountSync = 0x16
     }
     private static let frameTypeHello: UInt8 = 1
     private static let frameTypeSend: UInt8 = 2

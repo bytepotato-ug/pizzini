@@ -128,8 +128,14 @@ extension ChatGroup {
         /// overload from the host's `myCard.peerId`.
         fileprivate var localIdentityPub: Data?
 
-        public init(localIdentityPub: Data? = nil) {
+        /// Device id of this install (1 unless it is a linked device). An
+        /// operation that rotates device 1's chain must not overwrite the
+        /// chain of a linked device of the same account.
+        fileprivate var localDevice: UInt8 = 1
+
+        public init(localIdentityPub: Data? = nil, localDevice: UInt8 = 1) {
             self.localIdentityPub = localIdentityPub
+            self.localDevice = localDevice
         }
     }
 
@@ -463,7 +469,12 @@ extension ChatGroup {
             // its own freshly-signed RotateSenderKey op).
             // Keep the superseded dist-id so in-flight messages under the
             // operator's previous chain still validate (acceptsDistId).
-            setMemberDistId(newDistributionId, for: op.operatorIdentity)
+            // On a linked device of the operator's own account the operation is the
+            // chain of device 1, which this device never reads (it gets what device 1
+            // sends as a transcript): its own chain stays untouched.
+            if !(op.operatorIdentity == sx.localIdentityPub && sx.localDevice != 1) {
+                setMemberDistId(newDistributionId, for: op.operatorIdentity)
+            }
             return .ok
         }
     }
@@ -504,8 +515,7 @@ extension ChatGroup {
             )
             // Drop any lingering dist-id binding from before the
             // remove so the next SKDM cleanly installs the fresh chain.
-            memberDistributionIds.removeValue(forKey: peerId)
-            previousMemberDistributionIds.removeValue(forKey: peerId)
+            forgetChains(of: peerId)
             if peerId != sx.localIdentityPub {
                 sx.newActiveMembers.insert(peerId)
             }
@@ -549,8 +559,7 @@ extension ChatGroup {
         // Drop the removed member's dist_id binding so we don't
         // accidentally reuse a stale chain if the same peerId is
         // later re-added at a fresh dist_id.
-        memberDistributionIds.removeValue(forKey: peerId)
-        previousMemberDistributionIds.removeValue(forKey: peerId)
+        forgetChains(of: peerId)
         // Drop them from the "we've shipped our SKDM" set so a
         // subsequent re-add gets a fresh broadcast.
         mySkdmRecipients.remove(peerId)

@@ -112,6 +112,7 @@ nonisolated enum SnapshotRules {
         Table(name: "blocked_identities", overrides: [:]),
         Table(name: "groups", overrides: [:]),
         Table(name: "group_members", overrides: [:]),
+        Table(name: "group_device_chains", overrides: [:]),
         Table(name: "group_pending_ops", overrides: [:]),
         Table(name: "group_op_digests", overrides: [:]),
         Table(name: "messages", overrides: [:]),

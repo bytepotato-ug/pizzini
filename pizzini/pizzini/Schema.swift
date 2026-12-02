@@ -63,6 +63,8 @@ enum Schema {
     ///   yet) and that are sent once it has; pruned after 7 days.
     /// - `outbox.recipient_device` (NULL = device 1) and `outbox.companions`
     ///   (the envelopes of the other devices of one message, `OutboxCompanion`).
+    /// - `group_device_chains`: the sender-key chain id of each device other than 1 of
+    ///   a group member (13.9), so a member with two devices has two chains.
     static let v6LinkedDevices = """
     CREATE TABLE device_lists (
         identity_pub BLOB    PRIMARY KEY NOT NULL,
@@ -101,6 +103,18 @@ enum Schema {
 
     ALTER TABLE outbox ADD COLUMN recipient_device INTEGER;
     ALTER TABLE outbox ADD COLUMN companions       BLOB;
+
+    -- Sender-key chains of the devices other than 1 of a group member (and of
+    -- our own other devices), docs/PROTOCOL.md 13.9. `group_members` keeps the
+    -- chain of device 1.
+    CREATE TABLE group_device_chains (
+        group_id        BLOB    NOT NULL,
+        peer_id         BLOB    NOT NULL,
+        device          INTEGER NOT NULL CHECK (device BETWEEN 2 AND 5),
+        distribution_id BLOB    NOT NULL,
+        PRIMARY KEY (group_id, peer_id, device),
+        FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE
+    ) STRICT;
     """
 
     /// v5: messages typed while no secure session can carry them (after a
