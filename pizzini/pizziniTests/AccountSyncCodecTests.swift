@@ -35,7 +35,8 @@ struct AccountSyncCodecTests {
         roundTrip(.groupDecision(groupId: group, decision: .accepted))
         roundTrip(.groupDecision(groupId: group, decision: .declined))
         roundTrip(.groupDecision(groupId: group, decision: .left))
-        roundTrip(.settings([(AccountSync.SettingKey.defaultReadReceipts.rawValue, 1)]))
+        // Explicit labels and types: Xcode 26 does not infer UInt8 for the bare literal inside the tuple.
+        roundTrip(.settings([(key: AccountSync.SettingKey.defaultReadReceipts.rawValue, value: UInt8(1))]))
     }
 
     @Test("the strict decoder refuses version, type, lengths, ranges and text that do not fit")
