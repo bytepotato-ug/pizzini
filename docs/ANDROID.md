@@ -1,6 +1,6 @@
 # Pizzini for Android: groundwork and plan
 
-Status: groundwork done (2026-12-02), app not started. This page says what
+Status: groundwork done (2026-12-02), app not started. Stage 1 in progress, see 3.4. This page says what
 exists, what the rest costs, and which security decisions an Android client
 has to make differently from the iOS one. It belongs to ROADMAP Phase 3, item
 2 ("Android app in Kotlin/Compose on the same Rust core, UniFFI instead of the
@@ -251,14 +251,55 @@ security critical rules to audit.
    SQLite must not collide with SQLCipher in the same library. In Rust the cleanest
    fix is to make `libsqlite3-sys` resolve to a single SQLCipher build for the
    whole dependency graph. To be verified when stage 3 starts.
-2. Panics. The workspace builds with `panic = "abort"`. For a short lived crypto
-   call that is the right policy. For a long lived client core that owns Tor
-   tasks, a panic in a background task kills the process and with it a foreground
-   service. Decide in stage 1 whether the client core runs under `catch_unwind` per
-   task, which needs `panic = "unwind"` for that crate and care at the FFI edge.
+2. Panics (decided and measured 2026-12-02). The Android library is built with
+   `panic = "unwind"` (profiles `android-dev` and `android-release`, used by
+   `android/build-rust.sh`); iOS and the relay stay on `abort`. Measurements:
+   an exception thrown by a Kotlin listener became a panic in the UniFFI callback
+   shim and ended the JVM with SIGABRT (exit 134) under `abort`; a panicking task
+   under `abort` is exit 134 too, under `unwind` the supervisor of `pizzini-client-core`
+   (`client::supervise`) restarts that one relay link and the process lives
+   (`client-core/examples/panic_probe.rs supervised`). A panic inside an
+   `extern "C"` function aborts under both strategies (exit 134), so `unwind`
+   does not unwind into foreign frames. Cost: host release `libpizzini_ffi`
+   2,002,432 to 2,449,088 bytes (+22 %); codec hot path 3.4 to 3.6 million
+   iterations per second in both. In addition `ClientListener::on_event` returns
+   `Result<(), ListenerError>` with `From<UnexpectedUniFFICallbackError>`, so a
+   listener exception is an ordinary error even under `abort`. A panic that
+   unwinds through a store poisons its mutex and every later call returns
+   `Internal` (fail closed).
 3. Memory. `crypto-core/src/tor/mod.rs` sets Arti's memory quota to 256 MiB.
    Measure on a low end Android device and consider a smaller value.
 4. Secrets across the FFI. See 4.6.
+
+### 3.4 Stage 1 progress (2026-12-02)
+
+Done: crate `client-core` (`pizzini-client-core`): `wire` (every frame type both
+directions, v3 and v4, strict `Direction::ToRelay` decoder with the relay's parse
+rules, lenient client side `parse_incoming` as in Swift, incremental `FrameReader`),
+`fleet` (onion validation, bundled fleet, token namespace, fanout verdict),
+`hashcash`, `connector` (Arti stream with feature `arti`, loopback TCP with
+`loopback-transport`), `client` (one link per relay: HELLO v3/v4, receive loop with
+back pressure, cover traffic, push token re-registration, dial retries and budget,
+per relay backoff 2 s to 60 s, fanout, supervisor). UniFFI: `PizziniClient` with
+suspend methods and `ClientListener` in `ffi-uniffi/src/client.rs`.
+Tests: 139 Swift vectors replayed byte for byte (`tests/golden.rs`), hostile corpus
+(150,000 inputs per family), 15 lifecycle tests against a scripted relay, 9 end to end
+tests against the real relay binary, 3 + 1 FFI tests, 7 Kotlin tests against a real relay.
+Not done: envelope kinds, token chains and scoped chain ids, contact card codec, session
+refresh, outbox, dedup, iOS migration, an Arti run on a device, an end to end test over Tor.
+
+Spec and code disagreements found: (1) the relay has no acknowledgment at all
+(PROTOCOL 7.12 says so): "ACK after the caller confirms persistence" is the end to end
+ACK frame the application sends, `Link::send_ack`, not a relay feature; (2) Swift allows a
+device list up to 400 bytes in a v4 HELLO, the relay and PROTOCOL 7.13.2 say 381; Rust uses
+381, and Swift was fixed to the same bound (`RelayWire.maxDeviceListBytes`, 2026-12-02);
+(3) `OnionHost.canonical` accepted U+212A KELVIN SIGN (Swift String equality is canonical
+equivalence) although its comment and PROTOCOL 7.1 say ASCII only; fixed in Swift on
+2026-12-02, so Swift and Rust now both refuse it and `tests/golden.rs` has no known
+divergence left; (4) Swift traps on a blob over 65,535 bytes, Rust returns an error (left as
+is: every blob is a small field validated before encoding, so the trap is unreachable);
+(5) a BUNDLE_REQUEST received by a client is read leniently in Swift (nonce ignored) and
+strictly by the relay; Rust keeps both.
 
 ## 4. Android security mapping
 

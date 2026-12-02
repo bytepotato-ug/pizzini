@@ -114,6 +114,12 @@ public enum OnionHost {
         // onion but normalises only after this guard.
         let nfkc = raw.precomposedStringWithCompatibilityMapping
         guard nfkc == raw else { return nil }
+        // The equality above is Swift's canonical equivalence, not a byte
+        // compare: U+212A KELVIN SIGN equals ASCII "K" and passes, and
+        // lowercasing then yields ASCII "k". So check the ORIGINAL scalars
+        // for printable ASCII before anything is folded (PROTOCOL 7.1 step 5;
+        // found by the Rust client core's golden vectors, 2026-12-02).
+        for scalar in raw.unicodeScalars where scalar.value < 0x21 || scalar.value > 0x7E { return nil }
         let lowered = raw.lowercased()
         // ASCII printable range only. Bytes outside `0x21..=0x7E`
         // (controls, space, high-bit) are unconditionally invalid.

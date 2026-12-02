@@ -62,6 +62,9 @@ android {
             test.systemProperty("jna.library.path", rustOut.get().dir("host").asFile.absolutePath)
             test.systemProperty("pizzini.repo.root", repoRoot.absolutePath)
             test.systemProperty("pizzini.arti", (findProperty("rustArti") ?: "false").toString())
+            // The relay binary the client tests start (build-rust.sh builds it, debug profile, host).
+            val cargoTarget = System.getenv("CARGO_TARGET_DIR") ?: repoRoot.resolve("target").absolutePath
+            test.systemProperty("pizzini.relay.bin", File(cargoTarget, "debug/pizzini-relay").absolutePath)
             test.testLogging {
                 events("passed", "failed", "skipped")
                 exceptionFormat = TestExceptionFormat.FULL
@@ -75,6 +78,8 @@ tasks.named("preBuild") { dependsOn(buildRust) }
 dependencies {
     // `@aar` for the device (ships libjnidispatch.so); the plain jar on the JVM test classpath.
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    // The generated bindings use coroutines for the async methods of the client (suspend functions).
+    implementation(libs.coroutines.core)
     testImplementation(libs.jna)
     testImplementation(libs.junit)
 }

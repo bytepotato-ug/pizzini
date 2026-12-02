@@ -20,9 +20,11 @@
 //! should `fill(0)` arrays that held secrets as soon as they are done
 //! (docs/ANDROID.md, "What Rust cannot wipe").
 //!
-//! Panics. The workspace builds with `panic = "abort"`, so a Rust panic ends
-//! the process instead of unwinding into the JVM. That is the same rule as for
-//! the C ABI and is deliberate.
+//! Panics. The workspace profiles build with `panic = "abort"`, so a Rust panic
+//! ends the process instead of unwinding into the JVM. That is the same rule as
+//! for the C ABI. The Android library is built with the `android-release`
+//! profile (`panic = "unwind"`) so the client core's supervisor can restart a
+//! relay link instead; see docs/ANDROID.md 3.3.
 
 use std::fmt;
 use std::sync::{Mutex, MutexGuard};
@@ -33,6 +35,8 @@ use pizzini_crypto_core::DeviceStore;
 use pizzini_device_list as dl;
 use zeroize::Zeroizing;
 
+mod client;
+pub use client::*;
 mod store;
 
 uniffi::setup_scaffolding!();
