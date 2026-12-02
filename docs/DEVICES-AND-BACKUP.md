@@ -277,12 +277,45 @@ sees is trusted (see "The TOFU window").
 
 - To a contact: one sealed envelope per device in the contact's list.
 - To yourself: a new inner kind `sentTranscript` (`[16] message_id || u64 sent_at
-  || u16blob recipient_peer || body of the original kind`) to each of your own
-  other devices, so every device shows the full conversation. Read state syncs
-  the same way (`readSync`).
-- Groups: sender-key distribution messages go to every device of every member;
-  group messages themselves stay one sender-key ciphertext per sending device,
-  fanned out pairwise as today.
+  || u16blob recipient || inner plaintext of the original kind`) to each of your own
+  other devices, so every device shows the full conversation: text, replies, edits,
+  deletions, reactions, voice notes and files, in chats and in groups (3.6). Read state
+  syncs the same way (`readSync`), and changes to contacts, blocks, group decisions and
+  one setting travel as `accountSync` (kind `0x16`).
+- Groups: every device has its own sender-key chain; sender-key distribution messages go
+  to every device of every member, group messages stay one sender-key ciphertext per
+  sending device, fanned out pairwise to every device of every member (PROTOCOL 13.9).
+
+### 3.6 What your devices share (own-device sync)
+
+The rule of thumb: what you DO on one device shows on all of them; how one device is
+set up stays on that device. Decided as follows, and the FAQ says the same in plain words.
+
+| Synchronised | Wire |
+|---|---|
+| Messages you send in a chat or a group: text, replies | `sentTranscript` |
+| Edits, deletions for everyone, reactions (and taking a reaction back) | `sentTranscript`, same ordering rules as a peer's action |
+| Voice notes and files (while the other device is reachable) | `sentTranscript`, one per chunk |
+| Delete for me, delete chat | `accountSync` messageRemoved, chatCleared |
+| What you have read (contacts and groups) | `readSync` |
+| A contact added, renamed, verified (safety number), muted, deleted; message timer; read receipt mode of a chat; block and unblock | `accountSync` contactAdded, contactChanged, contactRemoved, blockChanged |
+| A group you create, add to, remove from, rename, change roles in | the signed group operation, mirrored (PROTOCOL 13.9) |
+| An invitation accepted or declined, a group left | `accountSync` groupDecision |
+| Send read receipts by default | `accountSync` settings |
+
+| Not synchronised, and why |
+|---|
+| App passcode, duress passcode and Face ID or Touch ID: a device with its own lock is a security decision of that device, and the duress passcode wipes only the device it is entered on. |
+| Notification, badge, appearance, haptics, panic mode, relay choice: how a device behaves, not what the account has. |
+| The "no automatic media" and preview setting: a looser setting on one device must not loosen the other. A file you sent yourself is shown on your other devices like the sender's copy; a file you receive is judged by each device's own setting. |
+| Sessions, ratchets, delivery chains, sender keys: every device has its own (11.9). |
+| History from before a device was linked (except the optional text of the last days at linking), and anything made while a device was unreachable for longer than the backlog (3 days for messages and actions, 7 for account changes, 1 for read state). A file is not kept in a backlog at all. |
+| A decision about a group invitation that reaches a device before the invitation does. |
+
+Conflicts: replacing changes (a contact's name, a block, the default) are last writer wins by the
+sending device's clock, per object; two changes within clock skew of each other may resolve either
+way, and a device with a clock far off loses or wins every conflict (changes stamped more than a
+day ahead are refused). Edits and reactions use the stamp of the action as for a peer's.
 
 ### Linking flow
 
@@ -345,7 +378,10 @@ receive gate, store v5), `Devices/ChatStore+DeviceKeys.swift` (half-linked timer
 schema v6. Tests: `crypto-core/tests/linked_devices.rs`, `crypto-core/tests/device_keys.rs`, `DeviceKeysTests`,
  `LinkedDevicesCodecTests`,
 `RelayWireV4Tests`, `MultiDeviceConversationTests`, `LinkedDevicesStorageTests`,
-`LinkProvisioningTests`, `RelayLinkedDevicesIntegrationTests` (needs a local relay).
+`LinkProvisioningTests`, `RelayLinkedDevicesIntegrationTests` (needs a local relay);
+own-device sync: `Devices/AccountSync.swift`, `Devices/ChatStore+SiblingSync.swift`, `Devices/Storage+AccountSync.swift`,
+`Group.swift` (per-device chains), tests `AccountSyncCodecTests`, `SiblingSyncReceiveTests`,
+`OwnDeviceSyncThreeDeviceTests`, `GroupDeviceChainTests`.
 
 Where the implementation differs from, or adds to, the design text above:
 
@@ -370,16 +406,24 @@ Where the implementation differs from, or adds to, the design text above:
 5. **Relay protocol version.** The live relays run version 3. Device 1 speaks version 4
    only when a device other than 1 exists anywhere it talks; the detection and the
    fallback are in 7.13.10. A linked device cannot use a version 3 relay.
-6. **Transcripts cover one-to-one chat text and replies.** Edits, deletes and reactions
-   are not mirrored to the other devices; attachments and group messages sent from one
-   device do not appear on the others (a group message reaches the members' devices, not
-   our own other devices). The history copy at linking time is text only, 30 days, optional.
-7. **Group state is not synchronised between our devices.** A linked device starts
-   with the groups of the provisioning snapshot but forgets the main device's sender-key
-   chains and makes its own when it first sends; a membership change made on one of our
-   devices reaches the other only through the group operations the other members send
-   (their fan-out includes all our devices). Distribution of our sender keys, group
-   operations and bootstraps goes to every device of every member.
+6. **Transcripts cover everything a user does in a chat** (since 2026-12-02): text, replies, edits,
+   deletions, reactions and file chunks (voice notes are files), in one-to-one chats and groups, plus
+   `readSync` for groups and `accountSync` for chats, contacts, blocks, group decisions and the read
+   receipt default (3.6, PROTOCOL 11.9). Not covered: files while the other device is unreachable
+   (no backlog for chunks), captions (a received file has none either), and history from before linking
+   apart from the optional text of the last days. Before this, only text and replies were mirrored and
+   `deleteChat`, blocks, renames and so on stayed on one device.
+7. **Group state is synchronised between our devices.** Our own signed group operations are mirrored to
+   our other devices (they apply them like any member), a group `Create` made on one device is joined
+   on the others without an invitation, accept, decline and leave are `accountSync`. Every device has
+   a sender-key chain of its own; a member's chains are recorded per device (schema v6 table
+   `group_device_chains`, added to v6 because v6 was not released), a device other than 1 rotates
+   without a signed operation, and an SKDM from a device other than 1 is answered with our chain for
+   that device (PROTOCOL 13.9). A linked device still starts with the groups of the provisioning
+   snapshot, forgets the main device's chains and makes its own when it first sends. The membership
+   operations other members send reach every device of ours through their fan-out, as before.
+   Limits: two devices signing at the same epoch fork the operation chain (as two admins would); an
+   operation or decision that arrives before the group does is dropped.
 8. **A device that is removed erases itself only when it receives the new list** (cryptographic
    erasure, `duressWipe`). A lost device that never connects keeps its data and a copy of the
    identity key until then. Contacts stop encrypting to it as soon as they hold the new

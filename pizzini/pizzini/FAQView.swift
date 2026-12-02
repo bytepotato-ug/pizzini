@@ -732,16 +732,44 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             What changes:
 
             \u{2022} Your contacts send every message once to each of \
-            your devices. Messages you send from one device also show \
-            up in the chat on your other devices. Your safety number \
-            does not change.
+            your devices. Your safety number does not change.
             \u{2022} A device you link can only talk to contacts who have \
             updated Pizzini. Contacts on an older version still reach \
             your main iPhone only.
-            \u{2022} Edits, deletions and reactions you make, files you \
-            send and group messages you write on one device are not \
-            copied to your other devices yet. Groups: your other \
-            devices see what the other members send.
+
+            What your devices share:
+
+            \u{2022} Everything you do in a chat shows on all your devices: \
+            messages, replies, edits, deletions, reactions, voice notes \
+            and files, in chats and in groups. So do delete for me, \
+            delete chat and what you have read.
+            \u{2022} Contacts: a contact you add, rename, verify, mute, \
+            block, unblock or delete, and the message timer and read \
+            receipt choice of a chat, change on all your devices. \
+            Whether read receipts are on by default is shared too.
+            \u{2022} Groups: a group you create, a group invitation you \
+            accept or decline, leaving a group and every change made as \
+            an admin apply on all your devices. Each device has its own \
+            group key, and every member's devices get it, so each of \
+            your devices can write in the group and read it.
+
+            What stays on each device:
+
+            \u{2022} Your app passcode, duress passcode, Face ID or Touch \
+            ID choice, notification, appearance and haptics settings, \
+            panic mode and the choice about automatic media and previews. \
+            A file you receive is treated by each device by its own \
+            setting; a file you sent yourself shows on your other \
+            devices like on the one you sent it from.
+            \u{2022} Older messages. A new device starts with an empty \
+            history, or the text of the last days if you chose that \
+            while linking. A message, a file or a change made while \
+            another device of yours was offline for days, or not yet \
+            linked, does not reach it later: a file only reaches a \
+            device that is reachable while you send it.
+            \u{2022} A group you are invited to shows as an invitation on \
+            every device; if one device missed the invitation when you \
+            accepted on another, accept there too.
 
             Security, plainly:
 
@@ -1196,7 +1224,17 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             contact accepts it only from a device in the newest list \
             it holds, and only with a valid proof, before anything is \
             decrypted. A contact without a list is a single-device \
-            contact. A device you remove cannot write as you or sign \
+            contact. What you do on one device reaches the others as \
+            sealed messages between your own devices: a copy of each \
+            message, edit, deletion, reaction and file chunk you send \
+            (a transcript), what you have read, and changes to \
+            contacts, blocks, group invitations and settings. A device \
+            accepts them only from another device in your own list, \
+            and applies a change once; of two changes to one value the \
+            newer wins. In a group every device of a member has its \
+            own sender key; a device other than the main one changes \
+            its key without a signed group operation. A device you \
+            remove cannot write as you or sign \
             a list any more, but a copy that stays offline keeps what \
             it already has. The relay sees that more than one device \
             receives your messages, and when the copies for your own \

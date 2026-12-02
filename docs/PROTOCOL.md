@@ -814,6 +814,7 @@ u8 kind || body
 | `0x13` | deviceList | signed device list of the sender's account (11.9) | SEND |
 | `0x14` | sentTranscript | copy of a message another device of the sender's own account sent (11.9) | SEND |
 | `0x15` | readSync | read position of another device of the sender's own account (11.9) | SEND |
+| `0x16` | accountSync | a change of account level state made on another device of the sender's own account (11.9) | SEND |
 
 An empty plaintext or an unknown kind byte after a successful decrypt: the reference client records a visible system row "Received an unknown envelope" in that contact's chat and processes nothing else (`pizzini/pizzini/ChatStore.swift:4410-4423`). The ratchet has already advanced.
 
@@ -925,7 +926,7 @@ Purpose: repair a session that one side lost or that diverged (a device restored
 
 **Limits.** The contact's bundle cooldown (6 hours between bundle responses to the same requester) applies unchanged: a refresh attempt inside that window gets no bundle and fails quietly; the attempt still counts against the budget. Messages in flight under the old session may be lost; libsignal tries archived session states for late arrivals.
 
-### 11.9 Linked devices: device list, sentTranscript, readSync
+### 11.9 Linked devices: device list, sentTranscript, readSync, accountSync
 
 Model: all devices of an account share the identity key pair; each has its own device id (1 = primary, at most 5), own libsignal sessions and own delivery-token chains (3.2, 7.13). A peer encrypts every message once per device of the recipient. The safety number (section 14) does not change.
 
@@ -963,26 +964,62 @@ list_sig     = XEd25519 by the list key named in `list_pub` over
 
 **Distribution.** The primary sends its signed list in a `deviceList` envelope to every device of every contact that has shown it understands device keys (an older app would display an unknown message type) and to every other device of its own account (old and new list, so a removed device learns it). It sends it again to a contact the first time that contact shows device-key support after a list change. A contact is sent the current list again each time a delivery-token chain from that contact is installed (first contact, rotation), because only then a token for it exists; a list that is not newer is ignored by the receiver. A list does not travel inside the pre-key bundle: the bundle format (5.1) rejects trailing bytes, so older apps would fail to parse it; the list always arrives sealed. A contact without a list is a single-device peer.
 
-**sentTranscript (`0x14`).**
+**sentTranscript (`0x14`).** A copy of what one device of the account did in a chat, delivered to every other device of the same account so each shows the whole conversation.
 
 ```
-[16]    message_id     the id the original envelope carried (the receiver shows it under this id)
+[16]    message_id     see below
 u64     sent_at        unix milliseconds
-u16blob recipient      33 bytes: the contact's identity, or 16 bytes: a group id
-...     inner          the original inner plaintext, kind byte first, at least 1 byte
+u16blob recipient      33 bytes: a contact's identity, or 16 bytes: a group id
+...     inner          an inner plaintext, kind byte first, at least 1 byte, at most 262,144 bytes
 ```
 
-Allowed inner kinds: `0x01` chat and `0x0D` reply. Edits, deletions and reactions are sent to the peer from the device that makes them but are not mirrored to our other devices in this version; group messages are not mirrored either (the group scope is defined for forward compatibility and ignored). Receiver rules: accepted only if the verified sender is OUR OWN identity, its device is not ours and is named in our own device list (`DeviceReceiveRules.isOwnSibling`); `sent_at` at most one day ahead and not older than 8 days; the recipient is a contact we have; a row with the same `message_id` is not added twice. From anyone else it is dropped. The sender sends one transcript per other own device after each message it sends to a contact.
+Allowed inner kinds, and only these (every other kind, in particular `0x02`, `0x04`, `0x06` to `0x0C`, `0x11` to `0x16`, makes the transcript invalid, so it can never become a general tunnel): `0x01` chat text, `0x05` one chunk of a file or voice note (a `FileChunkEnvelope`, section 12), `0x0D` reply, `0x0E` edit, `0x0F` delete for everyone and `0x10` reaction (the bodies of 11.7, with their own `sent_at_ms`). The inner plaintext is the one the original sender put on the wire to the contact, byte for byte, for a one-to-one chat. For a group (`recipient` is a group id) it is the PLAINTEXT of the message, never the sender-key ciphertext: `0x01` the text, and an action is the 1:1 form of 11.7 (kind byte and body), not the tagged form of the group action; the receiving device holds no sender-key chain of the sending device and needs none.
+
+`message_id`: for `0x01`, `0x0D` and `0x05` in a one-to-one chat the id the original envelope carried (the receiver shows the row under this id, so that later actions and the contact's read receipts name it); for a group text or reply the group reference id (11.7: the first 16 bytes of SHA-256("pizzini.group-ref.v1" || group_id || sender_identity || SenderKeyMessage)) computed by the sender, so both devices name the row the same way; for every other kind a random id. A file or voice note is named by the `attachment_id` inside its chunks.
+
+Receiver rules (`ChatStore.handleSentTranscript`): accepted only if the verified sender is OUR OWN identity, its device is not ours and is named in our own device list (`DeviceReceiveRules.isOwnSibling`); the decoder is strict; `sent_at` at most one day ahead and not older than 8 days; the contact or group exists (a group we do not hold is ignored); then by kind:
+
+- text and reply: a row of side "me" with timestamp `sent_at` and the given id, unless a row with that id exists (idempotent) or the message was deleted for everyone before its copy arrived (tombstone of author "us", 11.7); the reply link is the `target` of the reply body (the 8 byte `sent_at_ms` of the body is NOT part of the text);
+- edit, delete for everyone, reaction: applied with the rules of an action by the local user (`MessageActionRules.apply`, actor `.local`: only rows of ours can be edited or deleted, the reaction is ours, newer-wins by the body's `sent_at_ms` clamped to the receiver's clock, the 48 hour window). An edit or delete whose target is not here yet is kept (pending, author "us") and applied when the target arrives; a delete leaves a tombstone, exactly as for a peer's action;
+- file chunk: fed to a reassembler of its own (namespace `sibling`, keyed by contact or group), complete when all chunks are there; the result is a row of side "me", kind attachment, `isInbound = false`: it behaves like the sender's own copy, so the "no automatic media" and preview settings of this device, which guard what contacts send, do not hide it. Captions are not part of the chunks (a received attachment has none either).
+
+A device without a ready channel to a sibling gets text, replies and actions from a backlog (newest 100 per device, 3 days). Chunks of a file are NOT put in the backlog (up to 1024 chunks would not fit): a device that is not reachable while the file is sent never gets it. The sender sends one transcript per other own device, after each message, reply, edit, deletion, reaction or chunk it sends to a contact or a group.
 
 **readSync (`0x15`).**
 
 ```
 u16blob scope        33 bytes: a contact's identity, or 16 bytes: a group id
-[16]    up_to        message id of the newest message read
+[16]    up_to        message id of the newest message read (all zero for a group)
 u64     read_at      unix milliseconds
 ```
 
-Same sender rule as the transcript. The receiver moves the "last seen" mark of that contact forward to `read_at` (never beyond now, never backwards).
+Same sender rule as the transcript. The receiver moves the "last seen" mark of that contact, or of that group, forward to `read_at` (never beyond now, never backwards). Read receipts to the contact stay a matter of the device on which the chat is opened; a read receipt from the contact reaches every device of ours (sent to each).
+
+**accountSync (`0x16`).** A change of state that belongs to the account and not to a chat, made on one device and applied on the others.
+
+```
+u8   version        1
+u8   type
+u64  stamp          unix milliseconds on the sending device
+...  body           by type; exact length, nothing after it
+```
+
+All numbers are big endian, `u16blob` is a `u16` length and that many bytes, a name is UTF-8 of at most 512 bytes, a scope is a `u16blob` of 33 bytes (contact) or 16 bytes (group). Every decoder is strict: unknown version or type, a length that does not fit, a flag or enumerated value out of range, text that is not UTF-8, and trailing bytes are all refused.
+
+| Type | Name | Body |
+|---|---|---|
+| `0x01` | chatCleared | scope. Delete chat: rows with a timestamp at or before `stamp` are removed (and their files); later ones stay |
+| `0x02` | messageRemoved | scope `||` `[16]` reference id. Delete for me: the row that this reference names (11.7) is removed here |
+| `0x03` | blockChanged | `[33]` identity `||` `u8` 0 or 1. Block (the contact row goes, as for a local block) or unblock |
+| `0x04` | contactAdded | `[33]` identity `||` `u8` source (0 scan, 1 paste, 2 unknown) `||` `u64` added_at `||` `u16blob` name `||` `u16blob` signed device list of the contact (at most 512 bytes, may be empty) |
+| `0x05` | contactChanged | `[33]` identity `||` `u64` verified_at (0: not verified) `||` `u64` muted_at (0: not muted) `||` `u32` message timer in seconds `||` `u8` read receipt mode (0 follow default, 1 on, 2 off) `||` `u16blob` name |
+| `0x06` | contactRemoved | `[33]` identity |
+| `0x07` | groupDecision | `[16]` group id `||` `u8` 1 accepted, 2 declined, 3 left |
+| `0x08` | settings | `u8` n (1 to 8) `||` n times (`u8` key `||` `u8` value); key 1: read receipts on by default (0 or 1); a key at most once |
+
+Receiver rules (`ChatStore.handleAccountSync`), in this order: sender rule as for the transcript (own identity, another device of ours, named in our list); strict decode; `stamp` at most one day ahead of the receiver's clock; for the replacing changes (`0x03`, `0x05`, `0x08`) last writer wins per object (per identity for `0x03` and `0x05`, one object for `0x08`): the change is applied only if its stamp is greater than the newest stamp this device holds for the object, whether that came from the sibling or from a change made here (the stamp is stored when a change is sent, in the `meta` table, key `sync.<object>`); the others apply once and are idempotent. A receiver never answers a sync with a sync. Apply rules: `0x04` creates the contact only if it is unknown, not blocked and not ourselves, with `session_established = 0`; this device registers the peer, adopts the list if its signatures verify and asks for bundles of the contact's devices (every device has its own sessions); `0x05` applies only to a known contact and only with a timer of 1 second to 7 days; `0x07` accepted applies only to a group that is still an invitation here (it then joins and makes this device's own sender-key chain, 13.9), declined only to an invitation, left to a joined group (the chain is rotated as for a local leave); `0x08` sets the default; `0x01` and `0x02` apply to the contact or group they name if it exists.
+
+What is synchronised and what is not is decided here and in DEVICES-AND-BACKUP 3.6. Never synchronised, because each is a decision of one device: the app passcode, the duress passcode and its settings, Face ID or Touch ID, notification and badge settings, appearance, haptics, panic mode, the relay choice and the "no automatic media" and preview setting, and everything that is state of one libsignal store (sessions, ratchets, delivery chains, sender keys).
 
 **Removal and ids.** Publishing a list without device `d` drops, on the primary, the libsignal session of `d`, its channel row and its backlog; a contact that adopts such a list does the same. Device ids 2 to 5 are each assigned at most once for the life of the identity (`assigned_ids` in the store); an id is never reused after removal, so a new device cannot inherit a session, a backlog entry or a list slot, and an account that used all four is full: only a new identity gives ids again. Phantom devices (a contact's list can name up to five, with keys the contact made up) cost us a bundle request every ten minutes and a backlog of at most 100 envelopes per device for at most seven days; a channel that is not ready after a week is given up until a list names it anew.
 
@@ -1179,7 +1216,19 @@ Receiver rules (`pizzini/pizzini/ChatStoreGroups.swift:1569-1666`): the immediat
 - LEAVE: rotates the own chain when one exists, then deletes the group locally; other members are not told (`pizzini/pizzini/ChatStoreGroups.swift:543-568`). Removal requires an admin RemoveMember op.
 - Adding a member (admin): sign an AddMember op at `epoch + 1`, apply it locally, send a bootstrap snapshot of the post-AddMember state to the newcomer FIRST, broadcast the op to all active members and the newcomer, and send the admin's SKDM to the newcomer (`pizzini/pizzini/ChatStoreGroups.swift:206-277`).
 - After applying any op, each client sends its own SKDM to active members that have not yet received it, then members who are not 1:1 contacts of the local user are noted with a warning row (`pizzini/pizzini/ChatStoreGroups.swift:2068-2109`, `pizzini/pizzini/ChatStoreGroups.swift:1988-2066`).
+- With linked devices (13.9): accepting, declining and leaving are mirrored to the account's other devices as `accountSync` `0x07`, which is no message to the group.
 - Group read receipts reuse the 1:1 `0x04` receipt toward each sender individually (`pizzini/pizzini/ChatStoreGroups.swift:494-523`).
+
+### 13.9 Groups and several devices of one account
+
+Each device of a member has its own sender-key chain (own distribution id, own chain state); libsignal keys a received chain by (sender identity, sender device), so chains of two devices of one identity never collide there.
+
+- **Receiving (member with devices).** The pairwise envelope of an SKDM names its sending device. A chain of device 1 is recorded as before (`memberDistributionIds`, with the history of 4 superseded ids); a chain of a device 2 to 5 is recorded per device (`deviceDistributionIds`, table `group_device_chains`, with the same superseded history). The distribution id check of 13.6 accepts the current chain of any device of the sender, and a chain of any device counts as "bound to this sender" for the cross-group check. Decryption uses the sending device of the envelope. A chain of device 2 never replaces the chain of device 1, which was the failure of a per-identity record. When a member or one of its devices is removed, its chains are forgotten.
+- **Sending.** A message is encrypted once with the chain of the sending device and sent as one pairwise envelope per device of every member (companions). A linked device makes its own chain with the same rules as a restored one: it holds a group message until a chain exists (`groupNeedsFreshChain`).
+- **Rotation without an operation.** Device 1 rotates as in 13.6 (signed RotateSenderKey, epoch + 1). A device other than 1 rotates by a new distribution id and a new SKDM to every device of every member and signs NO operation: the operation chain has the same writer per account for this, so two devices cannot fork it. A RotateSenderKey operation made by our own device 1 and applied on our device 2 does not touch the chain of device 2.
+- **SKDM to a device.** When an SKDM arrives from a device other than 1, the receiver sends its own current chain to THAT device (inner `0x07` to one device, once per device and chain; remembered in memory only), because whatever it sent to the member earlier did not reach a device that did not exist yet. The peer-level "have I sent it" mark of 13.6 is unchanged for device 1.
+- **Our own devices.** Group messages, replies, edits, deletions, reactions and file chunks sent from one of our devices reach the others as transcripts (11.9) in the clear, so a device does not need the chain of another device of ours. Signed group operations we make (create, add, remove, rename, role changes, device 1 rotation) are mirrored as kind `0x08` to our other devices, which apply them like any member (the operator is our identity, the sender is a sibling). A group `Create` that arrives this way, from our own identity and device, is not an invitation: the group is joined at once and this device makes its own chain and sends it to the members. Accepting or declining an invitation and leaving a group are mirrored as `accountSync` `0x07`; a device that accepts makes its own chain and sends it to all members' devices.
+- **Limits.** Two devices of one account that sign an operation at the same epoch at the same time fork the chain, as two admins would; the equivocation rules of 13.3 show it. A group operation or message that reaches a device before the group does (the invitation, or a mirrored `Create`, is still in flight) is dropped and not replayed; a decision (accept, decline) mirrored to a device that does not hold the invitation yet is ignored, and that device shows the invitation until the user decides there. A group message from a member reaches a device of ours only if that device holds the chain of the member's device (it asks by sending its own chain, to which the member answers, above); until then the device shows an undecryptable message as for any missing SKDM.
 
 ## 14. Safety numbers (SAS)
 
@@ -1407,7 +1456,7 @@ files   = 0x03 || u32 file_count || (0x02 || u16 path_len || path || u64 size ||
 trailer = 0xFF || SHA-256("pizzini.snapshot.v1" || every byte before the 0xFF)
 ```
 
-Tables, in this order (parents before children): `settings`, `device_store`, `contacts`, `blocked_identities`, `groups`, `group_members`, `group_pending_ops`, `group_op_digests`, `messages`, `message_reactions`, `outbox`, `action_tombstones`, `action_pending`. `device_store` holds the libsignal store blob (identity key pair, registration id, pre-keys, every session, sender keys, peers list; `crypto-core/src/store.rs`). Files are the attachment files that `messages.attachment_sandbox_path` points at, path form `incoming|outgoing/<dir>/<file>`.
+Tables, in this order (parents before children): `settings`, `device_store`, `contacts`, `blocked_identities`, `groups`, `group_members`, `group_device_chains`, `group_pending_ops`, `group_op_digests`, `messages`, `message_reactions`, `outbox`, `held_messages`, `device_lists`, `linked_devices`, `device_peers`, `action_tombstones`, `action_pending`. `device_store` holds the libsignal store blob (identity key pair, registration id, pre-keys, every session, sender keys, peers list; `crypto-core/src/store.rs`). Files are the attachment files that `messages.attachment_sandbox_path` points at, path form `incoming|outgoing/<dir>/<file>`.
 
 **Not in the snapshot** (device-bound or local bookkeeping): the `meta` and `session_refresh_log` tables, the app passcode, the duress passcode, the Secure Enclave key wrap and database key material, the APNs token. **Rewritten while exporting and again while importing**, whatever the stream says: `settings.biometric_lock_enabled = 0` and `settings.onboarding_completed = 0` (the new install runs the lock step of onboarding itself), `settings.qr_block_effective` and `settings.qr_block_tested_os_version` = NULL (the screenshot self-test belongs to the old device and OS), and `contacts.outbound_token_chain`, `last_chain_served_at`, `last_bundle_served_at` = NULL (delivery-token chains are relay state; fresh ones are set up after the import, 21.4). **Checked while importing:** `settings.relay_host` must be empty (the built-in relays) or a canonical v3 onion address, anything else becomes empty; `settings.auto_lock_timeout` must be a known value, else five minutes. Rows of `action_tombstones` and `action_pending` whose `expires_at` already passed are not imported.
 
