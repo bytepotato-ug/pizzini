@@ -44,6 +44,7 @@ struct SafetyNumberView: View {
                 stateBanner(for: contact)
                 explanation(for: contact)
                 codeBlock(safetyNumber)
+                listKeyBlock(for: contact)
                 instructions(for: contact)
                 actions(for: contact)
             }
@@ -123,6 +124,31 @@ struct SafetyNumberView: View {
             )
             .font(.caption)
             .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The fingerprint of the key that signs this contact's device lists. It is NOT part of the
+    /// safety number (which stays the same however many devices the contact links); it is a second
+    /// line to compare, and the one that shows a thief's device list.
+    @ViewBuilder
+    private func listKeyBlock(for contact: Contact) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Device list key", comment: "Heading of an extra line on the Safety number screen: the fingerprint of the key that signs a contact's device list")
+                .font(.subheadline.weight(.semibold))
+            if let found = store.listKeyFingerprint(of: contact) {
+                Text(verbatim: found.text)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                Text(found.fromList
+                     ? String(localized: "From the device list \(contact.displayName) sent. Both phones show the same line when nothing is wrong. It does not change when \(contact.displayName) links another device.", comment: "Caption under the device list key on the Safety number screen. The placeholder is the contact name")
+                     : String(localized: "From the QR code you scanned. \(contact.displayName) has not sent a device list yet.", comment: "Caption under the device list key on the Safety number screen. The placeholder is the contact name"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(contact.displayName) has no device list yet. Until one arrives, nothing protects this chat from a copy of \(contact.displayName)'s identity pretending to be a new device, and the QR code you scanned did not carry a device list key. Scan the QR code again in person, or compare the safety number, once \(contact.displayName) has updated the app.", comment: "Note on the Safety number screen for a contact whose app has not sent a device list. The placeholder is the contact name")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

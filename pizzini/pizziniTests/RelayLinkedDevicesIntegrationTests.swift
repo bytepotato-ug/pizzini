@@ -53,13 +53,19 @@ struct RelayLinkedDevicesIntegrationTests {
         var identity: Data { (try? session.identityPublic()) ?? Data() }
     }
 
-    func endpoint(session: Session, device: UInt8, version: UInt8) throws -> Endpoint {
+    /// `list` is the signed device list a version 4 HELLO presents (the relay admits a device only
+    /// with its key named in a list it pinned: docs/PROTOCOL.md 7.13.2a).
+    func endpoint(session: Session, device: UInt8, version: UInt8, list: Data = Data()) throws -> Endpoint {
         let id = try session.identityPublic()
         let vk = try session.deliveryTokenVerifyKey()
         let client = RelayClient(
             myIdentity: id, myDeliveryTokenVerifyKey: vk, deviceID: device,
             taggedSigner: { payload, tag in try? session.identitySign(payload, contextTag: tag) },
         )
+        client.deviceAuth = {
+            guard let pub = try? session.devicePublic() else { return nil }
+            return RelayClient.DeviceHelloAuth(devicePublic: pub, list: list, sign: { p, t in try? session.deviceSign(p, contextTag: t) })
+        }
         client.helloVersion = version
         let e = Endpoint(session: session, client: client)
         client.delegate = e.collector
@@ -92,8 +98,13 @@ struct RelayLinkedDevicesIntegrationTests {
         let a1s = try Session()
         let a2s = try Session(identitySeed: try a1s.identityKeypairBytes())
         let bs = try Session()
-        let a1 = try endpoint(session: a1s, device: 1, version: 4)
-        let a2 = try endpoint(session: a2s, device: 2, version: 4)
+        // The primary signs the list that names both devices with their own keys; both present it.
+        let list = try a1s.signDeviceList(counter: 1000, entries: [
+            .init(id: 1, addedAt: 1, devicePublic: try a1s.devicePublic()),
+            .init(id: 2, addedAt: 1, devicePublic: try a2s.devicePublic()),
+        ])
+        let a1 = try endpoint(session: a1s, device: 1, version: 4, list: list)
+        let a2 = try endpoint(session: a2s, device: 2, version: 4, list: list)
         let b3 = try endpoint(session: bs, device: 1, version: 3)   // an app that predates linked devices
         let all = [a1, a2, b3]
         try await eventually("three connections") { all.allSatisfy { $0.client.state == .connected } }
@@ -160,5 +171,32 @@ struct RelayLinkedDevicesIntegrationTests {
             if case .failed = e.client.state { return true }
             return false
         }
+    }
+
+    @Test("a copy of the identity key with a device key the relay never pinned is refused, with version 4 and with version 3")
+    func copyOfTheIdentityKeyIsRefused() async throws {
+        let primary = try Session()
+        let list = try primary.signDeviceList(counter: 1000, entries: [.init(id: 1, addedAt: 1, devicePublic: try primary.devicePublic())])
+        let honest = try endpoint(session: primary, device: 1, version: 4, list: list)
+        try await eventually("the primary is connected") { honest.client.state == .connected }
+        honest.client.requestStatus()
+        try await eventually("the primary's STATUS answer") { honest.collector.lock.withLock { !honest.collector.statuses.isEmpty } }
+
+        // A removed device: the same identity key, its own device key, no list.
+        let thief = try Session(identitySeed: try primary.identityKeypairBytes())
+        let withV4 = try endpoint(session: thief, device: 1, version: 4)
+        // And a version 3 HELLO, which has no device key at all.
+        let withV3 = try endpoint(session: thief, device: 1, version: 3)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        for e in [withV4, withV3] {
+            e.client.requestStatus()
+        }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        #expect(withV4.collector.lock.withLock { withV4.collector.statuses.isEmpty })
+        #expect(withV3.collector.lock.withLock { withV3.collector.statuses.isEmpty })
+        // The honest primary was not disturbed.
+        honest.client.requestStatus()
+        try await eventually("the primary still answers") { honest.collector.lock.withLock { honest.collector.statuses.count >= 2 } }
+        for e in [honest, withV4, withV3] { e.client.disconnect() }
     }
 }

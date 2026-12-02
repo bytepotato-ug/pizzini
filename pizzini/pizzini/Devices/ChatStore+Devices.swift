@@ -55,6 +55,10 @@ extension ChatStore {
     /// we talk, or this install is not device 1 (see `RelayWireDecision`).
     var needsRelayProtocolV4: Bool {
         guard let own = myIdentityPublicCached else { return false }
+        // A primary that ever linked a device keeps speaking version 4 even after removing them all:
+        // the relay has pinned its device key and refuses HELLO version 3 for the account, and a
+        // removed device (which still holds the identity key) must not be able to use version 3.
+        if myDeviceID == 1, let session, (2...UInt8(DeviceList.maxDevices)).contains(where: { session.deviceIDEverAssigned($0) }) { return true }
         return devices.needsProtocolV4(ownIdentity: own)
     }
 
@@ -420,6 +424,10 @@ extension ChatStore {
         case .removedFromAccount:
             diagLog("devices", "own device list no longer names this device; removing this device")
             wipeAfterRemovalFromAccount()
+        case .primaryKeyNotListed:
+            diagLog("devices", "newer own list adopted; it does not name this primary's key, publishing it")
+            applyAcceptedDeviceList(signed, owner: owner)
+            ensureOwnDeviceList()
         case .ignoreStale:
             diagLog("devices", "deviceList stale from \(short(owner)); ignored")
             // The core may have adopted this very list from an envelope that
@@ -440,12 +448,28 @@ extension ChatStore {
     func applyAcceptedDeviceList(_ signed: SignedDeviceList, owner: Data) {
         guard let own = myIdentityPublicCached else { return }
         let isOwn = owner == own
+        let beforeEntries = devices.lists[owner]?.list.devices ?? []
         let before = Set(devices.devices(of: owner))
         let after = Set(signed.list.deviceIDs)
+        // A device id that stays but whose key changed is a different device: treated as the old
+        // one removed and a new one added (its session, channel and chains go). Device 1 is left
+        // alone: it changes its key when it is restored or transferred, and that is repaired by the
+        // session refresh, not by forgetting the contact's primary.
+        let rekeyed = Set(beforeEntries.compactMap { e -> UInt8? in
+            guard e.id != 1, after.contains(e.id), signed.list.devicePub(of: e.id) != e.devicePub else { return nil }
+            return e.id
+        })
         guard Storage.saveDeviceList(signed, for: owner) else { return }
         devices.lists[owner] = signed
-        let removed = before.subtracting(after).sorted()
-        let added = after.subtracting(before).sorted()
+        let removed = before.subtracting(after).union(rekeyed).sorted()
+        let added = after.subtracting(before).union(rekeyed).sorted()
+        if isOwn, myDeviceID == 1, let maxID = signed.list.deviceIDs.max() {
+            // Ids are handed out lowest first and never again, so every id up to the highest one in the
+            // newest list has been assigned: a restored primary must not reuse one its backup did not know.
+            session?.raiseAssignedWatermark(maxID)
+            // Learning the newest own list ends the wait of a restored primary.
+            Storage.setPrimaryRestoreWait(nil)
+        }
         if isOwn {
             var rows = devices.ownDevices
             rows.removeAll { !after.contains($0.id) }

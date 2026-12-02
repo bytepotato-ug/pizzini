@@ -170,6 +170,10 @@ nonisolated enum DeviceListPolicy {
         /// Our own list from device 1 that no longer names this device with
         /// this device's key: the device was removed and wipes itself.
         case removedFromAccount
+        /// Our own newer list, adopted by the primary, does not name the primary's current key
+        /// (a restored primary has a new one): the primary is never removed by a list; it
+        /// publishes its key into the newest list.
+        case primaryKeyNotListed
         case reject(Reason)
     }
 
@@ -231,7 +235,10 @@ nonisolated enum DeviceListPolicy {
             return .reject(.senderDeviceNotListed)
         }
         let isOwnAccount = owner == ownIdentity
-        if senderDevice != 1 { return .reject(.notFromPrimary) }
+        // Only device 1 publishes lists. The one exception: the primary of the account itself learns
+        // the newest own list from a linked device (a restored primary, whose backup is behind). The
+        // list is signed by the list key only the primary holds, so who forwards it does not matter.
+        if senderDevice != 1, !(isOwnAccount && ownDevice == 1) { return .reject(.notFromPrimary) }
         switch core(incoming) {
         case .applied: break
         case .stale: return .ignoreStale
@@ -240,7 +247,9 @@ nonisolated enum DeviceListPolicy {
         case .counterTooFar: return .reject(.counterTooFar)
         case .invalid: return .reject(.malformed)
         }
-        if isOwnAccount, incoming.list.devicePub(of: ownDevice) != ownDeviceKey { return .removedFromAccount }
+        if isOwnAccount, incoming.list.devicePub(of: ownDevice) != ownDeviceKey {
+            return ownDevice == 1 ? .primaryKeyNotListed : .removedFromAccount
+        }
         return .accept
     }
 }

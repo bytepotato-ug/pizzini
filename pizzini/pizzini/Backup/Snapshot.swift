@@ -44,6 +44,9 @@ nonisolated enum SnapshotError: Error, Equatable {
     case chunkOrderViolation
     case storage(String)
     case notEnoughSpace
+    /// The backup was made before devices had keys: restoring it cannot bring back the list key
+    /// that contacts pinned. Nothing was restored; the user decides (docs/DEVICES-AND-BACKUP.md 3).
+    case listKeyWouldBeRenewed
 }
 
 /// What is copied, in dependency order, and what is rewritten on the way.
@@ -571,6 +574,13 @@ nonisolated enum SnapshotImporter {
     ///
     /// The target must be an empty install (no contacts, groups or messages).
     @discardableResult
+    /// True if the imported `device_store` row is a store older than device keys.
+    private static func deviceStoreLacksListKey(_ db: Database) throws -> Bool {
+        let s = try db.prepare("SELECT blob FROM device_store LIMIT 1;")
+        guard try s.step(), let blob = s.columnBlob(0) else { return false }
+        return Session.blobLacksListKey(blob)
+    }
+
     static func apply(
         _ source: SnapshotChunkSource,
         verified summary: SnapshotSummary,
@@ -579,6 +589,7 @@ nonisolated enum SnapshotImporter {
         stagingParent: URL,
         now: Date = Date(),
         availableBytes: (URL) -> UInt64? = SnapshotImporter.volumeAvailableBytes(at:),
+        acceptNewListKey: Bool = false,
     ) throws -> SnapshotSummary {
         guard summary.schemaVersion <= Schema.currentVersion.asUInt32 else {
             throw SnapshotError.newerThanApp(snapshot: summary.schemaVersion, app: Schema.currentVersion.asUInt32)
@@ -635,6 +646,10 @@ nonisolated enum SnapshotImporter {
                     lastIndex = idx
                     try importTable(rule, from: reader, into: db, now: now)
                 }
+                // A backup from before device keys has no list key. Restoring it makes a NEW one, and
+                // every contact that pinned the old one then ignores this account's lists. That is
+                // never done silently: the whole import is rolled back unless the user said yes.
+                if !acceptNewListKey, try deviceStoreLacksListKey(db) { throw SnapshotError.listKeyWouldBeRenewed }
 
                 guard try reader.u8() == SnapshotTag.files else { throw SnapshotError.malformed("files tag") }
                 let fileCount = Int(try reader.u32())

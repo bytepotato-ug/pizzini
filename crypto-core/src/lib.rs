@@ -721,6 +721,42 @@ pub unsafe extern "C" fn pizzini_store_generate_list_key(store: *mut DeviceStore
     PIZZINI_OK
 }
 
+/// The identity (33 bytes) a sealed envelope claims to come from, read without changing any state.
+///
+/// # Safety
+/// `store` live; `sealed` readable for `sealed_len`; out as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_peek_sealed_sender(
+    store: *mut DeviceStore,
+    sealed: *const u8,
+    sealed_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || sealed.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(sealed, sealed_len) };
+    match unsafe { &*store }.peek_sealed_sender(b) {
+        Some(id) => unsafe { copy_or_size_out(&id, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// `*out` = 1 if device id `id` was assigned to a device at some point.
+///
+/// # Safety
+/// `store` live; `out` valid.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_device_id_ever_assigned(store: *mut DeviceStore, id: u8, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out = (&*store).device_id_ever_assigned(id) as u8 };
+    PIZZINI_OK
+}
+
 /// Never hand out a device id at or below `max_id` again.
 ///
 /// # Safety

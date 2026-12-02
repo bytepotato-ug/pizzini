@@ -269,7 +269,10 @@ final class ChatStore: NSObject {
         // load-bearing for this — peers ignore the host anyway, but
         // we now strip it at emit time so a future regression can't
         // silently widen the leak.
-        return ContactCard(peerId: myId, host: "", port: Self.relayPort)
+        return ContactCard(
+            peerId: myId, host: "", port: Self.relayPort,
+            listFingerprint: session?.listFingerprint(identity: nil)?.fingerprint
+        )
     }
 
     // Internal — module-level access so extensions
@@ -1141,6 +1144,16 @@ final class ChatStore: NSObject {
                     try? signingSession.identitySign(payload, contextTag: tag)
                 },
             )
+            // Version 4 HELLO: the device key, the newest list and the device signature
+            // (docs/PROTOCOL.md 7.13.2). Read at each HELLO, because the list changes.
+            client.deviceAuth = {
+                guard let devicePub = try? signingSession.devicePublic() else { return nil }
+                return RelayClient.DeviceHelloAuth(
+                    devicePublic: devicePub,
+                    list: signingSession.peerListWire(identity: myId) ?? Data(),
+                    sign: { payload, tag in try? signingSession.deviceSign(payload, contextTag: tag) }
+                )
+            }
             client.helloVersion = helloVersion(forHost: descriptor.host)
             client.delegate = self
             relays.append(client)
@@ -2138,6 +2151,8 @@ final class ChatStore: NSObject {
             return
         }
         if state.contacts.contains(where: { $0.identityPub == card.peerId }) {
+            // A card scanned again for a known contact can still add the list-key fingerprint.
+            if let fp = card.listFingerprint { session.pinListFingerprint(identity: card.peerId, fingerprint: fp) }
             requestBundleWithHashcash(fromPeer: card.peerId)
             return
         }
@@ -2146,6 +2161,9 @@ final class ChatStore: NSObject {
         let contact = Contact(identityPub: card.peerId, displayName: name, addedVia: source)
         state.contacts.append(contact)
         try? session.registerPeer(peerIdentity: card.peerId)
+        // The card carried the fingerprint of the contact's device-list key: pin it now, so the
+        // first list that reaches us must be under that key (no trust-on-first-use window).
+        if let fp = card.listFingerprint { session.pinListFingerprint(identity: card.peerId, fingerprint: fp) }
         Storage.upsertContact(contact)
         persistSession()
         refreshAppBadge()
@@ -2187,6 +2205,18 @@ final class ChatStore: NSObject {
     /// Pure derivation: stable across calls, independent of which side
     /// computes it. Both peers see the same string if no MITM is in
     /// their session.
+    /// Fingerprint of the key that signs `contact`'s device lists, as four groups of eight
+    /// hex digits; `fromList` is false when it is only the one pinned from the contact's card.
+    func listKeyFingerprint(of contact: Contact) -> (text: String, fromList: Bool)? {
+        guard let found = session?.listFingerprint(identity: contact.identityPub) else { return nil }
+        let hex = found.fingerprint.map { String(format: "%02X", $0) }.joined()
+        let groups = stride(from: 0, to: hex.count, by: 8).map { i -> String in
+            let a = hex.index(hex.startIndex, offsetBy: i)
+            return String(hex[a..<hex.index(a, offsetBy: 8)])
+        }
+        return (groups.joined(separator: " "), found.fromList)
+    }
+
     func safetyNumber(for contact: Contact) -> String? {
         guard let myId = myIdentityPublicCached else { return nil }
         return SafetyNumber.derive(localIdentity: myId, peerIdentity: contact.identityPub)
@@ -4013,6 +4043,9 @@ final class ChatStore: NSObject {
             applyDeviceGates()
             persistSession()
             if kind == .linkedDevice { beginLinkPending() }
+            // A restored primary holds an old copy of its device list: it waits for the newest one
+            // from the devices linked after the backup before it publishes (`RestorePublishRules`).
+            if kind == .backup { Storage.setPrimaryRestoreWait(Date()) }
             ensureOwnDeviceList()
         } catch {
             initError = String(describing: error)
@@ -4729,7 +4762,7 @@ extension ChatStore: RelayClientDelegate {
         do {
             received = try session.decryptSealed(sealedCiphertext)
         } catch CryptoCoreError.deviceGate {
-            holdGatedFrame(sealedCiphertext, isAckFrame: false, chainSeed: true, via: client, heldSince: heldSince)
+            holdGatedFrame(sealedCiphertext, isAckFrame: false, chainSeed: true, via: client, heldSince: heldSince, sender: session.peekSealedSender(sealedCiphertext))
             return
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             diagLog("chain", "chain-seed-frame decrypt FAILED: ratchet — session refresh candidate")
@@ -4901,7 +4934,7 @@ extension ChatStore: RelayClientDelegate {
         } catch CryptoCoreError.deviceGate {
             // Known contact, but the device is not (yet) in its list or sent no valid
             // proof: nothing was decrypted. Keep the bytes for the list.
-            holdGatedFrame(sealedCiphertext, isAckFrame: isAckFrame, chainSeed: false, via: client, heldSince: heldSince)
+            holdGatedFrame(sealedCiphertext, isAckFrame: isAckFrame, chainSeed: false, via: client, heldSince: heldSince, sender: session.peekSealedSender(sealedCiphertext))
             return
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             // The outer sealed-sender layer verified a known contact but the

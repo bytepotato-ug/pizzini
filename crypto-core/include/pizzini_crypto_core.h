@@ -563,6 +563,27 @@ int32_t pizzini_blob_lacks_list_key(const uint8_t *blob, uintptr_t len, uint8_t 
 int32_t pizzini_store_generate_list_key(struct DeviceStore *store, uint8_t *out_made);
 
 /**
+ * The identity (33 bytes) a sealed envelope claims to come from, read without changing any state.
+ *
+ * # Safety
+ * `store` live; `sealed` readable for `sealed_len`; out as usual.
+ */
+int32_t pizzini_store_peek_sealed_sender(struct DeviceStore *store,
+                                         const uint8_t *sealed,
+                                         uintptr_t sealed_len,
+                                         uint8_t *out_buf,
+                                         uintptr_t out_buf_cap,
+                                         uintptr_t *out_len);
+
+/**
+ * `*out` = 1 if device id `id` was assigned to a device at some point.
+ *
+ * # Safety
+ * `store` live; `out` valid.
+ */
+int32_t pizzini_store_device_id_ever_assigned(struct DeviceStore *store, uint8_t id, uint8_t *out);
+
+/**
  * Never hand out a device id at or below `max_id` again.
  *
  * # Safety

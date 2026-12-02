@@ -30,6 +30,22 @@ nonisolated enum LinkPendingRules {
     }
 }
 
+/// A primary restored from a backup holds an OLD copy of its own device list: devices linked after
+/// the backup are missing from it, and a list published from it would make them erase themselves.
+/// So it does not publish at once when its backup knew linked devices: it waits for a newer own
+/// list from those devices (they attach it to what they send), up to this long.
+nonisolated enum RestorePublishRules {
+    static let grace: TimeInterval = 5 * 60
+
+    /// Whether the restored primary publishes its list now.
+    /// - `waitingSince`: when the restore happened (nil: not a restore, publish at once).
+    /// - `backupKnewLinkedDevices`: the restored store has ever assigned a device id above 1.
+    static func publishNow(waitingSince: Date?, backupKnewLinkedDevices: Bool, now: Date) -> Bool {
+        guard let since = waitingSince, backupKnewLinkedDevices else { return true }
+        return now.timeIntervalSince(since) >= grace
+    }
+}
+
 /// How long we keep asking a device of a contact to open a channel.
 nonisolated enum DeviceChannelPolicy {
     static let giveUpAfter: TimeInterval = 7 * 86_400
@@ -50,18 +66,36 @@ nonisolated struct GatedFrameBuffer {
         let chainSeed: Bool
         let heldSince: Date
         let client: RelayClient?
+        /// Identity the envelope claims to come from (cheap to read, not trusted): the unit of the per-sender cap.
+        var sender: Data? = nil
     }
 
     static let capacity = 20
-    static let lifetime: TimeInterval = 10 * 60
+    /// One sender (the claimed one: the envelope is not opened) can take at most this many places, so a
+    /// device that floods cannot push everybody else's held frames out.
+    static let perSenderCapacity = 4
+    static let lifetime: TimeInterval = 60 * 60
 
     private(set) var frames: [Frame] = []
 
-    /// Hold a frame (one copy of each; the oldest goes when full).
+    /// Hold a frame (one copy of each; when full the oldest of the sender with the most frames goes).
     mutating func hold(_ frame: Frame, now: Date) {
         frames.removeAll { now.timeIntervalSince($0.heldSince) >= Self.lifetime }
         if frames.contains(where: { $0.sealed == frame.sealed }) { return }
-        if frames.count >= Self.capacity { frames.removeFirst() }
+        if let sender = frame.sender {
+            let mine = frames.indices.filter { frames[$0].sender == sender }
+            if mine.count >= Self.perSenderCapacity, let oldest = mine.first { frames.remove(at: oldest) }
+        }
+        if frames.count >= Self.capacity {
+            var counts: [Data: Int] = [:]
+            for f in frames { if let s = f.sender { counts[s, default: 0] += 1 } }
+            if let heaviest = counts.max(by: { $0.value < $1.value })?.key,
+               let i = frames.firstIndex(where: { $0.sender == heaviest }) {
+                frames.remove(at: i)
+            } else {
+                frames.removeFirst()
+            }
+        }
         frames.append(frame)
     }
 
@@ -90,6 +124,15 @@ extension ChatStore {
               let signed = SignedDeviceList.decode(wire), signed.list.counter == coreCounter,
               signed.verify(identity: owner) else { return }
         if owner == own, let myKey = try? session.devicePublic(), signed.list.devicePub(of: myDeviceID) != myKey {
+            // Device 1 is never erased by a list: it is the device that signs them. A restored primary
+            // (new device key) that learns a newer list than its backup adopts it and publishes its own key
+            // into it. Any other device that is no longer named was removed.
+            if myDeviceID == 1 {
+                diagLog("devices", "newer own device list does not name this primary's key; adopting and republishing")
+                applyAcceptedDeviceList(signed, owner: owner)
+                ensureOwnDeviceList()
+                return
+            }
             diagLog("devices", "own device list no longer names this device; removing this device")
             wipeAfterRemovalFromAccount()
             return
@@ -112,10 +155,10 @@ extension ChatStore {
     /// envelope carried; either way hold the bytes for the list that may still
     /// be on its way.
     @MainActor
-    func holdGatedFrame(_ sealed: Data, isAckFrame: Bool, chainSeed: Bool, via client: RelayClient?, heldSince: Date?) {
+    func holdGatedFrame(_ sealed: Data, isAckFrame: Bool, chainSeed: Bool, via client: RelayClient?, heldSince: Date?, sender: Data? = nil) {
         syncAllDeviceListsFromCore()
         gatedFrames.hold(
-            .init(sealed: sealed, isAckFrame: isAckFrame, chainSeed: chainSeed, heldSince: heldSince ?? Date(), client: client),
+            .init(sealed: sealed, isAckFrame: isAckFrame, chainSeed: chainSeed, heldSince: heldSince ?? Date(), client: client, sender: sender),
             now: Date(),
         )
         diagLog("devices", "envelope held for a device list (\(gatedFrames.frames.count) held)")
@@ -145,12 +188,38 @@ extension ChatStore {
     @MainActor
     func ensureOwnDeviceList() {
         guard myDeviceID == 1, let session, let own = myIdentityPublicCached else { return }
-        if devices.lists[own] != nil, session.ownDeviceKeyListed() { return }
+        // A primary without a list key: either an app updated from a version before device keys (no
+        // contact has pinned anything yet) or a restore of such a backup that the user confirmed.
+        // Loading a store never makes a key by itself; this is the one place that does.
+        if session.listPublic() == nil, session.generateListKey() {
+            diagLog("devices", "list key made on this primary")
+            persistSession()
+            if Storage.primaryRestoreWaitSince() != nil {
+                // The user chose to restore a backup that predates device keys: say once, in every chat,
+                // what that means for the contacts that had saved the old key.
+                let text = String(localized: "Your device list key was renewed after restoring an older backup. Contacts who saved your old key ignore your device lists until you add each other again with a new QR code. Messages still arrive.", comment: "System line shown once inside every chat after a backup made before device keys was restored")
+                for i in state.contacts.indices { appendSystem(text, to: i) }
+            }
+        }
+        if devices.lists[own] != nil, session.ownDeviceKeyListed() {
+            Storage.setPrimaryRestoreWait(nil)
+            return
+        }
         guard session.listPublic() != nil else {
             diagLog("devices", "no list key on this primary; cannot publish a device list")
             return
         }
-        if publishOwnDeviceList() { diagLog("devices", "own device list published") }
+        // Restored from a backup that knew linked devices: wait for the newest own list from them
+        // instead of overwriting it with the backup's old copy (see `RestorePublishRules`).
+        let knewLinked = (2...UInt8(DeviceList.maxDevices)).contains { session.deviceIDEverAssigned($0) }
+        guard RestorePublishRules.publishNow(waitingSince: Storage.primaryRestoreWaitSince(), backupKnewLinkedDevices: knewLinked, now: Date()) else {
+            diagLog("devices", "restored primary waits for the newest own device list from its devices")
+            return
+        }
+        if publishOwnDeviceList() {
+            Storage.setPrimaryRestoreWait(nil)
+            diagLog("devices", "own device list published")
+        }
     }
 
     // MARK: Half-linked devices
@@ -233,6 +302,7 @@ extension ChatStore {
                 guard let self else { return }
                 self.checkLinkPending()
                 self.checkLinkWatch()
+                self.ensureOwnDeviceList()
                 _ = self.gatedFrames.takeAll(now: Date()).map { self.gatedFrames.hold($0, now: Date()) }
                 try? await Task.sleep(nanoseconds: 30 * 1_000_000_000)
             }

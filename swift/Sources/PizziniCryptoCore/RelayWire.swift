@@ -24,35 +24,48 @@ public enum RelayWire {
 
     // MARK: HELLO
 
-    /// The bytes the identity key signs for a HELLO (before the FFI prepends
-    /// `u16_be(len(tag)) || tag`): `peer_id || verify_key || u64 timestamp ||
-    /// nonce`, and for version 4 additionally `u8 device_id` last.
+    /// The bytes both the identity key and (version 4) the device key sign for a
+    /// HELLO (before the FFI prepends `u16_be(len(tag)) || tag`): `peer_id ||
+    /// verify_key || u64 timestamp || nonce`, and for version 4 additionally
+    /// `u8 device_id || device_pub || u16_be(len(list)) || list`.
     public static func helloSigningPayload(
         version: UInt8, peerID: Data, verifyKey: Data, timestamp: UInt64, nonce: Data, deviceID: UInt8,
+        devicePublic: Data = Data(), list: Data = Data(),
     ) -> Data {
         var d = Data()
         d.append(peerID)
         d.append(verifyKey)
         d.append(contentsOf: be(timestamp))
         d.append(nonce)
-        if version == 4 { d.append(deviceID) }
+        if version == 4 {
+            d.append(deviceID)
+            d.append(devicePublic)
+            appendBlob(&d, list)
+        }
         return d
     }
 
     public static func helloTag(version: UInt8) -> Data { version == 4 ? helloTagV4 : helloTagV3 }
 
     /// HELLO payload. Version 3: `ver || peer || verify || ts || nonce || sig`.
-    /// Version 4 inserts `u8 device_id` between the nonce and the signature.
+    /// Version 4 (docs/PROTOCOL.md 7.13.2): `ver || peer || verify || ts || nonce || u8 device_id ||
+    /// u16blob device_pub || u16blob list || u16blob identity_sig || u16blob device_sig`.
     public static func hello(
         version: UInt8, peerID: Data, verifyKey: Data, timestamp: UInt64, nonce: Data, deviceID: UInt8, signature: Data,
+        devicePublic: Data = Data(), list: Data = Data(), deviceSignature: Data = Data(),
     ) -> Data {
         var d = Data([frameHello, version])
         appendBlob(&d, peerID)
         appendBlob(&d, verifyKey)
         d.append(contentsOf: be(timestamp))
         appendBlob(&d, nonce)
-        if version == 4 { d.append(deviceID) }
+        if version == 4 {
+            d.append(deviceID)
+            appendBlob(&d, devicePublic)
+            appendBlob(&d, list)
+        }
         appendBlob(&d, signature)
+        if version == 4 { appendBlob(&d, deviceSignature) }
         return d
     }
 

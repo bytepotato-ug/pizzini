@@ -205,6 +205,25 @@ extension SQLiteStorage {
         return Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
     }
 
+    /// A date kept under a `meta` key (restore bookkeeping, see `RestorePublishRules`).
+    func saveMetaDate(_ key: String, _ date: Date?) throws {
+        if let date {
+            var ms = UInt64(date.timeIntervalSince1970 * 1000).bigEndian
+            let blob = withUnsafeBytes(of: &ms) { Data($0) }
+            try db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?);").bindAll(key, blob).run()
+        } else {
+            try db.prepare("DELETE FROM meta WHERE key = ?;").bindAll(key).run()
+        }
+    }
+
+    func loadMetaDate(_ key: String) throws -> Date? {
+        let s = try db.prepare("SELECT value FROM meta WHERE key = ?;")
+        _ = try s.bind(key, at: 1)
+        guard try s.step(), let blob = s.columnBlob(0), blob.count == 8 else { return nil }
+        let ms = blob.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        return Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+    }
+
     func backlog(peer: Data, device: UInt8) throws -> [BacklogItem] {
         let s = try db.prepare("SELECT id, peer_identity, device, message_id, inner, ttl, created_at FROM device_backlog WHERE peer_identity = ? AND device = ? ORDER BY id;")
         _ = try s.bind(peer, at: 1)

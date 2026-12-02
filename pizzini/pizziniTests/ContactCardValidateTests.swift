@@ -26,6 +26,34 @@ struct ContactCardValidateTests {
     private static let goodCard =
         "pizzini1://\(goodPeerHex)@:7777"
 
+    // ─── list-key fingerprint (second review, finding 4) ─────────────
+
+    @Test func cardWithoutFingerprintStillParsesAndHasNone() throws {
+        #expect(try ContactCard.validate(Self.goodCard).listFingerprint == nil)
+    }
+
+    @Test func cardWithFingerprintRoundTrips() throws {
+        let fp = Data((0..<16).map { UInt8($0 * 7 + 1) })
+        let card = ContactCard(peerId: try ContactCard.validate(Self.goodCard).peerId, host: "", port: 7777, listFingerprint: fp)
+        #expect(card.encoded.hasSuffix(":7777?l=" + fp.map { String(format: "%02x", $0) }.joined()))
+        let parsed = try ContactCard.validate(card.encoded)
+        #expect(parsed == card && parsed.listFingerprint == fp)
+        // Without it the card is exactly the old format.
+        var plain = card
+        plain.listFingerprint = nil
+        #expect(plain.encoded == Self.goodCard)
+    }
+
+    @Test func malformedFingerprintIsRefused() {
+        let hex32 = String(repeating: "ab", count: 16)
+        for bad in [
+            "?l=", "?l=ab", "?l=" + hex32 + "00", "?l=" + String(repeating: "zz", count: 16),
+            "?x=" + hex32, "?l=" + hex32 + "&y=1", "?" + hex32,
+        ] {
+            #expect(throws: ContactCardDecodeError.self, "\(bad)") { _ = try ContactCard.validate(Self.goodCard + bad) }
+        }
+    }
+
     // ─── happy path ──────────────────────────────────────────────────
 
     @Test func happyPathRoundTrip() throws {

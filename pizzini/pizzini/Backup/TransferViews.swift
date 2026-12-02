@@ -480,11 +480,23 @@ struct RestoreFromBackupView: View {
             .focused($keyFocused)
             .disabled(flow.phase == .working)
         if case .failed(let failure) = flow.phase {
-            Text(verbatim: failure.message).font(.footnote).foregroundStyle(.red)
+            Text(verbatim: failure.message).font(.footnote).foregroundStyle(failure == .listKeyWouldBeRenewed ? Color.primary : Color.red)
+            if failure == .listKeyWouldBeRenewed, let pickedURL {
+                // The decision the explanation above asks for. Choosing another file (or Cancel) is the other answer.
+                Button(role: .destructive) {
+                    flow.acceptNewListKey = true
+                    Task { await flow.restore(from: pickedURL, recoveryKeyText: keyText) }
+                } label: {
+                    Text(verbatim: String(localized: "Restore this backup anyway", comment: "Button on the restore screen that restores a backup made before device keys although this makes a new device list key"))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
         }
         Button {
             guard let pickedURL else { return }
             keyFocused = false
+            flow.acceptNewListKey = false
             Task { await flow.restore(from: pickedURL, recoveryKeyText: keyText) }
         } label: {
             HStack {

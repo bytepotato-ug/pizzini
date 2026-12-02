@@ -470,7 +470,7 @@ pub enum SealReceiveError {
     /// device the receive gate does not accept for that identity (a device
     /// absent from the newest device list, or our own device id). Nothing
     /// was decrypted and no ratchet state changed. The FFI reports it as
-    /// `PIZZINI_ERR_BAD_SIGNATURE`: the host drops the frame silently.
+    /// `PIZZINI_ERR_DEVICE_GATE` (-7): the host may hold the frame until a newer list arrives.
     UnknownDevice,
     /// The identity has a device list with device keys, the device is listed,
     /// but the envelope carries no valid proof by that device's key. Either a
@@ -1697,6 +1697,18 @@ impl DeviceStore {
             }
         };
         Ok((sender_len, plaintext_upper))
+    }
+
+    /// The identity an envelope claims to come from (33 bytes), read without touching any state.
+    /// For a frame the receive gate refused (the certificate was valid by then, so it is the
+    /// account, though not yet which device): the host caps how many such frames one account holds.
+    pub fn peek_sealed_sender(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        let usmc = sealed_sender_decrypt_to_usmc(sealed, &self.inner.identity_store)
+            .now_or_never()
+            .expect("in-mem store is sync")
+            .ok()?;
+        let key = usmc.sender().ok()?.key().ok()?;
+        Some(IdentityKey::new(key).serialize().to_vec())
     }
 
     /// Sealed-sender RECEIVE. Opens the envelope, looks the claimed

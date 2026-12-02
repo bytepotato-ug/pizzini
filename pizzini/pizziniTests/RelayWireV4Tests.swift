@@ -82,8 +82,13 @@ struct RelayWireV4Tests {
         for i in 0..<8 { tsBytes.append(UInt8((ts >> UInt64(56 - 8 * i)) & 0xFF)) }
         let v3 = RelayWire.hello(version: 3, peerID: me, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 1, signature: sig)
         #expect(v3 == bytes(Data([1, 3]), u16(33), me, u16(33), vk, tsBytes, u16(16), nonce, u16(64), sig))
-        let v4 = RelayWire.hello(version: 4, peerID: me, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 4, signature: sig)
-        #expect(v4 == bytes(Data([1, 4]), u16(33), me, u16(33), vk, tsBytes, u16(16), nonce, Data([4]), u16(64), sig))
+        let devPub = Data(repeating: 9, count: 33), list = Data(repeating: 10, count: 100), dsig = Data(repeating: 11, count: 64)
+        let v4 = RelayWire.hello(
+            version: 4, peerID: me, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 4, signature: sig,
+            devicePublic: devPub, list: list, deviceSignature: dsig)
+        #expect(v4 == bytes(
+            Data([1, 4]), u16(33), me, u16(33), vk, tsBytes, u16(16), nonce, Data([4]),
+            u16(33), devPub, u16(100), list, u16(64), sig, u16(64), dsig))
     }
 
     @Test("HELLO signing payloads and tags separate the versions and the devices")
@@ -96,8 +101,18 @@ struct RelayWireV4Tests {
         let p3 = RelayWire.helloSigningPayload(version: 3, peerID: id, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 1)
         let p4d2 = RelayWire.helloSigningPayload(version: 4, peerID: id, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 2)
         let p4d3 = RelayWire.helloSigningPayload(version: 4, peerID: id, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 3)
-        #expect(p4d2 == p3 + Data([2]))
+        #expect(p4d2 == p3 + Data([2]) + u16(0), "no device key and no list: the device byte and an empty list")
         #expect(p4d2 != p4d3)
+        // Device key and list are inside the signed bytes: neither can be swapped or stripped.
+        let dev = try s.devicePublic()
+        let withKey = RelayWire.helloSigningPayload(version: 4, peerID: id, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 2, devicePublic: dev, list: Data([1, 2, 3]))
+        #expect(withKey == p3 + Data([2]) + dev + u16(3) + Data([1, 2, 3]))
+        let dsig = try s.deviceSign(withKey, contextTag: RelayWire.helloTag(version: 4))
+        func devOK(_ payload: Data) -> Bool {
+            (try? Session.verifyIdentitySignature(identityPub: dev, message: payload, signature: dsig, contextTag: RelayWire.helloTag(version: 4))) ?? false
+        }
+        #expect(devOK(withKey))
+        #expect(!devOK(RelayWire.helloSigningPayload(version: 4, peerID: id, verifyKey: vk, timestamp: ts, nonce: nonce, deviceID: 2, devicePublic: dev, list: Data())), "the list is covered")
         let sig = try s.identitySign(p4d2, contextTag: RelayWire.helloTag(version: 4))
         func ok(_ payload: Data, _ tag: Data) -> Bool {
             (try? Session.verifyIdentitySignature(identityPub: id, message: payload, signature: sig, contextTag: tag)) ?? false

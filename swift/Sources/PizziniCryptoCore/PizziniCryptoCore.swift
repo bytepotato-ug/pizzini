@@ -165,6 +165,95 @@ public final class Session: @unchecked Sendable {
         try? readBlob(initialCap: 64) { handle, buf, cap, len in pizzini_store_list_public(handle, buf, cap, len) }
     }
 
+    /// Signature by this device's key over `contextTag`-prefixed `payload` (second signature of HELLO v4).
+    public func deviceSign(_ payload: Data, contextTag: Data) throws -> Data {
+        var msg = Data()
+        var tl = UInt16(contextTag.count).bigEndian
+        withUnsafeBytes(of: &tl) { msg.append(contentsOf: $0) }
+        msg.append(contextTag)
+        msg.append(payload)
+        return try readBlob(initialCap: 128) { handle, buf, cap, len in
+            msg.withUnsafeBytes { p in
+                pizzini_store_device_sign(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(msg.count), buf, cap, len)
+            }
+        }
+    }
+
+    /// Pin the 16-byte list-key fingerprint a contact card carried. False if refused (not a contact, or a
+    /// list under another key is already accepted).
+    @discardableResult
+    public func pinListFingerprint(identity: Data, fingerprint: Data) -> Bool {
+        guard let handle, fingerprint.count == 16 else { return false }
+        var pinned: UInt8 = 0
+        let rc = identity.withUnsafeBytes { ip in
+            fingerprint.withUnsafeBytes { fp in
+                pizzini_store_pin_list_fingerprint(
+                    handle, ip.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count),
+                    fp.bindMemory(to: UInt8.self).baseAddress, &pinned)
+            }
+        }
+        return rc == PIZZINI_OK && pinned != 0
+    }
+
+    /// The list-key fingerprint of `identity` (a contact), or of our own account when nil. `fromList` is
+    /// true when it comes from an accepted list and false when it is only the one pinned from a card.
+    public func listFingerprint(identity: Data?) -> (fingerprint: Data, fromList: Bool)? {
+        guard let handle else { return nil }
+        var fp = [UInt8](repeating: 0, count: 16)
+        var fromList: UInt8 = 0
+        let rc: Int32
+        if let identity {
+            rc = identity.withUnsafeBytes { p in
+                pizzini_store_list_fingerprint(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count), &fp, &fromList)
+            }
+        } else {
+            rc = pizzini_store_list_fingerprint(handle, nil, 0, &fp, &fromList)
+        }
+        return rc == PIZZINI_OK ? (Data(fp), fromList != 0) : nil
+    }
+
+    /// True if restoring this serialized store gives a primary without its list key (a backup made
+    /// before devices got keys). The restore flow explains what that means before it restores.
+    public static func blobLacksListKey(_ blob: Data) -> Bool {
+        var v: UInt8 = 0
+        let rc = blob.withUnsafeBytes { p in
+            pizzini_blob_lacks_list_key(p.bindMemory(to: UInt8.self).baseAddress, UInt(blob.count), &v)
+        }
+        return rc == PIZZINI_OK && v != 0
+    }
+
+    /// Make this primary's list key if it has none. Never done implicitly.
+    @discardableResult
+    public func generateListKey() -> Bool {
+        guard let handle else { return false }
+        var made: UInt8 = 0
+        _ = pizzini_store_generate_list_key(handle, &made)
+        return made != 0
+    }
+
+    /// The identity a sealed envelope claims to come from; nil if it cannot be opened.
+    public func peekSealedSender(_ sealed: Data) -> Data? {
+        try? readBlob(initialCap: 64) { handle, buf, cap, len in
+            sealed.withUnsafeBytes { p in
+                pizzini_store_peek_sealed_sender(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(sealed.count), buf, cap, len)
+            }
+        }
+    }
+
+    /// True if `id` was assigned to a device at some point.
+    public func deviceIDEverAssigned(_ id: UInt8) -> Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        _ = pizzini_store_device_id_ever_assigned(handle, id, &v)
+        return v != 0
+    }
+
+    /// Never hand out a device id at or below `maxID` again.
+    public func raiseAssignedWatermark(_ maxID: UInt8) {
+        guard let handle else { return }
+        _ = pizzini_store_raise_assigned_watermark(handle, maxID)
+    }
+
     /// The store as it leaves the device in a backup or a device transfer:
     /// without this device's own key, with the list key.
     public func serializeExport() throws -> Data {

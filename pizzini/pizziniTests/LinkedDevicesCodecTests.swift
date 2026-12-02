@@ -159,6 +159,23 @@ struct LinkedDevicesCodecTests {
         #expect(d == .reject(.notFromPrimary) && asked == 0, "the core adopts a list, so it must not see one the host would drop")
     }
 
+    @Test("device 1 is never removed by a list: a restored primary adopts the newer own list a linked device sends")
+    func policyPrimaryNeverWiped() {
+        let me = Data(repeating: 1, count: 33)
+        // The newest own list names devices 1, 2, 3, but device 1 with another key than this (restored) one.
+        let newer = signedStub(9, [1, 2, 3])
+        // Device 1 (the key of this install is 2s, the list names 1s for device 1).
+        #expect(decide(newer, owner: me, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 1) == .primaryKeyNotListed)
+        // It may arrive from a linked device (the primary learns the newest own list from its devices) ...
+        #expect(decide(newer, owner: me, senderDevice: 2, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 1) == .primaryKeyNotListed)
+        // ... but a contact's list only from the contact's device 1, and a linked device only from the primary.
+        let owner = Data(repeating: 7, count: 33)
+        #expect(decide(newer, owner: owner, senderDevice: 2, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 1) == .reject(.notFromPrimary))
+        #expect(decide(newer, owner: me, senderDevice: 2, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 3) == .reject(.notFromPrimary))
+        // A device other than 1 that is not named any more is still removed.
+        #expect(decide(newer, owner: me, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 4) == .removedFromAccount)
+    }
+
     @Test("our own list that no longer names this device with its key removes the device")
     func policyOwnRemoval() {
         let me = Data(repeating: 1, count: 33)
@@ -280,6 +297,16 @@ struct LinkedDevicesCodecTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(RelayWireDecision.nextMode(needsV4: false, knowledge: .init(), now: now) == .v3)
         #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: .init(), now: now) == .v4)
+    }
+
+    @Test("once a relay confirmed version 4 it is never dialled with version 3 again: the relay pins the device key and refuses it")
+    func wireDecisionStaysV4() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var k = RelayWireDecision.update(.init(), after: .v4StatusAnswered, now: t0)
+        k = RelayWireDecision.update(k, after: .v4ClosedBeforeAnyFrame, now: t0.addingTimeInterval(5))
+        #expect(k.provisionalV3 && !k.confirmedV4 && k.everConfirmedV4)
+        #expect(RelayWireDecision.nextMode(needsV4: true, knowledge: k, now: t0.addingTimeInterval(6)) == .v4, "a dropped connection does not send us back to version 3")
+        #expect(RelayWireDecision.nextMode(needsV4: false, knowledge: k, now: t0) == .v3, "a device that never needed it is not affected")
     }
 
     @Test("a relay is held against v4 only after two failed attempts a minute apart, each followed by a v3 STATUS answer")

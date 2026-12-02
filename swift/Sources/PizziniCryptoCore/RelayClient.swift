@@ -436,6 +436,19 @@ public final class RelayClient: @unchecked Sendable {
     private let myIdentity: Data
     private let myDeliveryTokenVerifyKey: Data
     private let signer: TaggedHelloSigner
+    /// What a version 4 HELLO needs besides the identity signature: this device's public key, the
+    /// newest device list and a signer with the device key (docs/PROTOCOL.md 7.13.2). Read each
+    /// time a HELLO is sent, because the list changes.
+    public struct DeviceHelloAuth: Sendable {
+        public let devicePublic: Data
+        public let list: Data
+        public let sign: @Sendable (Data, Data) -> Data?
+        public init(devicePublic: Data, list: Data, sign: @escaping @Sendable (Data, Data) -> Data?) {
+            self.devicePublic = devicePublic; self.list = list; self.sign = sign
+        }
+    }
+    /// Provider of `DeviceHelloAuth`; without one a version 4 HELLO cannot be sent.
+    public var deviceAuth: (@Sendable () -> DeviceHelloAuth?)?
     /// This install's device id (1 = primary). Announced in a version 4 HELLO.
     public let deviceID: UInt8
     /// HELLO version the NEXT connection will use (3 or 4). The host sets it
@@ -1257,10 +1270,27 @@ public final class RelayClient: @unchecked Sendable {
             state = .failed("This relay is too old for linked devices.")
             return false
         }
+        var auth: DeviceHelloAuth?
+        if version == 4 {
+            auth = deviceAuth?()
+            guard let a = auth, a.devicePublic.count == 33, a.list.count <= 400 else {
+                state = .failed("Couldn't sign in to this relay (device key unavailable).")
+                return false
+            }
+        }
         let signingPayload = RelayWire.helloSigningPayload(
             version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
             timestamp: timestampSecs, nonce: nonce, deviceID: deviceID,
+            devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(),
         )
+        var deviceSignature = Data()
+        if let a = auth {
+            guard let ds = a.sign(signingPayload, RelayWire.helloTag(version: version)), ds.count == 64 else {
+                state = .failed("Couldn't sign in to this relay (device key unavailable).")
+                return false
+            }
+            deviceSignature = ds
+        }
         guard let signature = signer(signingPayload, RelayWire.helloTag(version: version)), signature.count == 64 else {
             // Without a valid signature the relay will drop the HELLO,
             // and a half-open TCP connection is worse than a clean
@@ -1274,6 +1304,7 @@ public final class RelayClient: @unchecked Sendable {
         let payload = RelayWire.hello(
             version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
             timestamp: timestampSecs, nonce: nonce, deviceID: deviceID, signature: signature,
+            devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(), deviceSignature: deviceSignature,
         )
         writeFrame(payload, on: connection)
         return true

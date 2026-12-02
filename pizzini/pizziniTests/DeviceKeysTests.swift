@@ -71,7 +71,68 @@ struct DeviceKeysTests {
         #expect(try store.backlog(peer: peer, device: 3).count == 1, "the cap is per device")
     }
 
-    @Test("gated envelopes are held for ten minutes, once each, and at most twenty")
+    @Test("a store from before device keys has no list key, and loading it never makes one")
+    func olderStoreHasNoListKeyAndLoadingKeepsItThatWay() throws {
+        let s = try Session()
+        #expect(s.listPublic() != nil)
+        var blob = try s.serialize()
+        #expect(!Session.blobLacksListKey(blob))
+        blob.removeLast(79)   // device key, list key, assigned ids and the four trailing counts of a fresh store
+        blob[0] = 4
+        #expect(Session.blobLacksListKey(blob))
+        let old = try Session(serialized: blob)
+        #expect(old.listPublic() == nil, "a restore must not silently make a key contacts have never seen")
+        #expect(old.generateListKey() && old.listPublic() != nil, "only the host's explicit call does")
+        #expect(!old.generateListKey(), "an existing key is never replaced")
+    }
+
+    @Test("a list-key fingerprint from a card is pinned, and a list under another key is refused")
+    func fingerprintPinAndOwnFingerprint() throws {
+        let a = try Session(), b = try Session()
+        let aID = try a.identityPublic()
+        try b.registerPeer(peerIdentity: aID)
+        let fp = try #require(a.listFingerprint(identity: nil)).fingerprint
+        #expect(fp.count == 16)
+        #expect(b.pinListFingerprint(identity: aID, fingerprint: fp))
+        #expect(b.listFingerprint(identity: aID)?.fromList == false)
+        #expect(!b.pinListFingerprint(identity: Data(repeating: 9, count: 33), fingerprint: fp), "not a contact")
+        let entries = [Session.DeviceListEntryInput(id: 1, addedAt: 1, devicePublic: try a.devicePublic())]
+        let list = try a.signDeviceList(counter: 10, entries: entries)
+        try b.applyDeviceList(owner: aID, signed: list)
+        #expect(b.listFingerprint(identity: aID)?.fingerprint == fp && b.listFingerprint(identity: aID)?.fromList == true)
+        // A thief with the identity key and a list key of its own, reaching a contact that pinned the card's fingerprint.
+        let c = try Session()
+        try c.registerPeer(peerIdentity: aID)
+        #expect(c.pinListFingerprint(identity: aID, fingerprint: fp))
+        let thief = try Session(identitySeed: try a.identityKeypairBytes())
+        thief.generateListKey()
+        let evil = try thief.signDeviceList(counter: 11, entries: [.init(id: 1, addedAt: 1, devicePublic: try thief.devicePublic())])
+        #expect(throws: CryptoCoreError.self) { try c.applyDeviceList(owner: aID, signed: evil) }
+    }
+
+    @Test("one claimed account cannot push the frames of the others out of the gated buffer")
+    func gatedBufferPerSender() {
+        var b = GatedFrameBuffer()
+        let honest = Data(repeating: 1, count: 33), flooder = Data(repeating: 2, count: 33)
+        func frame(_ n: UInt8, from: Data) -> GatedFrameBuffer.Frame {
+            .init(sealed: Data([n]), isAckFrame: false, chainSeed: n == 1, heldSince: t0, client: nil, sender: from)
+        }
+        b.hold(frame(1, from: honest), now: t0)
+        for n in 2...60 { b.hold(frame(UInt8(n), from: flooder), now: t0) }
+        #expect(b.frames.filter { $0.sender == flooder }.count == GatedFrameBuffer.perSenderCapacity)
+        #expect(b.frames.contains { $0.sealed == Data([1]) }, "the honest frame (a chain seed) is still there")
+    }
+
+    @Test("a restored primary that knew linked devices waits for the newest own list, then publishes")
+    func restoreWait() {
+        let t = t0
+        #expect(RestorePublishRules.publishNow(waitingSince: nil, backupKnewLinkedDevices: true, now: t), "not a restore")
+        #expect(RestorePublishRules.publishNow(waitingSince: t, backupKnewLinkedDevices: false, now: t), "no linked device was known: nothing to wait for")
+        #expect(!RestorePublishRules.publishNow(waitingSince: t, backupKnewLinkedDevices: true, now: t.addingTimeInterval(60)))
+        #expect(RestorePublishRules.publishNow(waitingSince: t, backupKnewLinkedDevices: true, now: t.addingTimeInterval(RestorePublishRules.grace)))
+    }
+
+    @Test("gated envelopes are held for an hour, once each, and at most twenty")
     func gatedBuffer() {
         var b = GatedFrameBuffer()
         func frame(_ n: UInt8, at: Date) -> GatedFrameBuffer.Frame {

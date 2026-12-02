@@ -461,3 +461,50 @@ Where the implementation differs from, or adds to, the design text above:
     device from a backup is not a supported path. Relays can see more than one route per account and
     the timing of the copies for our own devices.
 
+## Second security review (2026-12-02, evening): what changed
+
+Findings of a second review of the device-key work, and what was done (details in
+PROTOCOL 7.13.2, 7.13.2a and 11.9):
+
+1. **Relay route takeover (high).** HELLO v4 is signed twice, by the identity key and by
+   the device key, and carries the device key and the newest device list. The relay pins the
+   list key per peer id (first valid list, trust on first use) and the device key per
+   `(peer, device)`; it admits a device only if the newest pinned list names it with exactly
+   that key, drops the live connection and push token of a device a newer list removes, and
+   refuses HELLO v3 for a peer whose device 1 is pinned. The list parser and verifier are one
+   crate (`device-list/`) used by clients and relay. Everything is bounded (50,000 peers, 180
+   days, about 700 bytes a record). Tests: `relay/tests/linked_devices.rs` (takeover with a
+   wrong key, a removed device, a replayed list, an older list, a list under another key, v3
+   after pinning, restart) and `relay/src/device_auth_store.rs`.
+2. **Restoring a backup that predates device keys (high).** Loading a store never makes a list
+   key. The restore stops before anything is written, explains that contacts pinned the old
+   key, and offers: a newer backup, a new identity, or restoring anyway (then a new key is
+   made and every chat says what it means).
+3. **Receive order (medium).** A device list attached to an envelope is adopted before the
+   gate decides (ratchet step on a copy of the stores; kept only if the list clears the
+   gate). Held envelopes (chain seeds included) are kept for an hour, at most 4 per account.
+4. **TOFU window (medium).** The contact card carries a 16 byte fingerprint of the list key
+   (`?l=`); scanning pins it. The safety-number screen shows it as a second line (the safety
+   number itself is unchanged) or says that the contact has no device list yet.
+   `proof_capable` is set only after a proof was verified. A card with the field is not
+   readable by older apps; the profile has a switch for a card without it.
+5. **List size outside the padding (medium).** The attached list sits in the padded plaintext
+   after the real bytes, only when it fits the bucket the message needs anyway; the `group_id`
+   proof is always 65 bytes.
+6. **A restored primary wiping itself (medium).** Device 1 is never erased by a list. It adopts
+   a newer own list (also from a linked device) and publishes its key into it.
+7. **Restore and linked devices (medium).** A restored primary whose backup knew linked
+   devices waits up to five minutes for the newest own list from them; the highest id in the
+   newest list raises the "never reuse" mark; a changed key under the same id is handled as
+   remove plus add (not for device 1).
+8. **accountSync (medium).** Stamps are clamped to five minutes ahead and stored only after
+   a validated apply; `chatCleared` never moves "last seen" past now; block changes for
+   unknown identities are bounded.
+
+Documented limits: group operations are signed by the identity key only; a contact whose
+clock is more than two days behind refuses real lists; a relay that refuses version 4 makes
+linked devices unusable (denial of service, nothing readable); a primary lost without a
+backup means a new identity; restoring an old backup erases devices linked after it unless
+the primary hears from them; contacts on older apps get none of the device-key protection;
+a stolen but still listed device acts as the account until removed (it can delete chats on
+all devices). The relay's pin is trust on first use.

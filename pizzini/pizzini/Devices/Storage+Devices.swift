@@ -80,4 +80,18 @@ extension Storage {
         guard let store = SQLiteStorage.shared else { return nil }
         return try? store.loadLinkPending()
     }
+
+    // MARK: Restore bookkeeping (docs/DEVICES-AND-BACKUP.md 3, "Restoring a backup on the main device")
+
+    /// Set when this primary was restored from a backup: it does not republish its device list
+    /// at once, but waits for a newer one from the devices linked after the backup was made.
+    static func setPrimaryRestoreWait(_ date: Date?) {
+        guard let store = SQLiteStorage.shared else { return }
+        do { try store.saveMetaDate("primary_restore_wait_since", date) } catch { pzLog("[pizzini.storage] primary restore wait failed: \(error)") }
+    }
+
+    static func primaryRestoreWaitSince() -> Date? {
+        guard let store = SQLiteStorage.shared else { return nil }
+        return try? store.loadMetaDate("primary_restore_wait_since")
+    }
 }

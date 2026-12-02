@@ -302,12 +302,48 @@ struct SiblingSyncReceiveTests {
         let d = store.state.contacts[idx]
         #expect(d.displayName == "Newest" && d.verifiedAt == nil && d.mutedAt == nil && d.readReceiptsMode == .followDefault && d.ttlSeconds == 60)
         #expect(try #require(try SQLiteStorage.shared?.loadContacts().first { $0.id == d.id }).displayName == "Newest")
-        // A timer the relay would refuse, or a time stamped days ahead, is ignored; so is an unknown contact.
+        // A timer the relay would refuse is ignored; so is an unknown contact.
         store.handleAccountSync(sync(state("Bad timer", ttl: 0), at: now(-5)))
         store.handleAccountSync(sync(state("Bad timer", ttl: 9_999_999), at: now(-4)))
-        store.handleAccountSync(sync(state("Future"), at: now(3 * 86_400)))
         store.handleAccountSync(sync(.contactChanged(.init(identity: bob, verifiedAtMillis: 0, mutedAtMillis: 0, ttlSeconds: 60, receiptsMode: 0, name: "Nobody")), at: now()))
         #expect(store.state.contacts[idx].displayName == "Newest" && store.state.contacts.count == 1)
+        // A change that was refused leaves no stamp behind (second review, finding 8): the one for a
+        // contact we do not hold, and the ones with a timer that cannot be used.
+        #expect(Storage.syncStamp("contact." + bob.map { String(format: "%02x", $0) }.joined()) == nil)
+        store.handleAccountSync(sync(state("Good again"), at: now(-3)))
+        #expect(store.state.contacts[idx].displayName == "Good again", "a refused newer change did not pin the object")
+        // A time stamped days ahead is clamped to five minutes ahead of this clock, not trusted: it
+        // applies, but the object is pinned for five minutes at most and the stored stamp says so.
+        store.handleAccountSync(sync(state("Future"), at: now(3 * 86_400)))
+        let key = "contact." + alice.map { String(format: "%02x", $0) }.joined()
+        let stored = try #require(Storage.syncStamp(key))
+        #expect(stored <= now(5 * 60 + 5), "clamped to now + 5 minutes, not days")
+    }
+
+    @Test("a chat cleared with a stamp in the future does not move the last seen mark into the future")
+    func chatClearedStampInTheFuture() throws {
+        let store = try freshStore()
+        let idx = addContact(store, alice)
+        store.state.contacts[idx].lastSeenAt = Date().addingTimeInterval(-3600)
+        store.handleAccountSync(sync(.chatCleared(scope: alice), at: now(3 * 86_400)))
+        #expect((store.state.contacts[idx].lastSeenAt ?? .distantFuture) <= Date())
+    }
+
+    @Test("blocks of identities nobody knows are bounded, and leave no stamp when refused")
+    func blockBounded() throws {
+        let store = try freshStore()
+        for n in 0..<ChatStore.maximumSyncedBlocks {
+            store.handleAccountSync(sync(.blockChanged(identity: Data(repeating: UInt8(n + 1), count: 33), blocked: true), at: now(-1000 + Double(n))))
+        }
+        #expect(store.state.blockedIdentities.count == ChatStore.maximumSyncedBlocks)
+        let extra = Data(repeating: 0xEE, count: 33)
+        store.handleAccountSync(sync(.blockChanged(identity: extra, blocked: true), at: now(-1)))
+        #expect(!store.isIdentityBlocked(extra))
+        #expect(Storage.syncStamp("block." + extra.map { String(format: "%02x", $0) }.joined()) == nil)
+        // A contact we hold can still be blocked.
+        addContact(store, alice)
+        store.handleAccountSync(sync(.blockChanged(identity: alice, blocked: true), at: now(-1)))
+        #expect(store.isIdentityBlocked(alice))
     }
 
     @Test("a sibling's block removes the contact here and an unblock lifts it; the older of two changes loses")
@@ -346,7 +382,7 @@ struct SiblingSyncReceiveTests {
         store.handleAccountSync(sync(.contactRemoved(identity: own)))
     }
 
-    @Test("the read receipt default follows; older and future settings do not")
+    @Test("the read receipt default follows; an older setting does not, and a stamp in the future counts as five minutes ahead only")
     func settings() throws {
         let store = try freshStore()
         store.state.defaultReadReceiptsEnabled = true
@@ -354,10 +390,14 @@ struct SiblingSyncReceiveTests {
         #expect(store.state.defaultReadReceiptsEnabled == false)
         store.handleAccountSync(sync(.settings([(1, 1)]), at: now(-30)))
         #expect(store.state.defaultReadReceiptsEnabled == false, "older")
+        // Stamped days ahead: clamped to now + 5 minutes. It applies, but it pins the setting for five
+        // minutes at most (a stamp of years ahead would otherwise make the setting unchangeable).
         store.handleAccountSync(sync(.settings([(1, 1)]), at: now(3 * 86_400)))
-        #expect(store.state.defaultReadReceiptsEnabled == false, "stamped in the future")
-        store.handleAccountSync(sync(.settings([(1, 1)]), at: now(-10)))
         #expect(store.state.defaultReadReceiptsEnabled == true)
+        let stamp = try #require(Storage.syncStamp("settings"))
+        #expect(stamp <= now(5 * 60 + 5) && stamp >= now(5 * 60 - 5), "clamped to now + 5 minutes")
+        store.handleAccountSync(sync(.settings([(1, 0)]), at: now(-10)))
+        #expect(store.state.defaultReadReceiptsEnabled == true, "an ordinary change is older than the clamped stamp for those five minutes")
         #expect(try #require(try SQLiteStorage.shared?.loadSettings()).defaultReadReceiptsEnabled == true)
     }
 
@@ -388,14 +428,13 @@ struct SiblingSyncReceiveTests {
         #expect(store.state.groups[accepted].myCurrentDistributionId == dist)
     }
 
-    @Test("malformed account syncs, and ones from the far future, change nothing")
+    @Test("malformed account syncs change nothing")
     func malformedAccountSync() throws {
         let store = try freshStore()
         let idx = addContact(store, alice, log: [PersistedMessage(side: .me, text: "keep", kind: .whisper, bytes: 1, messageId: id(1))])
         for bytes in [Data(), Data([1]), Data([9, 1, 0, 0, 0, 0, 0, 0, 0, 0]), sync(.chatCleared(scope: alice)).dropLast(), sync(.chatCleared(scope: alice)) + Data([0])] {
             store.handleAccountSync(bytes)
         }
-        store.handleAccountSync(sync(.chatCleared(scope: alice), at: now(3 * 86_400)))
         #expect(store.state.contacts[idx].log.count == 1)
     }
 

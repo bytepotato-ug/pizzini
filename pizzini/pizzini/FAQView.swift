@@ -735,7 +735,9 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             your devices. Your safety number does not change.
             \u{2022} A device you link can only talk to contacts who have \
             updated Pizzini. Contacts on an older version still reach \
-            your main iPhone only.
+            your main iPhone only, and get none of the protection \
+            described below: they cannot tell your devices apart and \
+            do not check which device sends.
 
             What your devices share:
 
@@ -799,7 +801,36 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             identity; your safety number then changes.
             \u{2022} A contact trusts the first device list it receives \
             from you and pins the key that signed it. Your main \
-            iPhone publishes that first list before you link anything.
+            iPhone publishes that first list before you link anything. \
+            Your QR code also carries a short fingerprint of that key, \
+            so a contact who scanned it in person already knows which \
+            key to expect. The Safety number screen of a chat shows \
+            this fingerprint as a second line: compare it too. If \
+            the contact scanned an older card, or your contact has no \
+            device list yet, the screen says so.
+            \u{2022} Until you remove it, a device that is still on your \
+            list is you: a stolen one can delete chats, mark them read \
+            and change contacts and blocks on all your devices. Remove \
+            it at once in Settings, Linked devices.
+            \u{2022} If you lose your main iPhone and have no backup, \
+            nothing can sign a new device list: a linked device cannot \
+            take over. You start with a new identity, your safety \
+            number changes and your contacts add you again.
+            \u{2022} Restoring a backup on your main iPhone: the backup \
+            has the device list as it was then. If you linked a device \
+            afterwards, your restored iPhone first waits a few minutes \
+            for the newest list from that device, so as not to remove \
+            it by mistake. A device linked after a backup that knew no \
+            linked device does not know your restored iPhone and \
+            erases itself; link it again. A backup made before this \
+            version of Pizzini cannot bring back the key that signs \
+            your device list. Pizzini then tells you before it \
+            restores: use a newer backup, or restore it anyway, after \
+            which contacts who saved your old key ignore your device \
+            lists until you add each other again with a new QR code.
+            \u{2022} A relay can refuse your linked devices, so that they \
+            cannot connect through it. It cannot read anything, and a \
+            device on another relay still works.
             \u{2022} The duress passcode wipes ONLY the device it is entered \
             on. On a linked device, your main iPhone keeps your \
             account and can remove it. On your main iPhone, remove \
@@ -1236,7 +1267,21 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             its key without a signed group operation. A device you \
             remove cannot write as you or sign \
             a list any more, but a copy that stays offline keeps what \
-            it already has. The relay sees that more than one device \
+            it already has. A device list that rides along with a \
+            message sits inside the padding, so the size of a message \
+            does not show it. Each device also signs its login to a \
+            relay, and a relay pins the device keys and the list key \
+            of an account: a removed device cannot take over a \
+            route, and a relay that refuses version 4 makes linked \
+            devices unusable but reads nothing. Your contact card \
+            carries a fingerprint of the list key, which a scanning \
+            contact pins. A restored main device waits for the \
+            newest list from its devices before it publishes its own. \
+            Group operations are signed with the identity key only, \
+            so a removed device that keeps a copy of it could still \
+            sign them. A contact whose clock is more than two days \
+            behind refuses your device lists until the clock is right. \
+            The relay sees that more than one device \
             receives your messages, and when the copies for your own \
             devices leave, never what is in them. Protocol details \
             are in docs/PROTOCOL.md, sections 7.13 and 11.9.

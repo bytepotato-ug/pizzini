@@ -200,6 +200,10 @@ nonisolated enum RelayWireDecision {
     struct Knowledge: Equatable, Sendable {
         /// The relay answered a STATUS request on a version 4 connection with protocol version 4.
         var confirmedV4 = false
+        /// Sticky: the relay ever did. A relay that has seen a version 4 HELLO of this account refuses
+        /// HELLO version 3 for it (docs/PROTOCOL.md 7.13.1), so falling back to version 3 after a
+        /// dropped connection would lock this device out; once confirmed, version 4 stays.
+        var everConfirmedV4 = false
         /// A version 4 HELLO ended the connection before the relay sent anything: the next
         /// attempt uses version 3, and what that attempt shows decides (see `Observation`).
         var provisionalV3 = false
@@ -215,6 +219,7 @@ nonisolated enum RelayWireDecision {
     ///   has a second device; otherwise version 3 does everything.
     static func nextMode(needsV4: Bool, knowledge: Knowledge, now: Date) -> Mode {
         guard needsV4 else { return .v3 }
+        if knowledge.everConfirmedV4 { return .v4 }
         if knowledge.provisionalV3 { return .v3 }
         if let since = knowledge.v3OnlySince, now.timeIntervalSince(since) < reprobeInterval { return .v3 }
         return .v4
@@ -240,6 +245,7 @@ nonisolated enum RelayWireDecision {
         switch observation {
         case .v4StatusAnswered:
             k.confirmedV4 = true
+            k.everConfirmedV4 = true
             k.provisionalV3 = false
             k.v3OnlySince = nil
             k.firstEvidenceAt = nil

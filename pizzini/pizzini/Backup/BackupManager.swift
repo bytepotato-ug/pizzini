@@ -221,10 +221,14 @@ final class RestoreFlow {
         case notABackup
         case newerThanApp
         case notEmpty
+        /// The backup predates device keys: restoring it would make a new device list key.
+        case listKeyWouldBeRenewed
         case other
 
         var message: String {
             switch self {
+            case .listKeyWouldBeRenewed:
+                String(localized: "This backup was made before Pizzini gave your devices their own keys, so it does not contain the key that signs your device list. Your contacts have already saved that key from the newer version of the app on your old phone. If you restore this backup anyway, Pizzini makes a new key and your contacts ignore your device lists until you and each contact add each other again with a new QR code. Messages still arrive normally. The better way is to restore a newer backup. If there is none, you can restore this one anyway, or start with a new identity and compare safety numbers with your contacts again. Nothing has been restored yet.", comment: "Explanation on the restore screen when the chosen backup was made before device keys existed. Offers: restore a newer backup, restore anyway, or start new")
             case .recoveryKeyIncomplete:
                 String(localized: "The recovery key has 32 characters in 8 groups of 4. Check that you entered all of them.", comment: "Error when restoring a backup: the typed recovery key has the wrong length")
             case .recoveryKeyInvalid:
@@ -256,6 +260,9 @@ final class RestoreFlow {
 
     func reset() { phase = .idle }
 
+    /// The user chose to restore a backup that predates device keys although it cannot bring back the list key.
+    var acceptNewListKey = false
+
     func restore(from url: URL, recoveryKeyText: String) async {
         phase = .working
         let key: RecoveryKey
@@ -279,6 +286,7 @@ final class RestoreFlow {
             try SnapshotImporter.apply(
                 reader, verified: summary, db: store.db,
                 attachmentsRoot: root, stagingParent: root.deletingLastPathComponent(),
+                acceptNewListKey: acceptNewListKey,
             )
             ChatStore.shared.adoptImportedSnapshot(kind: .backup)
             BackupManager.shared.reload()
@@ -292,6 +300,7 @@ final class RestoreFlow {
         } catch let e as SnapshotError {
             switch e {
             case .newerThanApp: phase = .failed(.newerThanApp)
+            case .listKeyWouldBeRenewed: phase = .failed(.listKeyWouldBeRenewed)
             case .notEmptyInstall: phase = .failed(.notEmpty)
             case .notASnapshot: phase = .failed(.notABackup)
             case .hashMismatch, .malformed, .chunkOrderViolation: phase = .failed(.damaged)
