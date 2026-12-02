@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Consenti fotocamera",
+ "Back": "Indietro",
+ "Contact %@": "Contatto %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Mantiene Pizzini connesso tramite Tor in background, così i messaggi arrivano anche con l’app chiusa. Consuma più batteria e mostra sempre una notifica.",
+ "Key protection": "Protezione della chiave",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Messaggi e chiavi sono archiviati cifrati solo su questo telefono. I backup Android dell’app sono disattivati. La chiave che li protegge è cifrata da Android Keystore e non lascia mai questo telefono.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini per Android non ha ancora le notifiche push. I messaggi arrivano mentre Pizzini è aperto o «Resta raggiungibile» è attivo. Un messaggio inviato a te nel frattempo resta sui relay finché non scade o finché non apri Pizzini.",
+ "Pizzini is connected": "Pizzini è connesso",
+ "Secure hardware chip (StrongBox)": "Chip hardware sicuro (StrongBox)",
+ "Secure session established.": "Sessione sicura stabilita.",
+ "Sending…": "Invio in corso…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Solo software: questo telefono non protegge con l’hardware la chiave che custodisce i tuoi dati.",
+ "Stay reachable": "Resta raggiungibile",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Questa versione include %lld voci verificate del registro di trasparenza. Un relay con una versione più recente risulta qui come non trovato finché non aggiorni l’app.",
+ "Trusted environment of this phone": "Ambiente affidabile di questo telefono",
+ "Waiting for messages through Tor.": "In attesa di messaggi tramite Tor."
+}

@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Kamera engedélyezése",
+ "Back": "Vissza",
+ "Contact %@": "Névjegy %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "A háttérben a Toron át csatlakoztatva tartja a Pizzinit, így az üzenetek akkor is megérkeznek, ha az alkalmazás be van zárva. Több akkumulátort használ, és folyamatosan értesítést jelenít meg.",
+ "Key protection": "Kulcsvédelem",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Az üzenetek és a kulcsok titkosítva, kizárólag ezen a telefonon vannak tárolva. Az alkalmazás Android-biztonsági mentései ki vannak kapcsolva. A védelmükre szolgáló kulcsot az Android Keystore titkosítja, és az soha nem hagyja el ezt a telefont.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "A Pizzini Androidra még nem támogatja a push-értesítéseket. Az üzenetek addig érkeznek meg, amíg a Pizzini nyitva van, vagy a „Folyamatos elérhetőség” be van kapcsolva. A közben Önnek küldött üzenet a reléken vár, amíg le nem jár, vagy amíg meg nem nyitja a Pizzinit.",
+ "Pizzini is connected": "A Pizzini csatlakoztatva van",
+ "Secure hardware chip (StrongBox)": "Biztonságos hardverchip (StrongBox)",
+ "Secure session established.": "Biztonságos munkamenet létrejött.",
+ "Sending…": "Küldés…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Csak szoftveres: ez a telefon nem védi hardveresen az adatait őrző kulcsot.",
+ "Stay reachable": "Folyamatos elérhetőség",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Ez a verzió az átláthatósági napló %lld ellenőrzött bejegyzését tartalmazza. Az újabb verziót futtató relé itt nem találhatóként jelenik meg, amíg nem frissíti az alkalmazást.",
+ "Trusted environment of this phone": "A telefon megbízható környezete",
+ "Waiting for messages through Tor.": "Várakozás üzenetekre a Toron át."
+}

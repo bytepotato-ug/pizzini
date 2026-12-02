@@ -1,7 +1,7 @@
 name: android
 
-# Android groundwork (docs/ANDROID.md): the UniFFI crate `pizzini-ffi`, the
-# Kotlin bindings and the `core` library module. Public repository, so this
+# Android (docs/ANDROID.md, docs/ANDROID-APP.md): the UniFFI crate `pizzini-ffi`, the
+# Kotlin bindings, the `core` library module and the `app` module. Public repository, so this
 # runs only on GitHub's Linux runners (free for public repositories), never on
 # a self-hosted runner, with no secrets and a read-only token.
 
@@ -23,9 +23,9 @@ env:
 
 jobs:
   android-core:
-    name: Android core (Rust for Android, Kotlin tests, release AAR)
+    name: Android core and app (Rust for Android with Arti, Kotlin tests, release AAR and APK)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -49,22 +49,28 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-      - name: Gradle tests and release AAR (dependency verification strict)
+            "ndk;$NDK_VERSION" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+      - name: Generated Android strings are current (and the generator checks itself)
+        run: |
+          node tools/localization/android-strings.mjs --selftest
+          node tools/localization/android-strings.mjs --check
+      - name: Gradle tests, release AAR and release APK (dependency verification strict)
         working-directory: android
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          ./gradlew --no-daemon --dependency-verification=strict :core:test :core:assembleRelease
+          ./gradlew --no-daemon --dependency-verification=strict :core:test :app:testDebugUnitTest :core:assembleRelease :app:assembleRelease
       - name: Hashes of what was built
         run: |
-          sha256sum android/core/build/rust/jniLibs/*/libpizzini_ffi.so | tee android-hashes.txt
+          sha256sum android/core/build/rust/jniLibs/*/libpizzini_ffi.so android/app/build/outputs/apk/release/*.apk | tee android-hashes.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-core
           path: |
             android-hashes.txt
             android/core/build/outputs/aar/*.aar
+            android/app/build/outputs/apk/release/*.apk
             android/core/build/reports/tests/
+            android/app/build/reports/tests/
           if-no-files-found: error
 
   android-reproducible:
@@ -95,9 +101,48 @@ jobs:
           for d in a b; do
             cp -r "$GITHUB_WORKSPACE" "$RUNNER_TEMP/src-$d"
             (cd "$RUNNER_TEMP/src-$d" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-$d" \
-              android/build-rust.sh --release)
+              android/build-rust.sh --release --arti)
             (cd "$RUNNER_TEMP/src-$d" && sha256sum android/core/build/rust/jniLibs/*/libpizzini_ffi.so) \
               > "$RUNNER_TEMP/hash-$d.txt"
           done
           cat "$RUNNER_TEMP/hash-a.txt"
           diff "$RUNNER_TEMP/hash-a.txt" "$RUNNER_TEMP/hash-b.txt"
+
+  android-app-reproducible:
+    name: Android APK builds bit-identically twice
+    needs: android-core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Rust toolchain with the Android targets
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        with:
+          toolchain: "1.95.0"
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Set up protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: NDK and platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;$NDK_VERSION" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+      - name: Build the release APK twice, in two checkouts and two target directories
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          for d in a b; do
+            cp -r "$GITHUB_WORKSPACE" "$RUNNER_TEMP/src-$d"
+            (cd "$RUNNER_TEMP/src-$d/android" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-$d" \
+              ./gradlew --no-daemon --dependency-verification=strict :app:assembleRelease)
+            sha256sum "$RUNNER_TEMP/src-$d/android/app/build/outputs/apk/release/"*.apk | sed "s# .*##" > "$RUNNER_TEMP/apk-$d.txt"
+          done
+          cat "$RUNNER_TEMP/apk-a.txt"
+          diff "$RUNNER_TEMP/apk-a.txt" "$RUNNER_TEMP/apk-b.txt"

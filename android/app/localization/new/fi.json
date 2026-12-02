@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Salli kamera",
+ "Back": "Takaisin",
+ "Contact %@": "Yhteystieto %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Pitää Pizzinin yhteydessä Torin kautta taustalla, jotta viestit saapuvat sovelluksen ollessa suljettuna. Kuluttaa enemmän akkua ja näyttää jatkuvasti ilmoituksen.",
+ "Key protection": "Avaimen suojaus",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Viestit ja avaimet tallennetaan salattuina vain tälle puhelimelle. Sovelluksen Android-varmuuskopiot on poistettu käytöstä. Niitä suojaava avain on salattu Android Keystorella, eikä se koskaan poistu tästä puhelimesta.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini Androidille ei vielä tue push-ilmoituksia. Viestit saapuvat, kun Pizzini on auki tai Pysy tavoitettavissa on päällä. Sillä välin sinulle lähetetty viesti odottaa välityspalvelimilla, kunnes se vanhenee tai kunnes avaat Pizzinin.",
+ "Pizzini is connected": "Pizzini on yhteydessä",
+ "Secure hardware chip (StrongBox)": "Suojattu laitteistosiru (StrongBox)",
+ "Secure session established.": "Suojattu istunto muodostettu.",
+ "Sending…": "Lähetetään…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Vain ohjelmisto: tämä puhelin ei suojaa tietosi lukitsevaa avainta laitteistolla.",
+ "Stay reachable": "Pysy tavoitettavissa",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Tämä versio sisältää %lld vahvistettua merkintää läpinäkyvyyslokista. Uudempaa versiota ajava välityspalvelin näkyy tässä ei löytyneenä, kunnes sovellus päivitetään.",
+ "Trusted environment of this phone": "Tämän puhelimen luotettu ympäristö",
+ "Waiting for messages through Tor.": "Odotetaan viestejä Torin kautta."
+}

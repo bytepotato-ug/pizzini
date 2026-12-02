@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Дозволити камеру",
+ "Back": "Назад",
+ "Contact %@": "Контакт %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Підтримує з’єднання Pizzini через Tor у фоновому режимі, щоб повідомлення надходили, коли застосунок закритий. Витрачає більше заряду акумулятора й постійно показує сповіщення.",
+ "Key protection": "Захист ключа",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Повідомлення й ключі зберігаються в зашифрованому вигляді лише на цьому телефоні. Резервні копії застосунку в Android вимкнено. Ключ, що їх захищає, зашифровано за допомогою Android Keystore, і він ніколи не залишає цей телефон.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini для Android поки не має push-сповіщень. Повідомлення надходять, поки Pizzini відкритий або ввімкнено «Постійна доступність». Повідомлення, надіслане вам тим часом, чекає на ретрансляторах, доки не мине його термін або доки ви не відкриєте Pizzini.",
+ "Pizzini is connected": "Pizzini підключено",
+ "Secure hardware chip (StrongBox)": "Захищена апаратна мікросхема (StrongBox)",
+ "Secure session established.": "Безпечний сеанс встановлено.",
+ "Sending…": "Надсилання…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Лише програмно: цей телефон не захищає апаратно ключ, що охороняє ваші дані.",
+ "Stay reachable": "Постійна доступність",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Ця збірка містить %lld перевірених записів журналу прозорості. Ретранслятор із новішою збіркою показується тут як не знайдений, доки застосунок не буде оновлено.",
+ "Trusted environment of this phone": "Довірене середовище цього телефона",
+ "Waiting for messages through Tor.": "Очікування повідомлень через Tor."
+}

@@ -1,0 +1,18 @@
+{
+ "Allow camera": "카메라 허용",
+ "Back": "뒤로",
+ "Contact %@": "연락처 %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Pizzini를 백그라운드에서 Tor로 계속 연결해 두어, 앱이 닫혀 있어도 메시지가 도착해요. 배터리를 더 많이 쓰고 알림이 항상 표시돼요.",
+ "Key protection": "키 보호",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "메시지와 키는 이 휴대전화에만 암호화되어 저장돼요. 앱의 Android 백업은 꺼져 있어요. 이를 보호하는 키는 Android Keystore로 암호화되며 이 휴대전화를 절대 벗어나지 않아요.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Android용 Pizzini에는 아직 푸시 알림이 없어요. 메시지는 Pizzini가 열려 있거나 '항상 수신 가능'이 켜져 있는 동안 도착해요. 그 사이에 나에게 온 메시지는 만료되거나 Pizzini를 열 때까지 릴레이에서 기다려요.",
+ "Pizzini is connected": "Pizzini가 연결되어 있어요",
+ "Secure hardware chip (StrongBox)": "보안 하드웨어 칩(StrongBox)",
+ "Secure session established.": "보안 세션이 설정되었어요.",
+ "Sending…": "보내는 중…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "소프트웨어만: 이 휴대전화는 데이터를 지키는 키를 하드웨어로 보호하지 않아요.",
+ "Stay reachable": "항상 수신 가능",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "이 빌드에는 투명성 로그의 검증된 항목이 %lld개 들어 있어요. 더 새로운 빌드를 실행하는 릴레이는 앱을 업데이트할 때까지 여기에 찾을 수 없음으로 표시돼요.",
+ "Trusted environment of this phone": "이 휴대전화의 신뢰할 수 있는 환경",
+ "Waiting for messages through Tor.": "Tor로 메시지를 기다리는 중이에요."
+}

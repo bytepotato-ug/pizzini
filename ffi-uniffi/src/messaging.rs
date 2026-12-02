@@ -47,6 +47,22 @@ pub struct ContactRecord {
     pub ttl_seconds: u32,
 }
 
+/// Everything the host must keep of a contact to run after a restart without a new bundle exchange (stage 3 moves this
+/// into the Rust storage). `outbound_chain` is the 88 byte encoding of the chain of tokens for frames to this contact.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContactStateRecord {
+    pub identity: Vec<u8>,
+    pub blocked: bool,
+    pub session_established: bool,
+    /// 88 bytes, or empty when there is no chain.
+    pub outbound_chain: Vec<u8>,
+    /// Empty when unknown.
+    pub peer_verify_key: Vec<u8>,
+    pub last_bundle_served_at: Option<f64>,
+    pub last_chain_served_at: Option<f64>,
+    pub ttl_seconds: u32,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SendResult {
     /// 16 bytes; empty when the text was queued behind a chain refresh.
@@ -147,6 +163,37 @@ fn contact_record(c: &Contact) -> ContactRecord {
         has_chain: c.outbound_chain.is_some(),
         ttl_seconds: c.ttl_seconds,
     }
+}
+
+fn contact_state_record(c: &Contact) -> ContactStateRecord {
+    ContactStateRecord {
+        identity: c.identity.clone(),
+        blocked: c.blocked,
+        session_established: c.session_established,
+        outbound_chain: c.outbound_chain.as_ref().map(|ch| cc::token::encode_chain(ch).to_vec()).unwrap_or_default(),
+        peer_verify_key: c.peer_verify_key.clone().unwrap_or_default(),
+        last_bundle_served_at: c.last_bundle_served_at,
+        last_chain_served_at: c.last_chain_served_at,
+        ttl_seconds: c.ttl_seconds,
+    }
+}
+
+fn contact_from_state(s: ContactStateRecord) -> Result<Contact, PizziniError> {
+    let outbound_chain = if s.outbound_chain.is_empty() {
+        None
+    } else {
+        Some(cc::token::decode_chain(&s.outbound_chain).ok_or_else(|| invalid("stored chain is malformed"))?)
+    };
+    Ok(Contact {
+        identity: s.identity,
+        blocked: s.blocked,
+        session_established: s.session_established,
+        outbound_chain,
+        peer_verify_key: if s.peer_verify_key.is_empty() { None } else { Some(s.peer_verify_key) },
+        last_bundle_served_at: s.last_bundle_served_at,
+        last_chain_served_at: s.last_chain_served_at,
+        ttl_seconds: s.ttl_seconds,
+    })
 }
 
 fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
@@ -351,6 +398,19 @@ impl PizziniMessenger {
 
     pub fn contacts(&self) -> Vec<ContactRecord> {
         self.messenger.contacts().iter().map(contact_record).collect()
+    }
+
+    /// The state of every contact, for the host to store (call it on each `StateChanged`).
+    pub fn contact_states(&self) -> Vec<ContactStateRecord> {
+        self.messenger.contacts().iter().map(contact_state_record).collect()
+    }
+
+    /// Load a contact the host stored earlier (after a restart), with its chain and stamps. No traffic. Only for state
+    /// this host exported itself together with the matching ratchet snapshot: after a restore of an OLD backup pass
+    /// `session_established: false`.
+    pub fn import_contact_state(&self, state: ContactStateRecord) -> Result<(), PizziniError> {
+        let contact = contact_from_state(state)?;
+        self.messenger.import_contact(contact).map_err(messenger_error)
     }
 
     pub fn set_blocked(&self, identity: Vec<u8>, blocked: bool) -> bool {

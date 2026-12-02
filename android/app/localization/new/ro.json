@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Permite camera",
+ "Back": "Înapoi",
+ "Contact %@": "Contact %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Menține Pizzini conectat prin Tor în fundal, astfel încât mesajele să ajungă cât timp aplicația este închisă. Consumă mai multă baterie și afișează permanent o notificare.",
+ "Key protection": "Protecția cheii",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Mesajele și cheile sunt stocate criptat doar pe acest telefon. Copiile de rezervă Android ale aplicației sunt dezactivate. Cheia care le protejează este criptată de Android Keystore și nu părăsește niciodată acest telefon.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini pentru Android nu are încă notificări push. Mesajele ajung cât timp Pizzini este deschis sau „Disponibilitate permanentă” este activată. Un mesaj trimis dumneavoastră între timp așteaptă pe relee până expiră sau până deschideți Pizzini.",
+ "Pizzini is connected": "Pizzini este conectat",
+ "Secure hardware chip (StrongBox)": "Cip hardware securizat (StrongBox)",
+ "Secure session established.": "Sesiune securizată stabilită.",
+ "Sending…": "Se trimite…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Doar software: acest telefon nu protejează prin hardware cheia care vă păzește datele.",
+ "Stay reachable": "Disponibilitate permanentă",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Această versiune conține %lld intrări verificate din jurnalul de transparență. Un releu care rulează o versiune mai nouă apare aici ca negăsit până la actualizarea aplicației.",
+ "Trusted environment of this phone": "Mediul de încredere al acestui telefon",
+ "Waiting for messages through Tor.": "Se așteaptă mesaje prin Tor."
+}

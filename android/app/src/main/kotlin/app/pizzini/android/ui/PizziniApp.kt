@@ -1,0 +1,83 @@
+package app.pizzini.android.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.pizzini.android.AppGraph
+import app.pizzini.android.Phase
+import app.pizzini.android.R
+import app.pizzini.android.engine.PizziniEngine
+import androidx.compose.material3.MaterialTheme
+
+/** The root: start phases, then the screens of the app. Navigation is a small saved stack of route strings. */
+@Composable
+fun PizziniApp(graph: AppGraph) {
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier) {
+        val phase by graph.phase.collectAsState()
+        when (val p = phase) {
+            Phase.Loading -> CenteredMessage(stringResource(R.string.loading_ba3bbb)) { CircularProgressIndicator(Modifier.padding(top = 16.dp)) }
+            Phase.Onboarding -> OnboardingScreen(onStart = graph::createIdentity)
+            Phase.Locked -> CenteredMessage(stringResource(R.string.pizzini_can_t_unlock_its_719f6d)) {
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
+            }
+            is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), p.reason) {
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
+            }
+            is Phase.Ready -> MainNav(graph, p.engine)
+        }
+    }
+}
+
+@Composable
+private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
+    var stack by rememberSaveable { mutableStateOf(listOf("home")) }
+    val route = stack.last()
+    fun push(r: String) { stack = stack + r }
+    fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
+    BackHandler(enabled = stack.size > 1) { pop() }
+
+    when {
+        route == "home" -> HomeScreen(
+            engine,
+            onOpenChat = { push("chat/$it") },
+            onAdd = { push("add") },
+            onMyCard = { push("card") },
+            onSettings = { push("settings") },
+        )
+        route.startsWith("chat/") -> ChatScreen(engine, route.removePrefix("chat/"), onBack = ::pop, onInfo = { push("info/$it") })
+        route.startsWith("info/") -> ContactInfoScreen(engine, route.removePrefix("info/"), onBack = ::pop)
+        route == "card" -> MyCardScreen(engine, onBack = ::pop)
+        route == "add" -> AddContactScreen(engine, onBack = ::pop, onAdded = { stack = listOf("home", "chat/$it") })
+        route == "settings" -> SettingsScreen(graph, engine, onBack = ::pop, onRelays = { push("relays") }, onFaq = { push("faq") })
+        route == "relays" -> RelayAttestationScreen(engine, onBack = ::pop)
+        route == "faq" -> FaqScreen(onBack = ::pop)
+        else -> stack = listOf("home")
+    }
+}
+
+/** Open the system page of this app, where the camera permission can be granted after it was refused for good. */
+fun openAppSettings(context: android.content.Context) {
+    context.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}

@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Camera toestaan",
+ "Back": "Terug",
+ "Contact %@": "Contact %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Houdt Pizzini op de achtergrond verbonden via Tor, zodat berichten aankomen terwijl de app gesloten is. Gebruikt meer batterij en toont altijd een melding.",
+ "Key protection": "Sleutelbeveiliging",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Berichten en sleutels worden alleen versleuteld op deze telefoon opgeslagen. Android-back-ups van de app staan uit. De sleutel die ze beschermt, wordt door de Android Keystore versleuteld en verlaat deze telefoon nooit.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini voor Android heeft nog geen pushmeldingen. Berichten komen binnen zolang Pizzini open is of “Bereikbaar blijven” aan staat. Een bericht dat je in de tussentijd wordt gestuurd, wacht op de relays tot het verloopt of tot je Pizzini opent.",
+ "Pizzini is connected": "Pizzini is verbonden",
+ "Secure hardware chip (StrongBox)": "Beveiligde hardwarechip (StrongBox)",
+ "Secure session established.": "Beveiligde sessie tot stand gebracht.",
+ "Sending…": "Verzenden…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Alleen software: deze telefoon beschermt de sleutel die je gegevens bewaakt niet met hardware.",
+ "Stay reachable": "Bereikbaar blijven",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Deze versie bevat %lld geverifieerde items van het transparantielogboek. Een relay met een nieuwere versie wordt hier als niet gevonden getoond tot de app is bijgewerkt.",
+ "Trusted environment of this phone": "Vertrouwde omgeving van deze telefoon",
+ "Waiting for messages through Tor.": "Wachten op berichten via Tor."
+}

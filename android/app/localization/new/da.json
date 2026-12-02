@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Tillad kamera",
+ "Back": "Tilbage",
+ "Contact %@": "Kontakt %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Holder Pizzini forbundet gennem Tor i baggrunden, så beskeder når frem, mens appen er lukket. Bruger mere batteri og viser hele tiden en notifikation.",
+ "Key protection": "Nøglebeskyttelse",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Beskeder og nøgler gemmes krypteret kun på denne telefon. Android-sikkerhedskopier af appen er slået fra. Nøglen, der beskytter dem, er krypteret af Android Keystore og forlader aldrig denne telefon.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini til Android har endnu ikke push-notifikationer. Beskeder når frem, mens Pizzini er åben, eller mens “Forbliv tilgængelig” er slået til. En besked, der sendes til dig i mellemtiden, venter på relæerne, indtil den udløber, eller indtil du åbner Pizzini.",
+ "Pizzini is connected": "Pizzini er forbundet",
+ "Secure hardware chip (StrongBox)": "Sikker hardwarechip (StrongBox)",
+ "Secure session established.": "Sikker session oprettet.",
+ "Sending…": "Sender…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Kun software: Denne telefon beskytter ikke nøglen, der sikrer dine data, med hardware.",
+ "Stay reachable": "Forbliv tilgængelig",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Denne version indeholder %lld verificerede poster fra gennemsigtighedsloggen. Et relæ, der kører en nyere version, vises her som ikke fundet, indtil appen opdateres.",
+ "Trusted environment of this phone": "Denne telefons pålidelige miljø",
+ "Waiting for messages through Tor.": "Venter på beskeder gennem Tor."
+}
