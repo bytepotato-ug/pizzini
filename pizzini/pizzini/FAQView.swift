@@ -197,6 +197,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case messageActions
     case duressPasscode
     case backupAndTransfer
+    case linkedDevices
     case transparencyLog
     case notYetShipped
     // ── Advanced-only (no deep-links) ─────────────────────────────
@@ -219,7 +220,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .noPreview, .mediaStripping, .prnu, .documentMetadata,
              .blockedTypes, .executableWarning:
             return .filesAndMedia
-        case .panicMode, .duressPasscode, .deviceIntegrity, .backupAndTransfer:
+        case .panicMode, .duressPasscode, .deviceIntegrity, .backupAndTransfer, .linkedDevices:
             return .safetyFeatures
         case .notYetShipped, .threatModelLimits:
             return .knownLimits
@@ -261,6 +262,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .duressPasscode:    return String(localized: "The duress passcode (silent wipe)", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .deviceIntegrity:   return String(localized: "Device-integrity warnings", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .backupAndTransfer: return String(localized: "New phone and backups", comment: "Title of an FAQ section in Settings, Help, FAQ")
+        case .linkedDevices:     return String(localized: "Using Pizzini on more than one device", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .notYetShipped:     return String(localized: "What Pizzini doesn't do yet", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .cryptoPrimitives:  return String(localized: "Cryptography primitives", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .tokenChains:       return String(localized: "Hash-chain delivery tokens", comment: "Title of an FAQ section in Settings, Help, FAQ")
@@ -717,6 +719,49 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             """, comment: "Answer text of the FAQ section titled New phone and backups in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
 
+        case .linkedDevices:
+            return String(localized: """
+            You can use one Pizzini account on up to five devices, for \
+            example an iPhone and an iPad. Settings, Linked devices, \
+            Link a new device, then scan the code the new device shows \
+            (on the new device choose Link to my iPhone). The two \
+            devices talk to each other over your local network, not \
+            over the internet, and both show a number you compare \
+            before anything moves.
+
+            What changes:
+
+            \u{2022} Your contacts send every message once to each of \
+            your devices. Messages you send from one device also show \
+            up in the chat on your other devices. Your safety number \
+            does not change.
+            \u{2022} A device you link can only talk to contacts who have \
+            updated Pizzini. Contacts on an older version still reach \
+            your main iPhone only.
+            \u{2022} Edits, deletions and reactions you make, files you \
+            send and group messages you write on one device are not \
+            copied to your other devices yet. Groups: your other \
+            devices see what the other members send.
+
+            Security, plainly:
+
+            \u{2022} EVERY linked device holds your identity key. Anyone \
+            who controls one of them can read your new messages and \
+            write as you until you remove that device. Link only \
+            devices you own and keep locked.
+            \u{2022} Remove a device in Settings, Linked devices, on your \
+            main iPhone. It erases itself when it receives the new \
+            list, and your contacts stop sending to it as soon as they \
+            do too. A lost device that never connects again keeps its \
+            data until then, protected by its own lock.
+            \u{2022} The duress passcode wipes ONLY the device it is entered \
+            on. Your other devices keep working and keep your \
+            account. Settings offers Remove all other devices next to \
+            the duress passcode.
+            \u{2022} Your devices and when you linked them are visible in \
+            Settings, and every change shows as a line in all your chats.
+            """, comment: "Answer text of the FAQ section titled Using Pizzini on more than one device in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
         case .panicMode:
             return String(localized: """
             Panic mode is OFF by default. Turn it on in Settings → \
@@ -1109,6 +1154,21 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             laptop, a cloud folder). They stay encrypted, but only the \
             recovery key protects them. See "New phone and backups".
             """, comment: "Answer text of the FAQ section titled The duress passcode (silent wipe) in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
+        case .linkedDevices:
+            return String(localized: """
+            Every device has its own device number (1 to 5) and its \
+            own sessions with every contact device; the identity key \
+            is shared. Your list of devices is signed with the \
+            identity key, carries a counter that only goes up and is \
+            sent to every contact; only device 1 publishes it, and a \
+            contact accepts messages only from devices in the newest \
+            list it holds, before anything is decrypted. A contact \
+            without a list is a single-device contact. The relay \
+            learns how many of your devices connect and when, never \
+            which device wrote what. Protocol details are in \
+            docs/PROTOCOL.md, sections 7.13 and 11.9.
+            """, comment: "Answer text of the FAQ section titled Using Pizzini on more than one device in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .backupAndTransfer:
             return String(localized: """

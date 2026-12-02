@@ -71,7 +71,8 @@ Implications for a second client:
 ### 3.2 Libsignal address naming
 
 - Every peer, including the local identity, is addressed to libsignal as `ProtocolAddress(name = lowercase hex of the 33-byte identity public key, device_id = 1)` (`crypto-core/src/store.rs:222`, `crypto-core/src/store.rs:1450-1464`).
-- There is exactly one device per identity (`DEVICE_ID = 1`). Multi-device is not supported: the relay keeps a single route per peer id and a new HELLO for the same peer id replaces the old connection (`relay/src/main.rs:1352-1360`).
+- An identity has one to five devices (`MAX_DEVICES = 5`). Device 1 is the primary and the only device of an account that never linked another one, which is also every peer on a build that predates linked devices. A linked device uses the SAME identity key pair and the name of the identity, with its own `device_id` (2 to 5), its own registration id, pre-keys, Kyber pre-keys, sessions and sender keys; sessions are therefore `ProtocolAddress(hex identity, device)` and never shared between devices. How the devices of an account are listed and trusted: section 11.9. The relay keeps one route per `(peer id, device id)` (7.13). Version 3 text of this bullet: "exactly one device per identity".
+- **Device-qualified peer reference (FFI).** Every crypto-core call that takes a peer identity also accepts 34 bytes: the 33-byte identity followed by one device byte (2 to 5). A plain 33-byte identity means device 1. `seal_receive` returns the sender in the same form (34 bytes only for a device other than 1). The Swift wrapper splits it again (`Session.peerReference`, `Session.splitPeerReference`); host code never sees the suffix.
 - The hex name is not a valid libsignal ServiceId string, so libsignal omits its optional `addresses` field from `SignalMessage` (inferred from `libsignal@v0.108.7:rust/protocol/src/protocol.rs:236-250`; no test in the repository pins this). A second client SHOULD use the same naming to stay byte-compatible with reference-client behavior.
 
 ### 3.3 Pre-keys and registration id
@@ -232,7 +233,7 @@ Observed: a full attachment chunk (section 12) exceeds 65536 bytes after its hea
 There is no certificate authority. Each client issues its own sender certificate (`crypto-core/src/store.rs:748-795`):
 
 - `ServerCertificate::new(key_id = 1, public = identity_public, signing_key = identity_private)`.
-- `SenderCertificate::new(sender_uuid = lowercase hex of the 33-byte identity, sender_e164 = None, key = identity_public, device_id = 1, expiration = now_ms + 30 days, signer = that server certificate, signing_key = identity_private)`.
+- `SenderCertificate::new(sender_uuid = lowercase hex of the 33-byte identity, sender_e164 = None, key = identity_public, device_id = the local device id (1 unless this install is a linked device), expiration = now_ms + 30 days, signer = that server certificate, signing_key = identity_private)`.
 - Refreshed when expired or within 7 days of expiry (`crypto-core/src/store.rs:231-238`). Refuses to mint when the system clock is before 2020-01-01 (`crypto-core/src/store.rs:1436-1448`).
 - The receiver validates the certificate with the CLAIMED sender's identity public key as the trust root at the receiver's current time (`crypto-core/src/store.rs:961-976`). So the certificate proves only "signed by the key it names"; authentication comes from that key being a registered contact (6.5). Clock skew greater than the remaining certificate validity makes validation fail.
 
@@ -491,7 +492,7 @@ Clients cannot distinguish a dropped frame from an accepted one. The reference c
 
 ### 7.13 Protocol version 4: linked devices
 
-Status: **relay side ready, client side pending.** The relay implements everything in this section (`relay/src/main.rs`, `relay/src/devices.rs`, the four stores, tests in `relay/tests/linked_devices.rs` and in the modules). No app speaks version 4 yet: the HELLO v4 encoder, the device-addressed frames, the per-device chains and the device list (`docs/DEVICES-AND-BACKUP.md`, section 3) are not implemented in the reference client. Citations in this section name functions instead of lines.
+Status: **relay side and reference client implemented.** The relay implements everything in this section (`relay/src/main.rs`, `relay/src/devices.rs`, the four stores, tests in `relay/tests/linked_devices.rs` and in the modules). The reference client speaks version 4 (`swift/Sources/PizziniCryptoCore/RelayWire.swift`, `RelayClient.swift`), but only when it has a reason to and the relay is not known to refuse it (7.13.10); the live relays still run version 3. Citations in this section name functions instead of lines.
 
 Version 4 changes only how the relay addresses state. Every route, offline queue, push token, delivery-token chain and bundle-request counter that was keyed by `peer_id` is keyed by `(peer_id, device_id)`. The device list, the per-device sessions and the inner kinds `deviceList` and `sentTranscript` are end to end matters between clients and are invisible to the relay.
 
@@ -626,13 +627,25 @@ Every document carries `"version": 2`; a document without the field was written 
 
 **Rollback to a version 3 relay** is not automatic: a version 3 binary cannot read the new keys. Stop the relay, copy each `*.pre-v4` file over its original (for the chain store both `chain_validators.bin.pre-v4` and `chain_validators.journal.pre-v4`), and start the old binary. State created for devices 2 to 5 and everything written after the upgrade is lost in that case.
 
-#### 7.13.9 What a client has to do (pending)
+#### 7.13.9 What a client does
 
 - Send HELLO v4 with its device id (a single device account may stay on version 3 as long as the relay still accepts it).
 - Mint and register chains per device, hand out seeds per sending device and receiving device, and address every SEND, ACK, BUNDLE_* and CHAIN_SEED_DELIVERY frame with the version 4 layouts.
 - Register an APNs token per device.
 - Treat `from_device` of a received frame as informational: the authority for who sent a message is the sealed-sender envelope and the sender's device list, as before.
 - Keep using one relay set for all devices of an account (section 9.1).
+
+The reference client does all of this: per-device chains (one chain per ordered pair of sending and receiving device, registered by the receiving device on its own connection), seeds shipped to the sending device with the version 4 chain-seed frame, a BUNDLE_REQUEST per device with the hashcash of 8.1 (one proof can serve any device of the peer, 7.13.4), and one APNs token per device.
+
+#### 7.13.10 Speaking version 4 to a relay that may only know version 3
+
+A version 3 relay answers a HELLO with version 4 by closing the connection and sending nothing (7.12). It does not say why, and a HELLO refused for any other reason (a clock more than 60 seconds off, a bad signature) looks identical. The client therefore decides like this (`RelayWireDecision` in the app, tests in `LinkedDevicesCodecTests`):
+
+1. **When version 4 is used at all.** A device other than 1 always speaks version 4 (there is no version 3 form of it). Device 1 speaks version 4 only if the account or any contact has a device other than 1 in the device list the client holds; otherwise it speaks version 3, exactly as before, which every deployed relay accepts. A single-device account on a build with linked devices is thus byte-compatible with the previous build on the wire.
+2. **Probe.** The client sends HELLO version 4 and, once connected, the usual STATUS_REQUEST. A relay that runs version 4 answers STATUS_RESPONSE with `protocol_version = 4` (7.13.1): that is the positive answer to the HELLO, recorded as "relay speaks version 4".
+3. **Fallback.** If the connection ends before the relay sent a single frame after a version 4 HELLO, the client records "version 4 closed unanswered" and dials version 3 next. This alone proves nothing.
+4. **Proof.** Only when that version 3 connection then stays up and answers STATUS_REQUEST with `protocol_version = 3` is the relay recorded as "version 3 only", for 6 hours. During that time device 1 stays on version 3 towards this relay, and devices other than 1 cannot be reached through it; frames for them are not sent through it (`RelayClient.canAddress(device:)`). After 6 hours, and after every app start, version 4 is tried again, so a relay that was upgraded is picked up. If the version 3 attempt ends unanswered as well, nothing is recorded and the next attempt probes version 4 again.
+5. **Linking** is offered regardless; the screen says when no relay has confirmed version 4 yet. A linked device cannot connect to a version 3 relay at all and reports a clear failure instead of a silent one (the HELLO is refused locally).
 
 ## 8. Anti-abuse mechanisms
 
@@ -798,6 +811,9 @@ u8 kind || body
 | `0x10` | reaction | `[16] target_id \|\| u8 len \|\| UTF-8 emoji` (11.7) | SEND |
 | `0x11` | groupAction | `[16] group_id \|\| SenderKeyMessage` over a tagged action plaintext (11.7, 13.6) | SEND |
 | `0x12` | sessionRefresh | empty (11.8) | CHAIN_SEED_DELIVERY (frame 13) |
+| `0x13` | deviceList | signed device list of the sender's account (11.9) | SEND |
+| `0x14` | sentTranscript | copy of a message another device of the sender's own account sent (11.9) | SEND |
+| `0x15` | readSync | read position of another device of the sender's own account (11.9) | SEND |
 
 An empty plaintext or an unknown kind byte after a successful decrypt: the reference client records a visible system row "Received an unknown envelope" in that contact's chat and processes nothing else (`pizzini/pizzini/ChatStore.swift:4410-4423`). The ratchet has already advanced.
 
@@ -908,6 +924,54 @@ Purpose: repair a session that one side lost or that diverged (a device restored
 **Group sender keys after a restore.** The restored chain of our own is never used again: every group forgets its current distribution id and the member-set bookkeeping of what was shipped. A message typed in the group is held in the encrypted database (`held_messages`, schema 5, included in snapshots) until at least one member has a pairwise session again; then a new chain is minted with a new distribution id through the normal signed `rotateSenderKey` op, its SKDM is sent over the new pairwise sessions, and the held messages go out under it. Receiving needs no special step: the stored chains of the members are older than theirs, and libsignal decrypts a sender-key message that is ahead of the stored iteration (up to 2000 steps ahead); beyond that it recovers at the sender's next rotation. One-to-one messages typed while a session is missing are held the same way.
 
 **Limits.** The contact's bundle cooldown (6 hours between bundle responses to the same requester) applies unchanged: a refresh attempt inside that window gets no bundle and fails quietly; the attempt still counts against the budget. Messages in flight under the old session may be lost; libsignal tries archived session states for late arrivals.
+
+### 11.9 Linked devices: device list, sentTranscript, readSync
+
+Model: all devices of an account share the identity key pair; each has its own device id (1 = primary, at most 5), own libsignal sessions and own delivery-token chains (3.2, 7.13). A peer encrypts every message once per device of the recipient. The safety number (section 14) does not change.
+
+**Device list (`0x13`).**
+
+```
+list      = u8 version(1) || u32 counter || u8 n || n x (u8 device_id || u64 added_at)
+body      = list || u16blob signature          (signature exactly 64 bytes, nothing after it)
+signature = XEd25519 by the account identity key over
+            u16_be(22) || "pizzini.device-list.v1" || list
+```
+
+`added_at` is unix seconds, entries are written in ascending `device_id`, `counter` is a big endian `u32`. Decoder rules (all violations: drop): version 1; `1 <= n <= 5`; exact length `6 + 9n + 2 + 64`; `device_id` in `1..=5`, strictly ascending (hence unique); device 1 present; signature length 64.
+
+Receiver rules, in this order (`DeviceListPolicy.decide`): (1) the owner of the list is the VERIFIED sealed-sender identity of the envelope; the list does not name an owner and none is ever taken from the payload; (2) the envelope's device must be in the newest list we hold for that identity, or, for an identity we hold no list for, be device 1; (3) the envelope's device must be 1: only the primary publishes a list, for any account; (4) the signature must verify under the owner's identity key; (5) the counter must be strictly greater than the counter of the list we hold, else the list is stale and ignored without a trace; (6) if the owner is OUR OWN identity and the list does not contain our own device id, this device was removed and erases itself (cryptographic erasure as in the duress wipe, for this device only). Otherwise the list replaces the stored one, the libsignal receive gate (below) is updated, sessions with devices that left the list are dropped, and a system row ("<name> added a device", "<name> removed a device", or for our own account "Your linked devices changed.") is shown.
+
+**Receive gate.** `seal_receive` (6.5) additionally refuses, after the certificate checks and BEFORE any ratchet state is touched, an envelope whose sender certificate names a device that is not in the gate of that identity: the gate of an identity is the device list the host last installed (`pizzini_store_set_peer_devices`); an identity without a gate accepts device 1 only; for our own identity the gate is the list of our OTHER devices, and an envelope from our own device id is always refused. The refusal is reported as `PIZZINI_ERR_BAD_SIGNATURE` and the frame is dropped silently. Because it happens before the ratchet, the same envelope is accepted unchanged once a list that names the device arrives (an envelope from a new device may overtake the list; the sender's outbox retries).
+
+**Distribution.** The primary sends its signed list in a `deviceList` envelope to every device of every contact and to every other device of its own account (old and new list, so a removed device learns it). A contact is sent the current list again each time a delivery-token chain from that contact is installed (first contact, rotation), because only then a token for it exists; a list that is not newer is ignored by the receiver. A list does not travel inside the pre-key bundle: the bundle format (5.1) rejects trailing bytes, so older apps would fail to parse it; the list always arrives sealed. A contact without a list is a single-device peer.
+
+**sentTranscript (`0x14`).**
+
+```
+[16]    message_id     the id the original envelope carried (the receiver shows it under this id)
+u64     sent_at        unix milliseconds
+u16blob recipient      33 bytes: the contact's identity, or 16 bytes: a group id
+...     inner          the original inner plaintext, kind byte first, at least 1 byte
+```
+
+Allowed inner kinds: `0x01` chat and `0x0D` reply. Edits, deletions and reactions are sent to the peer from the device that makes them but are not mirrored to our other devices in this version; group messages are not mirrored either (the group scope is defined for forward compatibility and ignored). Receiver rules: accepted only if the verified sender is OUR OWN identity, its device is not ours and is named in our own device list (`DeviceReceiveRules.isOwnSibling`); `sent_at` at most one day ahead and not older than 8 days; the recipient is a contact we have; a row with the same `message_id` is not added twice. From anyone else it is dropped. The sender sends one transcript per other own device after each message it sends to a contact.
+
+**readSync (`0x15`).**
+
+```
+u16blob scope        33 bytes: a contact's identity, or 16 bytes: a group id
+[16]    up_to        message id of the newest message read
+u64     read_at      unix milliseconds
+```
+
+Same sender rule as the transcript. The receiver moves the "last seen" mark of that contact forward to `read_at` (never beyond now, never backwards).
+
+**Fan-out.** To a contact: one sealed envelope per device in the contact's newest list, each its own libsignal ciphertext, each with the delivery token of THAT device's chain, each addressed with the destination device id (v4 SEND) and the same `message_id`. The envelope for device 1 is the legacy path and is sent on version 3 and version 4 connections alike. A device without a session or chain yet gets the message from a local backlog (kept at most 7 days) once its bundle exchange and chain delivery completed. Acks go back to the device the message came from. Group sender-key distribution messages, group operations and group bootstraps go to every device of the member; group chat envelopes are one pairwise envelope per device.
+
+**Channel setup per device.** Bundle request, bundle response and chain seed are the frames of 7.6 to 7.8 in their version 4 form (7.13.3). A device asks only for bundles of devices named in the list it holds and answers only devices named in the list it holds for the asker; a bundle must name the device that sent it (bytes 5 to 8 of the bundle). One bundle serves one session (a replayed bundle is ignored). The 6 hour serve cooldown applies per device.
+
+**Compatibility.** A contact on a build that predates linked devices never sends a list, sends as device 1 and is addressed as device 1 (frames in the version 3 layout where the relay requires it). A linked device can only talk to contacts that have the new build, because only they can address device 2 and answer a bundle request for it; until a contact has updated, that contact reaches the account through the primary only.
 
 ## 12. Attachments
 
@@ -1383,3 +1447,16 @@ The old phone wipes only after a CONFIRMED whose hash equals its own; every othe
 ### 21.4 After an import
 
 The new install connects to the relays with the imported identity (HELLO as before, section 7.4) and registers its own APNs token, after the old phone was told to erase itself (21.3). The follow-up work is recorded in the standard defaults until it was done for the last contact, and is carried out one contact every 2 seconds, so a restore with many contacts does not start many hashcash computations and bundle requests at once. Because delivery-token chain cursors are not in the snapshot: after a transfer it mints, registers and ships a fresh chain to every contact (8.5), and asks contacts for chains in the usual way when its outbound chain is missing; after a restore every session is first dropped (11.8, "Restored state is never used") and a session refresh (11.8) is started towards every contact, because the backup's sessions are older than the peers'. A backup is a copy of one moment: messages deleted for everyone and chats removed after it come back (the expired ledger entries of 21.1 do not). The decrypt-failure trigger of 11.8 repairs any contact the proactive refresh missed.
+
+### 21.5 Linking a device: the provisioning snapshot
+
+The new device shows the same QR code as a transfer (21.3: Noise NKpsk0, six digit check number, local network only) and the main device scans it after Face ID or the passcode. The stream is a snapshot of kind `3` (`linkedDevice`) in the format of 21.1, announced in BEGIN as `kind = 3`; a receiver that expects kind 3 refuses any other kind and the other way round. Differences from a transfer snapshot:
+
+- `device_store` holds a NEW libsignal store for the new device (the account identity key pair, the assigned device id, the receive gates), not the main device's: no session, pre-key or sender key of the main device is copied.
+- `contacts` are written with `session_established = 0`.
+- `device_lists` holds the lists of all contacts and our own NEW list, already signed and naming the new device; the main device publishes exactly these bytes after CONFIRMED.
+- `linked_devices` lists all our devices with their names and marks the new one as local.
+- `outbox`, `held_messages`, `device_peers` are empty. `messages` and `message_reactions` are empty unless the user chose to copy the text of the last 30 days; attachments never travel.
+
+Order of events: handshake, both users confirm the check number, READY, snapshot (the main device builds it only now), CONFIRMED by the new device after it verified and committed. Only after CONFIRMED the main device stores and distributes the new list (11.9). If anything fails before CONFIRMED, nothing is published and a new device that already imported erases itself (it never went online). The new device then connects with HELLO version 4 and its device id, and for every contact asks for a bundle and builds its own sessions (retried every 90 seconds, up to five times, because the contact's app may not have the new list yet). It forgets the main device's group chains (a new chain is created and distributed when it first sends in a group). Unlinking publishes a list without the device; the removed device erases itself when it receives it.
+

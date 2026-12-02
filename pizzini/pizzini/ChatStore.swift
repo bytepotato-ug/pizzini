@@ -3200,6 +3200,9 @@ final class ChatStore: NSObject {
         // takes the v2 path.
         drainPendingV2Sends(forContactAt: idx)
         flushHeldMessages()
+        // With the chain we can finally tell the contact about our devices
+        // (a no-op when the account has no linked device).
+        sendCurrentDeviceList(toContactAt: idx)
     }
 
     /// Mint a fresh outbound chain for the named peer and ship the seed
@@ -3461,6 +3464,10 @@ final class ChatStore: NSObject {
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
+        // All devices of the contact: lists, channels, backlog.
+        devices.lists[contact.identityPub] = nil
+        for key in devices.channels.keys where key.identity == contact.identityPub { devices.channels[key] = nil }
+        Storage.deleteDeviceState(identity: contact.identityPub)
         Storage.deleteContact(id: contact.id)
         persistSession()
         refreshAppBadge()
@@ -3835,6 +3842,8 @@ final class ChatStore: NSObject {
         Storage.resetEverything(preserveAppState: true)
         state = resetState
         outbox = .empty
+        devices = DeviceDirectory()
+        deviceBundleRequestedAt.removeAll()
         // Re-pair UX: explicit reset → surface the one-shot
         // banner that tells the user their identity changed and
         // anyone who had them as a contact must delete + re-scan
@@ -4154,6 +4163,10 @@ final class ChatStore: NSObject {
         state = Storage.loadAppState()
         outbox = Storage.loadOutbox()
         actionLedger = Storage.loadActionLedger()
+        // The fresh database holds no device state; so must memory.
+        devices = Storage.loadDeviceDirectory()
+        deviceBundleRequestedAt.removeAll()
+        inboundDevice = 1
         pendingActionEntries.removeAll()
         diagEvents.removeAll()
         keychainWriteFailing = false

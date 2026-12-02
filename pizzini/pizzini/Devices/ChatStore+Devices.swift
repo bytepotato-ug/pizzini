@@ -379,10 +379,10 @@ extension ChatStore {
         case .accept:
             applyAcceptedDeviceList(signed, owner: owner)
         case .removedFromAccount:
-            diagLog("devices", "own device list no longer names this device — removing this device")
+            diagLog("devices", "own device list no longer names this device; removing this device")
             wipeAfterRemovalFromAccount()
         case .ignoreStale:
-            diagLog("devices", "deviceList stale from \(short(owner)) — ignored")
+            diagLog("devices", "deviceList stale from \(short(owner)); ignored")
         case .reject(let reason):
             diagLog("devices", "deviceList REJECTED (\(reason.rawValue)) from \(short(owner))")
         }
@@ -432,6 +432,16 @@ extension ChatStore {
             }
         }
         flushHeldMessages()
+        reconnectIfProtocolChanged()
+    }
+
+    /// The first time a device other than 1 appears, relays dialled with
+    /// version 3 must be dialled again with version 4 (a version 3 connection
+    /// cannot address a second device).
+    @MainActor
+    func reconnectIfProtocolChanged() {
+        guard needsRelayProtocolV4, readyRelays.contains(where: { $0.wireVersion == 3 }) else { return }
+        connectRelay()
     }
 
     static func defaultDeviceName(_ id: UInt8) -> String {
@@ -555,6 +565,7 @@ extension ChatStore {
         let text = String(localized: "Your linked devices changed.", comment: "System line shown inside every chat when the list of devices linked to your own account changed")
         for i in state.contacts.indices { appendSystem(text, to: i) }
         persistSession()
+        reconnectIfProtocolChanged()
         return true
     }
 

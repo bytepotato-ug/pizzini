@@ -2,9 +2,11 @@
 
 Status: sections 1 and 2 are **implemented** (2026-12-02, see "Implementation
 status" below, wire formats in `docs/PROTOCOL.md` 11.8 and 21). Section 3 (linked
-devices) is still design only. Roadmap Phase 2, items 2 and 3. Each part lists the
-wire changes, so `docs/PROTOCOL.md` can be updated in the same change that
-implements it.
+devices) is **implemented on the client** (2026-12-02, see "Implementation status
+and deviations (section 3)" at the end, wire formats in `docs/PROTOCOL.md` 7.13,
+11.9 and 21.5; the relay side was done before). Roadmap Phase 2, items 2 and 3.
+Each part lists the wire changes, so `docs/PROTOCOL.md` can be updated in the same
+change that implements it.
 
 The three features build on each other, so they ship in this order:
 
@@ -245,3 +247,55 @@ safety number stays the same no matter how many devices are linked.
 Each part ships with: protocol section update, codec tests with malformed input,
 receiver-rule tests, a two-simulator end to end run, the FAQ update, and the
 translations for every new string (translator plus reviewer per language).
+
+## Implementation status and deviations (section 3)
+
+Code: `pizzini/pizzini/Devices/` (`DeviceList`, `DeviceMessages`, `DeviceDirectory`,
+`ChatStore+Devices`, `ChatStore+DeviceRelay`, `ChatStore+Linking`, `LinkProvisioning`,
+`LinkFlow`, `LinkedDevicesViews`), `swift/Sources/PizziniCryptoCore/RelayWire.swift` and
+`RelayClient.swift`, `crypto-core/src/store.rs` (device ids, receive gate, store v4),
+schema v6. Tests: `crypto-core/tests/linked_devices.rs`, `LinkedDevicesCodecTests`,
+`RelayWireV4Tests`, `MultiDeviceConversationTests`, `LinkedDevicesStorageTests`,
+`LinkProvisioningTests`, `RelayLinkedDevicesIntegrationTests` (needs a local relay).
+
+Where the implementation differs from, or adds to, the design text above:
+
+1. **The device list is never inside the bundle response.** The bundle format rejects
+   trailing bytes, so a list in it would break every older app. The signed list travels
+   in its own sealed `deviceList` envelope, sent when it changes and each time a chain
+   from that contact is installed. A contact without a list is device 1.
+2. **Only device 1 publishes lists**, for every account. All devices hold the identity
+   key and could sign one, so this is an application rule, not a cryptographic one
+   (the FAQ says so). A lost primary cannot be replaced by promoting a linked device;
+   restoring a backup as device 1 is the way.
+3. **Linking uses the transfer channel only** (local network, Noise NKpsk0, check
+   number), not a relay mailbox. The provisioning is a snapshot of kind 3 (21.5).
+   It contains a NEW libsignal store for the new device, never the main device's.
+4. **The new list is signed before linking and published after CONFIRMED**, byte for
+   byte; a failed link publishes nothing and a new device that had imported wipes itself.
+5. **Relay protocol version.** The live relays run version 3. Device 1 speaks version 4
+   only when a device other than 1 exists anywhere it talks; the detection and the
+   fallback are in 7.13.10. A linked device cannot use a version 3 relay.
+6. **Transcripts cover one-to-one chat text and replies.** Edits, deletes and reactions
+   are not mirrored to the other devices; attachments and group messages sent from one
+   device do not appear on the others (a group message reaches the members' devices, not
+   our own other devices). The history copy at linking time is text only, 30 days, optional.
+7. **Group state is not synchronised between our devices.** A linked device starts
+   with the groups of the provisioning snapshot but forgets the main device's sender-key
+   chains and makes its own when it first sends; a membership change made on one of our
+   devices reaches the other only through the group operations the other members send
+   (their fan-out includes all our devices). Distribution of our sender keys, group
+   operations and bootstraps goes to every device of every member.
+8. **A device that is removed erases itself only when it receives the new list** (cryptographic
+   erasure, `duressWipe`). A lost device that never connects keeps its data until then, but
+   contacts stop encrypting to it as soon as they hold the new list, and its sessions
+   are dropped on the main device.
+9. **Per-device ratchet failures** are repaired by dropping that device's session and
+   asking for a new bundle (rate limited to one request per 10 minutes); the
+   `sessionRefresh` envelope (section 1) is used for device 1 only.
+10. **Contacts on older apps** reach only the main device and cannot answer a bundle
+    request of a linked device, so a linked device and such a contact cannot talk until the
+    contact updates. The main device always works.
+11. **The duress passcode wipes only the device it is entered on**; Settings offers
+    "Remove all other devices" next to it, and the footer and the FAQ say so.
+
