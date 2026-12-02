@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Kameraya izin ver",
+ "Back": "Geri",
+ "Contact %@": "Kişi %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Pizzini’yi arka planda Tor üzerinden bağlı tutar, böylece uygulama kapalıyken de mesajlar ulaşır. Daha fazla pil kullanır ve sürekli bir bildirim gösterir.",
+ "Key protection": "Anahtar koruması",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Mesajlar ve anahtarlar yalnızca bu telefonda şifreli olarak saklanır. Uygulamanın Android yedeklemeleri kapalıdır. Bunları koruyan anahtar Android Keystore tarafından şifrelenir ve bu telefondan asla çıkmaz.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Android için Pizzini’de henüz anlık bildirim yok. Mesajlar, Pizzini açıkken veya “Ulaşılabilir kalma” açıkken ulaşır. Bu arada size gönderilen bir mesaj, süresi dolana veya Pizzini’yi açana kadar aktarıcılarda bekler.",
+ "Pizzini is connected": "Pizzini bağlı",
+ "Secure hardware chip (StrongBox)": "Güvenli donanım yongası (StrongBox)",
+ "Secure session established.": "Güvenli oturum kuruldu.",
+ "Sending…": "Gönderiliyor…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Yalnızca yazılım: bu telefon, verilerinizi koruyan anahtarı donanımla korumuyor.",
+ "Stay reachable": "Ulaşılabilir kalma",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Bu sürüm, şeffaflık kaydının %lld doğrulanmış girdisini içerir. Daha yeni bir sürüm çalıştıran aktarıcı, uygulama güncellenene kadar burada bulunamadı olarak görünür.",
+ "Trusted environment of this phone": "Bu telefonun güvenilir ortamı",
+ "Waiting for messages through Tor.": "Tor üzerinden mesajlar bekleniyor."
+}

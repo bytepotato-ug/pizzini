@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Dopusti kameru",
+ "Back": "Natrag",
+ "Contact %@": "Kontakt %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Održava Pizzini povezanim putem mreže Tor u pozadini, tako da poruke stižu i dok je aplikacija zatvorena. Troši više baterije i stalno prikazuje obavijest.",
+ "Key protection": "Zaštita ključa",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Poruke i ključevi pohranjeni su šifrirani samo na ovom telefonu. Android sigurnosne kopije aplikacije isključene su. Ključ koji ih štiti šifriran je pomoću sustava Android Keystore i nikad ne napušta ovaj telefon.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini za Android još nema push obavijesti. Poruke stižu dok je Pizzini otvoren ili je uključena „Stalna dostupnost“. Poruka koja vam je u međuvremenu poslana čeka na relejima dok ne istekne ili dok ne otvorite Pizzini.",
+ "Pizzini is connected": "Pizzini je povezan",
+ "Secure hardware chip (StrongBox)": "Sigurni hardverski čip (StrongBox)",
+ "Secure session established.": "Sigurna sesija uspostavljena.",
+ "Sending…": "Slanje…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Samo softver: ovaj telefon ne štiti hardverom ključ koji čuva vaše podatke.",
+ "Stay reachable": "Stalna dostupnost",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Ova verzija sadrži %lld provjerenih unosa dnevnika transparentnosti. Relej s novijom verzijom ovdje se prikazuje kao nepronađen dok se aplikacija ne ažurira.",
+ "Trusted environment of this phone": "Pouzdano okruženje ovog telefona",
+ "Waiting for messages through Tor.": "Čekanje poruka putem mreže Tor."
+}

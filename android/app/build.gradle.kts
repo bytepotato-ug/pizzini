@@ -1,0 +1,134 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val repoRoot = rootProject.projectDir.parentFile
+
+// What the app bundles from the repository root, copied at build time so the APK always carries the log and the operator
+// keys of the commit it was built from: the transparency log (docs/PROTOCOL.md 15) and the two operator public keys
+// (Ed25519 and SLH-DSA). The relay status check compares against these; there is no network fetch (docs/ANDROID-APP.md).
+val bundledAssets = layout.buildDirectory.dir("generated/pizzini-assets")
+val syncBundledAssets = tasks.register<Sync>("syncBundledAssets") {
+    from(repoRoot) {
+        include("transparency-log.ndjson", "operator-key.pub.pem", "operator-key-slh-dsa.pub.pem")
+    }
+    into(bundledAssets.map { it.dir("trust") })
+}
+
+android {
+    namespace = "app.pizzini.android"
+    compileSdk = 37
+
+    defaultConfig {
+        // Same family name as the iOS bundle id (com.bytepotato.pizzini).
+        applicationId = "com.bytepotato.pizzini"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.directories.add(bundledAssets.get().asFile.absolutePath)
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8 stays off until the JNA and UniFFI keep rules were run through a minified build on a device
+            // (docs/ANDROID.md section 6, item 7). No signing config: the release APK is unsigned, a release key is
+            // never part of this repository.
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    // Reproducible, F-Droid friendly output: no dependency metadata block (it is signed into the APK and lists every
+    // library), native libraries stored uncompressed and page aligned.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
+        }
+    }
+
+    lint {
+        // Lint needs a second set of downloaded artifacts that dependency verification would have to pin as well; CI runs
+        // the unit tests and the instrumented tests instead.
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            all { test ->
+                test.dependsOn(":core:buildRust")
+                val rustHost = project(":core").layout.buildDirectory.dir("rust/host").get().asFile.absolutePath
+                test.systemProperty("jna.library.path", rustHost)
+                test.systemProperty("pizzini.repo.root", repoRoot.absolutePath)
+                test.systemProperty("pizzini.app.dir", projectDir.absolutePath)
+                // The relay binary the engine tests start (build-rust.sh builds it, debug profile, host).
+                val cargoTarget = System.getenv("CARGO_TARGET_DIR") ?: repoRoot.resolve("target").absolutePath
+                test.systemProperty("pizzini.relay.bin", File(cargoTarget, "debug/pizzini-relay").absolutePath)
+                test.testLogging {
+                    events("passed", "failed", "skipped")
+                    exceptionFormat = TestExceptionFormat.FULL
+                }
+            }
+        }
+    }
+}
+
+tasks.matching { it.name.matches(Regex("merge.*Assets")) || it.name.matches(Regex("lintVital.*")) }.configureEach {
+    dependsOn(syncBundledAssets)
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.coroutines.core)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.zxing.core)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.jna)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.coroutines.test)
+    androidTestImplementation(libs.junit)
+}

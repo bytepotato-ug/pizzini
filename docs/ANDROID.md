@@ -1,6 +1,8 @@
 # Pizzini for Android: groundwork and plan
 
-Status: groundwork done (2026-12-02), app not started. Stages 1 and 2 done except the iOS migration, see 3.4 and 3.5. This page says what
+Status: groundwork done (2026-12-02). Stages 1 and 2 done except the iOS migration, see 3.4 and 3.5. A first usable 1:1 text
+app exists in `android/app`, see docs/ANDROID-APP.md (emulator run over Tor against the production relays, Gradle dependency
+verification committed); it does not use the stage 2 API yet. This page says what
 exists, what the rest costs, and which security decisions an Android client
 has to make differently from the iOS one. It belongs to ROADMAP Phase 3, item
 2 ("Android app in Kotlin/Compose on the same Rust core, UniFFI instead of the

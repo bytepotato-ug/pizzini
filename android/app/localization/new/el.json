@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Να επιτρέπεται η κάμερα",
+ "Back": "Πίσω",
+ "Contact %@": "Επαφή %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Διατηρεί το Pizzini συνδεδεμένο μέσω Tor στο παρασκήνιο, ώστε τα μηνύματα να φτάνουν όσο η εφαρμογή είναι κλειστή. Καταναλώνει περισσότερη μπαταρία και εμφανίζει συνεχώς μια ειδοποίηση.",
+ "Key protection": "Προστασία κλειδιού",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Τα μηνύματα και τα κλειδιά αποθηκεύονται κρυπτογραφημένα μόνο σε αυτό το τηλέφωνο. Τα αντίγραφα ασφαλείας Android της εφαρμογής είναι απενεργοποιημένα. Το κλειδί που τα προστατεύει κρυπτογραφείται από το Android Keystore και δεν φεύγει ποτέ από αυτό το τηλέφωνο.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Το Pizzini για Android δεν έχει ακόμη ειδοποιήσεις push. Τα μηνύματα φτάνουν όσο το Pizzini είναι ανοιχτό ή η «Διαρκής διαθεσιμότητα» είναι ενεργή. Ένα μήνυμα που σας στέλνεται στο μεταξύ περιμένει στους αναμεταδότες μέχρι να λήξει ή μέχρι να ανοίξετε το Pizzini.",
+ "Pizzini is connected": "Το Pizzini είναι συνδεδεμένο",
+ "Secure hardware chip (StrongBox)": "Ασφαλές τσιπ υλικού (StrongBox)",
+ "Secure session established.": "Η ασφαλής συνεδρία δημιουργήθηκε.",
+ "Sending…": "Αποστολή…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Μόνο λογισμικό: αυτό το τηλέφωνο δεν προστατεύει με υλικό το κλειδί που φυλάσσει τα δεδομένα σας.",
+ "Stay reachable": "Διαρκής διαθεσιμότητα",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Αυτή η έκδοση περιλαμβάνει %lld επαληθευμένες εγγραφές του αρχείου διαφάνειας. Ένας αναμεταδότης με νεότερη έκδοση εμφανίζεται εδώ ως «δεν βρέθηκε» μέχρι να ενημερωθεί η εφαρμογή.",
+ "Trusted environment of this phone": "Αξιόπιστο περιβάλλον αυτού του τηλεφώνου",
+ "Waiting for messages through Tor.": "Αναμονή μηνυμάτων μέσω Tor."
+}

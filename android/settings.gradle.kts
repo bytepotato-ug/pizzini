@@ -28,3 +28,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "pizzini-android"
 include(":core")
+include(":app")

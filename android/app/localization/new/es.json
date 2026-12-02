@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Permitir cámara",
+ "Back": "Atrás",
+ "Contact %@": "Contacto %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Mantiene Pizzini conectado a través de Tor en segundo plano, para que los mensajes lleguen con la app cerrada. Consume más batería y muestra una notificación permanente.",
+ "Key protection": "Protección de la clave",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Los mensajes y las claves se guardan cifrados solo en este teléfono. Las copias de seguridad de Android de la app están desactivadas. La clave que los protege está cifrada por Android Keystore y nunca sale de este teléfono.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini para Android aún no tiene notificaciones push. Los mensajes llegan mientras Pizzini está abierto o «Seguir accesible» está activado. Un mensaje que te envíen entretanto espera en los relés hasta que caduque o hasta que abras Pizzini.",
+ "Pizzini is connected": "Pizzini está conectado",
+ "Secure hardware chip (StrongBox)": "Chip de hardware seguro (StrongBox)",
+ "Secure session established.": "Sesión segura establecida.",
+ "Sending…": "Enviando…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Solo software: este teléfono no protege con hardware la clave que resguarda tus datos.",
+ "Stay reachable": "Seguir accesible",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Esta versión incluye %lld entradas verificadas del registro de transparencia. Un relé que use una versión más reciente aparece aquí como no encontrado hasta que se actualice la app.",
+ "Trusted environment of this phone": "Entorno de confianza de este teléfono",
+ "Waiting for messages through Tor.": "Esperando mensajes a través de Tor."
+}

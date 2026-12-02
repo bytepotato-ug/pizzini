@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A slice: a white wedge with a crust edge, on the black background of the adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,82 L30,36 Q54,24 78,36 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M28,31 Q54,17 80,31 L79,36 Q54,24 29,36 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M44.5,46 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M56.5,52 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M50,63 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

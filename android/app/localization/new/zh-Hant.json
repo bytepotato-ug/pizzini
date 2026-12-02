@@ -1,0 +1,18 @@
+{
+ "Allow camera": "允許使用相機",
+ "Back": "返回",
+ "Contact %@": "聯絡人 %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "讓 Pizzini 在背景透過 Tor 保持連線，即使 App 已關閉也能收到訊息。會耗用更多電量，並持續顯示通知。",
+ "Key protection": "金鑰保護",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "訊息與金鑰只會加密儲存在這支手機上。App 的 Android 備份已關閉。保護它們的金鑰由 Android Keystore 加密，且絕不會離開這支手機。",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Android 版 Pizzini 目前還沒有推播通知。只有在 Pizzini 開啟，或「隨時接收訊息」開啟時，訊息才會送達。這段期間寄給你的訊息會在中繼站等待，直到過期，或直到你開啟 Pizzini。",
+ "Pizzini is connected": "Pizzini 已連線",
+ "Secure hardware chip (StrongBox)": "安全硬體晶片（StrongBox）",
+ "Secure session established.": "安全工作階段已建立。",
+ "Sending…": "傳送中⋯",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "僅軟體：這支手機不會以硬體保護守護你資料的金鑰。",
+ "Stay reachable": "隨時接收訊息",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "這個版本內含 %lld 筆已驗證的透明度日誌項目。執行較新版本的中繼站，在 App 更新前會在這裡顯示為找不到。",
+ "Trusted environment of this phone": "這支手機的受信任環境",
+ "Waiting for messages through Tor.": "正在透過 Tor 等待訊息。"
+}

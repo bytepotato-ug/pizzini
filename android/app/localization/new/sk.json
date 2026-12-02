@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Povoliť fotoaparát",
+ "Back": "Späť",
+ "Contact %@": "Kontakt %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Udržiava Pizzini na pozadí pripojený cez Tor, aby správy dochádzali aj pri zatvorenej aplikácii. Spotrebúva viac batérie a neustále zobrazuje upozornenie.",
+ "Key protection": "Ochrana kľúča",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Správy a kľúče sú uložené zašifrované iba v tomto telefóne. Zálohy aplikácie v Androide sú vypnuté. Kľúč, ktorý ich chráni, je zašifrovaný pomocou Android Keystore a tento telefón nikdy neopustí.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini pre Android zatiaľ nemá push upozornenia. Správy dochádzajú, kým je Pizzini otvorený alebo je zapnutá „Trvalá dostupnosť“. Správa, ktorá vám bola medzitým odoslaná, čaká na relé, kým jej neuplynie platnosť alebo kým Pizzini neotvoríte.",
+ "Pizzini is connected": "Pizzini je pripojený",
+ "Secure hardware chip (StrongBox)": "Zabezpečený hardvérový čip (StrongBox)",
+ "Secure session established.": "Zabezpečená relácia nadviazaná.",
+ "Sending…": "Odosielanie…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Iba softvér: tento telefón nechráni hardvérovo kľúč, ktorý stráži vaše údaje.",
+ "Stay reachable": "Trvalá dostupnosť",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Táto verzia obsahuje %lld overených položiek v zázname transparentnosti. Relé s novšou verziou sa tu zobrazí ako nenájdené, kým sa aplikácia neaktualizuje.",
+ "Trusted environment of this phone": "Dôveryhodné prostredie tohto telefónu",
+ "Waiting for messages through Tor.": "Čaká sa na správy cez Tor."
+}

@@ -1,0 +1,156 @@
+package app.pizzini.android.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import app.pizzini.android.AppGraph
+import app.pizzini.android.BuildConfig
+import app.pizzini.android.R
+import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.security.KeyProtection
+import app.pizzini.android.service.ReachabilityService
+
+@Composable
+fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, onRelays: () -> Unit, onFaq: () -> Unit) {
+    val context = LocalContext.current
+    val connection by engine.connection.collectAsState()
+    var stay by remember { mutableStateOf(graph.stayReachable) }
+    var confirmReset by remember { mutableStateOf(false) }
+
+    fun apply(on: Boolean) {
+        stay = on
+        graph.switchStayReachable(on)
+        if (on) ReachabilityService.start(context) else ReachabilityService.stop(context)
+    }
+    // Android 13 and up: a foreground service shows its notification only with the notification permission. The service runs
+    // either way; without the permission the user just does not see the entry.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { apply(true) }
+
+    ScreenFrame(title = stringResource(R.string.settings_74a883), onBack = onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Section(stringResource(R.string.connection_639a40)) {
+                connectionLabel(connection)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                TextButton(onClick = engine::reconnect) { Text(stringResource(R.string.reconnect_now_f786f0)) }
+            }
+            HorizontalDivider()
+            Section(stringResource(R.string.stay_reachable_c22550)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.keeps_pizzini_connected_through_3a7a9d), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Switch(
+                        checked = stay,
+                        onCheckedChange = { on ->
+                            val needs = on && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            if (needs) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else apply(on)
+                        },
+                    )
+                }
+            }
+            HorizontalDivider()
+            Section(stringResource(R.string.relays_df8ebc)) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onRelays).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(pluralStringResource(R.plurals.trusted_fleet_lld_onions_d55f90, engine.relays.size, engine.relays.size), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.relay_attestation_395a8a), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider()
+            Section(stringResource(R.string.security_8f6fb4)) {
+                Text(stringResource(R.string.key_protection_aa290a), style = MaterialTheme.typography.labelLarge)
+                val level = stringResource(
+                    when (engine.keyProtection) {
+                        KeyProtection.STRONGBOX -> R.string.secure_hardware_chip_strongbox_b882b0
+                        KeyProtection.TRUSTED_ENVIRONMENT -> R.string.trusted_environment_of_this_068e82
+                        KeyProtection.SOFTWARE -> R.string.software_only_this_phone_does_1d8742
+                    },
+                )
+                Text(
+                    level,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (engine.keyProtection == KeyProtection.SOFTWARE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(stringResource(R.string.messages_and_keys_are_stored_44d47c), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+            HorizontalDivider()
+            Section(stringResource(R.string.privacy_54a57c)) {
+                Text(stringResource(R.string.no_telemetry_no_analytics_no_cb734d), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onFaq) { Text(stringResource(R.string.known_limits_021bd1)) }
+            }
+            HorizontalDivider()
+            Section(null) {
+                TextButton(onClick = { confirmReset = true }) {
+                    Text(stringResource(R.string.reset_identity_2e3883), color = MaterialTheme.colorScheme.error)
+                }
+                Text(stringResource(R.string.delete_all_chats_reset_your_1dd255), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.version_69ea5a, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+        }
+    }
+
+    if (confirmReset) {
+        SecureAlertDialog(
+            title = stringResource(R.string.reset_your_identity_e0cabf),
+            text = stringResource(R.string.generates_a_fresh_keypair_and_6f7ab4),
+            confirm = stringResource(R.string.reset_identity_2e3883),
+            onConfirm = {
+                confirmReset = false
+                ReachabilityService.stop(context)
+                graph.resetIdentity()
+            },
+            onDismiss = { confirmReset = false },
+        )
+    }
+}
+
+@Composable
+private fun Section(title: String?, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+        content()
+    }
+}
+
+@Composable
+fun FaqScreen(onBack: () -> Unit) {
+    ScreenFrame(title = stringResource(R.string.known_limits_021bd1), onBack = onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.pizzini_for_android_has_no_push_91ac1f), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.keeps_pizzini_connected_through_3a7a9d), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.messages_and_keys_are_stored_44d47c), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.end_to_end_encrypted_by_3afdc6), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

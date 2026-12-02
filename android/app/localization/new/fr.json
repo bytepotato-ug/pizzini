@@ -1,0 +1,18 @@
+{
+ "Allow camera": "Autoriser l’appareil photo",
+ "Back": "Retour",
+ "Contact %@": "Contact %@",
+ "Keeps Pizzini connected through Tor in the background, so messages arrive while the app is closed. Uses more battery and shows a notification all the time.": "Garde Pizzini connecté via Tor en arrière-plan, pour que les messages arrivent même quand l’app est fermée. Consomme plus de batterie et affiche en permanence une notification.",
+ "Key protection": "Protection de la clé",
+ "Messages and keys are stored encrypted on this phone only. Android backups of the app are switched off. The key that protects them is wrapped by the Android Keystore and never leaves this phone.": "Les messages et les clés sont stockés chiffrés uniquement sur ce téléphone. Les sauvegardes Android de l’app sont désactivées. La clé qui les protège est chiffrée par Android Keystore et ne quitte jamais ce téléphone.",
+ "Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini.": "Pizzini pour Android n’a pas encore de notifications push. Les messages arrivent tant que Pizzini est ouvert ou que « Rester joignable » est activé. Un message qui vous est envoyé entre-temps attend sur les relais jusqu’à son expiration ou jusqu’à ce que vous ouvriez Pizzini.",
+ "Pizzini is connected": "Pizzini est connecté",
+ "Secure hardware chip (StrongBox)": "Puce matérielle sécurisée (StrongBox)",
+ "Secure session established.": "Session sécurisée établie.",
+ "Sending…": "Envoi…",
+ "Software only: this phone does not protect the key that guards your data with hardware.": "Logiciel uniquement : ce téléphone ne protège pas par du matériel la clé qui garde vos données.",
+ "Stay reachable": "Rester joignable",
+ "This build carries %lld verified entries of the transparency log. A relay that runs a newer build shows up as not found here until the app is updated.": "Cette version contient %lld entrées vérifiées du journal de transparence. Un relais qui exécute une version plus récente apparaît ici comme introuvable tant que l’app n’est pas mise à jour.",
+ "Trusted environment of this phone": "Environnement de confiance de ce téléphone",
+ "Waiting for messages through Tor.": "En attente de messages via Tor."
+}

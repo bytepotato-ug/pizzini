@@ -1,0 +1,54 @@
+package app.pizzini.android.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.pizzini.android.R
+import app.pizzini.android.engine.Messaging
+
+/** One contact: its name (changeable) and the safety number to compare in person (PROTOCOL 4.4). */
+@Composable
+fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit) {
+    val vm: ChatViewModel = viewModel(key = "chat-$peerHex", factory = PizziniViewModelFactory(messaging, peerHex))
+    val contact by vm.contact.collectAsState()
+    var name by rememberSaveable { mutableStateOf(contact?.name.orEmpty()) }
+    val number = remember(peerHex) { vm.safetyNumber() }
+    ScreenFrame(title = stringResource(R.string.safety_number_97a2aa), onBack = onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Text(stringResource(R.string.name_dcd1d5), style = MaterialTheme.typography.labelLarge)
+            Row {
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text(stringResource(R.string.name_e_g_alice_880ffb)) })
+            }
+            Button(onClick = { vm.rename(name) }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.rename_3064d7)) }
+
+            Text(stringResource(R.string.compare_the_numbers_b01a0c), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 24.dp))
+            Text(
+                number ?: "",
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            )
+            Text(stringResource(R.string.both_phones_must_show_the_same_e62c38), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
