@@ -8,6 +8,16 @@
 # Set BUILD_X86_64_SIM=1 to also bundle the legacy Intel simulator slice
 # (needed only if running tests/builds on an Intel Mac).
 # Set PROFILE=debug for a debug build (default: release).
+# Set PIZZINI_ARTI=0 to build WITHOUT the in-process Arti Tor client (the
+# pizzini_tor_* functions then return PIZZINI_ERR_UNSUPPORTED). Default 1:
+# the app's Tor transport is Arti. The C tor fallback (Swift condition
+# PIZZINI_C_TOR) does not need it but is harmless with it.
+#
+# Size note (measured 2026-12-02, aarch64-apple-ios, linked and stripped):
+# the workspace release profile (opt-level 3, fat LTO, one codegen unit,
+# panic=abort, strip) gave the smallest result, 7.0 MB of Arti on top of
+# 0.4 MB; opt-level "s" gave 7.9 MB and "z" 7.7 MB, so the profile is
+# deliberately left alone. See docs/ARTI-BINARY-PROVENANCE.md.
 #
 # Output: build/PizziniCryptoCore.xcframework
 
@@ -15,6 +25,7 @@ set -euo pipefail
 
 PROFILE="${PROFILE:-release}"
 BUILD_X86_64_SIM="${BUILD_X86_64_SIM:-0}"
+PIZZINI_ARTI="${PIZZINI_ARTI:-1}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CRATE_DIR="$REPO_ROOT/crypto-core"
@@ -99,7 +110,17 @@ if [[ ! -f "$target_marker" || "$(cat "$target_marker")" != "$IPHONEOS_DEPLOYMEN
     echo -n "$IPHONEOS_DEPLOYMENT_TARGET" > "$target_marker"
 fi
 
-cargo build -p pizzini-crypto-core $CARGO_PROFILE_FLAG "${target_args[@]}"
+feature_args=()
+case "$PIZZINI_ARTI" in
+    1) feature_args+=(--features arti) ;;
+    0) ;;
+    *) echo "PIZZINI_ARTI must be 0 or 1 (got '$PIZZINI_ARTI')" >&2; exit 1 ;;
+esac
+
+# --locked: the build must never change Cargo.lock (the Arti dependency
+# tree is pinned there, see docs/ARTI-BINARY-PROVENANCE.md).
+# shellcheck disable=SC2086 # CARGO_PROFILE_FLAG is empty or one flag
+cargo build --locked -p pizzini-crypto-core $CARGO_PROFILE_FLAG ${feature_args[@]+"${feature_args[@]}"} "${target_args[@]}"
 
 echo "==> Lipoing simulator slices into a fat archive"
 mkdir -p "$BUILD_DIR/sim"

@@ -17,6 +17,11 @@ use zeroize::Zeroize;
 
 mod hashcash;
 mod store;
+mod tor_ffi;
+/// In-process Tor client (Arti) and its SOCKS5 server. Feature `arti`;
+/// the C ABI lives in `tor_ffi` and is always compiled.
+#[cfg(feature = "arti")]
+pub mod tor;
 pub use hashcash::{hashcash_compute, hashcash_verify, HASHCASH_DEFAULT_BITS};
 pub use store::{
     extract_bundle_verify_key, DeviceStore, SealReceiveError, SealReceived,
@@ -38,6 +43,9 @@ pub const PIZZINI_ERR_INTERNAL: i32 = -3;
 /// caller can attribute the failure to "untrustworthy bytes" rather than
 /// "library misbehaved".
 pub const PIZZINI_ERR_BAD_SIGNATURE: i32 = -4;
+/// The function exists in the header but this build of the library does
+/// not include it (the `pizzini_tor_*` calls without the `arti` feature).
+pub const PIZZINI_ERR_UNSUPPORTED: i32 = -5;
 
 // ───── Version ─────────────────────────────────────────────────────────
 

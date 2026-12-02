@@ -1,7 +1,8 @@
 // SOCKS5 frame builders + parsers for the .onion routing path in
 // RelayClient. Plain RFC 1928 framing, NO_AUTH method only — the proxy
-// is our own embedded tor running on 127.0.0.1, so an extra auth
-// handshake would buy nothing.
+// is our own embedded Tor (Arti on a Unix domain socket in the app
+// container, or C tor on loopback in the fallback build), so an extra
+// auth handshake would buy nothing.
 //
 // We do SOCKS5 by hand on the NWConnection rather than rely on
 // NWParameters.proxyConfiguration: that API silently fails to route

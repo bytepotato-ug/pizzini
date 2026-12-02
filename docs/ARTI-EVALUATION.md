@@ -1,6 +1,10 @@
 # Arti instead of embedded C tor: evaluation
 
-Status: measured 2026-12-01, decision proposed. Roadmap Phase 0, step 4.
+Status: **implemented 2026-12-02**, Arti is the default Tor transport of the
+iOS app, C tor stays selectable for one release (`PIZZINI_C_TOR=1`).
+Measured on a Mac 2026-12-01, then in the iOS Simulator 2026-12-02 (see
+"Implementation status" at the end). Not yet measured on a real iPhone.
+Roadmap Phase 0, step 4.
 
 ## Question
 
@@ -79,3 +83,117 @@ descriptor). Proposal: **migrate the client to Arti.**
    manifest (Roadmap Phase 1).
 6. Remove C tor, `PizziniTorObjC` and `scripts/build-tor-xcframework.sh`
    once the device numbers hold.
+
+## Implementation status (2026-12-02)
+
+Migration plan, step by step:
+
+1. **`crypto-core` feature `arti`: done**, with one change to the plan. The
+   Rust side does not hand streams across the C ABI. It runs a minimal SOCKS5
+   server (CONNECT, domain names only, v3 onion addresses only, no
+   authentication) on a **Unix domain socket** and forwards each CONNECT to
+   `TorClient::connect`. The C ABI is four calls: `pizzini_tor_start`,
+   `pizzini_tor_status`, `pizzini_tor_retire_circuits`, `pizzini_tor_stop`.
+   They are always declared; without the feature they return
+   `PIZZINI_ERR_UNSUPPORTED`, so the committed header is identical either
+   way.
+   Reason: `RelayClient`, its SOCKS5 code and its failure handling stay
+   byte-for-byte what they were, only the `NWConnection` endpoint changes, and
+   there is still **no TCP listener** anywhere. Tests: SOCKS5 parser and
+   replies (in memory), the server over a real Unix socket with a fake
+   upstream, the lifecycle (start, policy refusals, stop, restart) against
+   the real client without network, and an ignored live test.
+2. **Swift: done.** `TorController` keeps its public surface;
+   `bootstrap()` returns `TorSocksEndpoint` (`.tcp(port)` or
+   `.unix(path:)`). Arti status is mapped onto the existing 0 to 100 scale
+   and the existing phase tags, so onboarding and the connection pill are
+   unchanged. `prepareHiddenService` only checks the order: Arti fetches the
+   descriptor as part of the first CONNECT, so the HSFETCH prefetch is gone.
+   `NWConnection` with a Unix endpoint works on iOS 26 in the Simulator, but
+   only with `.tcp` parameters (empty `NWParameters` wait forever with
+   `ENETDOWN`). The socket lives in the container's temporary directory, not
+   in Application Support: a device's Application Support path is already
+   longer than the 103 bytes of `sockaddr_un`. In the Simulator the container
+   path is far longer still, so a short per-container directory under `/tmp`
+   is used there.
+3. **C tor behind a build flag: done.** `PIZZINI_C_TOR=1` in the build
+   environment (read by `Package.swift`) selects `TorControllerCTor.swift`
+   and links `PizziniTorObjC` and `Tor.xcframework`. Without it those targets
+   are declared but neither compiled nor linked. All 568 unit tests pass in
+   both builds.
+4. **Measurement: Simulator done, device open.** See below.
+5. **Pin and provenance: done**, `docs/ARTI-BINARY-PROVENANCE.md` (version,
+   lockfile hash, build, per-slice hashes, advisories, the two dependency
+   changes the build needed). Adding the library hash to the release
+   manifest is still open.
+6. **Remove C tor: open**, after the device numbers and one release.
+
+`TransparencyLog` used a `URLSession` SOCKS proxy dictionary for an optional
+`.onion` log mirror. A URLSession cannot use a Unix socket, so with Arti that
+path now throws a clear `FetchError` (a hand-written HTTP client over the
+SOCKS stream was out of proportion for a mirror that does not exist; the
+configured log is HTTPS on GitHub and unaffected). It still works in the C
+tor build.
+
+### Simulator measurements
+
+iPhone 18 Pro Max Simulator (iOS 26), MacBook M5 Max, same network, app
+container wiped for "cold" (no state directory), kept for "warm". The test is
+`pizziniTests/TorLiveTests` (opt-in): `TorController.bootstrap()` to
+`bootstrapProgress == 100`, then one `RelayClient` per bundled relay, time to
+`.connected` (descriptor, circuits, SOCKS reply). Three runs of each.
+
+| Run | Arti bootstrap | C tor bootstrap |
+| --- | ---: | ---: |
+| cold 1 | 3.05 s | 26.88 s |
+| cold 2 | 1.49 s | 16.48 s |
+| cold 3 | 1.28 s | 21.27 s |
+| warm 1 | 0.40 s | 13.33 s |
+| warm 2 | 0.60 s | 13.33 s |
+| warm 3 | 0.51 s | 13.16 s |
+
+Bootstrap includes everything the app waits for: for C tor the start of the
+daemon thread, the control port files, authentication and the first circuit
+(which is why it is 13 s even with a warm cache); for Arti the client
+creation and the first usable directory.
+
+Time for each relay to reach `.connected`, in seconds (relay 1, 2, 3 per run):
+
+| Run | Arti | C tor |
+| --- | --- | --- |
+| cold 1 | 1.63, 1.43, 1.83 | 2.77, 0.21, 0.31 |
+| cold 2 | 3.65, 0.93, 1.42 | failed after 90 s (descriptor timeout), 13.25, 1.02 |
+| cold 3 | 3.97, 0.40, 13.69 | 4.09, 0.41, 0.51 |
+| warm 1 | 2.76, 0.20, 0.61 | 3.37, 0.92, 1.73 |
+| warm 2 | 4.27, 1.83, 0.20 | 4.09, 0.31, 0.31 |
+| warm 3 | 2.13, 1.23, 58.89 | 4.08, 0.51, 0.41 |
+
+Two more Arti runs (a first run and one after the last Rust change) gave 3.35,
+0.71, 37.87 and 6.02, 57.04, 1.73, with bootstrap 2.08 s and 2.46 s. All 24
+Arti relay connects succeeded; the median is 1.8 s and 4 of 24 took longer
+than 13 s (13.7, 37.9, 57.0, 58.9). C tor: 17 of 18 connected, median 0.9 s,
+one failed after the 90 s descriptor deadline, one took 13 s. So Arti
+bootstraps 10 to 30 times faster, but in this sample its onion connect is
+slower in the median and the slow tail is not better than C tor's; the cause
+of the tail (relay side, descriptor retrieval, or Arti's retry policy) is
+not known and should be looked at on a device and with Arti logging on.
+
+App size, Release build for a device, unsigned, the `pizzini` executable:
+**17.8 MB with Arti, 19.7 MB with C tor** (the whole `.app` directory 24.9 MB
+against 26.6 MB), so the switch makes the app about 1.8 MB smaller. Linked
+Arti alone is about 6.6 MB per slice (`docs/ARTI-BINARY-PROVENANCE.md`).
+
+### What remains
+
+- **On-device measurement** on a real iPhone: cold and warm bootstrap, relay
+  connect, memory (Arti's quota is set to 256 MiB, untuned), battery, and
+  resume after suspension on Wi-Fi and on cellular. The foreground path
+  (`probeAndRecover`) restarts Arti if iOS removed the socket file while the
+  app was suspended; that case has not been exercised on a device.
+- Look into the onion-connect tail above.
+- Release manifest entry for the static library (Roadmap Phase 1).
+- Remove C tor (`TorControllerCTor.swift`, `PizziniTorObjC`,
+  `scripts/build-tor-xcframework.sh`, `Tor.xcframework`), the legacy
+  `Application Support/tor` directory that C tor builds left on existing
+  installs, and the `purgeStaleControlFiles` helper, one release after
+  Arti shipped without regressions.

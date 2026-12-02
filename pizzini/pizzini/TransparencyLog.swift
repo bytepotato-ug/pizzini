@@ -514,6 +514,8 @@ extension TransparencyLog {
             // integrity end-to-end.
             do {
                 session = try torSession()
+            } catch let error as FetchError {
+                throw error
             } catch {
                 throw FetchError.http("Tor not ready: \(error.localizedDescription)")
             }
@@ -618,8 +620,20 @@ extension TransparencyLog {
     /// cached) so a Tor restart with a new SOCKS port — rare, but
     /// possible after a network swap — is automatically picked up
     /// without a stale-handle bug.
+    ///
+    /// **Embedded Arti has no TCP SOCKS port.** The Arti build exposes its
+    /// proxy only as a Unix domain socket, and `URLSession` cannot use one
+    /// (`connectionProxyDictionary` knows host and port only). Fetching an
+    /// onion mirror over that socket would need a hand-written HTTP/1.1
+    /// client over the SOCKS stream, which is out of proportion for a
+    /// mirror that does not exist yet: the configured log URL is HTTPS on
+    /// GitHub and never takes this path. So with Arti this throws a clear
+    /// error (covered by `TransparencyLogTests`), and the log mirror
+    /// support stays available in the C tor fallback build only.
     private static func torSession() throws -> URLSession {
-        let port = TorController.shared.socksPort
+        guard let port = TorController.shared.tcpSocksPort else {
+            throw FetchError.http("onion log mirrors are not supported with the embedded Arti client")
+        }
         let config = URLSessionConfiguration.ephemeral
         // `kCFNetworkProxies*` are macOS-only constants; on iOS the
         // same dictionary still works at runtime when we supply the

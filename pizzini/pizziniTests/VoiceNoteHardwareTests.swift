@@ -5,17 +5,17 @@ import Testing
 
 /// Exercises the real encoder once. Needs microphone permission for the
 /// test host (`xcrun simctl privacy <sim> grant microphone
-/// com.bytepotato.pizzini`); without it the test records that it was
-/// skipped instead of failing, so CI machines without audio pass.
+/// com.bytepotato.pizzini`); without it the test is reported as skipped
+/// (not passed), so a machine without the grant shows it plainly.
 @MainActor
 @Suite("Voice note encoder (needs a microphone)")
 struct VoiceNoteHardwareTests {
-    @Test("AVAudioRecorder Opus CAF output parses, strips and plays")
+    @Test(
+        "AVAudioRecorder Opus CAF output parses, strips and plays",
+        .enabled(if: AVAudioApplication.shared.recordPermission == .granted,
+                 "microphone permission not granted to the test host"),
+    )
     func realRecording() throws {
-        guard AVAudioApplication.shared.recordPermission == .granted else {
-            Issue.record("skipped: microphone permission not granted to the test host")
-            return
-        }
         let dir = try VoiceNoteRecorder.makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent(VoiceNoteRecorder.fileName)
