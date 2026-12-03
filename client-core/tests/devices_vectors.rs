@@ -203,6 +203,25 @@ fn run(op: &str, i: &Value) -> Value {
             let ttl = n(&i["ttl"]) as u32;
             json!((1..=sync::MAX_SYNCED_TTL).contains(&ttl) && i["is_contact"].as_bool().unwrap())
         }
+        "post_import" => {
+            use pizzini_client_core::devices::restore::{after_import, ImportKind};
+            let kind = match n(&i["kind"]) {
+                1 => ImportKind::Transfer,
+                2 => ImportKind::Backup,
+                3 => ImportKind::LinkedDevice,
+                other => panic!("unknown snapshot kind {other}"),
+            };
+            let a = after_import(kind);
+            json!({
+                "wait_for_own_list": a.wait_for_own_list, "link_pending": a.link_pending,
+                "invalidate_group_chains": a.invalidate_group_chains, "ensure_own_list": a.ensure_own_list,
+            })
+        }
+        "group_transcript_inner" => {
+            use pizzini_client_core::envelope::{group_transcript_inner, InnerKind};
+            let kind = InnerKind::from_byte(n(&i["kind"]) as u8).expect("a known inner kind");
+            group_transcript_inner(kind, &hx(&i["plaintext"])).map_or(Value::Null, |b| json!(hex(&b)))
+        }
         other => panic!("unknown op {other}"),
     }
 }
@@ -239,7 +258,7 @@ fn every_vector_replays() {
         }
     }
     assert!(failures.is_empty(), "{} of {} vectors differ:\n{}", failures.len(), vectors.len(), failures.iter().take(30).cloned().collect::<Vec<_>>().join("\n"));
-    for needed in ["list_decide", "list_codec", "list_transition", "relay_wire", "gated_buffer", "primary_action", "stamp_clamp", "block_allowed"] {
+    for needed in ["list_decide", "list_codec", "list_transition", "relay_wire", "gated_buffer", "primary_action", "stamp_clamp", "block_allowed", "post_import", "group_transcript_inner"] {
         assert!(ops.contains_key(needed), "no vectors for {needed}");
     }
 }

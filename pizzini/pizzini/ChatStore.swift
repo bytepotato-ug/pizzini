@@ -4024,6 +4024,7 @@ final class ChatStore: NSObject {
         // A linked device keeps the key it made before the import (it is in the
         // QR code the main device scanned); every other import makes a new one.
         let carriedDeviceKey: Data? = kind == .linkedDevice ? (try? session?.devicePrivate()) : nil
+        let plan = PostImportRules.plan(for: kind)
         teardownRelay()
         session = nil
         myIdentityPublicCached = nil
@@ -4044,19 +4045,20 @@ final class ChatStore: NSObject {
             if let carriedDeviceKey { try s.setDevicePrivate(carriedDeviceKey) }
             applyDeviceGates()
             persistSession()
-            if kind == .linkedDevice { beginLinkPending() }
+            if plan.linkPending { beginLinkPending() }
             // A restored primary holds an old copy of its device list: it waits for the newest one
             // from the devices linked after the backup before it publishes (`RestorePublishRules`).
-            if kind == .backup { Storage.setPrimaryRestoreWait(Date()) }
-            ensureOwnDeviceList()
+            if plan.waitForOwnList { Storage.setPrimaryRestoreWait(Date()) }
+            if plan.ensureOwnList { ensureOwnDeviceList() }
         } catch {
             initError = String(describing: error)
             return
         }
         startDeviceMaintenance()
-        if kind == .linkedDevice {
-            // The group chains of the main device are not ours: forget them, a
-            // new chain is made and distributed for this device when it first sends.
+        if plan.invalidateGroupChains {
+            // The group chains of the main device are not ours (a linked device) and a restored chain is older
+            // than the members' copies: forget them, a new chain is made and distributed when this device first
+            // sends. A transfer keeps its chains: the old phone is offline and is erased (`PostImportRules`).
             invalidateRestoredGroupChains()
             persistSession()
         }

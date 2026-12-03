@@ -813,7 +813,11 @@ impl PizziniMessenger {
     }
 
     pub fn decline_group_invitation(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
-        self.messenger.decline_group_invitation(&group_id).map_err(messenger_error)
+        self.messenger.decline_group_invitation(&group_id).map_err(messenger_error)?;
+        // Our other devices drop the invitation too (`accountSync` 0x07), in the background: the call stays synchronous.
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.sync_group_declined(&group_id).await });
+        Ok(())
     }
 
     pub async fn leave_group(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {

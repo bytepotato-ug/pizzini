@@ -6,18 +6,25 @@
 //! Locking: the `State` mutex is never held across an `await`. A group is looked up by id every time, so a mutation
 //! between two steps (an op arriving while a send is prepared) is seen, not overwritten.
 //!
-//! Left out until stage 4 (linked devices): everything that mirrors to sibling devices (`mirrorGroupOpToSiblings`,
-//! `sendTranscripts`, `ensureMySKDMReachesDevice`, `adoptGroupCreatedOnSibling`); the local device is always device 1.
+//! Linked devices (stage 4, PROTOCOL 13.9): every device has its own sender key chain per group. A chain of a member's device
+//! is recorded per device, group housekeeping (op, SKDM, bootstrap) and group legs go to every device of every member, our
+//! own signed operations are mirrored to our other devices, our group messages reach them as transcripts in the clear, a
+//! device other than 1 rotates without a signed operation, and accept, decline and leave are `accountSync` `0x07`.
 //! Left to the host: the restore holding queue (`holdGroupMessage`, `invalidateRestoredGroupChains`; the host calls
 //! [`Messenger::invalidate_restored_chains`] and sends again), localized texts (the system lines here are English
 //! diagnostics the host may replace).
 
 use super::*;
 use crate::actions::{self, RowKind, Scope, Side};
-use crate::envelope::{decode_group_plaintext_stamped, encode_group_plaintext, group_reference_id, join_group_body, MessageAction};
+use crate::envelope::{AccountChange, decode_group_plaintext_stamped, encode_group_plaintext, group_reference_id, join_group_body, MessageAction};
 use crate::group::{
     self, ApplyOutcome, ApplySideEffects, ChatGroup, GroupBootstrap, GroupId, GroupOp, GroupOpKind, GroupRole, IncomingCreate, PeerId,
 };
+
+/// `AccountSync.DecodedGroupDecision` raw values.
+pub(crate) const GROUP_ACCEPTED: u8 = 1;
+pub(crate) const GROUP_DECLINED: u8 = 2;
+pub(crate) const GROUP_LEFT: u8 = 3;
 
 pub(crate) fn pid(b: &[u8]) -> Option<PeerId> {
     <PeerId>::try_from(b).ok()
@@ -94,6 +101,7 @@ impl Messenger {
         for g in self.st().groups.iter_mut() {
             g.my_current_distribution_id = None;
             g.my_skdm_recipients.clear();
+            g.skdm_device_recipients.clear();
             g.sent_since_rotation = 0;
         }
         self.changed();
@@ -126,17 +134,43 @@ impl Messenger {
     }
 
     fn apply_own(&self, id: &GroupId, op: &GroupOp) -> Result<(ApplyOutcome, ApplySideEffects), MessengerError> {
-        let mut sx = ApplySideEffects::new(Some(self.local_pid()), 1);
+        let mut sx = ApplySideEffects::new(Some(self.local_pid()), self.local_device());
         let mut st = self.st();
         let g = st.groups.iter_mut().find(|g| &g.id == id).ok_or(MessengerError::UnknownGroup)?;
         let out = g.apply_with(op, &mut sx);
         Ok((out, sx))
     }
 
+    /// Housekeeping to every device of a contact: device 1 as before, the others as companions with the same inner message,
+    /// now when the channel is ready and from the backlog otherwise (`sendHousekeepingCompanions`).
+    async fn send_housekeeping_all(&self, peer: &[u8], inner: &[u8]) -> bool {
+        let sent = self.send_housekeeping(peer, inner).await;
+        let Some(ttl) = self.contact(peer).filter(|c| !c.blocked).map(|c| c.ttl_seconds) else { return sent };
+        let id: MessageId = rand_bytes();
+        for d in self.devices_of(peer).into_iter().filter(|d| *d != 1) {
+            self.send_to_device(peer, d, inner, id, ttl, true).await;
+        }
+        sent
+    }
+
+    /// A signed operation we made, for our other devices; they apply it like any member does (`mirrorGroupOpToSiblings`).
+    async fn mirror_group_op_to_siblings(&self, signed: &[u8]) {
+        let siblings = self.siblings();
+        if siblings.is_empty() {
+            return;
+        }
+        let mut inner = vec![InnerKind::GroupOp.byte()];
+        inner.extend_from_slice(signed);
+        let own = self.0.own.clone();
+        for d in siblings {
+            self.send_to_device(&own, d, &inner, rand_bytes(), crate::devices::rules::backlog_ttl::TRANSCRIPT, true).await;
+        }
+    }
+
     async fn broadcast_op(&self, signed: &[u8], peer: &[u8]) -> bool {
         let mut inner = vec![InnerKind::GroupOp.byte()];
         inner.extend_from_slice(signed);
-        self.send_housekeeping(peer, &inner).await
+        self.send_housekeeping_all(peer, &inner).await
     }
 
     /// Our chain to one peer; recorded in `my_skdm_recipients` once a relay took it (Swift records after sealing, :2580;
@@ -144,7 +178,7 @@ impl Messenger {
     async fn broadcast_skdm(&self, id: &GroupId, skdm: &[u8], peer: &[u8]) {
         let mut inner = vec![InnerKind::GroupKeyDistribution.byte()];
         inner.extend_from_slice(&join_group_body(id, skdm));
-        if self.send_housekeeping(peer, &inner).await {
+        if self.send_housekeeping_all(peer, &inner).await {
             if let (Some(p), Some(g)) = (pid(peer), self.st().groups.iter_mut().find(|g| &g.id == id)) {
                 g.my_skdm_recipients.insert(p);
             }
@@ -155,7 +189,7 @@ impl Messenger {
         let Ok(bytes) = b.encoded() else { return };
         let mut inner = vec![InnerKind::GroupBootstrap.byte()];
         inner.extend_from_slice(&join_group_body(&b.group_id, &bytes));
-        let _ = self.send_housekeeping(peer, &inner).await;
+        let _ = self.send_housekeeping_all(peer, &inner).await;
     }
 
     /// `libsignal` chain for `dist`, as an SKDM; the ratchet state is saved (`senderKeyDistributionCreate` + `persistSession`).
@@ -258,6 +292,7 @@ impl Messenger {
         }
         self.st().groups.push(g);
         self.group_changed(id);
+        self.mirror_group_op_to_siblings(&bytes).await;
         for p in &inv {
             self.broadcast_op(&bytes, p).await;
             self.broadcast_skdm(&id, &skdm, p).await;
@@ -287,6 +322,7 @@ impl Messenger {
         if let Some(b) = GroupBootstrap::sign(&self.signer(), &snapshot, local, self.now_ms()) {
             self.broadcast_bootstrap(&b, &invitee).await;
         }
+        self.mirror_group_op_to_siblings(&bytes).await;
         for m in snapshot.active_members().filter(|m| m.peer_id != local) {
             self.broadcast_op(&bytes, &m.peer_id).await;
         }
@@ -312,6 +348,7 @@ impl Messenger {
         }
         let bytes = op.encoded().map_err(|e| MessengerError::GroupRefused(e.to_string()))?;
         let snapshot = self.group(id).ok_or(MessengerError::UnknownGroup)?;
+        self.mirror_group_op_to_siblings(&bytes).await;
         for m in snapshot.active_members().filter(|m| m.peer_id != local) {
             self.broadcast_op(&bytes, &m.peer_id).await;
         }
@@ -359,8 +396,13 @@ impl Messenger {
 
     // ───── outbound: accept, decline, leave, rotate ────────────────────
 
-    /// `acceptGroupInvitation` (:449): clear the flag, mint our chain, send it to every active member.
+    /// `acceptGroupInvitation` (:449): clear the flag, mint our chain, send it to every active member. Our other devices
+    /// join too, each with a chain of its own (`accountSync` `0x07`, PROTOCOL 13.9).
     pub async fn accept_group_invitation(&self, group_id: &[u8]) -> Result<(), MessengerError> {
+        self.accept_group_invitation_with(group_id, true).await
+    }
+
+    pub(crate) async fn accept_group_invitation_with(&self, group_id: &[u8], sync_to_siblings: bool) -> Result<(), MessengerError> {
         let id = gid_of(group_id).ok_or(MessengerError::UnknownGroup)?;
         let local = self.local_pid();
         let dist: [u8; 16] = rand_bytes();
@@ -373,11 +415,15 @@ impl Messenger {
         for p in recipients {
             self.broadcast_skdm(&id, &skdm, &p).await;
         }
+        if sync_to_siblings {
+            self.send_account_sync(AccountChange::GroupDecision { group_id: id, decision: GROUP_ACCEPTED }).await;
+        }
         self.group_changed(id);
         Ok(())
     }
 
-    /// `declineGroupInvitation` (:478): the group is dropped locally, nothing is sent.
+    /// `declineGroupInvitation` (:478): the group is dropped locally, nothing is sent to the group. This part is local and
+    /// synchronous; [`Messenger::decline_group_invitation_synced`] also tells our other devices.
     pub fn decline_group_invitation(&self, group_id: &[u8]) -> Result<(), MessengerError> {
         let id = gid_of(group_id).ok_or(MessengerError::UnknownGroup)?;
         {
@@ -394,11 +440,34 @@ impl Messenger {
         Ok(())
     }
 
+    /// Decline and tell our other devices (`accountSync` `0x07`).
+    pub async fn decline_group_invitation_synced(&self, group_id: &[u8]) -> Result<(), MessengerError> {
+        self.decline_group_invitation(group_id)?;
+        if let Some(id) = gid_of(group_id) {
+            self.send_account_sync(AccountChange::GroupDecision { group_id: id, decision: GROUP_DECLINED }).await;
+        }
+        Ok(())
+    }
+
+    /// What the host sends to the other devices after [`Messenger::decline_group_invitation`] (the synchronous host call).
+    pub async fn sync_group_declined(&self, group_id: &[u8]) {
+        if let Some(id) = gid_of(group_id) {
+            self.send_account_sync(AccountChange::GroupDecision { group_id: id, decision: GROUP_DECLINED }).await;
+        }
+    }
+
     /// `leaveGroup` (:568): rotate our chain once (best effort), then drop the group locally. Peers still list us until
     /// an admin removes us; that cannot be enforced at the other end.
     pub async fn leave_group(&self, group_id: &[u8]) -> Result<(), MessengerError> {
+        self.leave_group_with(group_id, true).await
+    }
+
+    pub(crate) async fn leave_group_with(&self, group_id: &[u8], sync_to_siblings: bool) -> Result<(), MessengerError> {
         let id = gid_of(group_id).ok_or(MessengerError::UnknownGroup)?;
         let has_chain = self.st().groups.iter().find(|g| g.id == id).ok_or(MessengerError::UnknownGroup)?.my_current_distribution_id.is_some();
+        if sync_to_siblings {
+            self.send_account_sync(AccountChange::GroupDecision { group_id: id, decision: GROUP_LEFT }).await;
+        }
         if has_chain {
             self.rotate_group_chain(&id).await;
         }
@@ -427,6 +496,10 @@ impl Messenger {
     pub(crate) async fn rotate_group_chain_with(&self, id: &GroupId, signed: bool) {
         let id = *id;
         let local = self.local_pid();
+        // A linked device rotates its own chain without a signed operation: the operation chain has one writer per account
+        // for this (13.9), so two devices of one account cannot fork it (:1432).
+        let device = self.local_device();
+        let signed = signed && device == 1;
         if !self.st().groups.iter().find(|g| g.id == id).is_some_and(|g| g.can_rotate_own_chain(&local)) {
             return;
         }
@@ -443,7 +516,7 @@ impl Messenger {
         let recipients = {
             let mut st = self.st();
             let Some(g) = st.groups.iter_mut().find(|g| g.id == id) else { return };
-            g.record_own_rotation(&local, new_dist, now, 1)
+            g.record_own_rotation(&local, new_dist, now, device)
         };
         let _ = self.persist();
         let bytes = match &op {
@@ -453,6 +526,9 @@ impl Messenger {
             },
             None => None,
         };
+        if let Some(b) = &bytes {
+            self.mirror_group_op_to_siblings(b).await;
+        }
         for p in recipients {
             if let Some(b) = &bytes {
                 self.broadcast_op(b, &p).await;
@@ -529,6 +605,9 @@ impl Messenger {
         if self.st().groups.iter().find(|g| &g.id == id).is_some_and(|g| g.should_rotate_before_send(self.now())) {
             self.rotate_group_chain(id).await;
         }
+        // After a restore, an import or a link this device has no chain of its own (`groupNeedsFreshChain`): make one now when
+        // a member can be reached, as `renewGroupChainAfterRestore` does for the held messages of the iOS app.
+        self.renew_group_chain_after_restore(id).await;
         let dist = self.st().groups.iter().find(|g| &g.id == id).and_then(|g| g.my_current_distribution_id);
         match dist {
             Some(d) => Ok(d),
@@ -537,6 +616,30 @@ impl Messenger {
                 Err(MessengerError::GroupRefused("no own chain".into()))
             }
         }
+    }
+
+    /// True while we are an active member without a current chain of our own (`groupNeedsFreshChain`, :1383).
+    pub fn group_needs_fresh_chain(&self, group_id: &[u8]) -> bool {
+        let local = self.local_pid();
+        self.st().groups.iter().find(|g| g.id.as_slice() == group_id).is_some_and(|g| !g.pending_invitation && g.my_current_distribution_id.is_none() && g.active_members().any(|m| m.peer_id == local))
+    }
+
+    /// `renewGroupChainAfterRestore` (:1397): a NEW chain (new distribution id, a signed rotate operation on device 1) and its
+    /// distribution, but only when at least one member has a pairwise session to carry it. True when a chain exists afterwards.
+    pub async fn renew_group_chain_after_restore(&self, id: &GroupId) -> bool {
+        if !self.group_needs_fresh_chain(id) {
+            return self.st().groups.iter().find(|g| &g.id == id).is_some_and(|g| g.my_current_distribution_id.is_some());
+        }
+        let local = self.local_pid();
+        let reachable = {
+            let st = self.st();
+            st.groups.iter().find(|g| &g.id == id).is_some_and(|g| g.active_members().any(|m| m.peer_id != local && st.contacts.get(m.peer_id.as_slice()).is_some_and(|c| c.session_established)))
+        };
+        if !reachable {
+            return false;
+        }
+        self.rotate_group_chain(id).await;
+        self.st().groups.iter().find(|g| &g.id == id).is_some_and(|g| g.my_current_distribution_id.is_some())
     }
 
     /// The pairwise legs of one sender key ciphertext: one sealed message per active member except us, each its own
@@ -565,16 +668,30 @@ impl Messenger {
     }
 
     /// Write the legs to the relays, each after its own random delay (the fan out timing jitter, :703-712).
-    pub(crate) fn ship_legs_jittered(&self, legs: Vec<Leg>) {
+    ///
+    /// `inner` goes, unchanged, to the other devices of each member too (companions: the sender key ciphertext is the same for
+    /// every device, :746). `best_effort` (file chunks): only to a device whose channel is ready, nothing is kept for later.
+    pub(crate) fn ship_legs_jittered(&self, legs: Vec<Leg>, inner: Vec<u8>, best_effort: bool) {
         let cap = self.st().jitter_cap;
+        let inner = Arc::new(inner);
         for leg in legs {
             let m = self.clone();
+            let inner = inner.clone();
             let delay = if cap.is_zero() { Duration::ZERO } else { Duration::from_secs_f64(f64::from(u32::from_le_bytes(rand_bytes())) / f64::from(u32::MAX) * cap.as_secs_f64()) };
             tokio::spawn(async move {
                 if !delay.is_zero() {
                     tokio::time::sleep(delay).await;
                 }
                 m.ship_leg(&leg).await;
+                for d in m.devices_of(&leg.peer).into_iter().filter(|d| *d != 1) {
+                    if best_effort {
+                        if m.channel_ready(&leg.peer, d) {
+                            m.send_to_device(&leg.peer, d, &inner, leg.id, leg.ttl, false).await;
+                        }
+                    } else {
+                        m.send_to_device(&leg.peer, d, &inner, leg.id, leg.ttl, true).await;
+                    }
+                }
             });
         }
     }
@@ -631,7 +748,12 @@ impl Messenger {
         if !skipped.is_empty() {
             self.append_system(id, format!("Sent to {}/{} members. Some members haven't sent their keys yet.", legs.len(), legs.len() + skipped.len()));
         }
-        self.ship_legs_jittered(legs);
+        self.ship_legs_jittered(legs, inner, false);
+        // Our other devices show the same message: the plaintext, not the sender key ciphertext (they hold no chain of this
+        // device and need none) (:815).
+        if let Some(t) = crate::envelope::group_transcript_inner(kind, plaintext) {
+            self.send_transcripts(id, reference_id, now, &t, true).await;
+        }
         self.changed();
         Ok(GroupSend { group_message_id: gmid, reference_id, row_id, skipped })
     }
@@ -639,6 +761,8 @@ impl Messenger {
     /// `markGroupRead` (:503): one read receipt per member who wrote to us, citing the newest of their pairwise message ids.
     pub async fn mark_group_read(&self, group_id: &[u8]) {
         let Some(id) = gid_of(group_id) else { return };
+        // Our other devices learn what was read whatever the receipts setting says (:503, `sendReadSync`).
+        self.send_read_sync(&id, None).await;
         let mut highest: HashMap<Vec<u8>, (Vec<u8>, f64)> = HashMap::new();
         {
             let st = self.st();
@@ -673,8 +797,22 @@ impl Messenger {
             };
             match group::evaluate_incoming_create(&op, &sender_p, &local, contact, exists) {
                 IncomingCreate::Drop(why) => self.diag(format!("groupOp Create dropped: {why:?}")),
-                // Only an own device sends these; frames of own devices are dropped before (stage 4).
-                IncomingCreate::AdoptOnSibling(_) => self.diag("Create from another device of this account ignored (stage 4)"),
+                // A group made on another device of OUR account: joined at once, this device makes a chain of its own and
+                // sends it to the members (`adoptGroupCreatedOnSibling`, :2008).
+                IncomingCreate::AdoptOnSibling(g) => {
+                    let gid = g.id;
+                    self.st().groups.push(*g);
+                    let local = self.local_pid();
+                    let dist: [u8; 16] = rand_bytes();
+                    let recipients = self.st().groups.iter_mut().find(|x| x.id == gid).and_then(|x| x.enrol_own_chain(&local, dist));
+                    if let (Some(recipients), Some(skdm)) = (recipients, self.make_skdm(dist)) {
+                        for p in recipients {
+                            self.broadcast_skdm(&gid, &skdm, &p).await;
+                        }
+                    }
+                    self.diag("group created on another device of this account");
+                    self.group_changed(gid);
+                }
                 IncomingCreate::Invitation(g) => {
                     let gid = g.id;
                     self.st().groups.push(*g);
@@ -689,7 +827,7 @@ impl Messenger {
             self.diag("groupOp dropped: no local group");
             return;
         }
-        let mut sx = ApplySideEffects::new(Some(local), 1);
+        let mut sx = ApplySideEffects::new(Some(local), self.local_device());
         let outcome = {
             let mut st = self.st();
             let Some(g) = st.groups.iter_mut().find(|g| g.id == op.group_id) else { return };
@@ -745,7 +883,11 @@ impl Messenger {
                 return;
             }
         };
-        let dist = match self.0.store.lock().map(|mut s| s.sender_key_distribution_process(sender, &skdm)) {
+        // The chain of the sending DEVICE (13.9): libsignal keys a received chain by (identity, device). The envelope's device
+        // was proven by the key the sender's signed list names, so only a listed device gets here.
+        let device = self.st().dev.rx_device;
+        let sender_ref = pizzini_crypto_core::peer_ref(sender, device);
+        let dist = match self.0.store.lock().map(|mut s| s.sender_key_distribution_process(&sender_ref, &skdm)) {
             Ok(Ok(d)) => d,
             _ => {
                 self.diag("SKDM install failed");
@@ -757,7 +899,7 @@ impl Messenger {
             let mut st = self.st();
             // The group list may have changed while libsignal worked; find it again.
             match st.groups.iter().position(|g| g.id == gid) {
-                Some(i) if i == idx || st.groups[i].id == gid => group::install_incoming_skdm(&mut st.groups, i, &sender_p, 1, dist),
+                Some(i) if i == idx || st.groups[i].id == gid => group::install_incoming_skdm(&mut st.groups, i, &sender_p, device, dist),
                 _ => return,
             }
         };
@@ -766,8 +908,24 @@ impl Messenger {
             return;
         }
         // Reciprocal exchange (HIGH-2): the sender gets our chain too.
-        self.apply_post_mutation(&gid, &ApplySideEffects::new(Some(self.local_pid()), 1)).await;
+        self.apply_post_mutation(&gid, &ApplySideEffects::new(Some(self.local_pid()), self.local_device())).await;
+        // A device other than 1 of the sender announced a chain: it has none of ours yet, whatever we sent to the member
+        // before it existed (`ensureMySKDMReachesDevice`, :1982). Once per device and chain.
+        if device != 1 {
+            self.ensure_my_skdm_reaches_device(&gid, &sender_p, device).await;
+        }
         self.group_changed(gid);
+    }
+
+    /// Our current chain to ONE device of a member (:1982).
+    async fn ensure_my_skdm_reaches_device(&self, id: &GroupId, peer: &PeerId, device: u8) {
+        let Some(ttl) = self.contact(peer).map(|c| c.ttl_seconds) else { return };
+        let dist = self.st().groups.iter_mut().find(|g| &g.id == id).and_then(|g| g.note_chain_sent_to_device(peer, device));
+        let Some(dist) = dist else { return };
+        let Some(skdm) = self.make_skdm(dist) else { return };
+        let mut inner = vec![InnerKind::GroupKeyDistribution.byte()];
+        inner.extend_from_slice(&join_group_body(id, &skdm));
+        self.send_to_device(peer, device, &inner, rand_bytes(), ttl, true).await;
     }
 
     /// The shared receive ladder of kinds 0x06, 0x11 and 0x0A (`receiveGroupSenderKeyPayload` :2074): the gates, then
@@ -784,7 +942,8 @@ impl Messenger {
         };
         let (gid, ciphertext) = group::decode_group_body(payload)?;
         let _ = idx;
-        let plaintext = match self.0.store.lock().ok()?.group_decrypt(sender, &ciphertext) {
+        let sender_ref = pizzini_crypto_core::peer_ref(sender, self.st().dev.rx_device);
+        let plaintext = match self.0.store.lock().ok()?.group_decrypt(&sender_ref, &ciphertext) {
             Ok(p) => p,
             Err(_) => {
                 if show {
