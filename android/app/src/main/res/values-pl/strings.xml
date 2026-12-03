@@ -22,6 +22,8 @@
     <string name="cancel_editing_d07a5a">"Anuluj edycję"</string>
     <string name="cancel_reply_2355f7">"Anuluj odpowiedź"</string>
     <string name="chats_ef5b40">"Czaty"</string>
+    <string name="checking_for_new_messages_c7bbab">"Sprawdzanie nowych wiadomości"</string>
+    <string name="choose_a_distributor_50025f">"Wybierz dystrybutora"</string>
     <string name="clean_reproducible_build_69d63f">"Czysta (nadaje się do powtarzalnej kompilacji)"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_the_numbers_b01a0c">"Porównaj numery"</string>
@@ -64,6 +66,7 @@
     <string name="demote_to_member_67b5c7">"Zmień na członka"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Z lokalnymi zmianami (kompilacja robocza, nie wdrażać)"</string>
     <string name="dismiss_48845b">"Zamknij"</string>
+    <string name="distributor_8ab054">"Dystrybutor: %1$s"</string>
     <string name="edit_464c4f">"Edytuj"</string>
     <string name="edited_1fb9f4">"edytowano"</string>
     <string name="editing_message_7dbfd4">"Edycja wiadomości"</string>
@@ -104,6 +107,7 @@
     <string name="loading_ba3bbb">"Ładowanie…"</string>
     <string name="members_1044a4">"Członkowie"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Wiadomości i klucze są przechowywane w postaci zaszyfrowanej tylko na tym telefonie. Kopie zapasowe Androida dla aplikacji są wyłączone. Klucz, który je chroni, jest szyfrowany przez Android Keystore i nigdy nie opuszcza tego telefonu."</string>
+    <string name="more_about_unifiedpush_488055">"Więcej o UnifiedPush: unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"Więcej emoji"</string>
     <string name="name_dcd1d5">"Nazwa"</string>
     <string name="name_e_g_alice_880ffb">"nazwa (np. Anna)"</string>
@@ -112,6 +116,7 @@
     <string name="new_message_78f597">"Nowa wiadomość"</string>
     <string name="new_name_04eea2">"Nowa nazwa"</string>
     <string name="no_contacts_yet_645a0f">"Brak kontaktów."</string>
+    <string name="no_distributor_app_is_installed_758dd4">"Nie zainstalowano aplikacji dystrybutora. Zainstaluj ją, aby używać push. Bez niej Pizzini odbiera wiadomości tylko wtedy, gdy jest otwarty albo włączona jest „Stała dostępność”."</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nie ma więcej kontaktów do dodania: każdy kontakt sparowany 1:1 jest już w tej grupie. Najpierw sparuj kolejne kontakty."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Bez numerów telefonów. Parowanie przez kody QR, osobiście."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Bez telemetrii, bez analityki, bez zewnętrznych SDK."</string>
@@ -137,6 +142,8 @@
     <string name="privacy_54a57c">"Prywatność"</string>
     <string name="promote_to_admin_ae687c">"Mianuj administratorem"</string>
     <string name="protocol_cf0883">"Protokół"</string>
+    <string name="push_is_active_pizzini_checks_8799fa">"Push jest aktywny. Pizzini sprawdza wiadomości, gdy nadejdzie sygnał wybudzenia."</string>
+    <string name="push_notifications_a1fa44">"Powiadomienia push"</string>
     <string name="queued_waiting_for_the_9492dc">"W kolejce, czeka na połączenie"</string>
     <string name="react_01fad9">"Zareaguj"</string>
     <string name="read_9b9a8d">"Odczytano"</string>
@@ -191,6 +198,8 @@
     <string name="starting_tor_0b3bc8">"Uruchamianie Tora…"</string>
     <string name="stay_reachable_c22550">"Stała dostępność"</string>
     <string name="that_s_your_own_card_72757f">"To twoja własna karta"</string>
+    <string name="the_distributor_could_not_392997">"Dystrybutor nie mógł zarejestrować Pizzini."</string>
+    <string name="the_distributor_removed_pizzini_7918ff">"Dystrybutor usunął Pizzini albo został odinstalowany."</string>
     <string name="the_group_disappears_from_this_08eee1">"Grupa zniknie z tego urządzenia. Pozostali członkowie mogą nadal pokazywać cię na liście oczekujących, dopóki administrator cię nie usunie."</string>
     <string name="the_group_disappears_from_this_fd3fc7">"Grupa zniknie z tego urządzenia. Pozostali członkowie zachowują swoją kopię i nadal widzą cię jako członka, dopóki administrator cię nie usunie."</string>
     <string name="the_secure_session_was_renewed_80a521">"Bezpieczna sesja została odnowiona. Może brakować wiadomości wysłanych w ostatnich chwilach. Twój numer bezpieczeństwa się nie zmienił."</string>
@@ -216,15 +225,19 @@
     <string name="try_again_d8b839">"Spróbuj ponownie"</string>
     <string name="type_a_message_745cbc">"wpisz wiadomość"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Nieznana (zbudowana poza repozytorium git)"</string>
+    <string name="use_push_notifications_d7111d">"Używaj powiadomień push"</string>
     <string name="verified_1_1_4b246f">"zweryfikowany 1:1"</string>
     <string name="verified_against_transparency_576964">"Zweryfikowano w dzienniku przejrzystości"</string>
     <string name="verifying_this_relay_against_the_52e758">"Sprawdzanie tego przekaźnika względem dziennika przejrzystości…"</string>
     <string name="version_69ea5a">"Wersja %1$s"</string>
     <string name="waiting_for_keys_80b699">"czekamy na klucze"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Oczekiwanie na wiadomości przez Tor."</string>
+    <string name="waiting_for_the_distributor_to_f5f60b">"Oczekiwanie na odpowiedź dystrybutora."</string>
     <string name="waiting_for_them_to_scan_you_1cf8d7">"Czekamy, aż ta osoba również cię zeskanuje…"</string>
+    <string name="wakes_pizzini_when_a_message_is_c6b6e9">"Budzi Pizzini, gdy czeka wiadomość, za pośrednictwem aplikacji dystrybutora UnifiedPush na tym telefonie (na przykład ntfy, NextPush lub Sunup). Usługi Google nie są używane."</string>
     <string name="was_added_to_this_group_you_have_a8a873">"Do grupy dodano: %1$s. Nie zweryfikowano jeszcze osobiście tożsamości tej osoby. Jak dotąd potwierdza ją wyłącznie dodający administrator."</string>
     <string name="welcome_to_pizzini_5f5f21">"Witaj w Pizzini"</string>
+    <string name="what_the_distributor_learns_that_10dc2e">"Czego dowiaduje się dystrybutor: że nadszedł sygnał wybudzenia i kiedy, oraz adresu przekaźnika, który go wysłał. Nigdy nie dowiaduje się, kto do ciebie napisał, co napisano ani jak duże to było."</string>
     <string name="you_08b041">"Ty"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Nie jesteś już członkiem tej grupy."</string>
     <string name="you_bb0347">"ty"</string>

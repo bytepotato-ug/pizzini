@@ -2,7 +2,7 @@
 
 Status: stage 2 features (2026-12-03). Chats with an iPhone running Pizzini over Tor (Arti in process) to the three production
 relays: text, replies, edits, delete for everyone, reactions, read receipts, groups, files and photos. Built on the shared Rust
-client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Voice notes, linked devices, backup and push are not in this version.
+client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes, linked devices and backup are not in this version.
 
 ## What the app does
 
@@ -48,6 +48,39 @@ client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Voice notes, linked
    not fetched at run time (the app opens no socket of its own), so a relay that runs a build newer than the app's log shows as
    "not in any signed log entry" until the app is updated. That errs towards distrust.
 9. Stay reachable (Settings): an opt in foreground service keeps Tor and the relay links up while the app is closed.
+10. Push notifications (Settings, [section below](#push-unifiedpush)): wake-ups through a UnifiedPush distributor app.
+
+## Push (UnifiedPush)
+
+The relays send a constant, content free wake-up to the HTTPS endpoint a device registered (docs/PROTOCOL.md 7.10a, 10.1). The
+app is the connector side of the UnifiedPush Android protocol (spec AND_3: broadcasts, token per registration); the distributor app
+(ntfy, NextPush, Sunup, ...) is a separate app, and the app itself never talks to a push server.
+
+**Why an own implementation and not `org.unifiedpush.android:connector` 3.3.6** (Apache 2.0, codeberg.org/UnifiedPush/android-connector, published
+to Maven Central by the UnifiedPush organisation): its POM pulls `com.google.crypto.tink:tink` (and protobuf) at runtime for RFC 8291 payload
+decryption, which this app does not use (the wake-up body is a constant and is never read). A Google group id in the tree is rejected
+by the build policy, and it would grow the strictly verified, reproducible build. The protocol part used here is five intents
+(`push/UnifiedPushProtocol.kt`). Cost: protocol changes of the spec have to be followed by hand.
+
+| Piece | Where | What |
+|---|---|---|
+| State machine | `push/PushController.kt` | no distributor, one (auto chosen), several (the user chooses), endpoint change, switch of distributor, UNREGISTERED, REGISTRATION_FAILED (new token on retry), uninstalled distributor. Pure Kotlin; `DistributorBus` (Android intents), `PushStore` (sealed storage), `PushSink` (engine) are its seams. |
+| State | `push/PushState.kt` | one sealed blob `push`: enabled, distributor package, token, endpoint, "relays still have to forget" flag. `toString` never prints token or endpoint. |
+| Intents | `push/AndroidDistributorBus.kt`, `push/PushReceiver.kt`, `push/RaiseToForegroundService.kt` | discovery by `queryBroadcastReceivers` for `...distributor.REGISTER` (manifest `queries`); explicit intents only; REGISTER carries the token, on Android 14+ the share-identity broadcast option, before that a dummy PendingIntent, and the AND_2 extras. |
+| Relays | `engine/PushRegistrar.kt`, UniFFI `PizziniMessenger.register_push_unified` / `deregister_push` | REGISTER_PUSH kind 3 on every relay link when an endpoint exists (the core caches it per link and re-sends it after every reconnect; the registrar sends it again whenever the first relay comes online), DEREGISTER_PUSH when the user opts out or the distributor unregisters us, repeated until a relay link took it (survives a restart through the sealed flag). |
+| Wake-up | `service/WakeSync.kt`, `service/WakeSyncService.kt`, `AppGraph.runWakeSync` | MESSAGE with our token starts a short foreground service (`specialUse`): Tor and links up (a lease in `AppGraph`), at most 75 s to get a relay link, then it stays until 8 s without a message, 110 s in all; before it releases the engine it waits (10 s at most) until every received message is persisted and acknowledged (`PizziniEngine.settleAcks`). Then the content free notification. A second wake-up during a sync causes one more pass, never two at once. |
+| Notification | `service/Notifications.kt` | the only place that builds one: title "New message", channel "Messages", visibility secret, no sender, no text, no conversation. Posted when a message arrived, and when no relay could be reached in time (the wake-up itself says a message waits); not posted when the app connected and found nothing. If Android refuses the foreground service start, the same notification is posted without a sync. There is no "show nothing" switch in this app; the user can turn the channel off in Android. |
+
+What the settings text says: the distributor learns that a wake-up arrived, when, and the address of the relay that sent it; never
+sender, content or size. Without a distributor the app only receives while it is open or Stay reachable is on. The UnifiedPush
+address is plain text, not a link.
+
+Security notes: the endpoint is a capability (whoever holds it can make the distributor ring this phone, and learns when). It exists
+only in the sealed `push` blob and in memory; it is sent only as REGISTER_PUSH over Tor, in no log, no exception message and no
+UI text. Every broadcast of the (exported) receiver must carry the 128 bit token of the current registration (constant time compare)
+and, on Android 14+, come from the chosen distributor's package; the body of a MESSAGE is never read. The old token stops working
+at once on a switch of distributor. The relay refuses private and non-HTTPS endpoints itself (SSRF guard, PROTOCOL 10.1); the app
+only pre-checks scheme, length and characters.
 
 ## Metadata stripping (`media/MetadataStripper.kt`)
 
@@ -116,8 +149,13 @@ crash between the two leaves a sent message without a row at the sender.
   the snapshot: a sender key that arrived in that window is unknown to the group state, and that member's messages show as
   undecryptable until the member uses "Resend my key". This is risk (a) of docs/ANDROID.md 3.5, narrowed and not closed.
 * The chat logs of the first version (`chat-*.log`) are not read any more and not converted; the files stay until Reset identity.
-* No push. The relay wakes APNs only (docs/ANDROID.md 4.3). Messages arrive while the app is open or Stay reachable is on; in
-  between they wait on the relays until they expire.
+* Push needs a UnifiedPush distributor app and a relay build that lists UnifiedPush (all three production relays since 2026-12-03).
+  Without a distributor, messages arrive while the app is open or Stay reachable is on; in between they wait on the relays until
+  they expire. Wake-ups are best effort: the distributor, the push server behind it and Android's background limits all sit between.
+* A push wake-up that arrives while the phone has not been unlocked since a restart finds the Keystore closed: it is dropped (the
+  token cannot be checked), the next one after unlock works.
+* The relay's wake-up is not RFC 8291 encrypted although the UnifiedPush spec says messages are. Distributors forward the body
+  as it is (ntfy does); a distributor that rejects unencrypted bodies would never deliver. Not tested against every distributor.
 * Delivery states of files and group messages come from the outbox of the core and are unknown after a restart (shown as sent).
 * Group messages show one rolled up state (the worst leg); receivers do not acknowledge group traffic, so it ends as "sent".
 * Tested against the Rust core and a loopback relay (and the production relays in the earlier version); not yet tested against a real
@@ -138,7 +176,8 @@ crash between the two leaves a sent message without a row at the sender.
 | Network | `INTERNET` is used by Arti inside the native library only. `NoDirectNetworkTest` fails when app code references a socket, URL, HTTP, WebView, Firebase, Play Services or ML Kit API, a networking library is declared, cleartext is allowed, or the permission list grows. The instrumented Tor test installs a `SocketImplFactory` that counts `java.net.Socket` creations and asserts zero. `cleartextTrafficPermitted=false`. |
 | Telemetry | none: no analytics, no crash reporter, no Google services |
 | Keyboard, clipboard | message field asks the keyboard not to learn (`IME_FLAG_NO_PERSONALIZED_LEARNING`); copied card text is marked sensitive (API 33) |
-| Notifications | content free "New message", visibility secret; only while Stay reachable is on |
+| Notifications | content free "New message", visibility secret, built in one place (`Notifications.kt`); after a push wake-up or while Stay reachable is on |
+| Exported components | exactly two besides the launcher activity: `PushReceiver` (every intent needs the secret token) and the empty `RaiseToForegroundService`; `NoDirectNetworkTest` asserts it |
 | Secrets in memory | the JVM heap cannot be wiped (docs/ANDROID.md 4.6); a heap dump of a running, rooted device is out of scope |
 
 ## Layout
@@ -156,7 +195,8 @@ android/app/
     security/                 Sealer, KeyWrapper (Android Keystore)
     trust/                    TransparencyLog
     qr/                       QrCodes (ZXing)
-    service/                  ReachabilityService (Stay reachable)
+    service/                  ReachabilityService (Stay reachable), WakeSyncService + WakeSync (push wake-up), Notifications
+    push/                     UnifiedPush connector: protocol, state machine, receiver
     ui/                       Compose screens (chat, groups, settings), view models, secure dialogs, theme (monochrome like iOS)
   src/test/                   JVM tests, including real pizzini-relay processes on loopback
   src/androidTest/            emulator tests: Keystore, window flags, Tor, production relays
@@ -176,6 +216,7 @@ Stage stays "the shared core owns the rules"; the additions are the seams a host
 * Records: `RowRecord.group_message_id` and `edited_at`, `GroupMemberRecord.added_by`, `GroupRecord.created_at`.
 * Stateless: `attachment_sanitize_filename`, `attachment_tier`, `attachment_blocked_at_send`, `attachment_is_desktop_executable`,
   `attachment_max_bytes` (the Swift and Rust rules, one implementation).
+* `PizziniMessenger.register_push_unified(endpoint)` and `deregister_push()` (push, REGISTER_PUSH kind 3 and DEREGISTER_PUSH on every relay link; wrap the client core calls that already existed).
 * `client-core`: `Messenger::group_message_status()` and `Messenger::attachment_status()`, read only views of the outbox.
 
 ## Strings
@@ -187,7 +228,7 @@ byte-stable. `--check` (CI) fails when a committed file is stale, `--selftest` c
 name and key. Strings that are new on Android are listed under `"new"` in `keys.json` with a translator comment; until
 `android/app/localization/new/<code>.json` exists for a language, Android shows English for them. This change uses 91 more
 iOS strings unchanged (`existing`: 111 to 202) and adds four new ones (read receipts explanation, "Couldn't create the group.",
-"Save a copy", "Couldn't save this file.").
+"Save a copy", "Couldn't save this file."). The push section adds twelve more new ones and uses "Try again" from iOS.
 
 ## Build and test
 
@@ -271,4 +312,5 @@ Not added: SQLCipher, any HTTP client, any Google Play Services or Firebase arti
 * Process death while a token chain advanced but before `StateChanged` was written would reuse token indexes; the window is
   milliseconds, but what the relay does with a reused index (and whether a chain refresh then repairs it) was not tested.
 * Tor and the links stop when the app leaves the screen and Stay reachable is off; there is no Doze handling beyond the foreground service.
+* The push path was tested with fakes (state machine, registrar, wake-up sync on virtual time) and by the manifest test; it was not run against a real distributor app or an emulator, and no engine test registered with a loopback relay (the relay accepts only public HTTPS endpoints outside its own tests).
 * `compileSdk 37` is required by the current AndroidX releases; CI installs `platforms;android-37.0`.

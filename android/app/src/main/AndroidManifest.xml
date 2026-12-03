@@ -11,6 +11,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- UnifiedPush: lets the app see which distributor apps (ntfy, NextPush, Sunup, ...) are installed. -->
+    <queries>
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+        </intent>
+    </queries>
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
@@ -44,6 +51,37 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the end-to-end encrypted messenger connected through Tor so messages arrive while the app is closed. Started only when the user turns on Stay reachable." />
+        </service>
+
+        <!-- UnifiedPush (docs/ANDROID-APP.md, "Push"). Exported on purpose: the distributor is another app. Every intent is
+             checked against a secret token before anything happens; see PushReceiver. -->
+        <receiver
+            android:name=".push.PushReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The distributor binds this for a few seconds while it delivers, which raises the app's priority. It does nothing. -->
+        <service
+            android:name=".push.RaiseToForegroundService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.RAISE_TO_FOREGROUND" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".service.WakeSyncService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Started by a content free push wake-up from the user's UnifiedPush distributor. Connects through Tor for at most two minutes, fetches waiting end-to-end encrypted messages, acknowledges them and stops." />
         </service>
     </application>
 </manifest>

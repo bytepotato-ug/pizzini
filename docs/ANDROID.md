@@ -523,7 +523,7 @@ Recommendation: flavor `fdroid` with UnifiedPush and the no push mode, flavor
 
 Decision (2026-12-03): UnifiedPush only, no FCM, because the app uses no Google
 services and has to work on F-Droid and on de-Googled phones. The relay and client
-core part of it is written (the app part is not):
+core part of it is written; the app part is in docs/ANDROID-APP.md (Push):
 
 1. A platform tag in REGISTER_PUSH and DEREGISTER_PUSH (`u8 kind`: 1 APNs, 2 FCM
    reserved, 3 UnifiedPush) as a trailing byte, no protocol version bump: an old

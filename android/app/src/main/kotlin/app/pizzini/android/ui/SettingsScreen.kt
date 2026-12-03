@@ -77,6 +77,8 @@ fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, o
                 }
             }
             HorizontalDivider()
+            Section(stringResource(R.string.push_notifications_a1fa44)) { PushSection(graph) }
+            HorizontalDivider()
             Section(stringResource(R.string.send_read_receipts_b03759)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.read_receipts_are_off_until_you_a4a4a8), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))

@@ -618,6 +618,48 @@ impl PizziniMessenger {
             .await;
     }
 
+    /// Register a UnifiedPush endpoint (an `https://` URL the user's distributor issued) with every relay
+    /// link: REGISTER_PUSH kind 3 (docs/PROTOCOL.md 7.10a). The client core caches it per link and re-sends it
+    /// after every reconnect, so one call per messenger lifetime (and per endpoint change) is enough. Returns
+    /// how many links were registered right now (the others get it when they connect). The endpoint is never
+    /// logged here and goes nowhere else.
+    pub async fn register_push_unified(&self, endpoint: String) -> Result<u32, PizziniError> {
+        cc::wire::check_unified_push_endpoint(endpoint.as_bytes()).map_err(|e| invalid(&e.to_string()))?;
+        let client = self.client.clone();
+        let sent = self
+            .handle
+            .spawn(async move {
+                let mut n = 0u32;
+                for link in client.links() {
+                    if matches!(link.register_push_unified(&endpoint).await, cc::fleet::RelayOutcome::Ack) {
+                        n += 1;
+                    }
+                }
+                n
+            })
+            .await
+            .map_err(|_| invalid("client runtime stopped"))?;
+        Ok(sent)
+    }
+
+    /// Release the push registration on every relay link and forget the cached one (DEREGISTER_PUSH, which
+    /// removes a registration of any kind). Returns how many links acknowledged it right now.
+    pub async fn deregister_push(&self) -> u32 {
+        let client = self.client.clone();
+        self.handle
+            .spawn(async move {
+                let mut n = 0u32;
+                for link in client.links() {
+                    if matches!(link.deregister_push().await, cc::fleet::RelayOutcome::Ack) {
+                        n += 1;
+                    }
+                }
+                n
+            })
+            .await
+            .unwrap_or(0)
+    }
+
     /// Add a contact from a scanned or pasted card text and start the first contact (bundle request with hashcash).
     pub async fn add_contact_card(&self, card: String) -> Result<ContactCardRecord, PizziniError> {
         let c = ContactCard::validate(&card).map_err(card_error)?;
