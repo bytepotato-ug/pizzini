@@ -137,23 +137,25 @@ struct GroupForkTests {
     func badContestChangesNothing() throws {
         let (a, b, c) = try (Party(), Party(), Party())
         let g0 = try Self.base(a, b, c)
-        let ours = try Self.sign(a, g0, .rename(newName: "ours"))
+        // c is no admin: a rename of c with a lower rank than ours must not take our op back. Both ops are made fresh on
+        // every try, so each try finds a lower one with probability 1/2 (a fixed `ours` with a very small digest made the
+        // old loop run on and fail the bound, seen in CI on 2026-12-03).
+        var pair: (ours: GroupOp, byC: GroupOp)?
+        for i in 0..<64 {
+            let ours = try Self.sign(a, g0, .rename(newName: "ours \(i)"))
+            let byC = try Self.sign(c, g0, .rename(newName: "c \(i)"))
+            if byteLexLess(try byC.digest(), try ours.digest()) {
+                pair = (ours, byC)
+                break
+            }
+        }
+        let (ours, byC) = try #require(pair)
         var g = g0
         #expect(Self.apply(&g, ours).0 == .applied(epoch: 2))
         let before = g
-        // c is no admin: a rename of c with a lower rank than ours must not take our op back.
-        var tries = 0
-        while true {
-            let byC = try Self.sign(c, g0, .rename(newName: "c \(tries)"))
-            tries += 1
-            if byteLexLess(try byC.digest(), try ours.digest()) {
-                let (out, sx) = Self.apply(&g, byC)
-                #expect(out == .rejectedAuthorization)
-                #expect(sx.reorgEpoch == nil)
-                break
-            }
-            #expect(tries < 64)
-        }
+        let (out, sx) = Self.apply(&g, byC)
+        #expect(out == .rejectedAuthorization)
+        #expect(sx.reorgEpoch == nil)
         // A class 0 op of an admin whose mutation fails (the member is not in the group) changes nothing either.
         let x = try Party()
         let bad = try Self.sign(b, g0, .removeMember(peerId: x.id))
