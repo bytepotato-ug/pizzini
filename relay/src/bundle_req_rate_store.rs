@@ -56,6 +56,11 @@ const AAD: &[u8] = b"pizzini.relay.bundle-req-rate.v1";
 /// older is dead weight and dropped.
 const BUCKET_RETENTION_HOURS: u64 = 2;
 
+/// Cap on distinct `(requester, hour)` keys held in memory. A key is ~100
+/// bytes, so this is about 20 MB at the cap; the GC drops hours older than
+/// the retention window every 30 minutes.
+const MAX_REQUESTER_ENTRIES: usize = 200_000;
+
 /// Inner JSON document: a single `counts` map keyed by
 /// `"{recipient_peer_id_hex}:{hour_bucket}"` for JSON flatness.
 /// On-disk document version; see `push_token_store::DOC_VERSION`. Version 2
@@ -80,6 +85,12 @@ pub struct BundleReqRateStore {
     key: [u8; encrypted_file::KEY_LEN],
     /// `(recipient_peer_id, hour_bucket) → accepted count`.
     counts: HashMap<(Vec<u8>, u64), u32>,
+    /// `(requester key, hour_bucket) → attempts`. In memory only: it is a
+    /// fairness limit between requesters, the durable per-recipient count
+    /// above stays the hard bound and only counts requests that passed this
+    /// one, so a restart cannot hand a requester more than one extra
+    /// per-requester budget and never reopens the recipient budget.
+    requester_counts: HashMap<(Vec<u8>, u64), u32>,
     /// PZ-H2: mutations set this and return immediately. The periodic
     /// flush task in `main.rs` (and `Drop`) writes the file out — the
     /// hot path no longer re-encrypts + double-fsyncs per request.
@@ -130,7 +141,7 @@ impl BundleReqRateStore {
             Err(e) => return Err(e),
         };
 
-        Ok(BundleReqRateStore { path, key, counts, dirty: migrated })
+        Ok(BundleReqRateStore { path, key, counts, requester_counts: HashMap::new(), dirty: migrated })
     }
 
     /// Distinct live `(recipient, hour)` buckets. Drives the startup
@@ -160,6 +171,23 @@ impl BundleReqRateStore {
         Ok(count)
     }
 
+    /// Count one attempt of `requester` (an opaque key built by the caller
+    /// from `(from_id, to_id, to_device)`) in `hour` and return the
+    /// post-increment count. Returns `None` when the table already holds
+    /// `MAX_REQUESTER_ENTRIES` keys and this one is new: the caller then
+    /// skips the per-requester check (fail open here, the per-recipient cap
+    /// still bounds the load, and failing closed would let a swarm of fresh
+    /// identities lock out every honest requester).
+    pub fn increment_requester(&mut self, requester: Vec<u8>, hour: u64) -> Option<u32> {
+        let known = self.requester_counts.contains_key(&(requester.clone(), hour));
+        if !known && self.requester_counts.len() >= MAX_REQUESTER_ENTRIES {
+            return None;
+        }
+        let e = self.requester_counts.entry((requester, hour)).or_insert(0);
+        *e = e.saturating_add(1);
+        Some(*e)
+    }
+
     /// Drop buckets strictly older than `current_hour -
     /// BUCKET_RETENTION_HOURS`. Persists if any were dropped. Returns
     /// the count of dropped buckets for logging.
@@ -167,6 +195,7 @@ impl BundleReqRateStore {
         let cutoff = current_hour.saturating_sub(BUCKET_RETENTION_HOURS);
         let before = self.counts.len();
         self.counts.retain(|(_, hour), _| !is_stale_bucket(*hour, cutoff));
+        self.requester_counts.retain(|(_, hour), _| !is_stale_bucket(*hour, cutoff));
         let removed = before - self.counts.len();
         if removed > 0 {
             self.dirty = true;

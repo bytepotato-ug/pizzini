@@ -858,7 +858,7 @@ fn bundle_request_is_routed_and_limited_per_device() {
     let mut b2 = online(&relay, &b.hello_v4(2));
     let mut a1 = online(&relay, &a.hello_v4(1));
 
-    // Eight requests per hour reach device 1; the ninth is dropped.
+    // Twelve requests per requester and hour reach device 1; the rest are dropped.
     let req = |to_dev: u8, from_dev: u8| {
         let mut f = vec![T_BUNDLE_REQUEST];
         blob(&mut f, &b.id);
@@ -868,7 +868,7 @@ fn bundle_request_is_routed_and_limited_per_device() {
         f.extend_from_slice(&nonce.to_be_bytes());
         f
     };
-    for _ in 0..9 {
+    for _ in 0..14 {
         a1.send(&req(1, 1));
     }
     // The cap is per device: device 2 still gets its own budget.
@@ -876,7 +876,7 @@ fn bundle_request_is_routed_and_limited_per_device() {
     // from_device that is not the connection's device is dropped.
     a1.send(&req(2, 4));
     a1.barrier();
-    assert_eq!(b1.take().len(), 8, "per (recipient, device, hour) cap of 8");
+    assert_eq!(b1.take().len(), 12, "per (requester, recipient device, hour) cap of 12");
     assert_eq!(b2.take(), vec![req(2, 1)]);
 }
 

@@ -155,7 +155,7 @@ impl Harness {
             .unwrap(),
         ));
         let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
-        let hello_replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let hello_replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let send_dedupes: SendDedupes = Arc::new(Mutex::new(HashMap::new()));
         let bundle_req_rate: BundleReqRate =
             Arc::new(Mutex::new(BundleReqRateStore::load_or_create(state_dir, current_hour_bucket()).unwrap()));

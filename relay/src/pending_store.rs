@@ -83,9 +83,22 @@ pub struct PendingFrame {
     /// bounds; this is wall-clock so a queued frame survives a
     /// restart with its original TTL intact.
     pub expires_at_unix: u64,
+    /// Set only for untokened `CHAIN_SEED_DELIVERY` frames: hex of the
+    /// sending account's peer id. Lets the queue give each sender a bounded
+    /// share (see `SEED_PER_SENDER_PER_QUEUE`). Absent for token-authorised
+    /// frames and for frames written by an older relay, which are never
+    /// treated as seeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed_sender_hex: Option<String>,
 }
 
 impl PendingFrame {
+    /// Mark this frame as an untokened seed frame sent by `sender` (peer id).
+    pub fn with_seed_sender(mut self, sender: &[u8]) -> Self {
+        self.seed_sender_hex = Some(encrypted_file::hex_encode(sender));
+        self
+    }
+
     /// Construct from raw frame bytes + absolute expiry seconds.
     /// Callers that have a `Duration` ttl should add it to
     /// `encrypted_file::unix_now()` first.
@@ -93,6 +106,7 @@ impl PendingFrame {
         Self {
             bytes_hex: encrypted_file::hex_encode(&bytes),
             expires_at_unix,
+            seed_sender_hex: None,
         }
     }
 
@@ -179,6 +193,14 @@ pub enum EnqueueOutcome {
     Stored,
     RejectedGlobalCap,
 }
+
+/// Most untokened seed frames one sender account may have queued at once
+/// for one `(peer, device)` queue. Legitimate peak: an account with 5
+/// devices, each handing one chain seed and one session refresh to that
+/// device (10), plus a re-minted chain or two; 16 covers it. Past the cap
+/// the sender's own oldest seed is replaced by the new one (a fresh seed
+/// supersedes an older one), so a sender can only ever displace itself.
+pub const SEED_PER_SENDER_PER_QUEUE: usize = 16;
 
 /// Distinct-peer slots reserved exclusively for token-authorised
 /// SEND/ACK recipients, expressed as a fraction of `max_distinct_peers`.
@@ -331,13 +353,71 @@ impl PendingStore {
     /// token-authorised SEND recipients. (An *existing* queue still
     /// accepts seeds up to the per-peer cap — this only gates creating
     /// new distinct queues.)
+    ///
+    /// Per-queue fairness: the frame is tagged with `sender` (the account
+    /// that sent it). One sender holds at most `SEED_PER_SENDER_PER_QUEUE`
+    /// seeds in a queue, all seeds together at most half of the per-peer
+    /// cap, and a full queue makes room by evicting a seed, never a
+    /// token-authorised frame. When a seed must be evicted it is the oldest
+    /// one of the sender holding the most seeds in that queue.
     pub fn enqueue_seed(
         &mut self,
         peer_id: Vec<u8>,
         frame: PendingFrame,
+        sender: &[u8],
     ) -> io::Result<EnqueueOutcome> {
         let cap = seed_distinct_peers_cap(self.max_distinct_peers);
+        let frame = frame.with_seed_sender(sender);
         self.enqueue_inner(peer_id, frame, cap)
+    }
+
+    /// Index of the seed frame to evict from `queue` for an incoming frame,
+    /// or `Ok(None)` if nothing needs to go because there is room.
+    /// `Err(())` means the incoming seed must be refused (the queue is full
+    /// of token-authorised frames).
+    #[allow(clippy::result_unit_err)]
+    fn eviction_victim(
+        &self,
+        queue: Option<&VecDeque<PendingFrame>>,
+        incoming_seed_sender: Option<&str>,
+    ) -> Result<Option<usize>, ()> {
+        let Some(q) = queue else { return Ok(None) };
+        let full = q.len() >= self.max_per_peer;
+        let seed_share = (self.max_per_peer / 2).max(1);
+        let mut per_sender: HashMap<&str, usize> = HashMap::new();
+        let mut seeds_total = 0usize;
+        for f in q {
+            if let Some(sd) = f.seed_sender_hex.as_deref() {
+                *per_sender.entry(sd).or_insert(0) += 1;
+                seeds_total += 1;
+            }
+        }
+        let oldest_of = |who: &str| q.iter().position(|f| f.seed_sender_hex.as_deref() == Some(who));
+        let heaviest = || {
+            let who = per_sender.iter().max_by_key(|(_, n)| **n).map(|(w, _)| *w)?;
+            oldest_of(who)
+        };
+        match incoming_seed_sender {
+            Some(me) => {
+                if per_sender.get(me).copied().unwrap_or(0) >= SEED_PER_SENDER_PER_QUEUE {
+                    Ok(oldest_of(me))
+                } else if seeds_total >= seed_share {
+                    Ok(heaviest())
+                } else if full {
+                    heaviest().map(Some).ok_or(())
+                } else {
+                    Ok(None)
+                }
+            }
+            None => {
+                if full {
+                    // Token-authorised frame: a seed makes room first.
+                    Ok(Some(heaviest().unwrap_or(0)))
+                } else {
+                    Ok(None)
+                }
+            }
+        }
     }
 
     fn enqueue_inner(
@@ -358,33 +438,45 @@ impl PendingStore {
         // free a slot, so this is only a hard reject when the
         // recipient's own queue is not already at its per-peer cap
         // (i.e. accepting the frame genuinely adds to the total).
-        let queue_len = self.queues.get(&peer_id).map(|q| q.len()).unwrap_or(0);
-        let per_peer_eviction = queue_len >= self.max_per_peer;
+        let victim = match self.eviction_victim(
+            self.queues.get(&peer_id),
+            frame.seed_sender_hex.as_deref(),
+        ) {
+            Ok(v) => v,
+            // Queue full of token-authorised frames: refuse the seed
+            // instead of evicting one of them.
+            Err(()) => return Ok(EnqueueOutcome::RejectedGlobalCap),
+        };
+        let per_peer_eviction = victim.is_some();
         let total_frames = self.total_frames();
         if !per_peer_eviction && total_frames >= self.max_total_frames {
             return Ok(EnqueueOutcome::RejectedGlobalCap);
         }
-        // Global byte-count cap. Account for the bytes the per-peer
-        // eviction would reclaim so a steady-state full per-peer
-        // queue can still rotate without tripping the global cap.
+        // Global byte-count cap. Account for the bytes the eviction
+        // would reclaim so a steady-state full per-peer queue can
+        // still rotate without tripping the global cap.
         // PZ-L3: a brand-new queue also adds its `peer_id` key to the
         // counted footprint; an existing queue's key is already included
         // in `total_bytes()`. Account for it so the cap check matches.
         let incoming = frame.byte_len() + if is_new_peer { peer_id.len() } else { 0 };
-        let reclaimed = if per_peer_eviction {
-            self.queues
+        let reclaimed = match victim {
+            Some(i) => self
+                .queues
                 .get(&peer_id)
-                .and_then(|q| q.front())
+                .and_then(|q| q.get(i))
                 .map(|f| f.byte_len())
-                .unwrap_or(0)
-        } else {
-            0
+                .unwrap_or(0),
+            None => 0,
         };
         if self.total_bytes() + incoming > self.max_total_bytes + reclaimed {
             return Ok(EnqueueOutcome::RejectedGlobalCap);
         }
 
         let queue = self.queues.entry(peer_id).or_default();
+        if let Some(i) = victim {
+            queue.remove(i);
+        }
+        // Safety net (e.g. a queue loaded above the cap): keep the bound.
         while queue.len() >= self.max_per_peer {
             queue.pop_front();
         }
@@ -559,6 +651,42 @@ mod tests {
             vec![body; 64],
             encrypted_file::unix_now() + ttl_secs,
         )
+    }
+
+    /// One sender spraying untokened seeds at a `(peer, device)` queue only
+    /// displaces its own seeds: tokened frames and other senders' seeds stay.
+    #[test]
+    fn one_seed_sender_cannot_fill_a_queue() {
+        let dir = fresh_state_dir("seedfair");
+        let mut store = open(&dir, 100);
+        let victim = devices::store_key(&[0x77; 32], 1);
+        store.enqueue(victim.clone(), frame_with_ttl(0x01, 3600)).unwrap();
+        store.enqueue(victim.clone(), frame_with_ttl(0x02, 3600)).unwrap();
+        assert_eq!(
+            store.enqueue_seed(victim.clone(), frame_with_ttl(0x03, 3600), &[0x55; 33]).unwrap(),
+            EnqueueOutcome::Stored
+        );
+        for i in 0..500u32 {
+            store
+                .enqueue_seed(victim.clone(), frame_with_ttl(0xA0 + (i % 8) as u8, 3600), &[0xEE; 33])
+                .unwrap();
+        }
+        let got = store.drain(&victim).unwrap();
+        let bodies: Vec<u8> = got.iter().map(|f| f.bytes()[0]).collect();
+        assert!(bodies.contains(&0x01) && bodies.contains(&0x02), "tokened frames survive");
+        assert!(bodies.contains(&0x03), "honest seed survives");
+        let attacker = got.iter().filter(|f| f.bytes()[0] >= 0xA0).count();
+        assert_eq!(attacker, SEED_PER_SENDER_PER_QUEUE, "attacker holds only its own share");
+        // A queue full of tokened frames takes no seeds, and tokened frames still rotate.
+        let q2 = devices::store_key(&[0x78; 32], 1);
+        for i in 0..100u8 {
+            store.enqueue(q2.clone(), frame_with_ttl(i, 3600)).unwrap();
+        }
+        assert_eq!(
+            store.enqueue_seed(q2.clone(), frame_with_ttl(0xFF, 3600), &[0xEE; 33]).unwrap(),
+            EnqueueOutcome::RejectedGlobalCap
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -908,7 +1036,7 @@ mod tests {
         // Attacker fills the seed share: 6 distinct fabricated to_ids.
         for i in 0..6u8 {
             assert_eq!(
-                store.enqueue_seed(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600)).unwrap(),
+                store.enqueue_seed(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600), &[i; 33]).unwrap(),
                 EnqueueOutcome::Stored,
                 "seed {i} within the seed cap must be stored",
             );
@@ -916,7 +1044,7 @@ mod tests {
         // The 7th distinct seed is refused — seeds are capped below the
         // global distinct-peer cap.
         assert_eq!(
-            store.enqueue_seed(devices::store_key(&[100; 32], 1), frame_with_ttl(100, 3600)).unwrap(),
+            store.enqueue_seed(devices::store_key(&[100; 32], 1), frame_with_ttl(100, 3600), &[100; 33]).unwrap(),
             EnqueueOutcome::RejectedGlobalCap,
             "a new seed queue past the seed cap must be refused",
         );
@@ -951,12 +1079,12 @@ mod tests {
             PendingStore::load_or_create(&dir, TEST_CAP, 8, TEST_MAX_FRAMES, TEST_MAX_BYTES)
                 .unwrap();
         for i in 0..6u8 {
-            store.enqueue_seed(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600)).unwrap();
+            store.enqueue_seed(devices::store_key(&[i; 32], 1), frame_with_ttl(i, 3600), &[i; 33]).unwrap();
         }
         // A second seed to an EXISTING queue (peer 0) still stores even
         // though we're at the seed distinct-peer cap.
         assert_eq!(
-            store.enqueue_seed(devices::store_key(&[0; 32], 1), frame_with_ttl(0xEE, 3600)).unwrap(),
+            store.enqueue_seed(devices::store_key(&[0; 32], 1), frame_with_ttl(0xEE, 3600), &[0; 33]).unwrap(),
             EnqueueOutcome::Stored,
         );
         let _ = fs::remove_dir_all(&dir);
