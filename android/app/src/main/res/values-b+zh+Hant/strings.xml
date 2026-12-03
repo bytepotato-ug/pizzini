@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"（無法渲染 QR Code）"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"無法驗證這個中繼站，透明度日誌無法使用。"</string>
     <string name="couldn_t_change_this_message_it_24839a">"無法更改這則訊息。它可能太舊或已被刪除。"</string>
+    <string name="couldn_t_create_the_group_664181">"無法建立群組。"</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"無法將這位管理員降為成員。請再試一次。"</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"無法加密這個附件的第 %1$d/%2$d 個區塊。請再傳送一次。"</string>
     <string name="couldn_t_encrypt_this_message_18b495">"無法加密這則訊息。請再傳送一次。"</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"無法移除這位成員。請再試一次。"</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"無法重新命名群組。請再試一次。"</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"無法重新傳送金鑰。請再試一次。"</string>
+    <string name="couldn_t_save_this_file_940df9">"無法儲存這個檔案。"</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"目前無法傳送。請稍後再試。"</string>
     <string name="couldn_t_verify_group_history_6ae84a">"無法驗證你加入這個群組之前的群組歷史。該操作已被忽略。"</string>
     <string name="crate_version_db3249">"Crate 版本"</string>
@@ -135,6 +137,7 @@
     <string name="queued_waiting_for_the_9492dc">"已排入佇列，等待連線"</string>
     <string name="react_01fad9">"表情回應"</string>
     <string name="read_9b9a8d">"已讀"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"已讀回條預設為關閉，直到你開啟。開啟後，你已啟用的聯絡人可以看到你何時開啟他們的訊息。每個聊天都可以在「安全碼」畫面另行設定。"</string>
     <string name="read_receipts_default_b7c745">"已讀回條：預設（%1$s）"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"已讀回條：此聊天關閉"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"已讀回條：此聊天開啟"</string>
@@ -159,6 +162,7 @@
     <string name="running_build_e5d5f6">"執行中的版本"</string>
     <string name="safety_number_97a2aa">"安全碼"</string>
     <string name="save_1509f5">"儲存"</string>
+    <string name="save_a_copy_2c2a76">"儲存副本"</string>
     <string name="save_edit_a7fde1">"儲存編輯"</string>
     <string name="say_hi_e276e5">"打聲招呼吧。"</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"掃描聯絡人的 QR Code"</string>

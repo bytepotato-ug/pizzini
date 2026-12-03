@@ -166,7 +166,8 @@ fn real_transparency_log_verifies_and_a_tampered_line_does_not() {
     let slh = public_key_from_pem(repo_file("operator-key-slh-dsa.pub.pem")).unwrap();
     let log = repo_file("transparency-log.ndjson");
     let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert_eq!(lines.len(), 6);
+    // Grows with every relay release; entries 1 to 6 existed when this test was written.
+    assert!(lines.len() >= 6, "the log lost entries: {}", lines.len());
     for l in &lines {
         let e = transparency_verify_entry(l.to_string(), ed.clone(), slh.clone()).unwrap();
         assert_eq!(e.binary_sha256.len(), 64);

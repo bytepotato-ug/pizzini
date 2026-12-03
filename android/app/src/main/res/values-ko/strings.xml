@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(QR을 그리지 못했어요)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"이 릴레이를 확인하지 못했어요. 투명성 로그를 사용할 수 없어요."</string>
     <string name="couldn_t_change_this_message_it_24839a">"이 메시지를 바꿀 수 없었어요. 너무 오래되었거나 이미 삭제되었을 수 있어요."</string>
+    <string name="couldn_t_create_the_group_664181">"그룹을 만들지 못했어요."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"이 관리자의 권한을 해제하지 못했어요. 다시 시도하세요."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"이 첨부 파일의 %1$d/%2$d번째 조각을 암호화하지 못했어요. 다시 보내 보세요."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"이 메시지를 암호화하지 못했어요. 다시 보내 보세요."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"이 멤버를 삭제하지 못했어요. 다시 시도하세요."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"그룹 이름을 바꾸지 못했어요. 다시 시도하세요."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"키를 다시 보내지 못했어요. 다시 시도하세요."</string>
+    <string name="couldn_t_save_this_file_940df9">"이 파일을 저장하지 못했어요."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"지금은 보낼 수 없어요. 잠시 후 다시 시도해 주세요."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"이 그룹에 참여하기 전의 그룹 기록을 확인하지 못했어요. 해당 작업은 무시했어요."</string>
     <string name="crate_version_db3249">"크레이트 버전"</string>
@@ -135,6 +137,7 @@
     <string name="queued_waiting_for_the_9492dc">"대기 중, 연결을 기다리는 중"</string>
     <string name="react_01fad9">"반응"</string>
     <string name="read_9b9a8d">"읽음"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"읽음 확인은 켜기 전까지 꺼져 있어요. 켜면 허용한 연락처가 내가 메시지를 연 시점을 볼 수 있어요. 대화마다 ‘안전 번호’ 화면에서 다르게 설정할 수 있어요."</string>
     <string name="read_receipts_default_b7c745">"읽음 확인: 기본값(%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"읽음 확인: 이 대화에서는 꺼짐"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"읽음 확인: 이 대화에서는 켜짐"</string>
@@ -159,6 +162,7 @@
     <string name="running_build_e5d5f6">"실행 중인 빌드"</string>
     <string name="safety_number_97a2aa">"안전 번호"</string>
     <string name="save_1509f5">"저장"</string>
+    <string name="save_a_copy_2c2a76">"사본 저장"</string>
     <string name="save_edit_a7fde1">"편집 저장"</string>
     <string name="say_hi_e276e5">"인사를 건네 보세요."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"연락처의 QR 코드를 스캔해요"</string>

@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(QR kodu oluşturulamadı)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Bu aktarıcı doğrulanamadı: şeffaflık kaydı kullanılamıyor."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Bu mesaj değiştirilemedi. Çok eski olabilir veya zaten silinmiş olabilir."</string>
+    <string name="couldn_t_create_the_group_664181">"Grup oluşturulamadı."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Bu yöneticinin yetkisi düşürülemedi. Yeniden deneyin."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Bu ekin %1$d/%2$d. parçası şifrelenemedi. Yeniden göndermeyi deneyin."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Bu mesaj şifrelenemedi. Yeniden göndermeyi deneyin."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Bu üye kaldırılamadı. Yeniden deneyin."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Grup yeniden adlandırılamadı. Yeniden deneyin."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Anahtarlar yeniden gönderilemedi. Yeniden deneyin."</string>
+    <string name="couldn_t_save_this_file_940df9">"Bu dosya kaydedilemedi."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Bu şu anda gönderilemedi. Birazdan tekrar deneyin."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Bu gruba katılmadan önceki grup geçmişi doğrulanamadı. Eylem yok sayıldı."</string>
     <string name="crate_version_db3249">"Crate sürümü"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"Sıraya alındı, bağlantı bekleniyor"</string>
     <string name="react_01fad9">"Tepki ver"</string>
     <string name="read_9b9a8d">"Okundu"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Okundu bilgisi, siz açana kadar kapalıdır. Açıkken, etkinleştirdiğiniz kişiler mesajlarını ne zaman açtığınızı görür. Her sohbet bunu Güvenlik numarası ekranında değiştirebilir."</string>
     <string name="read_receipts_default_b7c745">"Okundu bilgisi: Varsayılan (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Okundu bilgisi: Bu sohbet için kapalı"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Okundu bilgisi: Bu sohbet için açık"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Çalışan derleme"</string>
     <string name="safety_number_97a2aa">"Güvenlik numarası"</string>
     <string name="save_1509f5">"Kaydet"</string>
+    <string name="save_a_copy_2c2a76">"Kopyayı kaydet"</string>
     <string name="save_edit_a7fde1">"Düzenlemeyi kaydet"</string>
     <string name="say_hi_e276e5">"Merhaba de."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Kişinin QR kodunu tarayın"</string>

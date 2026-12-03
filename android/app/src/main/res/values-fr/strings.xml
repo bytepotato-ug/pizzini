@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(impossible d’afficher le QR code)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Impossible de vérifier ce relais : le journal de transparence est indisponible."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Impossible de modifier ce message. Il est peut-être trop ancien ou déjà supprimé."</string>
+    <string name="couldn_t_create_the_group_664181">"Impossible de créer le groupe."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Impossible de rétrograder cet admin. Réessayez."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Impossible de chiffrer le fragment %1$d/%2$d de cette pièce jointe. Essayez de l’envoyer de nouveau."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Impossible de chiffrer ce message. Essayez de le renvoyer."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Impossible de retirer ce membre. Réessayez."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Impossible de renommer le groupe. Réessayez."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Impossible de renvoyer les clés. Réessayez."</string>
+    <string name="couldn_t_save_this_file_940df9">"Impossible d’enregistrer ce fichier."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Envoi impossible pour le moment. Réessayez dans un instant."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Impossible de vérifier l’historique du groupe antérieur à votre arrivée. L’action a été ignorée."</string>
     <string name="crate_version_db3249">"Version du crate"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"En file d’attente, en attente de la connexion"</string>
     <string name="react_01fad9">"Réagir"</string>
     <string name="read_9b9a8d">"Lu"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Les accusés de lecture sont désactivés tant que vous ne les activez pas. Lorsqu’ils sont activés, les contacts pour lesquels vous les avez autorisés voient quand vous ouvrez leurs messages. Chaque discussion peut modifier ce réglage dans l’écran « Numéro de sécurité »."</string>
     <string name="read_receipts_default_b7c745">"Accusés de lecture : par défaut (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Accusés de lecture : désactivés pour cette discussion"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Accusés de lecture : activés pour cette discussion"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Version en cours"</string>
     <string name="safety_number_97a2aa">"Numéro de sécurité"</string>
     <string name="save_1509f5">"Enregistrer"</string>
+    <string name="save_a_copy_2c2a76">"Enregistrer une copie"</string>
     <string name="save_edit_a7fde1">"Enregistrer"</string>
     <string name="say_hi_e276e5">"Dites bonjour."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scanner le QR code d’un contact"</string>

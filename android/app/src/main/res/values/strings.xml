@@ -138,7 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"Queued, waiting for the connection"</string>
     <string name="react_01fad9">"React"</string>
     <string name="read_9b9a8d">"Read"</string>
-    <string name="read_receipts_are_off_until_you_56b7a1">"Read receipts are off until you switch them on. When on, contacts you have enabled see when you open their messages. Each chat can override this in its contact info."</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Read receipts are off until you switch them on. When on, contacts you have enabled see when you open their messages. Each chat can override this on its Safety number screen."</string>
     <string name="read_receipts_default_b7c745">"Read receipts — Default (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Read receipts — Off for this chat"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Read receipts — On for this chat"</string>

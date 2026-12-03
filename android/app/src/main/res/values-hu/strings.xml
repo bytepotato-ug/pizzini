@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(a QR-kódot nem sikerült megjeleníteni)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Ezt a relét nem sikerült ellenőrizni: az átláthatósági napló nem érhető el."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Az üzenetet nem sikerült módosítani. Lehet, hogy túl régi, vagy már törölve van."</string>
+    <string name="couldn_t_create_the_group_664181">"A csoport létrehozása nem sikerült."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Az admin lefokozása nem sikerült. Próbálja újra."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"A melléklet egy darabját nem sikerült titkosítani (darab: %1$d/%2$d). Próbálja újra elküldeni."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Az üzenetet nem sikerült titkosítani. Próbálja újra elküldeni."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"A tag eltávolítása nem sikerült. Próbálja újra."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"A csoport átnevezése nem sikerült. Próbálja újra."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"A kulcsok újraküldése nem sikerült. Próbálja újra."</string>
+    <string name="couldn_t_save_this_file_940df9">"A fájl mentése nem sikerült."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Ezt most nem sikerült elküldeni. Próbálja újra egy pillanat múlva."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"A csoporthoz csatlakozása előtti csoportelőzményeket nem sikerült ellenőrizni. A műveletet figyelmen kívül hagytuk."</string>
     <string name="crate_version_db3249">"Crate-verzió"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"Sorban áll, várakozás a kapcsolatra"</string>
     <string name="react_01fad9">"Reagálás"</string>
     <string name="read_9b9a8d">"Elolvasva"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Az olvasási visszaigazolás ki van kapcsolva, amíg be nem kapcsolja. Bekapcsolt állapotban azok a névjegyek, amelyeknél engedélyezte, látják, mikor nyitja meg az üzeneteiket. Minden csevegés felülbírálhatja ezt a Biztonsági szám képernyőn."</string>
     <string name="read_receipts_default_b7c745">"Olvasási visszaigazolás: alapértelmezett (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Olvasási visszaigazolás: ebben a csevegésben kikapcsolva"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Olvasási visszaigazolás: ebben a csevegésben bekapcsolva"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Futó build"</string>
     <string name="safety_number_97a2aa">"Biztonsági szám"</string>
     <string name="save_1509f5">"Mentés"</string>
+    <string name="save_a_copy_2c2a76">"Másolat mentése"</string>
     <string name="save_edit_a7fde1">"Módosítás mentése"</string>
     <string name="say_hi_e276e5">"Köszönjön be."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Névjegy QR-kódjának beolvasása"</string>

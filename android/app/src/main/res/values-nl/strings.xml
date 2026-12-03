@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(QR-code kon niet worden weergegeven)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Deze relay kon niet worden geverifieerd. Het transparantielogboek is niet beschikbaar."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Dit bericht kon niet worden gewijzigd. Het is misschien te oud of al verwijderd."</string>
+    <string name="couldn_t_create_the_group_664181">"De groep kon niet worden aangemaakt."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Deze beheerder kon niet worden teruggezet naar lid. Probeer het opnieuw."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Deel %1$d van %2$d van deze bijlage kon niet worden versleuteld. Probeer het opnieuw te versturen."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Dit bericht kon niet worden versleuteld. Probeer het opnieuw te versturen."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Dit lid kon niet worden verwijderd. Probeer het opnieuw."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"De groep kon niet worden hernoemd. Probeer het opnieuw."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Sleutels konden niet opnieuw worden verstuurd. Probeer het opnieuw."</string>
+    <string name="couldn_t_save_this_file_940df9">"Dit bestand kon niet worden bewaard."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Dit kon nu niet worden verzonden. Probeer het zo meteen opnieuw."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"De groepsgeschiedenis van voordat je lid werd van deze groep kon niet worden geverifieerd. De actie is genegeerd."</string>
     <string name="crate_version_db3249">"Crate-versie"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"In de wachtrij, wacht op verbinding"</string>
     <string name="react_01fad9">"Reageer"</string>
     <string name="read_9b9a8d">"Gelezen"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Leesbevestigingen staan uit tot je ze aanzet. Als ze aan staan, zien contacten waarvoor je ze hebt ingeschakeld wanneer je hun berichten opent. Elke chat kan dit overschrijven op het scherm Veiligheidsnummer."</string>
     <string name="read_receipts_default_b7c745">"Leesbevestigingen: standaard (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Leesbevestigingen: uit voor deze chat"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Leesbevestigingen: aan voor deze chat"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Draaiende build"</string>
     <string name="safety_number_97a2aa">"Veiligheidsnummer"</string>
     <string name="save_1509f5">"Bewaar"</string>
+    <string name="save_a_copy_2c2a76">"Bewaar een kopie"</string>
     <string name="save_edit_a7fde1">"Bewaar bewerking"</string>
     <string name="say_hi_e276e5">"Zeg hallo."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scan de QR-code van een contact"</string>

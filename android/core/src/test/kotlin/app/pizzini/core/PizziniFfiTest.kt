@@ -412,14 +412,15 @@ class PizziniFfiTest {
     fun everyRealTransparencyLogEntryVerifiesWithBothKeys() {
         val (ed, slh) = operatorKeys()
         val lines = logLines()
-        assertEquals("the log has six entries", 6, lines.size)
+        // Grows with every relay release; entries 1 to 6 existed when this test was written.
+        assertTrue("the log lost entries: ${lines.size}", lines.size >= 6)
         val seen = lines.map { transparencyVerifyEntry(it, ed, slh) }
         for (e in seen) {
             assertEquals(64, e.binarySha256.length)
             assertTrue(e.binarySize > 0uL)
             assertEquals(40, e.gitSha.length)
         }
-        assertEquals("every entry names a different binary", 6, seen.map { it.binarySha256 }.toSet().size)
+        assertEquals("every entry names a different binary", lines.size, seen.map { it.binarySha256 }.toSet().size)
     }
 
     @Test

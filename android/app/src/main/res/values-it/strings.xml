@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(impossibile creare il QR)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Impossibile verificare questo relay: il registro di trasparenza non è disponibile."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Impossibile modificare questo messaggio. Potrebbe essere troppo vecchio o già eliminato."</string>
+    <string name="couldn_t_create_the_group_664181">"Impossibile creare il gruppo."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Impossibile declassare questo admin. Riprova."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Impossibile cifrare il blocco %1$d/%2$d di questo allegato. Prova a inviarlo di nuovo."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Impossibile cifrare questo messaggio. Prova a inviarlo di nuovo."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Impossibile rimuovere questo membro. Riprova."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Impossibile rinominare il gruppo. Riprova."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Impossibile reinviare le chiavi. Riprova."</string>
+    <string name="couldn_t_save_this_file_940df9">"Impossibile salvare questo file."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Impossibile inviare in questo momento. Riprova tra un attimo."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Impossibile verificare la cronologia del gruppo precedente al tuo ingresso. L’azione è stata ignorata."</string>
     <string name="crate_version_db3249">"Versione del crate"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"In coda, in attesa della connessione"</string>
     <string name="react_01fad9">"Reagisci"</string>
     <string name="read_9b9a8d">"Letto"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Le conferme di lettura sono disattivate finché non le attivi. Quando sono attive, i contatti per cui le hai abilitate vedono quando apri i loro messaggi. Ogni chat può cambiare questa impostazione nella schermata «Numero di sicurezza»."</string>
     <string name="read_receipts_default_b7c745">"Conferme di lettura: predefinito (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Conferme di lettura: disattivate per questa chat"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Conferme di lettura: attive per questa chat"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Build in esecuzione"</string>
     <string name="safety_number_97a2aa">"Numero di sicurezza"</string>
     <string name="save_1509f5">"Salva"</string>
+    <string name="save_a_copy_2c2a76">"Salva una copia"</string>
     <string name="save_edit_a7fde1">"Salva modifiche"</string>
     <string name="say_hi_e276e5">"Saluta."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scansiona il codice QR di un contatto"</string>

@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(não foi possível gerar o código QR)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Não foi possível verificar este retransmissor: o registo de transparência está indisponível."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Não foi possível alterar esta mensagem. Pode ser demasiado antiga ou já ter sido apagada."</string>
+    <string name="couldn_t_create_the_group_664181">"Não foi possível criar o grupo."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Não foi possível despromover este admin. Tente de novo."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Não foi possível cifrar o bloco %1$d/%2$d deste anexo. Tente enviá-lo de novo."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Não foi possível cifrar esta mensagem. Tente enviá-la de novo."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Não foi possível remover este membro. Tente de novo."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Não foi possível mudar o nome do grupo. Tente de novo."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Não foi possível reenviar as chaves. Tente de novo."</string>
+    <string name="couldn_t_save_this_file_940df9">"Não foi possível guardar este ficheiro."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Não foi possível enviar isto agora. Tente novamente dentro de instantes."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Não foi possível verificar o histórico do grupo anterior à sua entrada. A ação foi ignorada."</string>
     <string name="crate_version_db3249">"Versão da crate"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"Em fila, a aguardar a ligação"</string>
     <string name="react_01fad9">"Reagir"</string>
     <string name="read_9b9a8d">"Lida"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"As confirmações de leitura estão desativadas até as ativar. Quando estão ativadas, os contactos para os quais as ativou veem quando abre as mensagens deles. Cada conversa pode alterar esta definição no ecrã «Número de segurança»."</string>
     <string name="read_receipts_default_b7c745">"Confirmações de leitura: predefinição (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Confirmações de leitura: desativadas nesta conversa"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Confirmações de leitura: ativadas nesta conversa"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Compilação em execução"</string>
     <string name="safety_number_97a2aa">"Número de segurança"</string>
     <string name="save_1509f5">"Guardar"</string>
+    <string name="save_a_copy_2c2a76">"Guardar uma cópia"</string>
     <string name="save_edit_a7fde1">"Guardar edição"</string>
     <string name="say_hi_e276e5">"Diga olá."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Ler o código QR de um contacto"</string>

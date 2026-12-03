@@ -220,9 +220,9 @@
     "Contact %@": "Default name of a contact that has no name yet. The placeholder is a short code.",
     "Pizzini is connected": "Title of the permanent notification while Stay reachable is on.",
     "Back": "Accessibility label of the back arrow in the title bar of the Android app.",
-    "Read receipts are off until you switch them on. When on, contacts you have enabled see when you open their messages. Each chat can override this in its contact info.": "Explanation next to the Send read receipts switch in the settings of the Android app.",
     "Couldn't create the group.": "Error line under the Create button of the new group screen when the group could not be made.",
     "Save a copy": "Button in the file dialog of the Android app. It writes the received file to a place the user chooses on the phone, with the system file picker.",
-    "Couldn't save this file.": "Error line in the file dialog when writing the file to the chosen place failed."
+    "Couldn't save this file.": "Error line in the file dialog when writing the file to the chosen place failed.",
+    "Read receipts are off until you switch them on. When on, contacts you have enabled see when you open their messages. Each chat can override this on its Safety number screen.": "Explanation next to the Send read receipts switch in the settings of the Android app. The chat menu entry and the screen title are \"Safety number\"; use the exact translation of that title from the existing app."
   }
 }

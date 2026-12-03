@@ -252,7 +252,7 @@ class ViewModelsTest {
 
         val vm = RelayStatusViewModel(m)
         assertEquals(3, vm.rows.value.size)
-        assertEquals(6, vm.entries)
+        assertEquals(6, vm.entries) // the fake Messaging above reports 6
     }
 
     private fun msg(

@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(nie udało się wyświetlić kodu QR)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Nie można zweryfikować tego przekaźnika: dziennik przejrzystości jest niedostępny."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Nie udało się zmienić tej wiadomości. Może być zbyt stara lub już usunięta."</string>
+    <string name="couldn_t_create_the_group_664181">"Nie udało się utworzyć grupy."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Nie udało się odebrać uprawnień temu administratorowi. Spróbuj ponownie."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Nie udało się zaszyfrować fragmentu %1$d/%2$d tego załącznika. Spróbuj wysłać go ponownie."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Nie udało się zaszyfrować tej wiadomości. Spróbuj wysłać ją ponownie."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Nie udało się usunąć tego członka. Spróbuj ponownie."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Nie udało się zmienić nazwy grupy. Spróbuj ponownie."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Nie udało się ponownie wysłać kluczy. Spróbuj ponownie."</string>
+    <string name="couldn_t_save_this_file_940df9">"Nie udało się zapisać tego pliku."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Nie udało się teraz tego wysłać. Spróbuj ponownie za chwilę."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Nie można zweryfikować historii grupy sprzed dołączenia do niej. Akcję zignorowano."</string>
     <string name="crate_version_db3249">"Wersja crate"</string>
@@ -138,6 +140,7 @@
     <string name="queued_waiting_for_the_9492dc">"W kolejce, czeka na połączenie"</string>
     <string name="react_01fad9">"Zareaguj"</string>
     <string name="read_9b9a8d">"Odczytano"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Potwierdzenia odczytu są wyłączone, dopóki ich nie włączysz. Gdy są włączone, kontakty, którym je udostępniasz, widzą, kiedy otwierasz ich wiadomości. Każda rozmowa może to zmienić na ekranie „Numer bezpieczeństwa”."</string>
     <string name="read_receipts_default_b7c745">"Potwierdzenia odczytu: domyślnie (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Potwierdzenia odczytu: wyłączone dla tego czatu"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Potwierdzenia odczytu: włączone dla tego czatu"</string>
@@ -162,6 +165,7 @@
     <string name="running_build_e5d5f6">"Działająca kompilacja"</string>
     <string name="safety_number_97a2aa">"Numer bezpieczeństwa"</string>
     <string name="save_1509f5">"Zapisz"</string>
+    <string name="save_a_copy_2c2a76">"Zapisz kopię"</string>
     <string name="save_edit_a7fde1">"Zapisz zmianę"</string>
     <string name="say_hi_e276e5">"Przywitaj się."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Zeskanuj kod QR kontaktu"</string>

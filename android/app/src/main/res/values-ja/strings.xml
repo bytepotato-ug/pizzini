@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(QRを表示できません)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"このリレーを確認できませんでした。透明性ログを利用できません。"</string>
     <string name="couldn_t_change_this_message_it_24839a">"このメッセージは変更できませんでした。古すぎるか、すでに削除されている可能性があります。"</string>
+    <string name="couldn_t_create_the_group_664181">"グループを作成できませんでした。"</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"管理者から降格できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"添付ファイルのチャンク %1$d/%2$d を暗号化できませんでした。もう一度送信してください。"</string>
     <string name="couldn_t_encrypt_this_message_18b495">"このメッセージを暗号化できませんでした。もう一度送信してください。"</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"メンバーを削除できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"グループの名前を変更できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"鍵を再送できませんでした。もう一度お試しください。"</string>
+    <string name="couldn_t_save_this_file_940df9">"このファイルを保存できませんでした。"</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"今は送信できません。しばらくしてからもう一度お試しください。"</string>
     <string name="couldn_t_verify_group_history_6ae84a">"参加前のグループ履歴を確認できませんでした。この操作は無視されました。"</string>
     <string name="crate_version_db3249">"クレートのバージョン"</string>
@@ -135,6 +137,7 @@
     <string name="queued_waiting_for_the_9492dc">"送信待ち、接続を待っています"</string>
     <string name="react_01fad9">"リアクション"</string>
     <string name="read_9b9a8d">"既読"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"開封通知は、オンにするまでオフです。オンにすると、あなたが有効にした連絡先に、メッセージを開いたことが伝わります。チャットごとに、「安全番号」画面で設定を変えられます。"</string>
     <string name="read_receipts_default_b7c745">"開封通知: 初期設定(%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"開封通知: このチャットではオフ"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"開封通知: このチャットではオン"</string>
@@ -159,6 +162,7 @@
     <string name="running_build_e5d5f6">"実行中のビルド"</string>
     <string name="safety_number_97a2aa">"安全番号"</string>
     <string name="save_1509f5">"保存"</string>
+    <string name="save_a_copy_2c2a76">"コピーを保存"</string>
     <string name="save_edit_a7fde1">"編集を保存"</string>
     <string name="say_hi_e276e5">"あいさつを送りましょう。"</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"連絡先のQRコードを読み取ります"</string>

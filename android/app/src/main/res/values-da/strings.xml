@@ -39,6 +39,7 @@
     <string name="could_not_render_qr_a57099">"(QR-koden kunne ikke vises)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Kunne ikke bekræfte dette relæ. Gennemsigtighedsloggen er ikke tilgængelig."</string>
     <string name="couldn_t_change_this_message_it_24839a">"Beskeden kunne ikke ændres. Den kan være for gammel eller allerede slettet."</string>
+    <string name="couldn_t_create_the_group_664181">"Kunne ikke oprette gruppen."</string>
     <string name="couldn_t_demote_this_admin_try_8f48a0">"Kunne ikke fratage adminrollen. Prøv igen."</string>
     <string name="couldn_t_encrypt_chunk_lld_lld_f70664">"Kunne ikke kryptere del %1$d/%2$d af denne vedhæftning. Prøv at sende den igen."</string>
     <string name="couldn_t_encrypt_this_message_18b495">"Kunne ikke kryptere beskeden. Prøv at sende den igen."</string>
@@ -48,6 +49,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Kunne ikke fjerne medlemmet. Prøv igen."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Kunne ikke omdøbe gruppen. Prøv igen."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Kunne ikke sende nøglerne igen. Prøv igen."</string>
+    <string name="couldn_t_save_this_file_940df9">"Kunne ikke gemme denne fil."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Kunne ikke sendes lige nu. Prøv igen om lidt."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Kunne ikke bekræfte gruppens historik fra før du kom med i gruppen. Handlingen blev ignoreret."</string>
     <string name="crate_version_db3249">"Crate-version"</string>
@@ -136,6 +138,7 @@
     <string name="queued_waiting_for_the_9492dc">"I kø, venter på forbindelsen"</string>
     <string name="react_01fad9">"Reager"</string>
     <string name="read_9b9a8d">"Læst"</string>
+    <string name="read_receipts_are_off_until_you_a4a4a8">"Læsekvitteringer er slået fra, indtil du slår dem til. Når de er slået til, kan de kontakter, du har aktiveret dem for, se, når du åbner deres beskeder. Hver samtale kan have sin egen indstilling på skærmen Sikkerhedsnummer."</string>
     <string name="read_receipts_default_b7c745">"Læsekvitteringer: standard (%1$s)"</string>
     <string name="read_receipts_off_for_this_chat_ab8bfe">"Læsekvitteringer: slået fra i denne samtale"</string>
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Læsekvitteringer: slået til i denne samtale"</string>
@@ -160,6 +163,7 @@
     <string name="running_build_e5d5f6">"Kørende build"</string>
     <string name="safety_number_97a2aa">"Sikkerhedsnummer"</string>
     <string name="save_1509f5">"Gem"</string>
+    <string name="save_a_copy_2c2a76">"Gem en kopi"</string>
     <string name="save_edit_a7fde1">"Gem redigering"</string>
     <string name="say_hi_e276e5">"Sig hej."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scan en kontakts QR-kode"</string>
