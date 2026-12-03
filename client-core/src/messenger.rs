@@ -1559,6 +1559,9 @@ impl Messenger {
         let code_showing = self.with_store(|s| s.has_live_repair_offer()).unwrap_or(false);
         if !code_showing && self.contact(from).and_then(|c| c.last_bundle_served_at).is_some_and(|t| now - t < CHAIN_SERVE_COOLDOWN) {
             self.diag("BUNDLE_REQUEST rate limited (6 h per requester)");
+            // A kill between the bundle and the chain leaves a contact that holds a bundle stamp but never got a chain, and it
+            // asks again because it cannot send. The chain is owed, not a new bundle: serve it (once, the stamp then stops it).
+            self.maybe_serve_pending_chain(from).await;
             return;
         }
         let bundle = match self.0.store.lock() {

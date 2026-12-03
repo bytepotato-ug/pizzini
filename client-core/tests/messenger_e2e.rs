@@ -303,3 +303,43 @@ async fn refresh_budget_is_enforced_per_contact() {
     assert_eq!(a.m.start_session_refresh(&b.id, false).await, Start::AlreadyPending);
     assert_eq!(a.m.start_session_refresh(&[5u8; 33], false).await, Start::NotEligible);
 }
+
+/// A kill between "bundle served" and "chain served": the app that was killed comes back with its sessions and with the
+/// stamp of the bundle, but without a chain ever served; the peer holds no chain for us and cannot send. Its refresh asks
+/// for a bundle again, which the 6 hour cooldown refuses, so before the fix nothing came back for 6 hours. The core now
+/// serves the missing chain on that request (once: afterwards the stamp is set and the cooldown holds).
+#[tokio::test]
+async fn a_chain_never_served_before_a_kill_is_served_when_the_peer_asks_again() {
+    let (_r1, _r2, relays) = two_relays();
+    let mut a = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
+    let mut b = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
+    pair(&mut a, &mut b).await;
+    send_and_settle(&mut a, &mut b, "hello bob").await;
+
+    // The state each side had on disk: Alice's sessions (saved before every ciphertext) with the bundle stamp but no chain
+    // stamp, Bob's sessions without the chain Alice never got to send.
+    let sa = a.store.lock().unwrap().serialize().unwrap();
+    let sb = b.store.lock().unwrap().serialize().unwrap();
+    let mut a_kept = a.m.contact(&b.id).unwrap();
+    assert!(a_kept.last_bundle_served_at.is_some() && a_kept.last_chain_served_at.is_some());
+    a_kept.last_chain_served_at = None;
+    let mut b_kept = b.m.contact(&a.id).unwrap();
+    b_kept.outbound_chain = None;
+    a.client.disconnect();
+    b.client.disconnect();
+    drop(a);
+    drop(b);
+    let mut a2 = make_peer(&relays, DeviceStore::from_serialized(&sa).unwrap(), None);
+    let mut b2 = make_peer(&relays, DeviceStore::from_serialized(&sb).unwrap(), None);
+    a2.m.import_contact(a_kept).unwrap();
+    b2.m.import_contact(b_kept).unwrap();
+    a2.connected().await;
+    b2.connected().await;
+
+    // Bob has no chain for Alice: his text waits, he asks for a bundle, and the chain that comes releases it.
+    assert!(matches!(b2.m.send_text(&a2.id, "bob after the kill").await.unwrap(), SendOutcome::Queued));
+    let aid = a2.id.clone();
+    b2.wait(30, "B: the chain Alice never served", move |e| matches!(e, MessengerEvent::ChainInstalled { peer } if *peer == aid).then_some(())).await;
+    a2.expect_text(&b2.id, "bob after the kill").await;
+    assert!(a2.m.contact(&b2.id).unwrap().last_chain_served_at.is_some());
+}

@@ -5674,6 +5674,10 @@ extension ChatStore: RelayClientDelegate {
                 pzLog(
                     "[pizzini] BUNDLE_REQUEST from \(self.short(fromPeer)) rate-limited; last served \(last)"
                 )
+                // A kill between the bundle and the chain leaves a contact that holds our bundle stamp but never got a
+                // chain, and it asks again because it cannot send. The chain is owed, not a new bundle: serve it (once,
+                // the chain stamp then stops it). Same rule as the Rust core (`handle_bundle_request`).
+                self.maybeServePendingChain(forContactAt: idx)
                 return
             }
             do {
