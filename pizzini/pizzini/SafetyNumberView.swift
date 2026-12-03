@@ -45,6 +45,7 @@ struct SafetyNumberView: View {
                 explanation(for: contact)
                 codeBlock(safetyNumber)
                 listKeyBlock(for: contact)
+                pqIdentityBlock(for: contact)
                 instructions(for: contact)
                 actions(for: contact)
             }
@@ -150,6 +151,34 @@ struct SafetyNumberView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// What the digits above commit to besides the two identity keys: the post-quantum identities (docs/PROTOCOL.md 11.11, 14).
+    @ViewBuilder
+    private func pqIdentityBlock(for contact: Contact) -> some View {
+        let status = store.pqStatus(for: contact.identityPub)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Post-quantum identity", comment: "Heading of an extra line on the Safety number screen: the fingerprint of the contact's post-quantum identity, a key that stays secure against quantum computers")
+                .font(.subheadline.weight(.semibold))
+            if let text = store.pqFingerprintText(of: contact) {
+                Text(verbatim: text)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+            Text(pqCaption(status: status, contact: contact))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func pqCaption(status: Session.PQStatus, contact: Contact) -> String {
+        let isV2 = store.safetyNumberWithVersion(for: contact)?.isV2 ?? false
+        if isV2 {
+            return status.fromCard
+                ? String(localized: "The digits above include the post-quantum identities of you and \(contact.displayName). The line above is the one from the QR code you scanned.", comment: "Caption under the post-quantum identity on the Safety number screen. The placeholder is the contact name")
+                : String(localized: "The digits above include the post-quantum identities of you and \(contact.displayName). The line above was first seen when \(contact.displayName) sent it, so compare the digits to be sure.", comment: "Caption under the post-quantum identity on the Safety number screen. The placeholder is the contact name")
+        }
+        return String(localized: "\(contact.displayName) has not shown a post-quantum identity yet, so the digits above cover the two identity keys only. They change once it does, and you will see a line in the chat.", comment: "Note on the Safety number screen for a contact whose app has not shown a post-quantum identity. The placeholder is the contact name")
     }
 
     private func codeBlock(_ sas: String) -> some View {

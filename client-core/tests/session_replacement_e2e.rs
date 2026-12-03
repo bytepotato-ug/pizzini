@@ -340,20 +340,31 @@ async fn decoy_and_real_bundle_responses_have_the_same_length_on_the_wire() {
     let mut a = make_peer(&relays, DeviceStore::fresh().unwrap());
     a.connected().await;
     let real = common::Identity::new();
+    let carded = common::Identity::new();
     let stranger = common::Identity::new();
-    // The requester A knows (its identity is a contact) gets a real bundle; the stranger gets the decoy.
+    // A requester A knows with no post-quantum state (a contact restored from storage, or an app without the identity) gets a
+    // plain bundle; one A knows from a scanned card (`?q=`, PROTOCOL 11.11) gets the post-quantum bundle; the stranger gets the
+    // decoy. The decoy has the length of the answer to a contact known from a card, which is what a first contact is today
+    // (PROTOCOL 5.4); a contact without a post-quantum identity is answered shorter than any decoy (documented limit).
     a.m.restore_contact(&real.id).unwrap();
+    a.m.restore_contact(&carded.id).unwrap();
+    assert!(a.store.lock().unwrap().pin_pq_fingerprint(&carded.id, &[0x42; 32]));
     let mut rc = common::new_client(&relay, &real, 1, 3, vec![]);
     rc.connect_and_wait().await;
+    let mut cc = common::new_client(&relay, &carded, 1, 3, vec![]);
+    cc.connect_and_wait().await;
     let mut sc = common::new_client(&relay, &stranger, 1, 3, vec![]);
     sc.connect_and_wait().await;
     rc.client.fanout_request_bundle(&a.id, 1).await.unwrap();
     let real_len = bundle_response_length(&mut rc, &a.id).await;
+    cc.client.fanout_request_bundle(&a.id, 1).await.unwrap();
+    let carded_len = bundle_response_length(&mut cc, &a.id).await;
     sc.client.fanout_request_bundle(&a.id, 1).await.unwrap();
     let decoy_len = bundle_response_length(&mut sc, &a.id).await;
-    eprintln!("MEASURED on the wire: real BUNDLE_RESPONSE {real_len} bytes, decoy {decoy_len} bytes");
-    assert_eq!(real_len, pizzini_crypto_core::BUNDLE_LEN, "a real answer to a requester without a list");
-    assert_eq!(decoy_len, real_len, "a decoy has exactly the length of a real answer");
+    eprintln!("MEASURED on the wire: plain answer {real_len} bytes, answer to a card contact {carded_len} bytes, decoy {decoy_len} bytes");
+    assert_eq!(real_len, pizzini_crypto_core::BUNDLE_LEN, "a real answer to a requester without a list or a post-quantum identity");
+    assert_eq!(carded_len, pizzini_crypto_core::BUNDLE_LEN + pizzini_crypto_core::BUNDLE_PROOF_FIELD_LEN + pizzini_crypto_core::pq::BUNDLE_TRAILER_LEN);
+    assert_eq!(decoy_len, carded_len, "a decoy has exactly the length of the first answer to a contact known from a card");
 }
 
 #[tokio::test]

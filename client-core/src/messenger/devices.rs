@@ -773,6 +773,11 @@ impl Messenger {
             return;
         }
         self.st().dev.manage_list = true;
+        // The post-quantum identity (PROTOCOL 11.11) is made here too, and only here: loading a store never makes one.
+        if self.with_store(|s| s.generate_pq_identity()).unwrap_or(false) {
+            self.diag("post-quantum identity made on this primary");
+            let _ = self.persist();
+        }
         if !self.with_store(|s| s.holds_list_key()).unwrap_or(false) {
             // Loading a store never makes a key by itself; this is the one place that does.
             if self.with_store(|s| s.generate_list_key()).unwrap_or(false) {
@@ -978,6 +983,21 @@ impl Messenger {
             return;
         }
         self.send_device_list_to_contact(&wire, contact).await;
+    }
+
+    /// The contact announced a post-quantum identity: send it our certificate once, inside the session (PROTOCOL 11.11). It
+    /// pins it on first use (or checks it against the fingerprint of the card it scanned). Device 1 only.
+    pub(crate) async fn offer_pq_identity_to(&self, contact: &[u8]) {
+        if self.local_device() != 1 {
+            return;
+        }
+        let Some(cert) = self.with_store(|s| s.pq_certificate_for_delivery(contact)).flatten() else { return };
+        let _ = self.persist();
+        let mut inner = vec![InnerKind::PqIdentity.byte()];
+        inner.extend_from_slice(&cert);
+        for d in self.devices_of(contact) {
+            self.send_to_device(contact, d, &inner, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
+        }
     }
 
     // ───── what the host calls on a schedule ─────────────────────────────────────────────────────────────

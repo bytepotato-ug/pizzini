@@ -163,15 +163,24 @@ struct SessionReplacementTests {
 
     // MARK: - Decoy length
 
-    @Test("a decoy has exactly the length of the real answer to that requester")
+    @Test("a decoy has the length of the first answer to a contact known from a card (post-quantum bundle)")
     func decoyLengthIsTheRealLength() throws {
         let me = try Session()
         let stranger = try Session().identityPublic()
         let real = try me.publishBundle(for: stranger)
         let decoy = ChatStore.makeDecoyBundle(session: me, requester: stranger)
+        // A stranger is only ever answered with a decoy; a real bundle for one is the plain one (1867 bytes). A contact whose
+        // card carried `?q=` gets the proof of the device key and the post-quantum trailer (docs/PROTOCOL.md 5.4, 11.11).
         #expect(real.count == 1867)
-        #expect(decoy.count == real.count)
-        #expect(try me.bundleLength(for: stranger) == real.count)
+        let carded = try Session()
+        let cardedId = try carded.identityPublic()
+        try me.registerPeer(peerIdentity: cardedId)
+        me.pinPQFingerprint(identity: cardedId, fingerprint: try #require(carded.ownPQFingerprint))
+        let firstAnswer = try me.publishBundle(for: cardedId)
+        #expect(firstAnswer.count == 1867 + 66 + 8695)
+        #expect(decoy.count == firstAnswer.count)
+        #expect(try me.bundleLength(for: stranger) == firstAnswer.count)
+        #expect(try me.bundleLength(for: cardedId) == firstAnswer.count)
         #expect(ChatStore.decoyBundleLength(session: nil, requester: stranger) == ChatStore.decoyBundleFallbackSize)
         #expect(ChatStore.decoyBundleFallbackSize == real.count)
         #expect(decoy != Data(count: decoy.count), "random bytes, not zeros")

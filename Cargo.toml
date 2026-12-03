@@ -56,6 +56,12 @@ panic = "abort"
 opt-level = 3
 [profile.dev.package.pizzini-crypto-core]
 opt-level = 3
+# ML-DSA-65 signs and verifies in well under a millisecond optimised and tens of milliseconds unoptimised; every end to end
+# test makes several. Optimise the lattice code (and the hash it rests on) like the hashcash.
+[profile.dev.package.libcrux-ml-dsa]
+opt-level = 3
+[profile.dev.package.libcrux-sha3]
+opt-level = 3
 
 # Android only (docs/ANDROID.md 3.3 point 2, decision of 2026-12-02, measured):
 # the Android library is built with these two profiles (`android/build-rust.sh`),

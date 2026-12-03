@@ -21,9 +21,11 @@ import app.pizzini.ffi.RowRecord
 import app.pizzini.ffi.StatePersister
 import app.pizzini.ffi.attachmentTier
 import app.pizzini.ffi.contactCardEncode
+import app.pizzini.ffi.contactCardEncodePq
 import app.pizzini.ffi.contactCardParse
 import app.pizzini.ffi.defaultClientTiming
 import app.pizzini.ffi.safetyNumber
+import app.pizzini.ffi.safetyNumberV2
 import app.pizzini.ffi.trustedRelays
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -540,6 +542,7 @@ class PizziniEngine(
             is MessengerEventRecord.SessionRenewed -> if (ev.showRow) sessionNote(hex(ev.peer), renewed = true)
             is MessengerEventRecord.SessionReplacementHeld -> refreshHeld()
             is MessengerEventRecord.PairAuthRefused -> refreshHeld()
+            is MessengerEventRecord.PqAuthRefused -> refreshHeld()
             is MessengerEventRecord.QueuedSent -> onQueuedSent(ev)
             is MessengerEventRecord.StateChanged -> {
                 refreshStates()
@@ -841,7 +844,8 @@ class PizziniEngine(
 
     // ───── Messaging: text and actions ────────────────────────────────
 
-    override fun ownCardText(): String = contactCardEncode(ownId, store.ownListFingerprint() ?: ByteArray(0), false)
+    override fun ownCardText(): String =
+        contactCardEncodePq(ownId, store.ownListFingerprint() ?: ByteArray(0), store.ownPqFingerprint() ?: ByteArray(0), false)
 
     override suspend fun addContact(cardText: String, name: String): AddResult {
         val card = try {
@@ -1245,8 +1249,11 @@ class PizziniEngine(
         persistSignal.trySend(Unit)
     }
 
+    /** Version 2 (it commits to both post-quantum fingerprints, PROTOCOL 14) once both are known, version 1 until then. */
     override fun safetyNumber(peerHex: String): String? = try {
-        safetyNumber(ownId, unhex(peerHex))
+        val peer = unhex(peerHex)
+        val fps = store.safetyNumberFingerprints(peer)
+        if (fps.size == 64) safetyNumberV2(ownId, fps.copyOfRange(0, 32), peer, fps.copyOfRange(32, 64)) else safetyNumber(ownId, peer)
     } catch (e: PizziniException) {
         null
     }

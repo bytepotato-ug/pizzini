@@ -277,7 +277,8 @@ final class ChatStore: NSObject {
         // silently widen the leak.
         return ContactCard(
             peerId: myId, host: "", port: Self.relayPort,
-            listFingerprint: session?.listFingerprint(identity: nil)?.fingerprint
+            listFingerprint: session?.listFingerprint(identity: nil)?.fingerprint,
+            pqFingerprint: session?.ownPQFingerprint
         )
     }
 
@@ -2164,6 +2165,9 @@ final class ChatStore: NSObject {
         if state.contacts.contains(where: { $0.identityPub == card.peerId }) {
             // A card scanned again for a known contact can still add the list-key fingerprint.
             if let fp = card.listFingerprint { session.pinListFingerprint(identity: card.peerId, fingerprint: fp) }
+            // ... and the post-quantum fingerprint: a scan in person replaces what was pinned (docs/PROTOCOL.md 11.11).
+            pinPQFingerprint(from: card)
+            persistSession()
             requestBundleWithHashcash(fromPeer: card.peerId)
             return
         }
@@ -2175,6 +2179,9 @@ final class ChatStore: NSObject {
         // The card carried the fingerprint of the contact's device-list key: pin it now, so the
         // first list that reaches us must be under that key (no trust-on-first-use window).
         if let fp = card.listFingerprint { session.pinListFingerprint(identity: card.peerId, fingerprint: fp) }
+        // The card carried the post-quantum fingerprint of the contact: pinned before the bundle request goes out, so the answer
+        // is checked against it (docs/PROTOCOL.md 11.11).
+        pinPQFingerprint(from: card)
         Storage.upsertContact(contact)
         persistSession()
         refreshAppBadge()
@@ -2229,8 +2236,7 @@ final class ChatStore: NSObject {
     }
 
     func safetyNumber(for contact: Contact) -> String? {
-        guard let myId = myIdentityPublicCached else { return nil }
-        return SafetyNumber.derive(localIdentity: myId, peerIdentity: contact.identityPub)
+        safetyNumberWithVersion(for: contact)?.number
     }
 
     /// Compute the BLAKE3 hashcash on a background queue (~1s on a
@@ -3546,6 +3552,7 @@ final class ChatStore: NSObject {
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
         // A contact added again later is a new relationship: its pair key starts from nothing (PROTOCOL 11.10).
         try? session?.pairReset(peer: contact.identityPub)
+        try? session?.pqReset(peer: contact.identityPub)
         pairBundleRefusals[contact.identityPub] = nil
         heldSessionReplacements.forget(identity: contact.identityPub)
         keepHeldSessionReplacements()
@@ -5028,6 +5035,10 @@ extension ChatStore: RelayClientDelegate {
            self.myDeviceID == 1, self.ownListSentTo[received.peer] != ownList.list.counter {
             self.sendCurrentDeviceList(toContactAt: idx)
         }
+        // ... and, if it announced a post-quantum identity, our certificate (once), and tell the user once if the safety number
+        // just became version 2 (docs/PROTOCOL.md 11.11, 14).
+        self.offerPQIdentity(toContactAt: idx)
+        self.noteSafetyNumberUpgrade(forContactAt: idx)
         if received.isDuplicate {
             // Relay-queue redelivery of a sealed frame we already
             // processed. NEVER re-emit an ACK here — every emitAck
@@ -5075,6 +5086,8 @@ extension ChatStore: RelayClientDelegate {
         switch kind {
         case .deviceList:
             self.handleDeviceListEnvelope(payload: Data(payload), from: received)
+        case .pqIdentity:
+            self.handlePQIdentityEnvelope(payload: Data(payload), from: received)
         case .sentTranscript, .readSync, .accountSync:
             // Only our own other devices may send these (11.9): from a contact
             // they are dropped without a trace in the chat.
@@ -5799,6 +5812,9 @@ extension ChatStore: RelayClientDelegate {
             } catch CryptoCoreError.pairAuth {
                 // The contact holds the pair key and this bundle carries no valid tag (PROTOCOL 11.10): nothing changed.
                 self.notePairBundleRefusal(from: fromPeer)
+            } catch CryptoCoreError.pqAuth {
+                // The contact's post-quantum identity is pinned and this bundle does not prove it (PROTOCOL 11.11): nothing changed.
+                self.notePQRefusal(from: fromPeer)
             } catch {
                 // Include the peer's short id so a future QA capture
                 // pinpoints which contact's session init failed.

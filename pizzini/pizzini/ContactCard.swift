@@ -15,7 +15,9 @@ import AppKit
 /// optionally `?l=<32 hex>` after the port: the first 16 bytes of the hash of the
 /// account's device-list key. The scanner pins it, which closes the window in which
 /// the first device list a contact sees could be a thief's (docs/PROTOCOL.md 11.9).
-/// A card without it (an older app made it) still parses. URL-shaped so iOS QR
+/// A card without it (an older app made it) still parses. After it, or alone, `q=<64 hex>` is the post-quantum fingerprint `F` of
+/// the account (docs/PROTOCOL.md 11.11): the scanner pins it, and from then on the contact's bundles and first messages must
+/// prove the post-quantum identity it names. A card WITH `?q=` is not readable by an app older than this version. URL-shaped so iOS QR
 /// scanners and other tooling can recognise it, but parsing is hand-rolled.
 struct ContactCard: Equatable, Identifiable {
     let peerId: Data
@@ -23,13 +25,18 @@ struct ContactCard: Equatable, Identifiable {
     let port: UInt16
     /// 16 bytes, or nil for a card from an app that has no device-list key to share.
     var listFingerprint: Data? = nil
+    /// 32 bytes, or nil for a card from an app without a post-quantum identity, or the "card for older apps".
+    var pqFingerprint: Data? = nil
 
     /// peerId is unique per identity, so it doubles as the SwiftUI id.
     var id: Data { peerId }
 
     var encoded: String {
         let hex = peerId.map { String(format: "%02x", $0) }.joined()
-        let query = listFingerprint.map { "?l=" + $0.map { String(format: "%02x", $0) }.joined() } ?? ""
+        var parts: [String] = []
+        if let l = listFingerprint { parts.append("l=" + l.map { String(format: "%02x", $0) }.joined()) }
+        if let q = pqFingerprint { parts.append("q=" + q.map { String(format: "%02x", $0) }.joined()) }
+        let query = parts.isEmpty ? "" : "?" + parts.joined(separator: "&")
         return "pizzini1://\(hex)@\(host):\(port)\(query)"
     }
 
@@ -140,16 +147,39 @@ struct ContactCard: Equatable, Identifiable {
         }
         let host = String(hostPort[hostPort.startIndex..<colon])
         var portStr = String(hostPort[hostPort.index(after: colon)...])
-        // 5b. Optional `?l=<32 hex>`: the fingerprint of the account's device-list key.
+        // 5b. Optional query: `l=<32 hex>` (the fingerprint of the account's device-list key), `q=<64 hex>` (the post-quantum
+        // fingerprint) or `l=...&q=...` in that order, nothing else. A refusal names the post-quantum field only when the
+        // query has one, so a card an older app refused keeps the reason it had.
         var listFingerprint: Data?
+        var pqFingerprint: Data?
         if let q = portStr.firstIndex(of: "?") {
-            let query = portStr[portStr.index(after: q)...]
+            let query = String(portStr[portStr.index(after: q)...])
             portStr = String(portStr[portStr.startIndex..<q])
-            guard query.hasPrefix("l="), query.count == 2 + 32,
-                  let fp = Self.hexData(String(query.dropFirst(2))) else {
+            let parts = query.split(separator: "&", omittingEmptySubsequences: false).map(String.init)
+            func list(_ p: String) -> Data? {
+                p.hasPrefix("l=") && p.count == 2 + 32 ? Self.hexData(String(p.dropFirst(2))) : nil
+            }
+            func pq(_ p: String) -> Data? {
+                p.hasPrefix("q=") && p.count == 2 + 64 ? Self.hexData(String(p.dropFirst(2))) : nil
+            }
+            var parsed = false
+            if parts.count == 1, parts[0].hasPrefix("q="), let f = pq(parts[0]) {
+                pqFingerprint = f
+                parsed = true
+            } else if parts.count == 1, !parts[0].hasPrefix("q="), let l = list(parts[0]) {
+                listFingerprint = l
+                parsed = true
+            } else if parts.count == 2, let l = list(parts[0]), let f = pq(parts[1]) {
+                listFingerprint = l
+                pqFingerprint = f
+                parsed = true
+            }
+            guard parsed else {
+                if parts.contains(where: { $0.hasPrefix("q=") }) {
+                    throw ContactCardDecodeError(reason: String(localized: "The contact card has an unreadable post-quantum fingerprint.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid. The post-quantum fingerprint is the part of the card that names the contact's post-quantum identity"))
+                }
                 throw ContactCardDecodeError(reason: String(localized: "The contact card has an unreadable device list key.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
             }
-            listFingerprint = fp
         }
         guard !host.contains(":") else {
             throw ContactCardDecodeError(reason: String(localized: "The contact card has too many : separators.", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid"))
@@ -204,7 +234,7 @@ struct ContactCard: Equatable, Identifiable {
                 reason: String(localized: "The contact card has an invalid port (\(shownPort)).", comment: "Error explanation shown in an alert when a pasted or scanned contact card is invalid. The placeholder is the offending port text or the word missing")
             )
         }
-        return ContactCard(peerId: bytes, host: host, port: port, listFingerprint: listFingerprint)
+        return ContactCard(peerId: bytes, host: host, port: port, listFingerprint: listFingerprint, pqFingerprint: pqFingerprint)
     }
 
     /// Lowercase or uppercase hex to bytes; nil on any other character or an odd length.
@@ -293,6 +323,9 @@ struct ContactCardDetails: View {
             row(label: "Fingerprint", value: card.fingerprintShort)
             if let fp = card.listFingerprint {
                 row(label: "List key", value: fp.prefix(4).map { String(format: "%02x", $0) }.joined() + "…")
+            }
+            if let fp = card.pqFingerprint {
+                row(label: "Post-quantum", value: fp.prefix(4).map { String(format: "%02x", $0) }.joined() + "…")
             }
         }
         .font(.caption.monospaced())

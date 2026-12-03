@@ -87,6 +87,15 @@ Where the implementation differs from, or adds to, the design text below:
     made before the key existed, or a reinstall without a backup, has no key: a
     contact that holds one holds the refresh and tells its user to scan the code
     of this phone again in person: one phone shows a pairing code, the other scans it (PROTOCOL.md 11.10, "Re-pairing in person").
+    **So does the post-quantum identity** (PROTOCOL.md 11.11): the seed of `Q_id`
+    and everything this phone pinned of each contact (the fingerprint, the
+    verified key) are in the same store blob, so the restored phone has the same
+    fingerprint its contacts pinned, its first PreKey message carries a valid
+    proof, and they accept it without a prompt. A backup made before the key
+    existed has none: loading never makes one, the restore flow can ask
+    (`blob_lacks_pq_identity`), and a reinstall with the identity key only makes a
+    NEW `Q_id` that contacts which pinned the old fingerprint refuse until this
+    phone's card (a pairing code carries it, `?q=`) is scanned again in person.
 13. **Settings from a snapshot are checked** (relay host, auto-lock), the screenshot
     self-test cache is dropped, expired ledger entries are not restored, and a
     table added after a backup was written may be absent from that backup.
@@ -336,7 +345,13 @@ day ahead are refused). Edits and reactions use the stamp of the action as for a
    store it receives carries the account's pair root and each contact's
    contribution (PROTOCOL.md 11.10), so its first session with every contact can
    carry the initiation tag. A device linked before the root existed gets the
-   root from the primary on the first envelopes between them.
+   root from the primary on the first envelopes between them. The same store
+   carries the account's post-quantum identity (the seed of `Q_id`) and what the
+   primary pinned of each contact (PROTOCOL.md 11.11), so the new device's first
+   sessions carry a valid post-quantum proof under the fingerprint the contacts
+   pinned; a device linked before the key existed receives the seed from the
+   primary in a tail record. `Q_dev` (a key of the device alone, never exported)
+   is not part of phase 2.
 3. The new device imports, puts its own device key into the store it received and
    confirms. The primary publishes the list it already signed. Contacts start
    encrypting to the new device with their next message.

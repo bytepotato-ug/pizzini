@@ -219,20 +219,21 @@ fn pad_plaintext(plaintext: &[u8]) -> Result<Vec<u8>, SignalProtocolError> {
 ///   devices) are written, in the order given, only if they fit the bucket the plaintext already needs: a bucket that
 ///   grows would tell the relay that something is inside. The device list stays first, so an app that predates the pair
 ///   key (it reads only a record of type 1 at the start of the tail) still finds it.
-/// * `required` is the initiation tag of a PreKey message to a contact that holds a pair key. It is NOT optional: the
-///   receiver holds the message without it, so the bucket grows if it must.
+/// * `required` are the initiation tag of a PreKey message to a contact that holds a pair key and the post-quantum
+///   initiation proof (docs/PROTOCOL.md 11.11). They are NOT optional: the receiver holds the message without them, so the
+///   bucket grows if it must.
 ///
 /// Returns the padded bytes and which optional records were written (same order as `optional`).
 fn pad_plaintext_with_tail(
     plaintext: &[u8],
     optional: &[(u8, Vec<u8>)],
-    required: Option<(u8, Vec<u8>)>,
+    required: Vec<(u8, Vec<u8>)>,
 ) -> Result<(Vec<u8>, Vec<bool>), SignalProtocolError> {
-    let required_len = required.as_ref().map_or(0, |(_, b)| 3 + b.len());
+    let required_len: usize = required.iter().map(|(_, b)| 3 + b.len()).sum();
     let mut out = if required_len == 0 {
         pad_plaintext(plaintext)?
     } else {
-        // The bucket that fits the real bytes plus the required record; then the real length prefix is restored.
+        // The bucket that fits the real bytes plus the required records; then the real length prefix is restored.
         let mut grown = pad_plaintext(&[plaintext, &vec![0u8; required_len]].concat())?;
         grown[..PADDING_LEN_PREFIX].copy_from_slice(&(plaintext.len() as u32).to_be_bytes());
         grown
@@ -253,10 +254,11 @@ fn pad_plaintext_with_tail(
         used += need;
         written[i] = true;
     }
-    if let Some((ty, body)) = required {
+    for (ty, body) in required {
         out[at] = ty;
         out[at + 1..at + 3].copy_from_slice(&(body.len() as u16).to_be_bytes());
         out[at + 3..at + 3 + body.len()].copy_from_slice(&body);
+        at += 3 + body.len();
     }
     Ok((out, written))
 }
@@ -696,7 +698,53 @@ pub struct DeviceStore {
     repair_attach: Vec<(Vec<u8>, Vec<u8>, u8)>,
     /// Contacts that scanned a code of ours since the host last asked (`take_repair_adopted`). Not persisted.
     repair_adopted: Vec<Vec<u8>>,
+    /// The account's post-quantum identity `Q_id` (PROTOCOL 11.11): its 32 byte seed and creation time. Made by the primary,
+    /// shared with the account's other devices (provisioning, backup, transfer, a record between siblings).
+    pq_seed: Option<[u8; 32]>,
+    pq_created: u64,
+    /// Derived from the seed on first use: the public key and the fingerprint `F`. Not persisted.
+    pq_derived: std::sync::OnceLock<(Vec<u8>, [u8; 32])>,
+    /// The certificate as last signed (its signatures are randomised, `F` is not). Not persisted.
+    pq_cert: Option<Vec<u8>>,
+    /// What we know of each contact's post-quantum identity. Persisted, exported.
+    pq_peers: Vec<PqPeer>,
+    /// Contacts we handed our certificate to since this process started (a bundle that carried it): their PreKey
+    /// messages from us then leave the certificate out. Not persisted.
+    pq_cert_sent: Vec<Vec<u8>>,
+    /// `(peer reference, times attached)`: the capability marker and the seed record. Not persisted.
+    pq_marker_attach: Vec<(Vec<u8>, u8)>,
+    pq_seed_attach: Vec<(Vec<u8>, u8)>,
 }
+
+/// What this device knows of the post-quantum identity of one contact account (docs/PROTOCOL.md 11.11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PqPeer {
+    identity: Vec<u8>,
+    /// The pinned fingerprint `F`: from the contact card, or, if the card had none, the first certificate we accepted.
+    fp: Option<[u8; 32]>,
+    /// `fp` came from a card the user scanned (not from the first certificate seen).
+    from_card: bool,
+    /// The `Q_id` public key of the certificate we verified against `fp`.
+    pk: Option<Vec<u8>>,
+    /// The contact presented a valid certificate once. State, never a flag a downgrade could clear: from now on a bundle or
+    /// a PreKey message from it without the proof is refused.
+    seen: bool,
+    /// The contact announced that its app understands post-quantum identities (a record in an envelope it sent). Only
+    /// means we may serve it the larger bundle; it requires nothing.
+    capable: bool,
+    /// We sent it our certificate in an inner message (11.11), so we do not send it again. Persisted.
+    delivered: bool,
+    /// The user was told once that the safety number with this contact became version 2. Persisted.
+    safety_noted: bool,
+}
+
+const MAX_PQ_PEERS: usize = 1024;
+/// Envelopes per peer and process that carry the capability marker while the peer has not announced itself.
+const PQ_MARKER_TIMES: u8 = 16;
+/// Envelopes per sibling and process that carry the seed of `Q_id` (only the primary sends it).
+const PQ_SEED_TIMES: u8 = 3;
+/// The error text `initiate_session` reports for a bundle without the post-quantum proof a pinned contact must give.
+pub const PQ_AUTH_ERROR: &str = "bundle carries no valid post-quantum identity proof";
 
 /// How long a shown pairing code stays valid.
 pub const REPAIR_OFFER_MS: u64 = 10 * 60 * 1000;
@@ -918,6 +966,14 @@ impl DeviceStore {
             repair_offers: Vec::new(),
             repair_attach: Vec::new(),
             repair_adopted: Vec::new(),
+            pq_seed: Some(crate::pq::new_seed()),
+            pq_created: now_millis(),
+            pq_derived: std::sync::OnceLock::new(),
+            pq_cert: None,
+            pq_peers: Vec::new(),
+            pq_cert_sent: Vec::new(),
+            pq_marker_attach: Vec::new(),
+            pq_seed_attach: Vec::new(),
         })
     }
 
@@ -958,6 +1014,14 @@ impl DeviceStore {
             repair_offers: Vec::new(),
             repair_attach: Vec::new(),
             repair_adopted: Vec::new(),
+            pq_seed: Some(crate::pq::new_seed()),
+            pq_created: now_millis(),
+            pq_derived: std::sync::OnceLock::new(),
+            pq_cert: None,
+            pq_peers: Vec::new(),
+            pq_cert_sent: Vec::new(),
+            pq_marker_attach: Vec::new(),
+            pq_seed_attach: Vec::new(),
         })
     }
 
@@ -1129,7 +1193,8 @@ impl DeviceStore {
     ) -> Result<(), SignalProtocolError> {
         let mut rng = OsRng.unwrap_err();
         let (peer_identity, requested_device) = split_peer(peer_identity);
-        let (bundle_bytes, proof, pair_tags) = split_bundle_extras(bundle_bytes)?;
+        let (without_pq, pq_block) = crate::pq::split_bundle_trailer(bundle_bytes);
+        let (bundle_bytes, proof, pair_tags) = split_bundle_extras(without_pq)?;
         let decoded = decode_bundle(bundle_bytes)?;
         let bundle = &decoded.bundle;
         let bundle_identity = bundle.identity_key()?;
@@ -1150,6 +1215,9 @@ impl DeviceStore {
                 return Err(SignalProtocolError::InvalidArgument(PAIR_AUTH_ERROR.into()));
             }
         }
+        // Post-quantum identity (PROTOCOL 11.11): a contact whose fingerprint we pinned, or that presented a certificate
+        // once, must prove it again. The bundle is refused before anything changes, whatever else it carries.
+        let pq_cert = self.pq_check_bundle(peer_identity, bundle_bytes, pq_block)?;
         // The session lives at the device the bundle names (device 1 for a
         // version 3 peer). A device-qualified `peer_identity` must agree.
         let bundle_device: u8 = bundle.device_id()?.into();
@@ -1204,6 +1272,9 @@ impl DeviceStore {
         .expect("in-mem store is sync")?;
         self.register_peer(peer_identity);
         self.note_session_device(peer_identity, bundle_device);
+        if let Some(cert) = pq_cert {
+            self.pq_commit_cert(&cert);
+        }
         // Phase 3 stores `decoded.delivery_token_verify_key` per-peer for
         // out-of-band sanity checks; for Phase 1 we just verified it
         // decoded to the right size.
@@ -1713,7 +1784,11 @@ impl DeviceStore {
         // A pairing code of ours is showing: the contact that scanned it holds the key its secret makes, so the bundle carries
         // a second tag under the newest one. (Every contact gets it, so no one can tell who scanned.)
         let offer_key = self.offer_tag_key_for(requester);
+        // A contact that announced a post-quantum identity (or is pinned) gets our certificate and `Q_id`'s signature over
+        // the bundle, last of all (PROTOCOL 11.11). It is signed over the bare bundle, so it does not depend on the rest.
+        let pq_trailer = if self.pq_serves(requester) { self.pq_bundle_trailer(&bundle) } else { None };
         if pair_key.is_none() && offer_key.is_none()
+            && pq_trailer.is_none()
             && self.peer_list(requester).is_none()
             && !self.proof_capable.iter().any(|p| p.as_slice() == requester)
         {
@@ -1739,7 +1814,497 @@ impl DeviceStore {
         if let Some(tag) = offer_tag {
             write_u16_blob(&mut out, &tag);
         }
+        if let Some(t) = pq_trailer {
+            out.extend_from_slice(&t);
+            self.note_pq_certificate_delivered(requester);
+        }
         Ok(out)
+    }
+
+    // ───── Post-quantum identity (PROTOCOL 11.11) ───────────────────────────────────────────────────────────────────────
+
+    /// Does this store hold the account's `Q_id`? A store of the primary made before the key existed does not, and loading
+    /// it never makes one (see `blob_lacks_pq_identity`).
+    pub fn holds_pq_identity(&self) -> bool {
+        self.pq_seed.is_some()
+    }
+
+    /// Make the account's `Q_id` (the primary only). Returns false when it exists or this is not the primary.
+    pub fn generate_pq_identity(&mut self) -> bool {
+        if self.pq_seed.is_some() || self.local_device != DEVICE_ID {
+            return false;
+        }
+        self.set_pq_seed(crate::pq::new_seed(), now_millis());
+        true
+    }
+
+    fn set_pq_seed(&mut self, seed: [u8; 32], created: u64) {
+        self.pq_seed = Some(seed);
+        self.pq_created = created;
+        self.pq_derived = std::sync::OnceLock::new();
+        self.pq_cert = None;
+    }
+
+    /// True if loading `bytes` yields a store without `Q_id` although it is the store of a primary (written before the key).
+    /// The restore flow tells the user; the host decides (`generate_pq_identity`).
+    pub fn blob_lacks_pq_identity(bytes: &[u8]) -> bool {
+        Self::from_serialized(bytes).map(|s| s.local_device == DEVICE_ID && s.pq_seed.is_none()).unwrap_or(false)
+    }
+
+    fn pq_own(&self) -> Option<&(Vec<u8>, [u8; 32])> {
+        let seed = self.pq_seed?;
+        Some(self.pq_derived.get_or_init(|| {
+            let pk = crate::pq::public_key(&seed);
+            let body = crate::pq::cert_body_for(&self.identity_public_bytes(), &pk, self.pq_created);
+            (pk, crate::pq::fingerprint_of_body(&body))
+        }))
+    }
+
+    /// Our own fingerprint `F` (32 bytes), shown in the contact card and mixed into safety number v2.
+    pub fn own_pq_fingerprint(&self) -> Option<[u8; 32]> {
+        self.pq_own().map(|(_, f)| *f)
+    }
+
+    /// Our certificate (`pq::CERT_LEN` bytes), signed by the identity key and by `Q_id`.
+    pub fn pq_certificate(&mut self) -> Option<Vec<u8>> {
+        if self.emulate_legacy {
+            return None;
+        }
+        if let Some(c) = &self.pq_cert {
+            return Some(c.clone());
+        }
+        let seed = self.pq_seed?;
+        let (pk, _) = self.pq_own()?.clone();
+        let own = self.identity_public_bytes();
+        let body = crate::pq::cert_body_for(&own, &pk, self.pq_created);
+        let mut rng = OsRng.unwrap_err();
+        let classic = self
+            .local_identity_keypair()
+            .private_key()
+            .calculate_signature(&crate::pq::cert_classic_input(&body), &mut rng)
+            .ok()?;
+        let pq_sig = crate::pq::sign(&seed, &body, crate::pq::CTX_CERT)?;
+        let wire = crate::pq::cert_assemble(&body, &classic, &pq_sig);
+        self.pq_cert = Some(wire.clone());
+        Some(wire)
+    }
+
+    fn pq_peer(&self, identity: &[u8]) -> Option<&PqPeer> {
+        self.pq_peers.iter().find(|p| p.identity.as_slice() == identity)
+    }
+
+    fn pq_peer_mut(&mut self, identity: &[u8]) -> Option<&mut PqPeer> {
+        if let Some(i) = self.pq_peers.iter().position(|p| p.identity.as_slice() == identity) {
+            return Some(&mut self.pq_peers[i]);
+        }
+        if identity.len() > u16::MAX as usize || identity == self.identity_public_bytes().as_slice() {
+            return None;
+        }
+        if self.pq_peers.len() >= MAX_PQ_PEERS {
+            // Drop the oldest entry that requires nothing (never one that guards a downgrade).
+            let i = self.pq_peers.iter().position(|p| p.fp.is_none() && !p.seen)?;
+            self.pq_peers.remove(i);
+        }
+        self.pq_peers.push(PqPeer { identity: identity.to_vec(), fp: None, from_card: false, pk: None, seen: false, capable: false, delivered: false, safety_noted: false });
+        self.pq_peers.last_mut()
+    }
+
+    /// Must a bundle or a PreKey message from `identity` prove a post-quantum identity? Yes once we pinned a fingerprint (from
+    /// its card, or from the first certificate we accepted) or saw a valid certificate. State, not a flag on the wire.
+    pub fn pq_required(&self, identity: &[u8]) -> bool {
+        let (identity, _) = split_peer(identity);
+        !self.emulate_legacy && self.pq_peer(identity).is_some_and(|p| p.fp.is_some() || p.seen)
+    }
+
+    /// The fingerprint pinned for a contact, if any.
+    pub fn pq_fingerprint_of(&self, identity: &[u8]) -> Option<[u8; 32]> {
+        let (identity, _) = split_peer(identity);
+        self.pq_peer(identity).and_then(|p| p.fp)
+    }
+
+    /// 0 nothing known, 1 the contact announced it understands post-quantum identities, 2 a fingerprint is pinned and its
+    /// certificate has not arrived yet, 3 a fingerprint is pinned and its certificate verified against it (from the
+    /// card: a person confirmed it; otherwise the first certificate we saw: trust on first use).
+    pub fn pq_status(&self, identity: &[u8]) -> u8 {
+        let (identity, _) = split_peer(identity);
+        match self.pq_peer(identity) {
+            None => 0,
+            Some(p) if p.fp.is_some() && p.pk.is_some() => 3,
+            Some(p) if p.fp.is_some() => 2,
+            Some(p) if p.capable || p.seen => 1,
+            Some(_) => 0,
+        }
+    }
+
+    /// Did the pin come from a card the user scanned (true) or from the first certificate seen (false)?
+    pub fn pq_pinned_from_card(&self, identity: &[u8]) -> bool {
+        let (identity, _) = split_peer(identity);
+        self.pq_peer(identity).is_some_and(|p| p.from_card && p.fp.is_some())
+    }
+
+    /// Pin the fingerprint a scanned card carried (`?q=`). A scan is the strongest proof there is, so it replaces whatever we
+    /// held: a different fingerprint drops the key we had verified against the old one. Returns whether something changed.
+    pub fn pin_pq_fingerprint(&mut self, identity: &[u8], fp: &[u8; 32]) -> bool {
+        let (identity, _) = split_peer(identity);
+        // A contact scanned before any session exists never showed the user a version 1 number: nothing "changes" for it.
+        let new_relationship = !self.has_session_with(identity, DEVICE_ID);
+        let Some(p) = self.pq_peer_mut(identity) else { return false };
+        let changed = p.fp != Some(*fp) || !p.from_card;
+        if p.fp != Some(*fp) {
+            p.pk = None;
+        }
+        p.fp = Some(*fp);
+        p.from_card = true;
+        p.capable = true;
+        if new_relationship {
+            p.safety_noted = true;
+        }
+        changed
+    }
+
+    /// Forget everything about a contact's post-quantum identity (the contact was deleted).
+    pub fn pq_reset(&mut self, identity: &[u8]) {
+        let (identity, _) = split_peer(identity);
+        self.pq_peers.retain(|p| p.identity.as_slice() != identity);
+        self.pq_cert_sent.retain(|p| p.as_slice() != identity);
+        self.pq_marker_attach.retain(|(k, _)| split_peer(k).0 != identity);
+    }
+
+    /// Safety number v2 input: the fingerprints of both sides, or `None` while either is unknown (then the number stays v1).
+    pub fn safety_number_fingerprints(&self, identity: &[u8]) -> Option<([u8; 32], [u8; 32])> {
+        let (identity, _) = split_peer(identity);
+        let theirs = self.pq_peer(identity).filter(|p| p.pk.is_some()).and_then(|p| p.fp)?;
+        Some((self.own_pq_fingerprint()?, theirs))
+    }
+
+    /// True once, the first time the safety number with `identity` can be version 2 (both fingerprints known): the host then tells
+    /// the user why the number changed. Marked in the store, so it is said once per contact, also after a restore.
+    pub fn take_safety_number_upgrade(&mut self, identity: &[u8]) -> bool {
+        let (identity, _) = split_peer(identity);
+        if self.safety_number_fingerprints(identity).is_none() {
+            return false;
+        }
+        match self.pq_peer_mut(identity) {
+            Some(p) if !p.safety_noted => {
+                p.safety_noted = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn classic_verifier(identity: &[u8]) -> impl Fn(&[u8], &[u8]) -> bool {
+        let key = IdentityKey::decode(identity).ok();
+        move |msg, sig| key.as_ref().is_some_and(|k| k.public_key().verify_signature(msg, sig))
+    }
+
+    /// A certificate from `identity`, checked against everything we hold: it verifies, speaks for that identity, matches the
+    /// fingerprint we pinned (card or first use) and the key we verified before. Pure.
+    fn pq_check_cert(&self, identity: &[u8], wire: &[u8]) -> Option<crate::pq::Cert> {
+        let cert = crate::pq::verify_cert(wire, identity, Self::classic_verifier(identity))?;
+        if let Some(p) = self.pq_peer(identity) {
+            if p.fp.is_some_and(|f| f != cert.fingerprint) || p.pk.as_ref().is_some_and(|k| *k != cert.public_key) {
+                return None;
+            }
+        }
+        Some(cert)
+    }
+
+    /// Accept a certificate that arrived inside an established session (delivery of `C`, PROTOCOL 11.11). Pins it on first use,
+    /// refuses one that differs from what we hold. Returns whether it was accepted.
+    pub fn accept_pq_certificate(&mut self, identity: &[u8], wire: &[u8]) -> bool {
+        let (identity, _) = split_peer(identity);
+        if self.emulate_legacy || !self.is_peer(identity) {
+            return false;
+        }
+        match self.pq_check_cert(identity, wire) {
+            Some(cert) => {
+                self.pq_commit_cert(&cert);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn pq_commit_cert(&mut self, cert: &crate::pq::Cert) {
+        if let Some(p) = self.pq_peer_mut(&cert.identity) {
+            if p.fp.is_none() {
+                p.fp = Some(cert.fingerprint);
+                p.from_card = false;
+            }
+            p.pk = Some(cert.public_key.clone());
+            p.seen = true;
+            p.capable = true;
+        }
+    }
+
+    /// Should a bundle we serve to `requester` carry our post-quantum proof? Only if it announced that it understands it or
+    /// is pinned (an older app would not parse the bundle, so nothing is added for anyone else).
+    fn pq_serves(&self, requester: &[u8]) -> bool {
+        self.pq_seed.is_some()
+            && !self.emulate_legacy
+            && requester != self.identity_public_bytes().as_slice()
+            && self.pq_peer(requester).is_some_and(|p| p.capable || p.fp.is_some() || p.seen)
+    }
+
+    /// The trailer `publish_bundle_for` appends: our certificate and `Q_id`'s signature over the bundle.
+    fn pq_bundle_trailer(&mut self, base_bundle: &[u8]) -> Option<Vec<u8>> {
+        let cert = self.pq_certificate()?;
+        let seed = self.pq_seed?;
+        let fp = self.own_pq_fingerprint()?;
+        let sig = crate::pq::sign(&seed, &crate::pq::bundle_input(&fp, base_bundle), crate::pq::CTX_BUNDLE)?;
+        Some(crate::pq::bundle_trailer(&cert, &sig))
+    }
+
+    /// The post-quantum half of `initiate_session`: what the trailer proves about `bundle`, and whether the contact must
+    /// prove it. `Ok(Some(cert))` is committed after libsignal accepted the bundle; `Ok(None)` is an older peer with nothing
+    /// pinned; an error refuses the bundle before anything changes.
+    fn pq_check_bundle(
+        &self,
+        identity: &[u8],
+        base_bundle: &[u8],
+        block: Option<&[u8]>,
+    ) -> Result<Option<crate::pq::Cert>, SignalProtocolError> {
+        if self.emulate_legacy || identity == self.identity_public_bytes().as_slice() {
+            return Ok(None);
+        }
+        let verified = block.and_then(crate::pq::parse_bundle_block).and_then(|(cert_wire, sig)| {
+            let cert = self.pq_check_cert(identity, cert_wire)?;
+            let input = crate::pq::bundle_input(&cert.fingerprint, base_bundle);
+            crate::pq::verify(&cert.public_key, &input, crate::pq::CTX_BUNDLE, sig).then_some(cert)
+        });
+        match (verified, self.pq_required(identity)) {
+            (Some(cert), _) => Ok(Some(cert)),
+            (None, true) => Err(SignalProtocolError::InvalidArgument(PQ_AUTH_ERROR.into())),
+            (None, false) => Ok(None),
+        }
+    }
+
+    /// The initiation proof of the PreKey message we are about to send (a session of ours still waits for the peer's first
+    /// answer): `Q_id`'s signature over the same facts the pair tag binds, and our certificate unless the peer holds it. Only
+    /// toward a peer that announced it understands it, so an older app gets nothing it cannot read.
+    fn pq_init_record_for_send(&mut self, peer_addr: &ProtocolAddress, peer_identity: &[u8], peer_device: u8) -> Option<(u8, Vec<u8>)> {
+        if self.emulate_legacy || peer_identity == self.identity_public_bytes().as_slice() {
+            return None;
+        }
+        let known = self.pq_peer(peer_identity).is_some_and(|p| p.capable || p.fp.is_some() || p.seen);
+        if !known {
+            return None;
+        }
+        let seed = self.pq_seed?;
+        let fp = self.own_pq_fingerprint()?;
+        let record = self.inner.session_store.load_session(peer_addr).now_or_never()?.ok()??;
+        let pending = pending_initiation(&record.serialize().ok()?)?;
+        let own = self.identity_public_bytes();
+        let facts = crate::pair::InitiationFacts {
+            sender_id: &own,
+            sender_device: self.local_device,
+            recipient_id: peer_identity,
+            recipient_device: peer_device,
+            pre_key_id: pending.pre_key_id,
+            signed_pre_key_id: pending.signed_pre_key_id,
+            kyber_pre_key_id: pending.kyber_pre_key_id,
+            kyber_ciphertext: &pending.kyber_ciphertext,
+            base_key: &pending.base_key,
+        };
+        let sig = crate::pq::sign(&seed, &crate::pq::init_input(&fp, &facts), crate::pq::CTX_INIT)?;
+        let cert = if self.pq_cert_sent.iter().any(|c| c.as_slice() == peer_identity) { None } else { self.pq_certificate() };
+        Some((crate::pair::TAIL_PQ_INIT, crate::pq::init_record_body(&sig, cert.as_deref())))
+    }
+
+    /// Check the post-quantum proof of a decrypted PreKey message from `identity`. `Some(cert)` is the verified certificate
+    /// of the sender (to commit once the message is accepted); `None` means no valid proof.
+    fn pq_init_proof(&self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> Option<crate::pq::Cert> {
+        let rec = d.tail.pq_init.as_ref()?;
+        let ratchet = inner_bytes.get(17..)?;
+        let msg = PreKeySignalMessage::try_from(ratchet).ok()?;
+        // The key to verify under: the certificate the record carries (checked against the pin), else the one we hold.
+        let cert = match &rec.cert {
+            Some(wire) => self.pq_check_cert(identity, wire)?,
+            None => {
+                let p = self.pq_peer(identity)?;
+                let (pk, fp) = (p.pk.clone()?, p.fp?);
+                let mut id = [0u8; 33];
+                id.copy_from_slice(identity.get(..33)?);
+                crate::pq::Cert { identity: id, public_key: pk, created_at: 0, fingerprint: fp }
+            }
+        };
+        let own = self.identity_public_bytes();
+        let base = msg.base_key().serialize();
+        let ciphertext: &[u8] = msg.kyber_ciphertext().map_or(&[], |c| &c[..]);
+        let facts = crate::pair::InitiationFacts {
+            sender_id: identity,
+            sender_device,
+            recipient_id: &own,
+            recipient_device: self.local_device,
+            pre_key_id: msg.pre_key_id().map(u32::from),
+            signed_pre_key_id: u32::from(msg.signed_pre_key_id()),
+            kyber_pre_key_id: msg.kyber_pre_key_id().map(u32::from),
+            kyber_ciphertext: ciphertext,
+            base_key: &base,
+        };
+        crate::pq::verify(&cert.public_key, &crate::pq::init_input(&cert.fingerprint, &facts), crate::pq::CTX_INIT, &rec.signature)
+            .then_some(cert)
+    }
+
+    /// Does an incoming PreKey message that installs a session have to prove anything about the sender, and does it? Both
+    /// proofs are checked here, each only if it is required of this sender: the pair tag (11.10) and the post-quantum proof
+    /// (11.11). Nothing is committed.
+    fn init_required(&self, identity: &[u8], is_prekey: bool, installs_session: bool) -> bool {
+        crate::pair::init_tag_required(self.pair_enforced(identity), is_prekey, installs_session)
+            || (is_prekey && installs_session && self.pq_required(identity))
+    }
+
+    fn init_proofs_valid(&self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> bool {
+        (!self.pair_enforced(identity) || self.init_tag_valid(identity, sender_device, inner_bytes, d))
+            && (!self.pq_required(identity)
+                || self.pq_init_proof(identity, sender_device, inner_bytes, d).is_some()
+                || self.pq_repair_proof(identity, sender_device, inner_bytes, d).is_some())
+    }
+
+    /// Did this PreKey message come from someone who stood in front of our pairing code? Its pair tag is made under the key the
+    /// code's secret yields (11.10, "Re-pairing"), which an attacker holding only the identity key cannot know.
+    fn offer_authenticated(&self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> bool {
+        let own = self.identity_public_bytes();
+        d.tail.init_tag.is_some()
+            && self.live_offers().iter().any(|secret| {
+                let key = crate::pair::derive_repair_key(&own, identity, secret);
+                self.init_tag_valid_with(&key, identity, sender_device, inner_bytes, d)
+            })
+    }
+
+    /// The post-quantum half of re-pairing in person when the contact shows OUR code and its `Q_id` is new (it reinstalled): the
+    /// proof is signed by a key other than the one we pinned. A person scanned our code, which is what a scan of its card would
+    /// have proved, so the certificate the PreKey message carries replaces the pin. It must still verify as a certificate for that
+    /// identity and sign this very initiation. `None` unless the message is authenticated by a live pairing code of ours.
+    fn pq_repair_proof(&self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> Option<crate::pq::Cert> {
+        if !self.offer_authenticated(identity, sender_device, inner_bytes, d) {
+            return None;
+        }
+        let rec = d.tail.pq_init.as_ref()?;
+        let cert = crate::pq::verify_cert(rec.cert.as_deref()?, identity, Self::classic_verifier(identity))?;
+        let msg = PreKeySignalMessage::try_from(inner_bytes.get(17..)?).ok()?;
+        let own = self.identity_public_bytes();
+        let base = msg.base_key().serialize();
+        let ciphertext: &[u8] = msg.kyber_ciphertext().map_or(&[], |c| &c[..]);
+        let facts = crate::pair::InitiationFacts {
+            sender_id: identity,
+            sender_device,
+            recipient_id: &own,
+            recipient_device: self.local_device,
+            pre_key_id: msg.pre_key_id().map(u32::from),
+            signed_pre_key_id: u32::from(msg.signed_pre_key_id()),
+            kyber_pre_key_id: msg.kyber_pre_key_id().map(u32::from),
+            kyber_ciphertext: ciphertext,
+            base_key: &base,
+        };
+        crate::pq::verify(&cert.public_key, &crate::pq::init_input(&cert.fingerprint, &facts), crate::pq::CTX_INIT, &rec.signature)
+            .then_some(cert)
+    }
+
+    /// What an accepted envelope teaches us about post-quantum identities: the sender's capability marker, a certificate that
+    /// came with a verified initiation proof, and, from the primary of our own account, the seed of `Q_id`.
+    fn apply_pq_tail(&mut self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) {
+        if self.emulate_legacy {
+            return;
+        }
+        let own = self.identity_public_bytes();
+        if identity == own.as_slice() {
+            if sender_device == DEVICE_ID && self.local_device != DEVICE_ID && self.pq_seed.is_none() {
+                if let Some((seed, created)) = d.tail.pq_seed {
+                    self.set_pq_seed(seed, created);
+                }
+            }
+            return;
+        }
+        if d.tail.pq_capable {
+            if let Some(p) = self.pq_peer_mut(identity) {
+                p.capable = true;
+            }
+        }
+        if d.is_prekey {
+            if let Some(cert) = self.pq_init_proof(identity, sender_device, inner_bytes, d) {
+                self.pq_commit_cert(&cert);
+            }
+        }
+    }
+
+    /// The capability marker for the next envelope to `key` (a peer reference), and the seed for one of our own devices.
+    fn pq_records_for(&mut self, peer_identity: &[u8], key: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+        if self.emulate_legacy || self.pq_seed.is_none() {
+            return (None, None);
+        }
+        let own = self.identity_public_bytes();
+        if peer_identity == own.as_slice() {
+            let seed = (self.local_device == DEVICE_ID)
+                .then(|| self.pq_seed_attach.iter().find(|(k, _)| k.as_slice() == key).map_or(0, |(_, n)| *n))
+                .filter(|n| *n < PQ_SEED_TIMES)
+                .and_then(|_| {
+                    let mut body = Vec::with_capacity(crate::pair::PQ_SEED_BODY_LEN);
+                    body.push(crate::pair::RECORD_VERSION);
+                    body.extend_from_slice(&self.pq_seed?);
+                    body.extend_from_slice(&self.pq_created.to_be_bytes());
+                    Some(body)
+                });
+            return (None, seed);
+        }
+        let announced = self.pq_peer(peer_identity).is_some_and(|p| p.capable);
+        let sent = self.pq_marker_attach.iter().find(|(k, _)| k.as_slice() == key).map_or(0, |(_, n)| *n);
+        let marker = (!announced && sent < PQ_MARKER_TIMES).then(|| vec![crate::pair::RECORD_VERSION]);
+        (marker, None)
+    }
+
+    fn note_pq_record_sent(&mut self, list_is_seed: bool, key: &[u8]) {
+        let list = if list_is_seed { &mut self.pq_seed_attach } else { &mut self.pq_marker_attach };
+        match list.iter().position(|(k, _)| k.as_slice() == key) {
+            Some(i) => list[i].1 = list[i].1.saturating_add(1),
+            None => {
+                if list.len() >= MAX_PAIR_ENTRIES {
+                    list.remove(0);
+                }
+                list.push((key.to_vec(), 1));
+            }
+        }
+    }
+
+    /// The seed for a device of ours being linked (provisioning), like the pair root.
+    pub fn share_pq_identity_with(&self, other: &mut DeviceStore) {
+        other.pq_seed = self.pq_seed;
+        other.pq_created = self.pq_created;
+        other.pq_derived = std::sync::OnceLock::new();
+        other.pq_cert = None;
+        other.pq_peers = self.pq_peers.clone();
+    }
+
+    /// Our certificate, if `identity` announced it understands post-quantum identities (or is pinned) and we never sent it the
+    /// certificate in an inner message: the host sends the returned bytes as kind 0x17 and we remember that we did. `None`
+    /// once it was sent, for an older contact, or without a post-quantum identity of our own.
+    pub fn pq_certificate_for_delivery(&mut self, identity: &[u8]) -> Option<Vec<u8>> {
+        let (identity, _) = split_peer(identity);
+        if self.pq_seed.is_none() || self.emulate_legacy {
+            return None;
+        }
+        let due = self.pq_peer(identity).is_some_and(|p| (p.capable || p.fp.is_some() || p.seen) && !p.delivered);
+        if !due {
+            return None;
+        }
+        let cert = self.pq_certificate()?;
+        if let Some(p) = self.pq_peer_mut(identity) {
+            p.delivered = true;
+        }
+        Some(cert)
+    }
+
+    /// Note that our certificate reached `identity` (inside a delivered bundle or an inner message), so the PreKey messages
+    /// we send it later leave the certificate out.
+    pub fn note_pq_certificate_delivered(&mut self, identity: &[u8]) {
+        let (identity, _) = split_peer(identity);
+        if !self.pq_cert_sent.iter().any(|c| c.as_slice() == identity) {
+            if self.pq_cert_sent.len() >= MAX_PQ_PEERS {
+                self.pq_cert_sent.remove(0);
+            }
+            self.pq_cert_sent.push(identity.to_vec());
+        }
     }
 
     // ───── Session replacement guard (PROTOCOL 11.8) ─────────────────────
@@ -1996,6 +2561,7 @@ impl DeviceStore {
     pub fn share_pair_state_with(&self, other: &mut DeviceStore) {
         other.pair_root = self.pair_root;
         other.pairs = self.pairs.clone();
+        self.share_pq_identity_with(other);
     }
 
     /// Tests only: the pair state a backup taken after the key was made would carry.
@@ -2058,6 +2624,18 @@ impl DeviceStore {
     fn adopt_repair_offer(&mut self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) {
         if d.is_duplicate || d.tail.init_tag.is_none() || self.live_offers().is_empty() {
             return;
+        }
+        // The contact reinstalled and has a new `Q_id`: the person who scanned our code stands for what a scan of its card would have
+        // proved, so the certificate the message carries replaces the pin (before the code is spent below).
+        if let Some(cert) = self.pq_repair_proof(identity, sender_device, inner_bytes, d) {
+            if let Some(p) = self.pq_peer_mut(identity) {
+                p.fp = Some(cert.fingerprint);
+                p.pk = Some(cert.public_key.clone());
+                p.from_card = true;
+                p.seen = true;
+                p.capable = true;
+                p.safety_noted = false;
+            }
         }
         let own = self.identity_public_bytes();
         for secret in self.live_offers() {
@@ -2305,10 +2883,21 @@ impl DeviceStore {
 
     pub fn bundle_length_for(&self, requester: &[u8]) -> usize {
         let (requester, _) = split_peer(requester);
+        // A requester we do not know gets a decoy (PROTOCOL 5.4). The first answer to a contact we know from a card is a
+        // post-quantum bundle, so a decoy has that length too, or the relay could tell a contact from a stranger by size
+        // alone. (Answers to contacts that never announced a post-quantum identity stay as small as before.)
+        if self.pq_seed.is_some() && !self.emulate_legacy && !self.is_peer(requester) && requester != self.identity_public_bytes().as_slice() {
+            return BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + crate::pq::BUNDLE_TRAILER_LEN;
+        }
         let offered = self.offer_tag_key_for(requester).is_some();
         let tagged = self.pair_key(requester).is_some() && requester != self.identity_public_bytes().as_slice();
-        let with_proof = tagged || offered || self.peer_list(requester).is_some() || self.proof_capable.iter().any(|p| p.as_slice() == requester);
-        BUNDLE_LEN + if with_proof { BUNDLE_PROOF_FIELD_LEN } else { 0 } + if tagged { BUNDLE_TAG_FIELD_LEN } else { 0 } + if offered { BUNDLE_TAG_FIELD_LEN } else { 0 }
+        let with_pq = self.pq_serves(requester);
+        let with_proof = tagged || offered || with_pq || self.peer_list(requester).is_some() || self.proof_capable.iter().any(|p| p.as_slice() == requester);
+        BUNDLE_LEN
+            + if with_proof { BUNDLE_PROOF_FIELD_LEN } else { 0 }
+            + if tagged { BUNDLE_TAG_FIELD_LEN } else { 0 }
+            + if offered { BUNDLE_TAG_FIELD_LEN } else { 0 }
+            + if with_pq { crate::pq::BUNDLE_TRAILER_LEN } else { 0 }
     }
 
     fn note_session_device(&mut self, identity: &[u8], device: u8) {
@@ -2620,8 +3209,29 @@ impl DeviceStore {
             contribution_at = Some(optional.len());
             optional.push((crate::pair::TAIL_CONTRIBUTION, rec.encode_body()));
         }
-        let required = self.initiation_tag_for_send(&peer_addr, peer_identity, peer_device);
+        // Post-quantum identity (PROTOCOL 11.11): the capability marker toward a peer that has not announced itself, the
+        // seed of `Q_id` toward our own other devices.
+        let (pq_marker, pq_seed_body) = self.pq_records_for(peer_identity, &peer_key);
+        let mut pq_marker_at = None;
+        let mut pq_seed_at = None;
+        if let Some(body) = pq_seed_body {
+            pq_seed_at = Some(optional.len());
+            optional.push((crate::pair::TAIL_PQ_SEED, body));
+        }
+        if let Some(body) = pq_marker {
+            pq_marker_at = Some(optional.len());
+            optional.push((crate::pair::TAIL_PQ_CAPABLE, body));
+        }
+        let mut required: Vec<(u8, Vec<u8>)> = Vec::new();
+        required.extend(self.initiation_tag_for_send(&peer_addr, peer_identity, peer_device));
+        required.extend(self.pq_init_record_for_send(&peer_addr, peer_identity, peer_device));
         let (padded_plaintext, written) = pad_plaintext_with_tail(plaintext, &optional, required)?;
+        if pq_marker_at.is_some_and(|i| written[i]) {
+            self.note_pq_record_sent(false, &peer_key);
+        }
+        if pq_seed_at.is_some_and(|i| written[i]) {
+            self.note_pq_record_sent(true, &peer_key);
+        }
         if list_at.is_some_and(|i| written[i]) {
             if let Some(slot) = attach_slot {
                 self.list_attach[slot].2 += 1;
@@ -2840,11 +3450,8 @@ impl DeviceStore {
                 // that installs a session must carry the initiation tag. It is inside the ciphertext, so the ratchet
                 // step is taken on a copy and kept only if the tag is right; otherwise nothing changes and the host
                 // holds the frame like any other refused replacement.
-                let tag_required = crate::pair::init_tag_required(
-                    self.pair_enforced(&claimed_bytes),
-                    usmc_is_prekey,
-                    verdict != ReplacementVerdict::NotReplacing,
-                );
+                let tag_required =
+                    self.init_required(&claimed_bytes, usmc_is_prekey, verdict != ReplacementVerdict::NotReplacing);
                 let d = if tag_required {
                     let mut shadow = self.inner.clone();
                     let d = Self::decrypt_envelope(
@@ -2856,9 +3463,9 @@ impl DeviceStore {
                         &inner_bytes,
                         usmc_is_prekey,
                     )?;
-                    if !d.is_duplicate && !self.init_tag_valid(&claimed_bytes, sender_device, &inner_bytes, &d) {
+                    if !d.is_duplicate && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d) {
                         crypto_diag!(
-                            "seal_receive: PreKey message from {} carries no valid pair tag, held",
+                            "seal_receive: PreKey message from {} carries no valid pair tag or post-quantum proof, held",
                             hex_lower(&claimed_bytes)
                         );
                         return Err(SealReceiveError::SessionReplacement {
@@ -2896,7 +3503,7 @@ impl DeviceStore {
                     self.note_proof_capable(&claimed_bytes);
                 }
                 self.consume_replacement(consume);
-                self.finish_received(claimed_bytes, sender_device, d)
+                self.finish_received(claimed_bytes, sender_device, &inner_bytes, d)
             }
             Err(gate_err @ (SealReceiveError::UnknownDevice | SealReceiveError::DeviceProof)) => {
                 // The gate refused with the lists we hold. A list the sender
@@ -2924,12 +3531,9 @@ impl DeviceStore {
                     Ok(d) => d,
                     Err(_) => return Err(gate_err),
                 };
-                if crate::pair::init_tag_required(
-                    self.pair_enforced(&claimed_bytes),
-                    usmc_is_prekey,
-                    verdict != ReplacementVerdict::NotReplacing,
-                ) && !d.is_duplicate
-                    && !self.init_tag_valid(&claimed_bytes, sender_device, &inner_bytes, &d)
+                if self.init_required(&claimed_bytes, usmc_is_prekey, verdict != ReplacementVerdict::NotReplacing)
+                    && !d.is_duplicate
+                    && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d)
                 {
                     return Err(gate_err);
                 }
@@ -2950,7 +3554,7 @@ impl DeviceStore {
                             self.note_proof_capable(&claimed_bytes);
                         }
                         self.consume_replacement(consume);
-                        self.finish_received(claimed_bytes, sender_device, d)
+                        self.finish_received(claimed_bytes, sender_device, &inner_bytes, d)
                     }
                     Err(_) => Err(gate_err),
                 }
@@ -3011,10 +3615,12 @@ impl DeviceStore {
         &mut self,
         claimed_bytes: Vec<u8>,
         sender_device: u8,
+        inner_bytes: &[u8],
         d: Decrypted,
     ) -> Result<SealReceived, SealReceiveError> {
         self.note_session_device(&claimed_bytes, sender_device);
         self.apply_pair_tail(&claimed_bytes, sender_device, &d.tail);
+        self.apply_pq_tail(&claimed_bytes, sender_device, inner_bytes, &d);
         Ok(SealReceived {
             sender_identity_pub: claimed_bytes,
             sender_device,
@@ -3478,6 +4084,39 @@ impl DeviceStore {
                 out.push(e.confirm_sent);
             }
         }
+        // Post-quantum identity (optional trailer, marker 2, PROTOCOL 11.11). An export carries it, like the pair state: the
+        // seed is the account's secret and goes where the identity key goes; what we pinned of each contact is what lets a
+        // restored or linked device refuse a downgrade from the first moment.
+        if self.pq_seed.is_some() || !self.pq_peers.is_empty() {
+            out.push(2);
+            match &self.pq_seed {
+                Some(seed) => {
+                    out.push(1);
+                    out.extend_from_slice(seed);
+                    out.extend_from_slice(&self.pq_created.to_be_bytes());
+                }
+                None => out.push(0),
+            }
+            out.extend_from_slice(&(self.pq_peers.len() as u32).to_be_bytes());
+            for e in &self.pq_peers {
+                write_u16_blob(&mut out, &e.identity);
+                out.push(
+                    u8::from(e.fp.is_some())
+                        | (u8::from(e.from_card) << 1)
+                        | (u8::from(e.pk.is_some()) << 2)
+                        | (u8::from(e.seen) << 3)
+                        | (u8::from(e.capable) << 4)
+                        | (u8::from(e.delivered) << 5)
+                        | (u8::from(e.safety_noted) << 6),
+                );
+                if let Some(f) = &e.fp {
+                    out.extend_from_slice(f);
+                }
+                if let Some(pk) = &e.pk {
+                    out.extend_from_slice(pk);
+                }
+            }
+        }
 
         Ok(out)
     }
@@ -3769,6 +4408,9 @@ impl DeviceStore {
         let mut held_replacements: Vec<u8> = Vec::new();
         let mut pair_root: Option<[u8; 32]> = None;
         let mut pairs: Vec<PairEntry> = Vec::new();
+        let mut pq_seed: Option<[u8; 32]> = None;
+        let mut pq_created: u64 = 0;
+        let mut pq_peers: Vec<PqPeer> = Vec::new();
         if version >= 5 {
             if r.u8()? != 0 {
                 device_key = Some(PrivateKey::deserialize(r.take(32)?)?);
@@ -3845,7 +4487,8 @@ impl DeviceStore {
                     held_replacements = r.u32_blob()?.to_vec();
                 }
                 // Pair key state (optional trailer, see `serialize_inner`).
-                if !r.is_empty() && r.u8()? == 1 {
+                if r.peek() == Some(1) {
+                    r.u8()?;
                     if r.u8()? == 1 {
                         let mut root = [0u8; 32];
                         root.copy_from_slice(r.take(32)?);
@@ -3872,6 +4515,32 @@ impl DeviceStore {
                         let confirm_sent = r.u8()?;
                         if pairs.len() < MAX_PAIR_ENTRIES {
                             pairs.push(PairEntry { identity, theirs, peer_confirmed: flags & 2 != 0, confirm_sent, repair, repair_dirty: flags & 8 != 0 });
+                        }
+                    }
+                }
+                // Post-quantum identity (optional trailer, marker 2, see `serialize_inner`).
+                if r.peek() == Some(2) {
+                    r.u8()?;
+                    if r.u8()? == 1 {
+                        let mut seed = [0u8; 32];
+                        seed.copy_from_slice(r.take(32)?);
+                        pq_seed = Some(seed);
+                        pq_created = u64::from_be_bytes(r.take(8)?.try_into().expect("8 bytes"));
+                    }
+                    let n = r.read_count()?;
+                    for _ in 0..n {
+                        let identity = r.u16_blob()?.to_vec();
+                        let flags = r.u8()?;
+                        let fp = if flags & 1 != 0 {
+                            let mut f = [0u8; 32];
+                            f.copy_from_slice(r.take(32)?);
+                            Some(f)
+                        } else {
+                            None
+                        };
+                        let pk = if flags & 4 != 0 { Some(r.take(crate::pq::PK_LEN)?.to_vec()) } else { None };
+                        if pq_peers.len() < MAX_PQ_PEERS {
+                            pq_peers.push(PqPeer { identity, fp, from_card: flags & 2 != 0, pk, seen: flags & 8 != 0, capable: flags & 16 != 0, delivered: flags & 32 != 0, safety_noted: flags & 64 != 0 });
                         }
                     }
                 }
@@ -3917,6 +4586,14 @@ impl DeviceStore {
             repair_offers: Vec::new(),
             repair_attach: Vec::new(),
             repair_adopted: Vec::new(),
+            pq_seed,
+            pq_created,
+            pq_derived: std::sync::OnceLock::new(),
+            pq_cert: None,
+            pq_peers,
+            pq_cert_sent: Vec::new(),
+            pq_marker_attach: Vec::new(),
+            pq_seed_attach: Vec::new(),
         })
     }
 }
@@ -4105,6 +4782,8 @@ pub fn extract_bundle_verify_key(bundle_bytes: &[u8]) -> Result<Vec<u8>, SignalP
 /// bundle bytes, the optional proof of the device key and the optional pair tag (PROTOCOL 11.10). A bundle without the extra
 /// fields is returned unchanged.
 pub fn split_bundle_extras(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>, Vec<&[u8]>), SignalProtocolError> {
+    // The post-quantum trailer (PROTOCOL 11.11) is outermost; every caller that wants the bundle and its tags skips it.
+    let (bytes, _) = crate::pq::split_bundle_trailer(bytes);
     let tag_at = |end: usize| end > 34 && bytes[end - 34] == 0 && bytes[end - 33] == 32;
     let n = bytes.len();
     // Up to two tags (the pair key, a pairing code we showed), 34 bytes each: u16 length (32), then the MAC; what precedes
@@ -4220,6 +4899,7 @@ struct Cursor<'a> {
 impl<'a> Cursor<'a> {
     fn new(buf: &'a [u8]) -> Self { Self { buf } }
     fn is_empty(&self) -> bool { self.buf.is_empty() }
+    fn peek(&self) -> Option<u8> { self.buf.first().copied() }
     fn take(&mut self, n: usize) -> Result<&'a [u8], SignalProtocolError> {
         if self.buf.len() < n {
             return Err(SignalProtocolError::InvalidArgument(
@@ -4773,7 +5453,9 @@ mod tests {
         let alice_id = alice.identity_public_bytes();
         let stranger = [9u8; 33];
         assert_eq!(bob.publish_bundle().unwrap().len(), BUNDLE_LEN);
-        assert_eq!(bob.bundle_length_for(&stranger), BUNDLE_LEN);
+        // A stranger is only ever answered with a decoy, and the decoy has the length of the first answer to a contact known
+        // from a card (see `a_decoy_for_a_stranger_has_the_length_of_the_first_answer...`); the real bundle for it is plainer.
+        assert_eq!(bob.bundle_length_for(&stranger), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + crate::pq::BUNDLE_TRAILER_LEN);
         assert_eq!(bob.publish_bundle_for(&stranger).unwrap().len(), BUNDLE_LEN);
         // A requester that showed it understands proofs gets the longer answer, and the length function says so first.
         let bob_id = bob.identity_public_bytes();
@@ -4829,7 +5511,9 @@ mod tests {
         // The trailer is two zero counts and an empty blob, twelve bytes, when nothing is open.
         // The pair state trailer: version, root flag and root, entry count, one entry (id, flags, theirs, confirm count).
         let pair_trailer = 1 + 1 + 32 + 4 + (2 + 33 + 1 + 32 + 1);
-        let old = &blob[..blob.len() - 12 - pair_trailer];
+        // The post-quantum trailer: marker, seed flag, seed and creation time, count, then one entry per contact we know of.
+        let pq_trailer = 1 + 1 + 32 + 8 + 4 + bob.pq_peers.iter().map(|e| 2 + e.identity.len() + 1 + e.fp.map_or(0, |_| 32) + e.pk.as_ref().map_or(0, Vec::len)).sum::<usize>();
+        let old = &blob[..blob.len() - 12 - pair_trailer - pq_trailer];
         let loaded = DeviceStore::from_serialized(old).unwrap();
         assert!(loaded.served_bundles.is_empty());
     }
@@ -4980,7 +5664,8 @@ mod tests {
         let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
         exchange_until_paired(&mut alice, &mut bob);
         let tagged = bob.publish_bundle_for(&alice_id).unwrap();
-        assert_eq!(tagged.len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + BUNDLE_TAG_FIELD_LEN);
+        // Both sides announced a post-quantum identity with their first envelopes, so the answer carries the PQ trailer too.
+        assert_eq!(tagged.len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + BUNDLE_TAG_FIELD_LEN + crate::pq::BUNDLE_TRAILER_LEN);
         assert_eq!(bob.bundle_length_for(&alice_id), tagged.len());
         let (plain, proof, tag) = split_bundle_extras(&tagged).unwrap();
         assert!(proof.is_some() && tag.len() == 1);
@@ -5120,7 +5805,7 @@ mod tests {
         assert!(alice2.accept_repair_secret(&bob_id, &secret));
         // Bob serves the bundle to Alice: tagged under the old key AND under the code's key.
         let served = bob.publish_bundle_for(&alice_id).unwrap();
-        assert_eq!(served.len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + 2 * BUNDLE_TAG_FIELD_LEN);
+        assert_eq!(served.len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + 2 * BUNDLE_TAG_FIELD_LEN + crate::pq::BUNDLE_TRAILER_LEN);
         assert_eq!(bob.bundle_length_for(&alice_id), served.len());
         alice2.initiate_session(&bob_id, &served).unwrap();
         let first = alice2.seal_send(&bob_id, &[0xA0; 16], b"it is me").unwrap();
@@ -5220,6 +5905,326 @@ mod tests {
         assert!(got.is_ok(), "{got:?}");
         assert!(dev2.holds_pair_root());
         assert_eq!(dev2.pair_root, primary.pair_root);
+    }
+
+    // ───── post-quantum identity (PROTOCOL 11.11) ─────
+
+    /// Two stores that scanned each other's cards (each pinned the other's fingerprint), no session yet.
+    fn pq_cards_scanned() -> (DeviceStore, DeviceStore, Vec<u8>, Vec<u8>) {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let (a, b) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        alice.register_peer(&b);
+        bob.register_peer(&a);
+        assert!(alice.pin_pq_fingerprint(&b, &bob.own_pq_fingerprint().unwrap()));
+        assert!(bob.pin_pq_fingerprint(&a, &alice.own_pq_fingerprint().unwrap()));
+        (alice, bob, a, b)
+    }
+
+    #[test]
+    fn first_contact_with_pinned_fingerprints_carries_certificates_and_proofs_both_ways() {
+        let (mut alice, mut bob, a, b) = pq_cards_scanned();
+        assert_eq!((alice.pq_status(&b), bob.pq_status(&a)), (2, 2), "pinned, certificate not seen yet");
+        let bundle = bob.publish_bundle_for(&a).unwrap();
+        assert_eq!(bundle.len(), bob.bundle_length_for(&a));
+        assert!(bundle.len() > crate::pq::BUNDLE_TRAILER_LEN + BUNDLE_LEN);
+        alice.initiate_session(&b, &bundle).unwrap();
+        assert_eq!(alice.pq_status(&b), 3, "the certificate verified against the pinned fingerprint");
+        // Alice's first message names her certificate (Bob never served a bundle to her yet, hers never reached him).
+        let m1 = alice.seal_send(&b, &[1u8; 16], b"hello").unwrap();
+        assert!(bob.seal_receive(&m1).unwrap().was_prekey);
+        assert_eq!(bob.pq_status(&a), 3);
+        // Bob answers; both ends now hold each other's key and the safety number inputs.
+        let reply = bob.seal_send(&a, &[2u8; 16], b"hi").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        let (own, theirs) = alice.safety_number_fingerprints(&b).unwrap();
+        assert_eq!(own, alice.own_pq_fingerprint().unwrap());
+        assert_eq!(theirs, bob.own_pq_fingerprint().unwrap());
+        assert_eq!(bob.safety_number_fingerprints(&a).unwrap(), (theirs, own));
+    }
+
+    #[test]
+    fn the_bundle_signature_covers_the_whole_bundle_and_cannot_be_moved_to_another() {
+        let (alice, mut bob, a, b) = pq_cards_scanned();
+        let good = bob.publish_bundle_for(&a).unwrap();
+        let other = bob.publish_bundle_for(&a).unwrap();
+        let (without, block) = crate::pq::split_bundle_trailer(&good);
+        let (base, _, _) = split_bundle_extras(without).unwrap();
+        // One flipped byte inside the bundle (here: in the signed pre-key) breaks the post-quantum signature.
+        let mut tampered = base.to_vec();
+        tampered[60] ^= 1;
+        assert!(alice.pq_check_bundle(&b, &tampered, block).is_err());
+        assert!(alice.pq_check_bundle(&b, base, block).is_ok());
+        // The block of one bundle on another bundle of the same contact.
+        let (other_without, _) = crate::pq::split_bundle_trailer(&other);
+        let (other_base, _, _) = split_bundle_extras(other_without).unwrap();
+        assert!(alice.pq_check_bundle(&b, other_base, block).is_err());
+    }
+
+    #[test]
+    fn someone_with_the_classical_identity_key_but_not_q_id_cannot_serve_a_bundle_to_a_pinned_contact() {
+        let (mut alice, mut bob, a, b) = pq_cards_scanned();
+        // The attacker holds Bob's identity key (and so makes valid classical signatures) and has a Q_id of its own.
+        let mut attacker = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        attacker.register_peer(&a);
+        attacker.pin_pq_fingerprint(&a, &alice.own_pq_fingerprint().unwrap());
+        let evil = attacker.publish_bundle_for(&a).unwrap();
+        let err = alice.initiate_session(&b, &evil).unwrap_err();
+        assert!(matches!(&err, SignalProtocolError::InvalidArgument(m) if m.as_str() == PQ_AUTH_ERROR), "{err:?}");
+        assert_eq!(alice.pq_status(&b), 2, "nothing was pinned or committed");
+        // The attacker without any post-quantum identity (an old app, or one that strips the block) fares no better.
+        let mut stripped = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        stripped.register_peer(&a);
+        stripped.emulate_app_without_pair_key(true);
+        let plain = stripped.publish_bundle_for(&a).unwrap();
+        assert!(matches!(alice.initiate_session(&b, &plain).unwrap_err(), SignalProtocolError::InvalidArgument(m) if m == PQ_AUTH_ERROR));
+        // A block cut off a genuine bundle is refused as well.
+        let genuine = bob.publish_bundle_for(&a).unwrap();
+        let (cut, _) = crate::pq::split_bundle_trailer(&genuine);
+        assert!(alice.initiate_session(&b, cut).is_err());
+        alice.initiate_session(&b, &genuine).unwrap();
+    }
+
+    #[test]
+    fn a_new_session_from_someone_with_the_identity_key_is_held_by_a_contact_that_pinned_the_fingerprint() {
+        let (mut alice, mut bob, a, b) = pq_cards_scanned();
+        // A session between the real two first.
+        alice.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        let m1 = alice.seal_send(&b, &[1u8; 16], b"hello").unwrap();
+        bob.seal_receive(&m1).unwrap();
+        bob.initiate_session(&a, &alice.publish_bundle_for(&b).unwrap()).unwrap();
+        let reply = bob.seal_send(&a, &[2u8; 16], b"hi").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        // The pair key (11.10) is taken out of the picture, so that what holds the attacker below is the post-quantum proof
+        // alone (the control test after this one shows the same message getting through without the pin).
+        alice.pair_reset(&b);
+        // Alice serves a bundle to Bob (a refresh, say): the window is open. The attacker holds Bob's classical key.
+        let served = alice.publish_bundle_for(&b).unwrap();
+        let mut attacker = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        attacker.register_peer(&a);
+        attacker.pin_pq_fingerprint(&a, &alice.own_pq_fingerprint().unwrap());
+        attacker.initiate_session(&a, &served).unwrap();
+        let evil = attacker.seal_send(&a, &[9u8; 16], b"take over").unwrap();
+        let before = alice.serialize().unwrap();
+        assert!(matches!(alice.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+        assert_eq!(alice.serialize().unwrap().len(), before.len(), "nothing changed");
+        // An attacker that sends no post-quantum proof at all is held too (even inside the window).
+        let mut quiet = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        quiet.register_peer(&a);
+        quiet.emulate_app_without_pair_key(true);
+        quiet.initiate_session(&a, &served).unwrap();
+        let evil2 = quiet.seal_send(&a, &[8u8; 16], b"take over").unwrap();
+        assert!(matches!(alice.seal_receive(&evil2), Err(SealReceiveError::SessionReplacement { .. })));
+        // The real Bob refreshes with the same bundle and is let in.
+        bob.initiate_session(&a, &served).unwrap();
+        let good = bob.seal_send(&a, &[7u8; 16], &[0x12]).unwrap();
+        assert!(alice.seal_receive(&good).unwrap().was_prekey);
+    }
+
+    #[test]
+    fn control_without_a_pin_the_same_takeover_gets_through_the_older_guards() {
+        // `acknowledged_pair` met before any post-quantum identity was announced: nothing is pinned on either side.
+        let (mut alice, bob, alice_id, bob_id) = acknowledged_pair();
+        assert!(!alice.pq_required(&bob_id));
+        // Take the pair key (11.10) out of the picture too, as for a relationship the key does not cover yet.
+        alice.pair_reset(&bob_id);
+        let served = alice.publish_bundle_for(&bob_id).unwrap();
+        let mut attacker = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        attacker.register_peer(&alice_id);
+        attacker.initiate_session(&alice_id, &served).unwrap();
+        let evil = attacker.seal_send(&alice_id, &[9u8; 16], b"take over").unwrap();
+        // The window of the served bundle (11.8) lets it in; only a pinned fingerprint (the tests above) stops it. This is the
+        // trust on first use gap of a relationship that was never pinned, and it is the point of pinning from the card.
+        assert!(alice.seal_receive(&evil).unwrap().was_prekey);
+    }
+
+    #[test]
+    fn a_contact_that_presented_a_certificate_once_can_never_be_accepted_without_one_again() {
+        // Pinned by first use, not by a card.
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let (a, b) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        alice.register_peer(&b);
+        bob.register_peer(&a);
+        bob.pin_pq_fingerprint(&a, &alice.own_pq_fingerprint().unwrap()); // Bob knows Alice is capable; Alice scanned no card.
+        assert!(!alice.pq_required(&b));
+        alice.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        assert!(alice.pq_required(&b), "the first certificate pins its fingerprint");
+        assert!(!alice.pq_pinned_from_card(&b));
+        // Bob's bundle without the block (an attacker, or a rollback) is refused now.
+        let mut downgraded = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        downgraded.register_peer(&a);
+        downgraded.emulate_app_without_pair_key(true);
+        assert!(alice.initiate_session(&b, &downgraded.publish_bundle_for(&a).unwrap()).is_err());
+        // Even the other classical key holder with a valid but different Q_id.
+        let mut other = DeviceStore::from_identity(&bob.identity_keypair_bytes()).unwrap();
+        other.register_peer(&a);
+        other.pin_pq_fingerprint(&a, &alice.own_pq_fingerprint().unwrap());
+        assert!(alice.initiate_session(&b, &other.publish_bundle_for(&a).unwrap()).is_err());
+        // The certificate can also arrive inside a session: a different one is refused, the same is accepted again.
+        let cert = bob.pq_certificate().unwrap();
+        assert!(alice.accept_pq_certificate(&b, &cert));
+        assert!(!alice.accept_pq_certificate(&b, &other.pq_certificate().unwrap()));
+        // A scan of a card with another fingerprint replaces the pin (a person stood there); the old key goes.
+        assert!(alice.pin_pq_fingerprint(&b, &other.own_pq_fingerprint().unwrap()));
+        assert_eq!(alice.pq_status(&b), 2);
+        assert!(alice.pq_pinned_from_card(&b));
+        assert!(alice.accept_pq_certificate(&b, &other.pq_certificate().unwrap()));
+    }
+
+    #[test]
+    fn an_older_app_interoperates_and_nothing_is_ever_required_of_it() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut old = DeviceStore::fresh().unwrap();
+        old.emulate_app_without_pair_key(true);
+        let (a, o) = (alice.identity_public_bytes(), old.identity_public_bytes());
+        alice.register_peer(&o);
+        old.register_peer(&a);
+        // The old app never announces itself: Alice serves it the plain bundle of before, which parses as before.
+        alice.initiate_session(&o, &old.publish_bundle_for(&a).unwrap()).unwrap();
+        let m1 = alice.seal_send(&o, &[1u8; 16], b"hello").unwrap();
+        old.seal_receive(&m1).unwrap();
+        old.initiate_session(&a, &alice.publish_bundle_for(&o).unwrap()).unwrap();
+        assert_eq!(alice.bundle_length_for(&o), BUNDLE_LEN, "no PQ trailer, no proof: byte for byte what an old app expects");
+        let m2 = old.seal_send(&a, &[2u8; 16], b"hi").unwrap();
+        alice.seal_receive(&m2).unwrap();
+        assert!(!alice.pq_required(&o) && alice.pq_status(&o) == 0);
+        // A new PreKey message from the old app (a refresh) is accepted inside a served window.
+        let served = alice.publish_bundle_for(&o).unwrap();
+        old.initiate_session(&a, &served).unwrap();
+        let refresh = old.seal_send(&a, &[3u8; 16], &[0x12]).unwrap();
+        assert!(alice.seal_receive(&refresh).unwrap().was_prekey);
+    }
+
+    #[test]
+    fn pins_the_key_and_the_account_secret_travel_in_a_backup_and_a_linked_device_gets_them() {
+        let (mut alice, mut bob, a, b) = pq_cards_scanned();
+        alice.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        let blob = alice.serialize_export().unwrap();
+        let restored = DeviceStore::from_serialized(&blob).unwrap();
+        assert!(restored.holds_pq_identity());
+        assert_eq!(restored.own_pq_fingerprint(), alice.own_pq_fingerprint());
+        assert_eq!((restored.pq_status(&b), restored.pq_required(&b)), (3, true));
+        assert_eq!(restored.pq_fingerprint_of(&b), alice.pq_fingerprint_of(&b));
+        // A store from before the key existed loads without one, and loading never makes one.
+        let mut old = DeviceStore::fresh().unwrap();
+        old.pq_seed = None;
+        let old_blob = old.serialize().unwrap();
+        let loaded = DeviceStore::from_serialized(&old_blob).unwrap();
+        assert!(!loaded.holds_pq_identity() && DeviceStore::blob_lacks_pq_identity(&old_blob));
+        assert!(!DeviceStore::blob_lacks_pq_identity(&blob));
+        // Provisioning: the linked device holds the same Q_id and the same pins.
+        let mut linked = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        linked.set_local_device(2).unwrap();
+        alice.share_pair_state_with(&mut linked);
+        assert_eq!(linked.own_pq_fingerprint(), alice.own_pq_fingerprint());
+        assert_eq!(linked.pq_status(&b), 3);
+        assert!(!linked.generate_pq_identity(), "a linked device never makes its own");
+    }
+
+    #[test]
+    fn a_device_linked_before_the_key_existed_receives_the_seed_from_the_primary() {
+        let mut primary = DeviceStore::fresh().unwrap();
+        let own = primary.identity_public_bytes();
+        let mut dev2 = DeviceStore::from_serialized(&primary.serialize_export().unwrap()).unwrap();
+        dev2.set_local_device(2).unwrap();
+        dev2.pq_seed = None;
+        dev2.pq_derived = std::sync::OnceLock::new();
+        primary.register_peer(&own);
+        dev2.register_peer(&own);
+        assert!(!dev2.holds_pq_identity());
+        let sib = peer_ref(&own, 2);
+        primary.initiate_session(&sib, &dev2.publish_bundle_for(&own).unwrap()).unwrap();
+        let m = primary.seal_send(&sib, &[1u8; 16], b"sync").unwrap();
+        assert!(dev2.seal_receive(&m).is_ok());
+        assert!(dev2.holds_pq_identity());
+        assert_eq!(dev2.own_pq_fingerprint(), primary.own_pq_fingerprint());
+    }
+
+    #[test]
+    fn a_decoy_for_a_stranger_has_the_length_of_the_first_answer_to_a_contact_known_from_a_card() {
+        let (_alice, mut bob, a, _b) = pq_cards_scanned();
+        let real_first_answer = bob.publish_bundle_for(&a).unwrap().len();
+        let stranger = DeviceStore::fresh().unwrap().identity_public_bytes();
+        assert_eq!(bob.bundle_length_for(&stranger), real_first_answer, "the relay sees the same length");
+        assert_eq!(bob.bundle_length_for(&a), real_first_answer);
+        // An app without a post-quantum identity answers and decoys as before.
+        let mut old = DeviceStore::fresh().unwrap();
+        old.emulate_app_without_pair_key(true);
+        assert_eq!(old.bundle_length_for(&stranger), BUNDLE_LEN);
+    }
+
+    #[test]
+    fn pairing_in_person_with_a_code_replaces_the_pin_of_a_contact_that_reinstalled_and_nothing_else_does() {
+        let (mut alice, mut bob, a, b) = pq_cards_scanned();
+        alice.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        let m1 = alice.seal_send(&b, &[1u8; 16], b"hello").unwrap();
+        bob.seal_receive(&m1).unwrap();
+        bob.initiate_session(&a, &alice.publish_bundle_for(&b).unwrap()).unwrap();
+        let reply = bob.seal_send(&a, &[2u8; 16], b"hi").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        let old_fp = alice.own_pq_fingerprint().unwrap();
+        assert_eq!(bob.pq_fingerprint_of(&a), Some(old_fp));
+        bob.pair_reset(&a);
+        // Alice reinstalled with her identity key only: a new Q_id, no pair key.
+        let mut alice2 = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        alice2.register_peer(&b);
+        assert_ne!(alice2.own_pq_fingerprint().unwrap(), old_fp);
+        // Without a code her new session is held: the pin names the old key.
+        alice2.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        let held = alice2.seal_send(&b, &[3u8; 16], &[0x12]).unwrap();
+        assert!(matches!(bob.seal_receive(&held), Err(SealReceiveError::SessionReplacement { .. })));
+        // Bob shows his code; Alice scans it in person (the secret is what only she knows now).
+        let secret = bob.new_repair_offer();
+        let mut alice3 = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        alice3.register_peer(&b);
+        assert!(alice3.accept_repair_secret(&b, &secret));
+        alice3.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        let proof_less = alice3.seal_send(&b, &[4u8; 16], &[0x12]).unwrap();
+        // Someone who holds the identity key but did not see the code gets nothing from it, even while the code is live.
+        let mut thief = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        thief.register_peer(&b);
+        thief.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        let stolen = thief.seal_send(&b, &[5u8; 16], &[0x12]).unwrap();
+        assert!(matches!(bob.seal_receive(&stolen), Err(SealReceiveError::SessionReplacement { .. })));
+        assert_eq!(bob.pq_fingerprint_of(&a), Some(old_fp), "the pin did not move");
+        // Alice's message is accepted, and from then on the pin is the new fingerprint.
+        assert!(bob.seal_receive(&proof_less).unwrap().was_prekey);
+        assert_eq!(bob.pq_fingerprint_of(&a), alice3.own_pq_fingerprint());
+        assert_eq!(bob.pq_status(&a), 3);
+        let _ = alice2;
+    }
+
+    #[test]
+    fn the_safety_number_upgrade_is_announced_once_and_only_to_a_contact_that_had_a_version_1_number() {
+        // First contact from cards: the number is version 2 from the start, nothing changed, nothing to say.
+        let (mut alice, mut bob, a, b) = pq_cards_scanned();
+        alice.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+        assert!(alice.safety_number_fingerprints(&b).is_some());
+        assert!(!alice.take_safety_number_upgrade(&b));
+        // A contact that existed before (a session, no pin): the number becomes version 2 when its certificate arrives, once.
+        let (mut old_a, mut old_b, oa, ob) = acknowledged_pair();
+        assert!(!old_a.take_safety_number_upgrade(&ob), "not yet: no fingerprint of the contact");
+        let cert = old_b.pq_certificate().unwrap();
+        assert!(old_a.accept_pq_certificate(&ob, &cert));
+        assert!(old_a.take_safety_number_upgrade(&ob));
+        assert!(!old_a.take_safety_number_upgrade(&ob), "said once");
+        let kept = DeviceStore::from_serialized(&old_a.serialize().unwrap()).unwrap();
+        assert!(!{ let mut k = kept; k.take_safety_number_upgrade(&ob) }, "and once after a restart or a restore");
+        let _ = (&mut bob, oa);
+    }
+
+    #[test]
+    fn card_pins_and_a_deleted_contact_are_forgotten_cleanly() {
+        let (mut alice, bob, _a, b) = pq_cards_scanned();
+        assert!(!alice.pin_pq_fingerprint(&b, &bob.own_pq_fingerprint().unwrap()), "the same card again changes nothing");
+        assert!(alice.pq_required(&b));
+        // Dropping the sessions (a restore does) keeps the pin: forgetting it would be a downgrade.
+        alice.forget_peer(&b);
+        assert!(alice.pq_required(&b));
+        // Deleting the contact is the explicit act that forgets it.
+        alice.pq_reset(&b);
+        assert!(!alice.pq_required(&b) && alice.pq_status(&b) == 0);
     }
 
     #[test]

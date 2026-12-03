@@ -164,7 +164,7 @@ struct ClientCoreGoldenVectorTests {
             ("The pasted text contains characters that don't belong", "not_printable_ascii"),
             ("This is not a Pizzini contact card", "bad_scheme"), ("The contact card is malformed (missing @", "missing_at"),
             ("The contact card has too many @", "too_many_at"), ("The contact card is missing the :port", "missing_port"),
-            ("The contact card has an unreadable device list key", "bad_list_key"), ("The contact card has too many : separators", "colon_in_host"),
+            ("The contact card has an unreadable device list key", "bad_list_key"), ("The contact card has an unreadable post-quantum fingerprint", "bad_pq_fingerprint"), ("The contact card has too many : separators", "colon_in_host"),
             ("The contact card's identity is the wrong length", "wrong_length"), ("The contact card's identity contains non-hex", "non_hex"),
             ("The contact card's identity is all zeros", "all_zero"), ("The contact card's identity has no entropy", "no_entropy"),
             ("The contact card's identity is not a valid key", "bad_key_type"), ("The contact card has an invalid port", "bad_port"),
@@ -177,6 +177,7 @@ struct ClientCoreGoldenVectorTests {
         let id = "05" + String(repeating: "ab", count: 32)
         let idMixed = "05" + String(repeating: "aB", count: 32)
         let fp = String(repeating: "07", count: 16)
+        let pq = String(repeating: "0b", count: 32)
         let onion = "pizzini2rblrswjmq7axintrq55lhnqwudf7vawckrt3toqps26vxxyd.onion"
         var raws: [(String, String)] = [
             ("plain_empty_host", "pizzini1://\(id)@:7777"), ("with_host", "pizzini1://\(id)@relay.example:7777"), ("onion_host", "pizzini1://\(id)@\(onion):7777"),
@@ -195,6 +196,11 @@ struct ClientCoreGoldenVectorTests {
             ("no_colon", "pizzini1://\(id)@host"), ("host_colon", "pizzini1://\(id)@a:b:7777"), ("ipv6ish", "pizzini1://\(id)@[::1]:7777"),
             ("list_key_31", "pizzini1://\(id)@:7777?l=\(fp.dropLast(2))"), ("list_key_33", "pizzini1://\(id)@:7777?l=\(fp)0"),
             ("list_key_non_hex", "pizzini1://\(id)@:7777?l=\(String(repeating: "zz", count: 16))"), ("list_key_plus_pair", "pizzini1://\(id)@:7777?l=+a\(String(repeating: "ab", count: 15))"),
+            ("with_pq", "pizzini1://\(id)@:7777?q=\(pq)"), ("with_list_and_pq", "pizzini1://\(id)@:7777?l=\(fp)&q=\(pq)"),
+            ("pq_short", "pizzini1://\(id)@:7777?q=\(pq.dropLast(2))"), ("pq_long", "pizzini1://\(id)@:7777?q=\(pq)0"),
+            ("pq_non_hex", "pizzini1://\(id)@:7777?q=\(String(repeating: "zz", count: 32))"), ("pq_plus_pair", "pizzini1://\(id)@:7777?q=+b\(String(repeating: "0b", count: 31))"),
+            ("pq_before_list", "pizzini1://\(id)@:7777?q=\(pq)&l=\(fp)"), ("pq_twice", "pizzini1://\(id)@:7777?l=\(fp)&q=\(pq)&q=\(pq)"),
+            ("list_pq_extra", "pizzini1://\(id)@:7777?l=\(fp)&q=\(pq)&x=1"), ("pq_empty", "pizzini1://\(id)@:7777?q="), ("list_pq_empty_second", "pizzini1://\(id)@:7777?l=\(fp)&"),
             ("query_other", "pizzini1://\(id)@:7777?x=\(fp)"), ("query_empty", "pizzini1://\(id)@:7777?"), ("query_l_empty", "pizzini1://\(id)@:7777?l="),
             ("query_twice", "pizzini1://\(id)@:7777?l=\(fp)?l=\(fp)"), ("query_amp", "pizzini1://\(id)@:7777?l=\(fp)&x=1"), ("query_before_port", "pizzini1://\(id)@host?l=\(fp):7777"),
             ("fragment", "pizzini1://\(id)@:7777#x"), ("path", "pizzini1://\(id)@:7777/x"),
@@ -215,8 +221,11 @@ struct ClientCoreGoldenVectorTests {
             var out: Any = NSNull()
             do {
                 let c = try ContactCard.validate(raw)
-                out = ["ok": ["peer_id": hex(c.peerId), "host": c.host, "port": Int(c.port), "list_fp": hexOrNull(c.listFingerprint), "encoded": c.encoded,
-                              "fingerprint_short": c.fingerprintShort] as Obj] as Obj
+                var ok: Obj = ["peer_id": hex(c.peerId), "host": c.host, "port": Int(c.port), "list_fp": hexOrNull(c.listFingerprint), "encoded": c.encoded,
+                               "fingerprint_short": c.fingerprintShort]
+                // Written only when the card carries one, so the vectors recorded before `?q=` stay as they are.
+                if let q = c.pqFingerprint { ok["pq_fp"] = hex(q) }
+                out = ["ok": ok] as Obj
             } catch {
                 let reason = (error as? ContactCardDecodeError)?.reason ?? "not a ContactCardDecodeError"
                 out = ["err": cardCode(reason), "reason": reason] as Obj
@@ -235,6 +244,11 @@ struct ClientCoreGoldenVectorTests {
         for (n, host, port, withFp) in [("empty_host", "", UInt16(7777), true), ("host", "relay.test", 80, false), ("no_fp", "", 7777, false)] as [(String, String, UInt16, Bool)] {
             let c = ContactCard(peerId: unhex(id), host: host, port: port, listFingerprint: withFp ? unhex(fp) : nil)
             v.append(vec("card_encode_\(n)", "card_encode", ["peer_id": id, "host": host, "port": Int(port), "list_fp": withFp ? fp : NSNull()] as Obj,
+                         ["encoded": c.encoded, "fingerprint_short": c.fingerprintShort] as Obj))
+        }
+        for (n, withList) in [("with_list_and_pq", true), ("pq_only", false)] as [(String, Bool)] {
+            let c = ContactCard(peerId: unhex(id), host: "", port: 7777, listFingerprint: withList ? unhex(fp) : nil, pqFingerprint: unhex(pq))
+            v.append(vec("card_encode_\(n)", "card_encode", ["peer_id": id, "host": "", "port": 7777, "list_fp": withList ? fp : NSNull(), "pq_fp": pq] as Obj,
                          ["encoded": c.encoded, "fingerprint_short": c.fingerprintShort] as Obj))
         }
     }
@@ -315,6 +329,8 @@ struct ClientCoreGoldenVectorTests {
             return ["result": "session_refresh", "empty_body": body.isEmpty]
         case .deviceList:
             return ["result": "device_list", "body": hex(body)]
+        case .pqIdentity:
+            return body.count == 5371 ? ["result": "pq_identity", "body": hex(body)] : malformed()
         case .sentTranscript:
             guard let t = SentTranscript.decode(body) else { return malformed() }
             return ["result": "sent_transcript", "encoded": hex(t.encode()), "message_id": hex(t.messageId), "sent_at": String(t.sentAtMillis)]
@@ -378,7 +394,7 @@ struct ClientCoreGoldenVectorTests {
         func k(_ b: UInt8, _ body: Data = Data()) -> Data { Data([b]) + body }
         func be64(_ x: UInt64) -> Data { Data((0..<8).map { UInt8((x >> UInt64(56 - 8 * $0)) & 255) }) }
         add("empty", Data())
-        for b in [0x00, 0x03, 0x17, 0x18, 0x7F, 0x80, 0xFF] as [UInt8] { add("unknown_\(b)", k(b, Data([1, 2, 3]))) }
+        for b in [0x00, 0x03, 0x18, 0x19, 0x7F, 0x80, 0xFF] as [UInt8] { add("unknown_\(b)", k(b, Data([1, 2, 3]))) }
         add("chat", k(0x01, Data("hello".utf8))); add("chat_empty", k(0x01)); add("chat_unicode", k(0x01, Data("h\u{00E9} \u{1F44D}".utf8)))
         add("chat_invalid_utf8", k(0x01, Data([0xFF, 0xFE, 0x41]))); add("chat_truncated_utf8", k(0x01, Data([0xE2, 0x82]))); add("chat_overlong", k(0x01, Data([0xC0, 0x80])))
         add("chat_surrogate", k(0x01, Data([0xED, 0xA0, 0x80]))); add("chat_bom", k(0x01, Data([0xEF, 0xBB, 0xBF, 0x41]))); add("chat_nul", k(0x01, Data([0x41, 0x00, 0x42])))
@@ -409,6 +425,7 @@ struct ClientCoreGoldenVectorTests {
         add("reaction_two", k(0x10, id16 + be64(stamp) + Data([8]) + Data("\u{1F44D}\u{1F44D}".utf8))); add("reaction_digit_keycap", k(0x10, id16 + be64(stamp) + Data([7]) + Data("1\u{FE0F}\u{20E3}".utf8)))
         add("session_refresh", k(0x12)); add("session_refresh_body", k(0x12, Data([1])))
         add("device_list", k(0x13, seq(0, 50))); add("device_list_empty", k(0x13))
+        add("pq_identity", k(0x17, seq(0, 5371))); add("pq_identity_short", k(0x17, seq(0, 5370))); add("pq_identity_long", k(0x17, seq(0, 5372))); add("pq_identity_empty", k(0x17))
         let transcriptInner = Data([0x01]) + Data("hi".utf8)
         func transcript(recipient: Data, inner: Data, id: Data = id16) -> Data { id + be64(stamp) + Data([UInt8(recipient.count >> 8), UInt8(recipient.count & 255)]) + recipient + inner }
         add("transcript_peer", k(0x14, transcript(recipient: id33, inner: transcriptInner))); add("transcript_group", k(0x14, transcript(recipient: id16b, inner: transcriptInner)))

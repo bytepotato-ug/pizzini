@@ -3,6 +3,7 @@
 use zeroize::Zeroizing;
 
 use crate::{
+    PqStatus,
     body_to_record, fixed, invalid, DeviceListBody, DeviceListEntry, ListFingerprint, PizziniError,
     PizziniStore, ReceivedMessage,
 };
@@ -367,6 +368,62 @@ impl PizziniStore {
                 fingerprint: fp.to_vec(),
                 pinned,
             }))
+    }
+
+    // ───── post-quantum identity (docs/PROTOCOL.md 11.11) ─────
+
+    /// Forget a contact's post-quantum state (the contact was deleted).
+    pub fn pq_reset(&self, peer: Vec<u8>) -> Result<(), PizziniError> {
+        self.lock()?.pq_reset(&peer);
+        Ok(())
+    }
+
+    /// True once per contact, the first time the safety number can be version 2: tell the user why it changed.
+    pub fn take_safety_number_upgrade(&self, identity: Vec<u8>) -> Result<bool, PizziniError> {
+        Ok(self.lock()?.take_safety_number_upgrade(&identity))
+    }
+
+    pub fn holds_pq_identity(&self) -> Result<bool, PizziniError> {
+        Ok(self.lock()?.holds_pq_identity())
+    }
+
+    /// Make the post-quantum identity of this primary if it has none. Never called implicitly.
+    pub fn generate_pq_identity(&self) -> Result<bool, PizziniError> {
+        Ok(self.lock()?.generate_pq_identity())
+    }
+
+    /// Our fingerprint `F` (32 bytes) for the card and safety number v2.
+    pub fn own_pq_fingerprint(&self) -> Result<Option<Vec<u8>>, PizziniError> {
+        Ok(self.lock()?.own_pq_fingerprint().map(|f| f.to_vec()))
+    }
+
+    /// Pin the fingerprint of a scanned card for a contact. True if the pin is new or changed.
+    pub fn pin_pq_fingerprint(&self, identity: Vec<u8>, fingerprint: Vec<u8>) -> Result<bool, PizziniError> {
+        let fp: [u8; 32] = fixed(&fingerprint, "post-quantum fingerprint")?;
+        Ok(self.lock()?.pin_pq_fingerprint(&identity, &fp))
+    }
+
+    pub fn pq_status(&self, identity: Vec<u8>) -> Result<PqStatus, PizziniError> {
+        let s = self.lock()?;
+        Ok(PqStatus {
+            status: s.pq_status(&identity),
+            required: s.pq_required(&identity),
+            from_card: s.pq_pinned_from_card(&identity),
+            fingerprint: s.pq_fingerprint_of(&identity).map(|f| f.to_vec()).unwrap_or_default(),
+        })
+    }
+
+    /// The two fingerprints safety number v2 needs, `own || theirs`, or empty while either side has none.
+    pub fn safety_number_fingerprints(&self, identity: Vec<u8>) -> Result<Vec<u8>, PizziniError> {
+        Ok(self.lock()?.safety_number_fingerprints(&identity).map(|(a, b)| [a, b].concat()).unwrap_or_default())
+    }
+
+    pub fn accept_pq_certificate(&self, identity: Vec<u8>, certificate: Vec<u8>) -> Result<bool, PizziniError> {
+        Ok(self.lock()?.accept_pq_certificate(&identity, &certificate))
+    }
+
+    pub fn own_pq_certificate(&self) -> Result<Option<Vec<u8>>, PizziniError> {
+        Ok(self.lock()?.pq_certificate())
     }
 
     pub fn own_list_fingerprint(&self) -> Result<Option<Vec<u8>>, PizziniError> {

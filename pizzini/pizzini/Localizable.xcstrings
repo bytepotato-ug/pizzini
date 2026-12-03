@@ -310,6 +310,17 @@
         }
       }
     },
+    "%@ has not shown a post-quantum identity yet, so the digits above cover the two identity keys only. They change once it does, and you will see a line in the chat." : {
+      "comment" : "Note on the Safety number screen for a contact whose app has not shown a post-quantum identity. The placeholder is the contact name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ has not shown a post-quantum identity yet, so the digits above cover the two identity keys only. They change once it does, and you will see a line in the chat."
+          }
+        }
+      }
+    },
     "%@ is too large (%lld bytes; max %lld)." : {
       "comment" : "System line shown inside a one-to-one chat conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes | System line shown inside a group conversation when an attachment exceeds the size limit. Placeholders: file name, file size in bytes, maximum size in bytes",
       "localizations" : {
@@ -63046,6 +63057,17 @@
         }
       }
     },
+    "Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card." : {
+      "comment" : "Explanation under the switch for a card for older apps in the QR code details. The post-quantum fingerprint names the account's post-quantum identity, which the scanning app checks from then on",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card."
+          }
+        }
+      }
+    },
     "Older versions of the app cannot read a card that carries the device list key. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list from the card." : {
       "comment" : "Explanation under the switch for a card for older apps in the QR code details",
       "localizations" : {
@@ -73292,6 +73314,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "偵測到可能的越獄跡象"
+          }
+        }
+      }
+    },
+    "Post-quantum" : {
+      "comment" : "Label of a row in the technical details of a contact card: the start of the post-quantum fingerprint it carries",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum"
+          }
+        }
+      }
+    },
+    "Post-quantum identity" : {
+      "comment" : "Heading of an extra line on the Safety number screen: the fingerprint of the contact's post-quantum identity, a key that stays secure against quantum computers",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum identity"
           }
         }
       }
@@ -97645,6 +97689,17 @@
         }
       }
     },
+    "The contact card has an unreadable post-quantum fingerprint." : {
+      "comment" : "Error explanation shown in an alert when a pasted or scanned contact card is invalid. The post-quantum fingerprint is the part of the card that names the contact's post-quantum identity",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The contact card has an unreadable post-quantum fingerprint."
+          }
+        }
+      }
+    },
     "The contact card has too many : separators." : {
       "comment" : "Error explanation shown in an alert when a pasted or scanned contact card is invalid",
       "localizations" : {
@@ -99429,6 +99484,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "裝置已連結。正在通知你的聯絡人。"
+          }
+        }
+      }
+    },
+    "The digits above include the post-quantum identities of you and %@. The line above is the one from the QR code you scanned." : {
+      "comment" : "Caption under the post-quantum identity on the Safety number screen. The placeholder is the contact name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The digits above include the post-quantum identities of you and %@. The line above is the one from the QR code you scanned."
+          }
+        }
+      }
+    },
+    "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure." : {
+      "comment" : "Caption under the post-quantum identity on the Safety number screen. The placeholders are the contact name, twice",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure."
           }
         }
       }
@@ -104173,6 +104250,28 @@
         }
       }
     },
+    "The safety number with this contact changed because it now includes your post-quantum identities." : {
+      "comment" : "System line shown once in a one-to-one chat when the safety number changes because the post-quantum identities of both people are now part of it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The safety number with this contact changed because it now includes your post-quantum identities."
+          }
+        }
+      }
+    },
+    "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify." : {
+      "comment" : "System line shown once in a one-to-one chat when the safety number changes because the post-quantum identities of both people are now part of it. The contact had been verified with the old number, so the user is asked to compare the new number again",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify."
+          }
+        }
+      }
+    },
     "The secure session was renewed. Messages sent in the last moments may be missing. Your safety number did not change." : {
       "comment" : "System line shown in a one-to-one chat after the secure session with this contact was renewed automatically. It tells the user that a few recent messages may be missing and that the safety number is unchanged",
       "localizations" : {
@@ -107289,6 +107388,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個聯絡人無法證明自己的身分。對方的新訊息先等候。要繼續，請當面見面：其中一人顯示代碼，另一人掃描。"
+          }
+        }
+      }
+    },
+    "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person." : {
+      "comment" : "System line shown in a one-to-one chat when the contact's app answered a request for a new secure session without the proof of its post-quantum identity (the key that its QR code named when the user scanned it, for example after a reinstall), and the app refused it. The user is told the old session stays and to scan the contact's QR code again in person",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person."
           }
         }
       }

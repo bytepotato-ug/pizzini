@@ -77,6 +77,9 @@ pub enum PizziniError {
     /// A bundle from a contact that proved it holds the pair key (docs/PROTOCOL.md 11.10) carried no valid bundle tag.
     /// Nothing changed; the contact must be paired again in person.
     PairAuth,
+    /// A bundle from a contact whose post-quantum identity is pinned (or that showed one once) carried no valid proof
+    /// (docs/PROTOCOL.md 11.11). Nothing changed; the contact's card has to be scanned again in person.
+    PqAuth,
     /// A device list that is not newer than the accepted one.
     ListStale,
     /// A device list signed by a list key other than the pinned one.
@@ -105,6 +108,7 @@ impl fmt::Display for PizziniError {
             Self::DeviceGate => f.write_str("device gate"),
             Self::SessionReplacement { .. } => f.write_str("session replacement held"),
             Self::PairAuth => f.write_str("bundle without a valid pair tag"),
+            Self::PqAuth => f.write_str("bundle without a valid post-quantum identity proof"),
             Self::ListStale => f.write_str("device list is stale"),
             Self::ListKeyMismatch => f.write_str("device list key mismatch"),
             Self::ListFuture => f.write_str("device list counter too far ahead"),
@@ -128,6 +132,7 @@ impl From<SignalProtocolError> for PizziniError {
     fn from(e: SignalProtocolError) -> Self {
         match e {
             SignalProtocolError::InvalidArgument(m) if m == pizzini_crypto_core::PAIR_AUTH_ERROR => PizziniError::PairAuth,
+            SignalProtocolError::InvalidArgument(m) if m == pizzini_crypto_core::PQ_AUTH_ERROR => PizziniError::PqAuth,
             _ => PizziniError::Protocol,
         }
     }
@@ -219,6 +224,19 @@ pub struct ReceivedMessage {
 pub struct ListFingerprint {
     pub fingerprint: Vec<u8>,
     pub pinned: bool,
+}
+
+/// Where a contact stands on the post-quantum identity (docs/PROTOCOL.md 11.11): 0 nothing known, 1 announced, 2 fingerprint
+/// pinned and certificate not seen, 3 certificate verified against the pinned fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PqStatus {
+    pub status: u8,
+    /// Its bundles and PreKey messages must prove it.
+    pub required: bool,
+    /// The pin came from a card the user scanned.
+    pub from_card: bool,
+    /// The pinned fingerprint, 32 bytes, or empty.
+    pub fingerprint: Vec<u8>,
 }
 
 /// Progress of the embedded Tor client.
@@ -320,6 +338,30 @@ pub fn safety_number(identity_a: Vec<u8>, identity_b: Vec<u8>) -> Result<String,
             identity_a.len(),
             identity_b.as_ptr(),
             identity_b.len(),
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    })?;
+    String::from_utf8(out.to_vec()).map_err(|_| PizziniError::Internal)
+}
+
+/// Safety number v2 (docs/PROTOCOL.md 14): the 60 digits of two identity keys (33 bytes) and their post-quantum fingerprints
+/// (32 bytes each, `fp_a` belongs to `identity_a`). Symmetric.
+#[uniffi::export]
+pub fn safety_number_v2(identity_a: Vec<u8>, fp_a: Vec<u8>, identity_b: Vec<u8>, fp_b: Vec<u8>) -> Result<String, PizziniError> {
+    let mut out = [0u8; core::SAFETY_NUMBER_DIGIT_LEN];
+    if fp_a.len() != 32 || fp_b.len() != 32 {
+        return Err(invalid("a fingerprint is 32 bytes"));
+    }
+    // SAFETY: slices valid for their lengths, `out` has SAFETY_NUMBER_DIGIT_LEN bytes.
+    code(unsafe {
+        core::pizzini_safety_number_derive_v2(
+            identity_a.as_ptr(),
+            identity_a.len(),
+            fp_a.as_ptr(),
+            identity_b.as_ptr(),
+            identity_b.len(),
+            fp_b.as_ptr(),
             out.as_mut_ptr(),
             out.len(),
         )

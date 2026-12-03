@@ -65,6 +65,14 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # crate Arti uses (signature below 2.3). Same FIPS 205 verification, same
 # OpenSSL known-answer vector in the tests.
 slh-dsa = { version = "=0.2.0-rc.5", default-features = false }
+# FIPS 204 ML-DSA-65 (Cryspen libcrux, formally verified code, Apache-2.0): the post-quantum identity signatures
+# of docs/PROTOCOL.md 11.11. Pinned exactly: 0.0.12 fixes RUSTSEC-2026-0076, -0077 and -0125. Owners on crates.io
+# (checked 2026-12-03): franziskuskiefer, keks, team github:celabshq:crates. New supply-chain delta, because
+# 0.0.12 pins `=` newer siblings than libcrux-ml-kem 0.0.10: a second copy of libcrux-intrinsics, -macros,
+# -platform, -secrets, -sha3, -traits and hax-lib 0.4 (listed in docs/PROTOCOL.md 2; Cargo.lock also gains lock-only
+# entries for bindgen 0.73.2 and crabgrind 0.4.0 that no build compiles). `mldsa65` only, no SIMD features
+# (the portable code is fast enough, a signature is well under a millisecond), `std` for the OS random source.
+libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa65"] }
 
 # ───── Embedded Tor client (Arti), feature `arti`, default off ─────────
 #
@@ -106,3 +114,8 @@ cbindgen = "0.29"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+
+[dev-dependencies]
+# RustCrypto ML-DSA, only to cross-check libcrux in the differential tests (never linked into the app).
+# Owners: tarcieri, team github:rustcrypto:signatures.
+ml-dsa = { version = "=0.1.2", default-features = false }

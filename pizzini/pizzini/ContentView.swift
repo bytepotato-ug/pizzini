@@ -818,7 +818,10 @@ struct ProfileView: View {
     /// The card as shown, scanned and copied.
     private var shownCard: ContactCard? {
         guard var c = card else { return nil }
-        if cardForOlderApps { c.listFingerprint = nil }
+        if cardForOlderApps {
+            c.listFingerprint = nil
+            c.pqFingerprint = nil
+        }
         return c
     }
 
@@ -1050,12 +1053,12 @@ struct ProfileView: View {
             DisclosureGroup("Show technical details", isExpanded: $showDetails) {
                 ContactCardDetails(card: card)
                     .padding(.top, 8)
-                if card.listFingerprint != nil || cardForOlderApps {
+                if card.listFingerprint != nil || card.pqFingerprint != nil || cardForOlderApps {
                     Toggle(isOn: $cardForOlderApps) {
                         Text("Card for older Pizzini apps", comment: "Switch in the QR code details. When on, the card leaves out the key that protects the device list, so that an older version of the app can read it")
                     }
                     .padding(.top, 8)
-                    Text("Older versions of the app cannot read a card that carries the device list key. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list from the card.", comment: "Explanation under the switch for a card for older apps in the QR code details")
+                    Text("Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card.", comment: "Explanation under the switch for a card for older apps in the QR code details. The post-quantum fingerprint names the account's post-quantum identity, which the scanning app checks from then on")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }

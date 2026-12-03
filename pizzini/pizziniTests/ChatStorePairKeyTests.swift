@@ -167,7 +167,8 @@ struct ChatStorePairKeyTests {
         // Bob serves Alice a bundle: with the key it carries the tag, and Alice (who holds the key) uses it.
         let tagged = try w.bob.publishBundle(for: w.aliceId)
         let plain = try w.bob.publishBundle()
-        #expect(tagged.count == plain.count + 66 + 34)
+        // Both sides announced a post-quantum identity with their first envelopes, so the answer also carries the PQ trailer (8,695 bytes).
+        #expect(tagged.count == plain.count + 66 + 34 + 8695)
         let restored = try Session(serialized: try w.alice.serializeExport())
         try restored.forgetPeer(peerIdentity: w.bobId)
         try restored.registerPeer(peerIdentity: w.bobId)

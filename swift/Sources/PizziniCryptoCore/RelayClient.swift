@@ -285,6 +285,10 @@ public final class RelayClient: @unchecked Sendable {
         /// A change of account level state made on another device of our own
         /// account: contact, block, chat cleared, group decision, settings (11.9).
         case accountSync = 0x16
+        /// The sender's post-quantum identity certificate (docs/PROTOCOL.md 11.11), exactly 5371 bytes. Sent once to a
+        /// contact that announced it understands post-quantum identities. The receiver pins it on first use, or checks it
+        /// against the fingerprint of the card it scanned.
+        case pqIdentity = 0x17
     }
     private static let frameTypeHello: UInt8 = 1
     private static let frameTypeSend: UInt8 = 2

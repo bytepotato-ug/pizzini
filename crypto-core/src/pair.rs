@@ -16,6 +16,15 @@ pub const TAIL_INIT_TAG: u8 = 3;
 pub const TAIL_ROOT: u8 = 4;
 /// Between devices of one account: the key two accounts made by pairing again in person (PROTOCOL 11.10, "Re-pairing").
 pub const TAIL_REPAIR: u8 = 5;
+/// The sender runs an app with a post-quantum identity (docs/PROTOCOL.md 11.11): `u8 version(1)`.
+pub const TAIL_PQ_CAPABLE: u8 = 6;
+/// The post-quantum proof of a PreKey message: `Q_id`'s signature over the initiation, plus the certificate when the
+/// sender does not know the recipient holds it (`pq::init_record_body`).
+pub const TAIL_PQ_INIT: u8 = 7;
+/// Between devices of one account: the seed of the account's `Q_id` (`u8 version(1) || [32] seed || u64 created_at`).
+pub const TAIL_PQ_SEED: u8 = 8;
+/// Body of a PQ seed record.
+pub const PQ_SEED_BODY_LEN: usize = 1 + 32 + 8;
 
 pub const CONTRIBUTION_LEN: usize = 32;
 /// Body of a contribution record: `u8 version(1) || [32] contribution`, plus `[16] confirm` once the sender holds the key.
@@ -205,6 +214,11 @@ pub struct TailRecords {
     pub root: Option<[u8; 32]>,
     /// `(contact identity, repair key)`.
     pub repair: Option<(Vec<u8>, [u8; 32])>,
+    /// The sender announced a post-quantum identity.
+    pub pq_capable: bool,
+    pub pq_init: Option<crate::pq::InitRecord>,
+    /// `(seed, created_at ms)`.
+    pub pq_seed: Option<([u8; 32], u64)>,
 }
 
 pub fn decode_tail(tail: &[u8]) -> TailRecords {
@@ -234,6 +248,13 @@ pub fn decode_tail(tail: &[u8]) -> TailRecords {
                 let mut k = [0u8; 32];
                 k.copy_from_slice(&body[34..]);
                 out.repair = Some((body[1..34].to_vec(), k));
+            }
+            TAIL_PQ_CAPABLE if !out.pq_capable && body == [RECORD_VERSION] => out.pq_capable = true,
+            TAIL_PQ_INIT if out.pq_init.is_none() => out.pq_init = crate::pq::decode_init_record(body),
+            TAIL_PQ_SEED if out.pq_seed.is_none() && body.len() == PQ_SEED_BODY_LEN && body[0] == RECORD_VERSION => {
+                let mut k = [0u8; 32];
+                k.copy_from_slice(&body[1..33]);
+                out.pq_seed = Some((k, u64::from_be_bytes(body[33..41].try_into().expect("8 bytes"))));
             }
             _ => {}
         }

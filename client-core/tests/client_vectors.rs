@@ -109,6 +109,7 @@ fn describe(plaintext: &[u8]) -> Value {
         Ok(Inner::Action { action, sent_at_ms }) => json!({"result": "action", "action": action_json(&action), "sent_at_ms": sent_at_ms.to_string()}),
         Ok(Inner::SessionRefresh { empty_body }) => json!({"result": "session_refresh", "empty_body": empty_body}),
         Ok(Inner::DeviceList(b)) => json!({"result": "device_list", "body": hex(&b)}),
+        Ok(Inner::PqIdentity(b)) => json!({"result": "pq_identity", "body": hex(&b)}),
         Ok(Inner::SentTranscript(t)) => {
             json!({"result": "sent_transcript", "encoded": hex(&t.encode()), "message_id": hex(&t.message_id), "sent_at": t.sent_at_millis.to_string()})
         }
@@ -131,6 +132,7 @@ fn card_code(e: &CardError) -> &'static str {
         CardError::TooManyAt => "too_many_at",
         CardError::MissingPort => "missing_port",
         CardError::BadListKey => "bad_list_key",
+        CardError::BadPqFingerprint => "bad_pq_fingerprint",
         CardError::ColonInHost => "colon_in_host",
         CardError::WrongLength(_) => "wrong_length",
         CardError::NonHex => "non_hex",
@@ -352,7 +354,14 @@ fn replay(op: &str, input: &Value) -> Value {
             json!({"results": results, "last_index": v.last_index, "last_value": hex(&v.last_value)})
         }
         "card_validate" => match ContactCard::validate(input["raw"].as_str().unwrap()) {
-            Ok(c) => json!({"ok": {"peer_id": hex(&c.peer_id), "host": c.host, "port": c.port, "list_fp": c.list_fingerprint.map(|f| hex(&f)), "encoded": c.encode(), "fingerprint_short": c.fingerprint_short()}}),
+            Ok(c) => {
+                let mut ok = json!({"peer_id": hex(&c.peer_id), "host": c.host, "port": c.port, "list_fp": c.list_fingerprint.map(|f| hex(&f)), "encoded": c.encode(), "fingerprint_short": c.fingerprint_short()});
+                // Written only when the card carries one, so the vectors recorded before `?q=` stay as they are.
+                if let Some(q) = c.pq_fingerprint {
+                    ok["pq_fp"] = json!(hex(&q));
+                }
+                json!({"ok": ok})
+            }
             Err(e) => json!({"err": card_code(&e)}),
         },
         "card_encode" => {
@@ -361,6 +370,7 @@ fn replay(op: &str, input: &Value) -> Value {
                 host: input["host"].as_str().unwrap().to_string(),
                 port: n(&input["port"]) as u16,
                 list_fingerprint: opt_hex(&input["list_fp"]).map(arr::<16>),
+                pq_fingerprint: opt_hex(&input["pq_fp"]).map(arr::<32>),
             };
             json!({"encoded": c.encode(), "fingerprint_short": c.fingerprint_short()})
         }

@@ -17,6 +17,7 @@ import app.pizzini.ffi.hashcashVerify
 import app.pizzini.ffi.maxDevices
 import app.pizzini.ffi.publicKeyFromPem
 import app.pizzini.ffi.safetyNumber
+import app.pizzini.ffi.safetyNumberV2
 import app.pizzini.ffi.slhDsaSha2128sVerify
 import app.pizzini.ffi.torStart
 import app.pizzini.ffi.torStatus
@@ -211,6 +212,38 @@ class PizziniFfiTest {
                 assertEquals(2, alice.pairStatus(bob.identityPublic()).toInt())
                 assertThrows(PizziniException.PairAuth::class.java) { alice.initiateSession(bob.identityPublic(), bob.publishBundle()) }
                 alice.initiateSession(bob.identityPublic(), bob.publishBundleFor(alice.identityPublic()))
+            }
+        }
+    }
+
+    @Test
+    fun aPinnedPostQuantumIdentityRefusesABundleWithoutTheProofAndSafetyNumberV2NeedsBothFingerprints() {
+        PizziniStore.create().use { alice ->
+            PizziniStore.create().use { bob ->
+                bob.registerPeer(alice.identityPublic())
+                alice.registerPeer(bob.identityPublic())
+                // The cards carried `?q=`: each side pinned the other's fingerprint before anything was asked.
+                assertTrue(alice.pinPqFingerprint(bob.identityPublic(), bob.ownPqFingerprint()!!))
+                assertTrue(bob.pinPqFingerprint(alice.identityPublic(), alice.ownPqFingerprint()!!))
+                assertEquals(0, alice.safetyNumberFingerprints(bob.identityPublic()).size)
+                // Someone with Bob's identity key and a post-quantum identity of its own cannot serve a bundle in Bob's name.
+                PizziniStore.fromIdentity(bob.identityKeypair()).use { evil ->
+                    evil.registerPeer(alice.identityPublic())
+                    evil.pinPqFingerprint(alice.identityPublic(), alice.ownPqFingerprint()!!)
+                    assertThrows(PizziniException.PqAuth::class.java) {
+                        alice.initiateSession(bob.identityPublic(), evil.publishBundleFor(alice.identityPublic()))
+                    }
+                }
+                assertEquals(2, alice.pqStatus(bob.identityPublic()).status.toInt())
+                alice.initiateSession(bob.identityPublic(), bob.publishBundleFor(alice.identityPublic()))
+                assertEquals(3, alice.pqStatus(bob.identityPublic()).status.toInt())
+                val fps = alice.safetyNumberFingerprints(bob.identityPublic())
+                assertEquals(64, fps.size)
+                val v2 = safetyNumberV2(alice.identityPublic(), fps.copyOfRange(0, 32), bob.identityPublic(), fps.copyOfRange(32, 64))
+                assertEquals(60, v2.length)
+                assertNotEquals(safetyNumber(alice.identityPublic(), bob.identityPublic()), v2)
+                // Bob has not seen Alice's certificate yet, so his number is still version 1.
+                assertEquals(0, bob.safetyNumberFingerprints(alice.identityPublic()).size)
             }
         }
     }

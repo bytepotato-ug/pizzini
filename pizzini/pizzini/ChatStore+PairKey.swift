@@ -13,8 +13,9 @@ extension ChatStore {
     /// scan, not "accept".
     @MainActor
     func needsPairAgain(for identity: Data, now: Date = Date()) -> Bool {
+        // A contact whose post-quantum identity is pinned counts like one that holds the pair key (docs/PROTOCOL.md 11.11).
         PairKeyPolicy.needsPairAgain(
-            status: pairStatus(for: identity),
+            status: pqStatus(for: identity).required ? 2 : pairStatus(for: identity),
             hasHeldSession: heldSessionReplacements.hasHeld(for: identity),
             lastRefusal: pairBundleRefusals[identity],
             now: now,
@@ -54,6 +55,8 @@ extension ChatStore {
               let idx = contactIndex(forIdentity: card.peerId), !isIdentityBlocked(card.peerId),
               session.acceptRepairSecret(peer: card.peerId, secret: code.secret)
         else { return false }
+        // The code is a card shown in person: the post-quantum fingerprint it carries is pinned like a scanned card's.
+        pinPQFingerprint(from: card)
         dropHeldAfterRepair(identity: card.peerId, now: now)
         persistSession()
         appendSystem(PairKeyPolicy.pairedAgainRowText(), to: idx)

@@ -221,6 +221,11 @@ pub enum MessengerEvent {
     /// refused; nothing changed. The contact either lost its pair key (a reinstall, an old backup) or someone is serving
     /// bundles in its name. `show_row`: tell the user now; the app offers `pair_again` after an in person QR scan.
     PairAuthRefused { peer: Vec<u8>, show_row: bool },
+    /// A bundle, or a certificate delivered inside a session, from `peer` did not match the post-quantum identity we pinned
+    /// (its card, or the first certificate it showed), or a contact that showed one sent none (PROTOCOL 11.11). Nothing
+    /// changed. The contact lost or replaced its post-quantum key, or someone holds its identity key without it.
+    /// `show_row`: tell the user now; only scanning the contact's card again in person clears it.
+    PqAuthRefused { peer: Vec<u8>, show_row: bool },
     /// The peer's chain seed is installed: we can send.
     ChainInstalled { peer: Vec<u8> },
     /// A text that waited for a chain went out (or failed).
@@ -350,6 +355,9 @@ struct State {
     held_replacements: crate::replacement::HeldReplacements,
     /// `(contact, when)` of bundles refused for lack of the pair tag, in memory, newest per contact.
     pair_refusals: Vec<(Vec<u8>, f64)>,
+    /// `(contact, requesting device)` we answered with a bundle that carried no post-quantum proof because the contact had not
+    /// announced one yet; answered again, without the 6 hour cooldown, once it does (PROTOCOL 11.11). Not persisted.
+    served_plain: Vec<(Vec<u8>, u8)>,
     /// `(contact, when)` of the last pairing in person: for ten minutes a late untagged PreKey message of that contact (one it
     /// sent before the scan) is dropped quietly instead of raising the banner again.
     repaired_at: Vec<(Vec<u8>, f64)>,
@@ -426,6 +434,7 @@ impl Messenger {
                 dev: devices::DeviceRuntime::new(),
                 held_replacements: crate::replacement::HeldReplacements::default(),
                 pair_refusals: Vec::new(),
+                served_plain: Vec::new(),
                 repaired_at: Vec::new(),
             }),
             events: etx,
@@ -657,6 +666,12 @@ impl Messenger {
     /// Add a contact (the card was scanned or pasted) and start the bundle request (ChatStore.swift `addContact`, PROTOCOL 4.3).
     /// An existing contact is treated as a retry of the bundle request.
     pub async fn add_contact(&self, identity: &[u8]) -> Result<(), MessengerError> {
+        self.add_contact_with_pq(identity, None).await
+    }
+
+    /// `add_contact`, with the post-quantum fingerprint the scanned card carried (`?q=`, PROTOCOL 11.11). It is pinned BEFORE the
+    /// bundle request goes out, so the answer is checked against it.
+    pub async fn add_contact_with_pq(&self, identity: &[u8], pq_fingerprint: Option<[u8; 32]>) -> Result<(), MessengerError> {
         if !is_identity(identity) || identity == self.0.own.as_slice() {
             return Err(MessengerError::BadIdentity);
         }
@@ -666,6 +681,9 @@ impl Messenger {
         {
             let mut s = self.0.store.lock().map_err(|_| MessengerError::Lock)?;
             s.register_peer(identity);
+            if let Some(fp) = pq_fingerprint {
+                s.pin_pq_fingerprint(identity, &fp);
+            }
         }
         let new = {
             let mut st = self.st();
@@ -1251,6 +1269,21 @@ impl Messenger {
         self.emit(MessengerEvent::PairAuthRefused { peer: peer.to_vec(), show_row }).await;
     }
 
+    async fn note_pq_refusal(&self, peer: &[u8]) {
+        let now = self.now();
+        let show_row = {
+            let mut st = self.st();
+            let last = st.pair_refusals.iter().find(|(p, _)| p.as_slice() == peer).map(|(_, t)| *t);
+            st.pair_refusals.retain(|(p, _)| p.as_slice() != peer);
+            st.pair_refusals.push((peer.to_vec(), now));
+            if st.pair_refusals.len() > 64 {
+                st.pair_refusals.remove(0);
+            }
+            crate::replacement::may_show_notice(last, now)
+        };
+        self.emit(MessengerEvent::PqAuthRefused { peer: peer.to_vec(), show_row }).await;
+    }
+
     /// 0 nothing known, 1 exchanging, 2 the contact proved it holds the pair key (`DeviceStore::pair_status`).
     pub fn pair_status(&self, peer: &[u8]) -> u8 {
         self.with_store(|s| s.pair_status(peer)).unwrap_or(0)
@@ -1263,7 +1296,10 @@ impl Messenger {
         let now = self.now();
         let held = self.st().held_replacements.devices(now).iter().any(|(p, _)| p.as_slice() == peer);
         let refused = self.st().pair_refusals.iter().find(|(p, _)| p.as_slice() == peer).map(|(_, t)| *t);
-        crate::replacement::needs_pair_again(self.pair_status(peer), held, refused, now)
+        // A contact whose post-quantum identity is pinned is treated like one that holds the pair key: a held session or a refused
+        // bundle is cleared by scanning its card again, never by "accept" (a stolen identity key passes a safety number check).
+        let status = if self.with_store(|s| s.pq_required(peer)).unwrap_or(false) { 2 } else { self.pair_status(peer) };
+        crate::replacement::needs_pair_again(status, held, refused, now)
     }
 
     /// The user ignores a refused bundle (no frame was held): the banner ends.
@@ -1300,9 +1336,9 @@ impl Messenger {
     /// The text of a pairing code (PROTOCOL 11.10, "Re-pairing"): our contact card behind a fresh secret that only the person
     /// who sees the screen learns. Valid ten minutes. Another contact scans it with `pair_again_with_code`.
     pub fn repair_code(&self) -> Option<String> {
-        let (secret, fp) = self.with_store(|s| (s.new_repair_offer(), s.own_list_fingerprint()))?;
+        let (secret, fp, pq) = self.with_store(|s| (s.new_repair_offer(), s.own_list_fingerprint(), s.own_pq_fingerprint()))?;
         let id: [u8; 33] = self.0.own.as_slice().try_into().ok()?;
-        let card = crate::card::ContactCard::own(id, fp).encode();
+        let card = crate::card::ContactCard::own(id, fp).with_pq(pq).encode();
         let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
         let _ = self.persist();
         Some(format!("{REPAIR_PREFIX}{hex}:{card}"))
@@ -1320,6 +1356,10 @@ impl Messenger {
         }
         if self.with_store(|s| s.accept_repair_secret(&peer, &secret)) != Some(true) {
             return false;
+        }
+        // The code is a card shown in person: the post-quantum fingerprint it carries is pinned like a scanned card's.
+        if let Some(fp) = card.pq_fingerprint {
+            self.with_store(|s| s.pin_pq_fingerprint(&peer, &fp));
         }
         let now = self.now();
         let devices: Vec<u8> = self.st().held_replacements.devices(now).into_iter().filter(|(p, _)| *p == peer).map(|(_, d)| d).collect();
@@ -1374,6 +1414,8 @@ impl Messenger {
         }
         // The contact just showed it understands device keys: give it our list (once per change).
         self.offer_own_list_to(&peer).await;
+        // ... and, if it announced a post-quantum identity, our certificate (once, PROTOCOL 11.11).
+        self.offer_pq_identity_to(&peer).await;
         self.st().dev.rx_device = rx.sender_device;
         self.dispatch_contact_envelope(rx, peer).await;
         self.st().dev.rx_device = 1;
@@ -1427,6 +1469,16 @@ impl Messenger {
             Inner::SessionRefresh { .. } if rx.sender_device != 1 => self.diag("sessionRefresh from a device other than 1 ignored"),
             Inner::SessionRefresh { empty_body } => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
             Inner::DeviceList(wire) => self.handle_device_list_envelope(&wire, &peer, rx.sender_device).await,
+            Inner::PqIdentity(cert) => {
+                let ok = self.with_store(|s| s.accept_pq_certificate(&peer, &cert)).unwrap_or(false);
+                if ok {
+                    let _ = self.persist();
+                    self.changed();
+                } else {
+                    self.diag("a post-quantum certificate that does not match the pinned identity was refused");
+                    self.note_pq_refusal(&peer).await;
+                }
+            }
             inner @ (Inner::SentTranscript(_) | Inner::ReadSync(_) | Inner::AccountSync(_)) => {
                 // Only our own devices may send these, a contact's are dropped without a trace (:5057-5062).
                 self.diag(format!("dropped a {:?} from a contact device", inner_name(&inner)));
@@ -1570,12 +1622,52 @@ impl Messenger {
         if let Some(c) = self.st().contacts.get_mut(from) {
             c.last_bundle_served_at = Some(now);
         }
+        {
+            let plain = pizzini_crypto_core::pq::split_bundle_trailer(&bundle).1.is_none();
+            let mut st = self.st();
+            st.served_plain.retain(|(p, d)| !(p.as_slice() == from && *d == from_device));
+            if plain {
+                st.served_plain.push((from.to_vec(), from_device));
+                if st.served_plain.len() > 64 {
+                    st.served_plain.remove(0);
+                }
+            }
+        }
         self.changed();
         // Right after the bundle, a fresh chain (the root is registered with every relay first).
         self.serve_chain(from, CHAIN_SERVE_COOLDOWN).await;
         // The peer proved it has us in its contacts: ask for its bundle too (closes the asymmetric pairing, :5648-5652).
         if !self.contact(from).is_some_and(|c| c.session_established) {
             self.request_bundle(from).await;
+        }
+    }
+
+    /// A contact asked for our bundle before it showed us that it understands post-quantum identities, so it got the plain one,
+    /// and a contact that pinned our fingerprint from a card refuses that (PROTOCOL 11.11). Now that its own bundle announced it,
+    /// answer again, with the proof and without the 6 hour cooldown. A contact of an older app never announces and is not
+    /// answered twice.
+    async fn reserve_bundle_after_pq_announce(&self, from: &[u8]) {
+        let announced = self.with_store(|s| s.pq_status(from) >= 1).unwrap_or(false);
+        if !announced {
+            return;
+        }
+        let devices: Vec<u8> = {
+            let mut st = self.st();
+            let d = st.served_plain.iter().filter(|(p, _)| p.as_slice() == from).map(|(_, d)| *d).collect();
+            st.served_plain.retain(|(p, _)| p.as_slice() != from);
+            d
+        };
+        for device in devices {
+            let bundle = match self.0.store.lock() {
+                Ok(mut s) => s.publish_bundle_for(from),
+                Err(_) => return,
+            };
+            let Ok(bundle) = bundle else { return };
+            if !self.persist() {
+                return;
+            }
+            self.diag("answering a bundle request again, now with the post-quantum proof");
+            let _ = self.0.client.fanout_send_bundle(from, device, &bundle).await;
         }
     }
 
@@ -1709,6 +1801,11 @@ impl Messenger {
             Err(_) => return,
         };
         if let Err(e) = init {
+            if e.to_string().contains(pizzini_crypto_core::PQ_AUTH_ERROR) {
+                self.diag("BUNDLE_RESPONSE without the post-quantum proof of a pinned contact: refused");
+                self.note_pq_refusal(from).await;
+                return;
+            }
             if e.to_string().contains(pizzini_crypto_core::PAIR_AUTH_ERROR) {
                 self.diag("BUNDLE_RESPONSE without a valid pair tag from a contact that holds the pair key: refused");
                 self.note_pair_refusal(from).await;
@@ -1732,6 +1829,7 @@ impl Messenger {
         let _ = self.persist();
         self.changed();
         self.emit(MessengerEvent::SessionEstablished { peer: from.to_vec() }).await;
+        self.reserve_bundle_after_pq_announce(from).await;
         if let Some(p) = refresh {
             // Our side of the new session exists; tell the peer so it replaces its own (:5748-5752).
             self.send_session_refresh(from, p.reship_chain).await;

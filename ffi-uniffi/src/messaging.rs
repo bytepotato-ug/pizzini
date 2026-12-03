@@ -36,6 +36,8 @@ pub struct ContactCardRecord {
     pub port: u16,
     /// 16 bytes, or empty when the card carries no list key fingerprint.
     pub list_fingerprint: Vec<u8>,
+    /// 32 bytes, or empty when the card carries no post-quantum fingerprint (`?q=`).
+    pub pq_fingerprint: Vec<u8>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -202,6 +204,8 @@ pub enum MessengerEventRecord {
     SessionReplacementHeld { peer: Vec<u8>, device: u8, show_row: bool },
     /// A bundle from a contact that holds the pair key carried no valid bundle tag and was refused (PROTOCOL 11.10).
     PairAuthRefused { peer: Vec<u8>, show_row: bool },
+    /// A bundle, or a certificate inside a session, did not match the post-quantum identity pinned for `peer` (PROTOCOL 11.11).
+    PqAuthRefused { peer: Vec<u8>, show_row: bool },
     ChainInstalled { peer: Vec<u8> },
     QueuedSent { peer: Vec<u8>, message_id: Option<Vec<u8>>, error: Option<String> },
     /// Contacts, outbox or refresh log changed.
@@ -453,6 +457,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::SessionRenewed { peer, show_row } => MessengerEventRecord::SessionRenewed { peer, show_row },
         MessengerEvent::SessionReplacementHeld { peer, device, show_row } => MessengerEventRecord::SessionReplacementHeld { peer, device, show_row },
         MessengerEvent::PairAuthRefused { peer, show_row } => MessengerEventRecord::PairAuthRefused { peer, show_row },
+        MessengerEvent::PqAuthRefused { peer, show_row } => MessengerEventRecord::PqAuthRefused { peer, show_row },
         MessengerEvent::ChainInstalled { peer } => MessengerEventRecord::ChainInstalled { peer },
         MessengerEvent::QueuedSent { peer, outcome } => match outcome {
             Ok(SendOutcome::Sent { message_id, .. }) => MessengerEventRecord::QueuedSent { peer, message_id: Some(message_id.to_vec()), error: None },
@@ -497,19 +502,31 @@ fn message_id(id: &[u8]) -> Result<[u8; 16], PizziniError> {
 #[uniffi::export]
 pub fn contact_card_parse(raw: String) -> Result<ContactCardRecord, PizziniError> {
     let c = ContactCard::validate(&raw).map_err(card_error)?;
-    Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
+    Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default(), pq_fingerprint: c.pq_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
 }
 
 /// The text of the card this install shows: empty host, port 7777, `?l=` unless `for_older_apps`.
 #[uniffi::export]
 pub fn contact_card_encode(identity: Vec<u8>, list_fingerprint: Vec<u8>, for_older_apps: bool) -> Result<String, PizziniError> {
+    contact_card_encode_pq(identity, list_fingerprint, Vec::new(), for_older_apps)
+}
+
+/// `contact_card_encode` with the post-quantum fingerprint (`?q=`, 32 bytes, or empty) of docs/PROTOCOL.md 4.1 and 11.11. The card
+/// for older apps (`for_older_apps`) carries neither field.
+#[uniffi::export]
+pub fn contact_card_encode_pq(identity: Vec<u8>, list_fingerprint: Vec<u8>, pq_fingerprint: Vec<u8>, for_older_apps: bool) -> Result<String, PizziniError> {
     let id: [u8; 33] = identity.try_into().map_err(|_| invalid("identity must be 33 bytes"))?;
     let fp = match list_fingerprint.len() {
         0 => None,
         16 => Some(<[u8; 16]>::try_from(list_fingerprint.as_slice()).map_err(|_| invalid("list key fingerprint"))?),
         _ => return Err(invalid("list key fingerprint must be 16 bytes or empty")),
     };
-    let card = ContactCard::own(id, fp);
+    let pq = match pq_fingerprint.len() {
+        0 => None,
+        32 => Some(<[u8; 32]>::try_from(pq_fingerprint.as_slice()).map_err(|_| invalid("post-quantum fingerprint"))?),
+        _ => return Err(invalid("post-quantum fingerprint must be 32 bytes or empty")),
+    };
+    let card = ContactCard::own(id, fp).with_pq(pq);
     Ok(if for_older_apps { card.for_older_apps().encode() } else { card.encode() })
 }
 
@@ -702,8 +719,9 @@ impl PizziniMessenger {
         let c = ContactCard::validate(&card).map_err(card_error)?;
         let m = self.messenger.clone();
         let id = c.peer_id.to_vec();
-        self.handle.spawn(async move { m.add_contact(&id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
-        Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
+        let pq = c.pq_fingerprint;
+        self.handle.spawn(async move { m.add_contact_with_pq(&id, pq).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default(), pq_fingerprint: c.pq_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
     }
 
     /// Register a contact the host loaded from its own storage; no traffic.

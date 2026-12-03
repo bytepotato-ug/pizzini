@@ -465,6 +465,156 @@ public final class Session: @unchecked Sendable {
         try mapRC(rc)
     }
 
+    // MARK: post-quantum identity (docs/PROTOCOL.md 11.11)
+
+    /// Where a contact stands on the post-quantum identity.
+    public struct PQStatus: Equatable, Sendable {
+        /// 0 nothing known, 1 the contact announced it understands post-quantum identities, 2 a fingerprint is pinned and its
+        /// certificate has not arrived yet, 3 a certificate verified against the pinned fingerprint.
+        public let level: Int
+        /// Its bundles and PreKey messages must prove it (pinned from a card, or it presented a certificate once).
+        public let required: Bool
+        /// The pin came from a card the user scanned (not from the first certificate seen).
+        public let fromCard: Bool
+
+        public init(level: Int, required: Bool, fromCard: Bool) {
+            self.level = level
+            self.required = required
+            self.fromCard = fromCard
+        }
+    }
+
+    /// Does this store hold the account's post-quantum identity?
+    public var holdsPQIdentity: Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        return pizzini_store_holds_pq_identity(handle, &v) == PIZZINI_OK && v != 0
+    }
+
+    /// Make this primary's post-quantum identity if it has none. Never done implicitly: loading a store does not make one.
+    @discardableResult
+    public func generatePQIdentity() -> Bool {
+        guard let handle else { return false }
+        var made: UInt8 = 0
+        return pizzini_store_generate_pq_identity(handle, &made) == PIZZINI_OK && made != 0
+    }
+
+    /// True if restoring this serialized store gives a primary without its post-quantum identity (a blob from before the key).
+    public static func blobLacksPQIdentity(_ blob: Data) -> Bool {
+        var v: UInt8 = 0
+        let rc = blob.withUnsafeBytes { p in
+            pizzini_blob_lacks_pq_identity(p.bindMemory(to: UInt8.self).baseAddress, UInt(blob.count), &v)
+        }
+        return rc == PIZZINI_OK && v != 0
+    }
+
+    /// Our fingerprint `F` (32 bytes) for the contact card (`?q=`) and safety number v2.
+    public var ownPQFingerprint: Data? {
+        guard let handle else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        var present: UInt8 = 0
+        return pizzini_store_own_pq_fingerprint(handle, &out, &present) == PIZZINI_OK && present != 0 ? Data(out) : nil
+    }
+
+    /// Pin the fingerprint a scanned card carried for a contact. True if the pin is new or changed.
+    @discardableResult
+    public func pinPQFingerprint(identity: Data, fingerprint: Data) -> Bool {
+        guard let handle, fingerprint.count == 32 else { return false }
+        var changed: UInt8 = 0
+        let rc = identity.withUnsafeBytes { ip in
+            fingerprint.withUnsafeBytes { fp in
+                pizzini_store_pin_pq_fingerprint(
+                    handle, ip.bindMemory(to: UInt8.self).baseAddress, UInt(identity.count),
+                    fp.bindMemory(to: UInt8.self).baseAddress, &changed)
+            }
+        }
+        return rc == PIZZINI_OK && changed != 0
+    }
+
+    public func pqStatus(peer: Data) -> PQStatus {
+        guard let handle else { return PQStatus(level: 0, required: false, fromCard: false) }
+        var status: UInt8 = 0, required: UInt8 = 0, fromCard: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_pq_status(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &status, &required, &fromCard)
+        }
+        return rc == PIZZINI_OK ? PQStatus(level: Int(status), required: required != 0, fromCard: fromCard != 0)
+            : PQStatus(level: 0, required: false, fromCard: false)
+    }
+
+    /// The fingerprint pinned for a contact (32 bytes), if any.
+    public func pqFingerprint(of peer: Data) -> Data? {
+        guard let handle else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        var present: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_pq_fingerprint_of(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &out, &present)
+        }
+        return rc == PIZZINI_OK && present != 0 ? Data(out) : nil
+    }
+
+    /// The two fingerprints safety number v2 needs for a contact: ours and theirs, or nil while either side has none (the number
+    /// then stays v1).
+    public func safetyNumberFingerprints(peer: Data) -> (own: Data, theirs: Data)? {
+        guard let handle else { return nil }
+        var out = [UInt8](repeating: 0, count: 64)
+        var present: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_safety_number_fingerprints(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &out, &present)
+        }
+        guard rc == PIZZINI_OK, present != 0 else { return nil }
+        return (Data(out[0..<32]), Data(out[32..<64]))
+    }
+
+    /// A certificate that arrived inside an established session (inner kind 0x17). True if it verified for `peer`, matched what
+    /// we pinned and is now pinned; false means nothing changed and the host tells the user.
+    public func acceptPQCertificate(peer: Data, certificate: Data) -> Bool {
+        guard let handle else { return false }
+        var ok: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            certificate.withUnsafeBytes { c in
+                pizzini_store_accept_pq_certificate(
+                    handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count),
+                    c.bindMemory(to: UInt8.self).baseAddress, UInt(certificate.count), &ok)
+            }
+        }
+        return rc == PIZZINI_OK && ok != 0
+    }
+
+    /// Our certificate for the inner message that delivers it to `peer`, once: the call marks it delivered. nil when there is
+    /// nothing to send (the contact did not announce a post-quantum identity, or it was sent already).
+    public func pqCertificateForDelivery(peer: Data) -> Data? {
+        guard let handle else { return nil }
+        var buf = [UInt8](repeating: 0, count: 5371)
+        var len: UInt = 0
+        let rc = peer.withUnsafeBytes { p in
+            buf.withUnsafeMutableBufferPointer { out in
+                pizzini_store_pq_certificate_for_delivery(
+                    handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), out.baseAddress, UInt(out.count), &len)
+            }
+        }
+        return rc == PIZZINI_OK ? Data(buf.prefix(Int(len))) : nil
+    }
+
+    /// True once per contact, the first time the safety number with `peer` can be version 2 (both fingerprints known): the host
+    /// tells the user why it changed. Marked in the store, so also once after a restore.
+    public func takeSafetyNumberUpgrade(peer: Data) -> Bool {
+        guard let handle else { return false }
+        var out: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_take_safety_number_upgrade(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &out)
+        }
+        return rc == PIZZINI_OK && out != 0
+    }
+
+    /// Forget a contact's post-quantum state: the contact was deleted.
+    public func pqReset(peer: Data) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let rc = peer.withUnsafeBytes { ptr in
+            pizzini_store_pq_reset(handle, ptr.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count))
+        }
+        try mapRC(rc)
+    }
+
     /// A pairing code is about to be shown (docs/PROTOCOL.md 11.10, "Re-pairing"): a fresh 32 byte secret, valid ten minutes.
     public func newRepairOffer() -> Data? {
         guard let handle else { return nil }
@@ -1171,6 +1321,7 @@ public final class Session: @unchecked Sendable {
         case PIZZINI_ERR_INTERNAL: throw CryptoCoreError.internalError
         case PIZZINI_ERR_DEVICE_GATE: throw CryptoCoreError.deviceGate
         case PIZZINI_ERR_PAIR_AUTH: throw CryptoCoreError.pairAuth
+        case PIZZINI_ERR_PQ_AUTH: throw CryptoCoreError.pqAuth
         case PIZZINI_ERR_LIST_STALE: throw CryptoCoreError.listStale
         case PIZZINI_ERR_LIST_KEY: throw CryptoCoreError.listKeyMismatch
         case PIZZINI_ERR_LIST_FUTURE: throw CryptoCoreError.listCounterTooFar
@@ -1287,6 +1438,106 @@ public enum SafetyNumber {
             idx = end
         }
         return formatted
+    }
+
+    /// Safety number v2 (docs/PROTOCOL.md 14): the same 60 digits as `derive`, but the hash also takes the post-quantum
+    /// fingerprint of each side, so it commits to the post-quantum identity as well. `localFingerprint` belongs to
+    /// `localIdentity`, `peerFingerprint` to `peerIdentity` (32 bytes each).
+    public static func deriveV2(localIdentity: Data, localFingerprint: Data, peerIdentity: Data, peerFingerprint: Data) -> String {
+        precondition(
+            localIdentity.count == identityLength && peerIdentity.count == identityLength
+                && localFingerprint.count == 32 && peerFingerprint.count == 32,
+            "safety number v2 requires 33-byte identities and 32-byte fingerprints"
+        )
+        var out = [UInt8](repeating: 0, count: digitCount)
+        let rc: Int32 = localIdentity.withUnsafeBytes { aRaw in
+            localFingerprint.withUnsafeBytes { faRaw in
+                peerIdentity.withUnsafeBytes { bRaw in
+                    peerFingerprint.withUnsafeBytes { fbRaw in
+                        out.withUnsafeMutableBufferPointer { o in
+                            pizzini_safety_number_derive_v2(
+                                aRaw.bindMemory(to: UInt8.self).baseAddress, UInt(localIdentity.count),
+                                faRaw.bindMemory(to: UInt8.self).baseAddress,
+                                bRaw.bindMemory(to: UInt8.self).baseAddress, UInt(peerIdentity.count),
+                                fbRaw.bindMemory(to: UInt8.self).baseAddress,
+                                o.baseAddress, UInt(o.count)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        precondition(rc == PIZZINI_OK, "pizzini_safety_number_derive_v2 never fails when args meet the precondition above")
+        return grouped(String(decoding: Data(out), as: UTF8.self))
+    }
+
+    private static func grouped(_ digits: String) -> String {
+        var formatted = ""
+        formatted.reserveCapacity(digitCount + (digitCount / groupSize) - 1)
+        var idx = digits.startIndex
+        var first = true
+        while idx < digits.endIndex {
+            if !first { formatted.append(" ") }
+            first = false
+            let end = digits.index(idx, offsetBy: groupSize)
+            formatted.append(contentsOf: digits[idx..<end])
+            idx = end
+        }
+        return formatted
+    }
+}
+
+/// Raw ML-DSA-65 (FIPS 204) of the Rust core, for the golden vectors against CryptoKit (`MLDSA65`, iOS and macOS 26): the
+/// app itself signs and verifies only inside the store. A key is its 32 byte seed, CryptoKit's `seedRepresentation`.
+public enum MLDSA65Core {
+    public static let seedLength = 32
+    public static let publicKeyLength = 1952
+    public static let signatureLength = 3309
+
+    public static func publicKey(seed: Data) -> Data? {
+        guard seed.count == seedLength else { return nil }
+        var out = [UInt8](repeating: 0, count: publicKeyLength)
+        let rc = seed.withUnsafeBytes { pizzini_mldsa65_public_key($0.bindMemory(to: UInt8.self).baseAddress, &out) }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// Signature with 32 bytes of caller supplied randomness (all zero is the deterministic variant).
+    public static func sign(seed: Data, message: Data, context: Data, randomness: Data) -> Data? {
+        guard seed.count == seedLength, randomness.count == 32, context.count <= 255 else { return nil }
+        var out = [UInt8](repeating: 0, count: signatureLength)
+        let rc = seed.withUnsafeBytes { sp in
+            message.withUnsafeBytes { mp in
+                context.withUnsafeBytes { cp in
+                    randomness.withUnsafeBytes { rp in
+                        pizzini_mldsa65_sign(
+                            sp.bindMemory(to: UInt8.self).baseAddress,
+                            mp.bindMemory(to: UInt8.self).baseAddress, UInt(message.count),
+                            cp.bindMemory(to: UInt8.self).baseAddress, UInt(context.count),
+                            rp.bindMemory(to: UInt8.self).baseAddress, &out)
+                    }
+                }
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    public static func verify(publicKey: Data, message: Data, context: Data, signature: Data) -> Bool {
+        guard publicKey.count == publicKeyLength, signature.count == signatureLength, context.count <= 255 else { return false }
+        var ok: UInt8 = 0
+        let rc = publicKey.withUnsafeBytes { kp in
+            message.withUnsafeBytes { mp in
+                context.withUnsafeBytes { cp in
+                    signature.withUnsafeBytes { sp in
+                        pizzini_mldsa65_verify(
+                            kp.bindMemory(to: UInt8.self).baseAddress,
+                            mp.bindMemory(to: UInt8.self).baseAddress, UInt(message.count),
+                            cp.bindMemory(to: UInt8.self).baseAddress, UInt(context.count),
+                            sp.bindMemory(to: UInt8.self).baseAddress, &ok)
+                    }
+                }
+            }
+        }
+        return rc == PIZZINI_OK && ok != 0
     }
 }
 
@@ -1629,6 +1880,10 @@ public enum CryptoCoreError: Error, Sendable, Equatable {
     /// carries no valid bundle tag. Nothing changed. Do not retry: the contact lost its pair key (a reinstall, an old
     /// backup) and must be paired again by QR, or someone else is serving bundles in its name.
     case pairAuth
+    /// `initiateSession`: the contact's fingerprint is pinned (a card, or the first certificate it showed) and the bundle carries
+    /// no valid post-quantum identity proof (docs/PROTOCOL.md 11.11). Nothing changed. Do not retry: the contact lost or replaced
+    /// its post-quantum key, or someone holds its identity key without it. Only its card, scanned again in person, helps.
+    case pqAuth
     /// `applyDeviceList`: not newer than the list already accepted.
     case listStale
     /// `applyDeviceList`: signed by a list key other than the pinned one.

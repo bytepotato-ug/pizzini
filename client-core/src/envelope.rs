@@ -53,6 +53,7 @@ pub enum InnerKind {
     SentTranscript = 0x14,
     ReadSync = 0x15,
     AccountSync = 0x16,
+    PqIdentity = 0x17,
 }
 
 impl InnerKind {
@@ -80,6 +81,7 @@ impl InnerKind {
             0x14 => SentTranscript,
             0x15 => ReadSync,
             0x16 => AccountSync,
+            0x17 => PqIdentity,
             _ => return None,
         })
     }
@@ -733,6 +735,8 @@ pub enum Inner {
     SentTranscript(SentTranscript),
     ReadSync(ReadSync),
     AccountSync(AccountSync),
+    /// The sender's post-quantum identity certificate (docs/PROTOCOL.md 11.11), `pq::CERT_LEN` bytes.
+    PqIdentity(Vec<u8>),
 }
 
 /// Why a plaintext is not an accepted inner message.
@@ -776,6 +780,7 @@ pub fn decode_inner(plaintext: &[u8]) -> Result<Inner, Rejection> {
         InnerKind::SentTranscript => SentTranscript::decode(body).map(Inner::SentTranscript).ok_or(Rejection::Malformed(kind)),
         InnerKind::ReadSync => ReadSync::decode(body).map(Inner::ReadSync).ok_or(Rejection::Malformed(kind)),
         InnerKind::AccountSync => AccountSync::decode(body).map(Inner::AccountSync).ok_or(Rejection::Malformed(kind)),
+        InnerKind::PqIdentity => (body.len() == pizzini_crypto_core::pq::CERT_LEN).then(|| Inner::PqIdentity(body.to_vec())).ok_or(Rejection::Malformed(kind)),
     }
 }
 
@@ -801,6 +806,7 @@ pub fn encode_inner(inner: &Inner) -> Result<Vec<u8>, ActionError> {
         Inner::SentTranscript(t) => with(InnerKind::SentTranscript, &t.encode()),
         Inner::ReadSync(r) => with(InnerKind::ReadSync, &r.encode()),
         Inner::AccountSync(a) => with(InnerKind::AccountSync, &a.encode()),
+        Inner::PqIdentity(c) => with(InnerKind::PqIdentity, c),
     })
 }
 
@@ -813,7 +819,7 @@ mod tests {
         for b in 0..=255u8 {
             match InnerKind::from_byte(b) {
                 Some(k) => assert_eq!(k.byte(), b),
-                None => assert!(b == 0 || b == 3 || b > 0x16),
+                None => assert!(b == 0 || b == 3 || b > 0x17),
             }
         }
         assert!(InnerKind::from_byte(0x03).is_none());

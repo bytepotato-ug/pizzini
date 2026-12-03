@@ -18,6 +18,7 @@ use zeroize::Zeroize;
 pub mod device_list;
 mod hashcash;
 pub mod pair;
+pub mod pq;
 mod store;
 mod tor_ffi;
 /// In-process Tor client (Arti) and its SOCKS5 server. Feature `arti`;
@@ -28,7 +29,7 @@ pub use hashcash::{hashcash_compute, hashcash_verify, HASHCASH_DEFAULT_BITS};
 pub use store::{
     extract_bundle_verify_key, peer_ref, split_peer, DeviceStore, SealReceiveError, SealReceived, MAX_DEVICES,
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
-    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, split_bundle_extras, BUNDLE_TAG_FIELD_LEN, PAIR_AUTH_ERROR, session_replacement_decision, ReplacementVerdict,
+    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, split_bundle_extras, BUNDLE_TAG_FIELD_LEN, PAIR_AUTH_ERROR, PQ_AUTH_ERROR, session_replacement_decision, ReplacementVerdict,
     SessionFacts, ACCEPTED_REPLACEMENT_WINDOW_MS, SERVED_BUNDLE_WINDOW_MS, BUNDLE_LEN, BUNDLE_PROOF_FIELD_LEN,
 };
 
@@ -79,6 +80,9 @@ pub const PIZZINI_ERR_SESSION_REPLACEMENT: i32 = -11;
 /// 11.10) and carries no valid bundle tag. Nothing changed. The host does not retry; the contact either lost its pair key
 /// (a reinstall, an old backup) and must be paired again by QR, or someone else is serving bundles in its name.
 pub const PIZZINI_ERR_PAIR_AUTH: i32 = -12;
+/// `pizzini_store_initiate_session` only: the contact's fingerprint is pinned (or it presented a certificate once) and the bundle
+/// carries no valid post-quantum identity proof (docs/PROTOCOL.md 11.11). Nothing was changed.
+pub const PIZZINI_ERR_PQ_AUTH: i32 = -13;
 
 // ───── Version ─────────────────────────────────────────────────────────
 
@@ -292,6 +296,7 @@ pub unsafe extern "C" fn pizzini_store_initiate_session(
     match s.initiate_session(peer, b) {
         Ok(()) => PIZZINI_OK,
         Err(libsignal_protocol::SignalProtocolError::InvalidArgument(m)) if m == PAIR_AUTH_ERROR => PIZZINI_ERR_PAIR_AUTH,
+        Err(libsignal_protocol::SignalProtocolError::InvalidArgument(m)) if m == PQ_AUTH_ERROR => PIZZINI_ERR_PQ_AUTH,
         Err(_) => PIZZINI_ERR_INTERNAL,
     }
 }
@@ -2838,6 +2843,407 @@ pub extern "C" fn pizzini_pair_tag_required(pair_enforced: u8, is_prekey: u8, in
         return PIZZINI_ERR_INVALID_ARG;
     }
     i32::from(pair::init_tag_required(pair_enforced == 1, is_prekey == 1, installs_session == 1))
+}
+
+// ───── Post-quantum identity (docs/PROTOCOL.md 11.11) ─────────────────────────────────────────────────────────────────
+
+/// Does this store hold the account's post-quantum identity? `*out` = 0 or 1.
+///
+/// # Safety
+/// `store` live; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_holds_pq_identity(store: *mut DeviceStore, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out = (&*store).holds_pq_identity() as u8 };
+    PIZZINI_OK
+}
+
+/// Make this primary's post-quantum identity if it has none. `*out_made` = 1 if one was made. Never called implicitly:
+/// loading a store does not make one.
+///
+/// # Safety
+/// `store` live; `out_made` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_generate_pq_identity(store: *mut DeviceStore, out_made: *mut u8) -> i32 {
+    if store.is_null() || out_made.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out_made = (&mut *store).generate_pq_identity() as u8 };
+    PIZZINI_OK
+}
+
+/// 1 if loading this serialized store gives a primary WITHOUT its post-quantum identity (a blob from before the key), else 0.
+///
+/// # Safety
+/// `blob` readable for `len`; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_blob_lacks_pq_identity(blob: *const u8, len: usize, out: *mut u8) -> i32 {
+    if blob.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let b = unsafe { std::slice::from_raw_parts(blob, len) };
+    unsafe { *out = DeviceStore::blob_lacks_pq_identity(b) as u8 };
+    PIZZINI_OK
+}
+
+/// Our own fingerprint `F` (32 bytes). `*out_present` = 0 when the store has no post-quantum identity (then `out` is untouched).
+///
+/// # Safety
+/// `store` live; `out` writable for 32 bytes; `out_present` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_own_pq_fingerprint(store: *mut DeviceStore, out: *mut u8, out_present: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() || out_present.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    match unsafe { &*store }.own_pq_fingerprint() {
+        Some(f) => unsafe {
+            std::ptr::copy_nonoverlapping(f.as_ptr(), out, 32);
+            *out_present = 1;
+        },
+        None => unsafe { *out_present = 0 },
+    }
+    PIZZINI_OK
+}
+
+/// Our certificate (`pq::CERT_LEN` = 5371 bytes), for the inner message that delivers it to a contact.
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_certificate(
+    store: *mut DeviceStore,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    match unsafe { &mut *store }.pq_certificate() {
+        Some(c) => unsafe { copy_or_size_out(&c, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Pin the fingerprint a scanned card carried (`?q=`, 32 bytes) for the contact `peer`. `*out_changed` = 1 if the pin is new
+/// or different from what was held.
+///
+/// # Safety
+/// `store` live; `peer` readable for `peer_len`; `fp` readable for 32 bytes; `out_changed` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pin_pq_fingerprint(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    fp: *const u8,
+    out_changed: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || fp.is_null() || out_changed.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    let mut f = [0u8; 32];
+    f.copy_from_slice(unsafe { std::slice::from_raw_parts(fp, 32) });
+    unsafe { *out_changed = (&mut *store).pin_pq_fingerprint(peer, &f) as u8 };
+    PIZZINI_OK
+}
+
+/// Where a contact stands on the post-quantum identity: 0 nothing known, 1 announced, 2 fingerprint pinned and certificate
+/// not seen, 3 certificate verified against the pinned fingerprint. `*out_required` = 1 when its bundles and PreKey messages
+/// must prove it; `*out_from_card` = 1 when the pin came from a card.
+///
+/// # Safety
+/// `store` live; `peer` readable for `peer_len`; outs writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_status(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out_status: *mut u8,
+    out_required: *mut u8,
+    out_from_card: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out_status.is_null() || out_required.is_null() || out_from_card.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    unsafe {
+        *out_status = s.pq_status(peer);
+        *out_required = s.pq_required(peer) as u8;
+        *out_from_card = s.pq_pinned_from_card(peer) as u8;
+    }
+    PIZZINI_OK
+}
+
+/// The fingerprint pinned for a contact (32 bytes), `*out_present` = 0 if none.
+///
+/// # Safety
+/// As `pizzini_store_pq_status`; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_fingerprint_of(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out: *mut u8,
+    out_present: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out.is_null() || out_present.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    match unsafe { &*store }.pq_fingerprint_of(peer) {
+        Some(f) => unsafe {
+            std::ptr::copy_nonoverlapping(f.as_ptr(), out, 32);
+            *out_present = 1;
+        },
+        None => unsafe { *out_present = 0 },
+    }
+    PIZZINI_OK
+}
+
+/// The two fingerprints safety number v2 needs for a contact, `own || theirs` (64 bytes); `*out_present` = 0 while either side
+/// has none (the number then stays v1).
+///
+/// # Safety
+/// As `pizzini_store_pq_status`; `out` writable for 64 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_safety_number_fingerprints(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out: *mut u8,
+    out_present: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out.is_null() || out_present.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    match unsafe { &*store }.safety_number_fingerprints(peer) {
+        Some((own, theirs)) => unsafe {
+            std::ptr::copy_nonoverlapping(own.as_ptr(), out, 32);
+            std::ptr::copy_nonoverlapping(theirs.as_ptr(), out.add(32), 32);
+            *out_present = 1;
+        },
+        None => unsafe { *out_present = 0 },
+    }
+    PIZZINI_OK
+}
+
+/// Accept a certificate that arrived inside an established session (the inner message of 11.11). `*out_ok` = 1 if it verified
+/// for `peer`, matched what we pinned, and is now pinned.
+///
+/// # Safety
+/// `store` live; `peer` and `cert` readable for their lengths; `out_ok` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_accept_pq_certificate(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    cert: *const u8,
+    cert_len: usize,
+    out_ok: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || cert.is_null() || out_ok.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    let cert = unsafe { std::slice::from_raw_parts(cert, cert_len) };
+    unsafe { *out_ok = (&mut *store).accept_pq_certificate(peer, cert) as u8 };
+    PIZZINI_OK
+}
+
+/// Our certificate for the inner message (kind 0x17) that delivers it to `peer`, written once: the call marks it delivered.
+/// `PIZZINI_ERR_INVALID_ARG` when there is nothing to send (the contact did not announce a post-quantum identity, the
+/// certificate was sent already, or this store has none); the host then sends nothing.
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`; `peer` readable for `peer_len`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_certificate_for_delivery(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    let s = unsafe { &mut *store };
+    // Buffer too small must not mark it delivered: check the size first.
+    if out_buf_cap < pq::CERT_LEN {
+        unsafe { *out_len = pq::CERT_LEN };
+        return PIZZINI_ERR_BUFFER_TOO_SMALL;
+    }
+    match s.pq_certificate_for_delivery(peer) {
+        Some(c) => unsafe { copy_or_size_out(&c, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Our certificate reached `peer` (an inner message was sent): later PreKey messages to it leave the certificate out.
+///
+/// # Safety
+/// `store` live; `peer` readable for `peer_len`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_note_pq_certificate_delivered(store: *mut DeviceStore, peer: *const u8, peer_len: usize) -> i32 {
+    if store.is_null() || peer.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    unsafe { &mut *store }.note_pq_certificate_delivered(peer);
+    PIZZINI_OK
+}
+
+/// `*out` = 1 the first time the safety number with `peer` can be version 2 (both fingerprints known): tell the user why it
+/// changed. The store marks it, so it is 1 once per contact.
+///
+/// # Safety
+/// `store` live; `peer` readable for `peer_len`; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_take_safety_number_upgrade(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    unsafe { *out = (&mut *store).take_safety_number_upgrade(peer) as u8 };
+    PIZZINI_OK
+}
+
+/// Forget a contact's post-quantum state (the contact was deleted).
+///
+/// # Safety
+/// As `pizzini_store_pair_reset`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_reset(store: *mut DeviceStore, peer: *const u8, peer_len: usize) -> i32 {
+    if store.is_null() || peer.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    unsafe { &mut *store }.pq_reset(peer);
+    PIZZINI_OK
+}
+
+/// Safety number v2 (docs/PROTOCOL.md 14) from both identities and both fingerprints. 60 ASCII digits to `out_buf`.
+///
+/// # Safety
+/// Identities 33 bytes, fingerprints 32 bytes, `out_buf` writable for `out_buf_cap` (at least 60).
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_safety_number_derive_v2(
+    peer_a: *const u8,
+    peer_a_len: usize,
+    fp_a: *const u8,
+    peer_b: *const u8,
+    peer_b_len: usize,
+    fp_b: *const u8,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+) -> i32 {
+    if peer_a.is_null() || peer_b.is_null() || fp_a.is_null() || fp_b.is_null() || out_buf.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    if peer_a_len != SAFETY_NUMBER_IDENTITY_LEN || peer_b_len != SAFETY_NUMBER_IDENTITY_LEN || out_buf_cap < SAFETY_NUMBER_DIGIT_LEN {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let (mut a, mut b, mut fa, mut fb) = ([0u8; 33], [0u8; 33], [0u8; 32], [0u8; 32]);
+    unsafe {
+        a.copy_from_slice(std::slice::from_raw_parts(peer_a, 33));
+        b.copy_from_slice(std::slice::from_raw_parts(peer_b, 33));
+        fa.copy_from_slice(std::slice::from_raw_parts(fp_a, 32));
+        fb.copy_from_slice(std::slice::from_raw_parts(fp_b, 32));
+    }
+    let digits = pq::safety_number_v2(&a, &fa, &b, &fb);
+    unsafe { std::ptr::copy_nonoverlapping(digits.as_ptr(), out_buf, 60) };
+    PIZZINI_OK
+}
+
+// Raw ML-DSA-65 for the golden vectors the Swift tests record against CryptoKit and the Rust tests replay.
+
+/// The ML-DSA-65 public key (1952 bytes) of a 32 byte seed.
+///
+/// # Safety
+/// `seed` readable for 32 bytes; `out` writable for 1952.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_mldsa65_public_key(seed: *const u8, out: *mut u8) -> i32 {
+    if seed.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let mut s = [0u8; 32];
+    s.copy_from_slice(unsafe { std::slice::from_raw_parts(seed, 32) });
+    let pk = pq::public_key(&s);
+    unsafe { std::ptr::copy_nonoverlapping(pk.as_ptr(), out, pk.len()) };
+    s.zeroize();
+    PIZZINI_OK
+}
+
+/// ML-DSA-65 signature (3309 bytes) of `msg` under `context` with 32 bytes of caller supplied randomness (all zero is the
+/// deterministic variant; the app uses `pizzini_store_*`, which draws fresh randomness).
+///
+/// # Safety
+/// `seed` 32 bytes, `rnd` 32 bytes, `msg`/`ctx` readable for their lengths, `out` writable for 3309.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_mldsa65_sign(
+    seed: *const u8,
+    msg: *const u8,
+    msg_len: usize,
+    ctx: *const u8,
+    ctx_len: usize,
+    rnd: *const u8,
+    out: *mut u8,
+) -> i32 {
+    if seed.is_null() || rnd.is_null() || out.is_null() || (msg.is_null() && msg_len != 0) || (ctx.is_null() && ctx_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let mut s = [0u8; 32];
+    s.copy_from_slice(unsafe { std::slice::from_raw_parts(seed, 32) });
+    let mut r = [0u8; 32];
+    r.copy_from_slice(unsafe { std::slice::from_raw_parts(rnd, 32) });
+    let m: &[u8] = if msg_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(msg, msg_len) } };
+    let c: &[u8] = if ctx_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ctx, ctx_len) } };
+    let sig = pq::sign_with(&s, m, c, r);
+    s.zeroize();
+    match sig {
+        Some(sig) => {
+            unsafe { std::ptr::copy_nonoverlapping(sig.as_ptr(), out, sig.len()) };
+            PIZZINI_OK
+        }
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Verify an ML-DSA-65 signature. `*out_valid` = 1 or 0.
+///
+/// # Safety
+/// `pk` readable for 1952, `sig` for 3309, `msg`/`ctx` for their lengths, `out_valid` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_mldsa65_verify(
+    pk: *const u8,
+    msg: *const u8,
+    msg_len: usize,
+    ctx: *const u8,
+    ctx_len: usize,
+    sig: *const u8,
+    out_valid: *mut u8,
+) -> i32 {
+    if pk.is_null() || sig.is_null() || out_valid.is_null() || (msg.is_null() && msg_len != 0) || (ctx.is_null() && ctx_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let pk = unsafe { std::slice::from_raw_parts(pk, pq::PK_LEN) };
+    let sig = unsafe { std::slice::from_raw_parts(sig, pq::SIG_LEN) };
+    let m: &[u8] = if msg_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(msg, msg_len) } };
+    let c: &[u8] = if ctx_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(ctx, ctx_len) } };
+    unsafe { *out_valid = pq::verify(pk, m, c, sig) as u8 };
+    PIZZINI_OK
 }
 
 #[cfg(test)]

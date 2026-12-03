@@ -222,6 +222,8 @@ extension ChatStore {
     @MainActor
     func ensureOwnDeviceList() {
         guard myDeviceID == 1, let session, let own = myIdentityPublicCached else { return }
+        // The post-quantum identity (docs/PROTOCOL.md 11.11) is made here too, and only here.
+        ensureOwnPQIdentity()
         // A primary without a list key: either an app updated from a version before device keys (no
         // contact has pinned anything yet) or a restore of such a backup that the user confirmed.
         // Loading a store never makes a key by itself; this is the one place that does.

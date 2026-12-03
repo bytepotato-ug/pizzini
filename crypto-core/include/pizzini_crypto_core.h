@@ -82,6 +82,12 @@
 #define PIZZINI_ERR_PAIR_AUTH -12
 
 /**
+ * `pizzini_store_initiate_session` only: the contact's fingerprint is pinned (or it presented a certificate once) and the bundle
+ * carries no valid post-quantum identity proof (docs/PROTOCOL.md 11.11). Nothing was changed.
+ */
+#define PIZZINI_ERR_PQ_AUTH -13
+
+/**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
  * mints per message and the relay never sees (it rides inside the
  * USMC contents header).
@@ -196,6 +202,27 @@
  */
 #define TAIL_REPAIR 5
 
+/**
+ * The sender runs an app with a post-quantum identity (docs/PROTOCOL.md 11.11): `u8 version(1)`.
+ */
+#define TAIL_PQ_CAPABLE 6
+
+/**
+ * The post-quantum proof of a PreKey message: `Q_id`'s signature over the initiation, plus the certificate when the
+ * sender does not know the recipient holds it (`pq::init_record_body`).
+ */
+#define TAIL_PQ_INIT 7
+
+/**
+ * Between devices of one account: the seed of the account's `Q_id` (`u8 version(1) || [32] seed || u64 created_at`).
+ */
+#define TAIL_PQ_SEED 8
+
+/**
+ * Body of a PQ seed record.
+ */
+#define PQ_SEED_BODY_LEN ((1 + 32) + 8)
+
 #define CONTRIBUTION_LEN 32
 
 /**
@@ -218,6 +245,44 @@
  * Body of a repair record: `u8 version(1) || [33] contact identity || [32] repair key`.
  */
 #define REPAIR_BODY_LEN ((1 + 33) + 32)
+
+#define SEED_LEN 32
+
+#define PK_LEN 1952
+
+#define SIG_LEN 3309
+
+#define CERT_VERSION 1
+
+#define IDENTITY_LEN 33
+
+/**
+ * `u8 version || [33] identity || [1952] Q_id public key || u64 created_at (ms)`.
+ */
+#define CERT_BODY_LEN (((1 + IDENTITY_LEN) + PK_LEN) + 8)
+
+#define CLASSIC_SIG_LEN 64
+
+/**
+ * The whole certificate on the wire: `body || u16 64 || XEd25519 || u16 3309 || ML-DSA`.
+ */
+#define CERT_LEN ((((CERT_BODY_LEN + 2) + CLASSIC_SIG_LEN) + 2) + SIG_LEN)
+
+/**
+ * Version of the block a bundle carries and of the initiation proof record.
+ */
+#define BLOCK_VERSION 1
+
+/**
+ * The bundle trailer: `u8 version || u32 cert length || cert || u16 3309 || signature`, then length and magic.
+ */
+#define BUNDLE_BLOCK_LEN ((((1 + 4) + CERT_LEN) + 2) + SIG_LEN)
+
+/**
+ * The tail record of a PreKey message: `u8 version || u8 flags (bit 0: certificate follows) || u16 3309 || signature
+ * [|| u32 cert length || cert]`.
+ */
+#define INIT_RECORD_MIN (((1 + 1) + 2) + SIG_LEN)
 
 /**
  * Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
@@ -1536,6 +1601,219 @@ int32_t pizzini_pair_tail_encode(const uint8_t *list,
 int32_t pizzini_pair_tag_required(uint8_t pair_enforced,
                                   uint8_t is_prekey,
                                   uint8_t installs_session);
+
+/**
+ * Does this store hold the account's post-quantum identity? `*out` = 0 or 1.
+ *
+ * # Safety
+ * `store` live; `out` writable.
+ */
+int32_t pizzini_store_holds_pq_identity(struct DeviceStore *store, uint8_t *out);
+
+/**
+ * Make this primary's post-quantum identity if it has none. `*out_made` = 1 if one was made. Never called implicitly:
+ * loading a store does not make one.
+ *
+ * # Safety
+ * `store` live; `out_made` writable.
+ */
+int32_t pizzini_store_generate_pq_identity(struct DeviceStore *store,
+                                           uint8_t *out_made);
+
+/**
+ * 1 if loading this serialized store gives a primary WITHOUT its post-quantum identity (a blob from before the key), else 0.
+ *
+ * # Safety
+ * `blob` readable for `len`; `out` writable.
+ */
+int32_t pizzini_blob_lacks_pq_identity(const uint8_t *blob,
+                                       uintptr_t len,
+                                       uint8_t *out);
+
+/**
+ * Our own fingerprint `F` (32 bytes). `*out_present` = 0 when the store has no post-quantum identity (then `out` is untouched).
+ *
+ * # Safety
+ * `store` live; `out` writable for 32 bytes; `out_present` writable.
+ */
+int32_t pizzini_store_own_pq_fingerprint(struct DeviceStore *store,
+                                         uint8_t *out,
+                                         uint8_t *out_present);
+
+/**
+ * Our certificate (`pq::CERT_LEN` = 5371 bytes), for the inner message that delivers it to a contact.
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`.
+ */
+int32_t pizzini_store_pq_certificate(struct DeviceStore *store,
+                                     uint8_t *out_buf,
+                                     uintptr_t out_buf_cap,
+                                     uintptr_t *out_len);
+
+/**
+ * Pin the fingerprint a scanned card carried (`?q=`, 32 bytes) for the contact `peer`. `*out_changed` = 1 if the pin is new
+ * or different from what was held.
+ *
+ * # Safety
+ * `store` live; `peer` readable for `peer_len`; `fp` readable for 32 bytes; `out_changed` writable.
+ */
+int32_t pizzini_store_pin_pq_fingerprint(struct DeviceStore *store,
+                                         const uint8_t *peer,
+                                         uintptr_t peer_len,
+                                         const uint8_t *fp,
+                                         uint8_t *out_changed);
+
+/**
+ * Where a contact stands on the post-quantum identity: 0 nothing known, 1 announced, 2 fingerprint pinned and certificate
+ * not seen, 3 certificate verified against the pinned fingerprint. `*out_required` = 1 when its bundles and PreKey messages
+ * must prove it; `*out_from_card` = 1 when the pin came from a card.
+ *
+ * # Safety
+ * `store` live; `peer` readable for `peer_len`; outs writable.
+ */
+int32_t pizzini_store_pq_status(struct DeviceStore *store,
+                                const uint8_t *peer,
+                                uintptr_t peer_len,
+                                uint8_t *out_status,
+                                uint8_t *out_required,
+                                uint8_t *out_from_card);
+
+/**
+ * The fingerprint pinned for a contact (32 bytes), `*out_present` = 0 if none.
+ *
+ * # Safety
+ * As `pizzini_store_pq_status`; `out` writable for 32 bytes.
+ */
+int32_t pizzini_store_pq_fingerprint_of(struct DeviceStore *store,
+                                        const uint8_t *peer,
+                                        uintptr_t peer_len,
+                                        uint8_t *out,
+                                        uint8_t *out_present);
+
+/**
+ * The two fingerprints safety number v2 needs for a contact, `own || theirs` (64 bytes); `*out_present` = 0 while either side
+ * has none (the number then stays v1).
+ *
+ * # Safety
+ * As `pizzini_store_pq_status`; `out` writable for 64 bytes.
+ */
+int32_t pizzini_store_safety_number_fingerprints(struct DeviceStore *store,
+                                                 const uint8_t *peer,
+                                                 uintptr_t peer_len,
+                                                 uint8_t *out,
+                                                 uint8_t *out_present);
+
+/**
+ * Accept a certificate that arrived inside an established session (the inner message of 11.11). `*out_ok` = 1 if it verified
+ * for `peer`, matched what we pinned, and is now pinned.
+ *
+ * # Safety
+ * `store` live; `peer` and `cert` readable for their lengths; `out_ok` writable.
+ */
+int32_t pizzini_store_accept_pq_certificate(struct DeviceStore *store,
+                                            const uint8_t *peer,
+                                            uintptr_t peer_len,
+                                            const uint8_t *cert,
+                                            uintptr_t cert_len,
+                                            uint8_t *out_ok);
+
+/**
+ * Our certificate for the inner message (kind 0x17) that delivers it to `peer`, written once: the call marks it delivered.
+ * `PIZZINI_ERR_INVALID_ARG` when there is nothing to send (the contact did not announce a post-quantum identity, the
+ * certificate was sent already, or this store has none); the host then sends nothing.
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`; `peer` readable for `peer_len`.
+ */
+int32_t pizzini_store_pq_certificate_for_delivery(struct DeviceStore *store,
+                                                  const uint8_t *peer,
+                                                  uintptr_t peer_len,
+                                                  uint8_t *out_buf,
+                                                  uintptr_t out_buf_cap,
+                                                  uintptr_t *out_len);
+
+/**
+ * Our certificate reached `peer` (an inner message was sent): later PreKey messages to it leave the certificate out.
+ *
+ * # Safety
+ * `store` live; `peer` readable for `peer_len`.
+ */
+int32_t pizzini_store_note_pq_certificate_delivered(struct DeviceStore *store,
+                                                    const uint8_t *peer,
+                                                    uintptr_t peer_len);
+
+/**
+ * `*out` = 1 the first time the safety number with `peer` can be version 2 (both fingerprints known): tell the user why it
+ * changed. The store marks it, so it is 1 once per contact.
+ *
+ * # Safety
+ * `store` live; `peer` readable for `peer_len`; `out` writable.
+ */
+int32_t pizzini_store_take_safety_number_upgrade(struct DeviceStore *store,
+                                                 const uint8_t *peer,
+                                                 uintptr_t peer_len,
+                                                 uint8_t *out);
+
+/**
+ * Forget a contact's post-quantum state (the contact was deleted).
+ *
+ * # Safety
+ * As `pizzini_store_pair_reset`.
+ */
+int32_t pizzini_store_pq_reset(struct DeviceStore *store, const uint8_t *peer, uintptr_t peer_len);
+
+/**
+ * Safety number v2 (docs/PROTOCOL.md 14) from both identities and both fingerprints. 60 ASCII digits to `out_buf`.
+ *
+ * # Safety
+ * Identities 33 bytes, fingerprints 32 bytes, `out_buf` writable for `out_buf_cap` (at least 60).
+ */
+int32_t pizzini_safety_number_derive_v2(const uint8_t *peer_a,
+                                        uintptr_t peer_a_len,
+                                        const uint8_t *fp_a,
+                                        const uint8_t *peer_b,
+                                        uintptr_t peer_b_len,
+                                        const uint8_t *fp_b,
+                                        uint8_t *out_buf,
+                                        uintptr_t out_buf_cap);
+
+/**
+ * The ML-DSA-65 public key (1952 bytes) of a 32 byte seed.
+ *
+ * # Safety
+ * `seed` readable for 32 bytes; `out` writable for 1952.
+ */
+int32_t pizzini_mldsa65_public_key(const uint8_t *seed, uint8_t *out);
+
+/**
+ * ML-DSA-65 signature (3309 bytes) of `msg` under `context` with 32 bytes of caller supplied randomness (all zero is the
+ * deterministic variant; the app uses `pizzini_store_*`, which draws fresh randomness).
+ *
+ * # Safety
+ * `seed` 32 bytes, `rnd` 32 bytes, `msg`/`ctx` readable for their lengths, `out` writable for 3309.
+ */
+int32_t pizzini_mldsa65_sign(const uint8_t *seed,
+                             const uint8_t *msg,
+                             uintptr_t msg_len,
+                             const uint8_t *ctx,
+                             uintptr_t ctx_len,
+                             const uint8_t *rnd,
+                             uint8_t *out);
+
+/**
+ * Verify an ML-DSA-65 signature. `*out_valid` = 1 or 0.
+ *
+ * # Safety
+ * `pk` readable for 1952, `sig` for 3309, `msg`/`ctx` for their lengths, `out_valid` writable.
+ */
+int32_t pizzini_mldsa65_verify(const uint8_t *pk,
+                               const uint8_t *msg,
+                               uintptr_t msg_len,
+                               const uint8_t *ctx,
+                               uintptr_t ctx_len,
+                               const uint8_t *sig,
+                               uint8_t *out_valid);
 
 /**
  * Starts the in-process Tor client (Arti) and its SOCKS5 server on a Unix

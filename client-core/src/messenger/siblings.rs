@@ -386,6 +386,7 @@ impl Messenger {
         let _ = self.with_store(|s| {
             s.forget_peer(identity);
             s.pair_reset(identity);
+            s.pq_reset(identity);
         });
         let _ = self.persist();
         self.changed();
