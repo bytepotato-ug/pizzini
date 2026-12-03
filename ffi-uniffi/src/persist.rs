@@ -348,6 +348,11 @@ pub fn encode_group(g: &ChatGroup) -> Vec<u8> {
         w.u64(*e);
         w.raw(d);
     }
+    // A group on version 3 (post-quantum signatures, PROTOCOL 13.10) says so in one more byte; a version 2 group is written exactly
+    // as before, and a blob without the byte is a version 2 group.
+    if g.pq {
+        w.bool(true);
+    }
     w.0
 }
 
@@ -420,6 +425,7 @@ pub fn decode_group(b: &[u8]) -> Result<ChatGroup, Corrupt> {
     for _ in 0..n {
         recent_op_digests.insert(r.u64()?, r.arr::<32>()?);
     }
+    let pq = if r.left() > 0 { r.bool()? } else { false };
     r.done()?;
     Ok(ChatGroup {
         id,
@@ -440,6 +446,7 @@ pub fn decode_group(b: &[u8]) -> Result<ChatGroup, Corrupt> {
         pending_invitation,
         recent_op_digests,
         undo: Default::default(),
+        pq,
     })
 }
 
@@ -507,8 +514,14 @@ mod tests {
             pending_invitation: false,
             recent_op_digests: BTreeMap::from([(7u64, [8; 32])]),
             undo: Default::default(),
+            pq: false,
         };
         assert_eq!(decode_group(&encode_group(&g)).unwrap(), g);
+        let plain = encode_group(&g);
+        g.pq = true;
+        assert_eq!(decode_group(&encode_group(&g)).unwrap(), g);
+        assert_eq!(encode_group(&g).len(), plain.len() + 1, "version 2 groups are written exactly as before");
+        g.pq = false;
         g.my_current_distribution_id = None;
         assert_eq!(decode_group(&encode_group(&g)).unwrap(), g);
     }

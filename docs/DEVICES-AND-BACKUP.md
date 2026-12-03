@@ -350,8 +350,15 @@ day ahead are refused). Edits and reactions use the stamp of the action as for a
    primary pinned of each contact (PROTOCOL.md 11.11), so the new device's first
    sessions carry a valid post-quantum proof under the fingerprint the contacts
    pinned; a device linked before the key existed receives the seed from the
-   primary in a tail record. `Q_dev` (a key of the device alone, never exported)
-   is not part of phase 2.
+   primary in a tail record. The store also carries the attestations the primary
+   holds (what each contact's `Q_list` attested, and the primary's own), so the
+   new device pins them and from then on takes device lists only together with
+   their attestation (PROTOCOL.md 11.12). `Q_list` is NOT in the provisioning
+   (like the list key). `Q_dev` is a key of the device alone: the new device makes
+   its own, in the Secure Enclave where there is one, never exported, and
+   registers it with device 1 on its first envelopes to it; device 1 then signs a
+   new list and a new attestation that name it (until then the device is attested
+   without one and is held to the classical proof).
 3. The new device imports, puts its own device key into the store it received and
    confirms. The primary publishes the list it already signed. Contacts start
    encrypting to the new device with their next message.

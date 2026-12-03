@@ -64,6 +64,9 @@ fn an_attached_list_is_adopted_before_the_device_gate() {
         .unwrap();
     w.a1.apply_device_list(&w.a_id, &l2, now).unwrap();
     w.a3.apply_device_list(&w.a_id, &l2, now).unwrap();
+    // Device 3 models an app that predates post-quantum device lists: a linked device of this build would add the device key proof
+    // (about 5 KB) to its first message, which leaves room for the list in any case. This test is about the room in the bucket.
+    w.a3.emulate_app_without_pq_lists(true);
     w.a3.initiate_session(&w.b_id, &w.b1.publish_bundle_for(&w.a_id).unwrap()).unwrap();
     let before = w.b1.peer_list_counter(&w.a_id);
 

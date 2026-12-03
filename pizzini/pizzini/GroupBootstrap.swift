@@ -82,12 +82,27 @@ struct GroupBootstrap: Sendable, Equatable {
     /// the NEXT op).
     let memberSetRoot: Data
     let signature: Data
+    /// 2, or 3 for a snapshot of a group on version 3 (docs/PROTOCOL.md 13.10).
+    var version: UInt8 = GroupBootstrap.bootstrapVersion
+    var pq: Data? = nil
 
     static let bootstrapVersion: UInt8 = 2
+    static let bootstrapVersionPQ: UInt8 = 3
 
     /// Encode the full signed wire bytes (header + signature). Used by
     /// the issuing admin to seal into the inner-envelope `0x09` body.
     func encoded() throws -> Data {
+        var out = try encodedPrefix()
+        switch (version, pq) {
+        case (GroupBootstrap.bootstrapVersion, nil): break
+        case (GroupBootstrap.bootstrapVersionPQ, let block?) where block.count == GroupOp.pqBlockSize: out.append(block)
+        default: throw GroupBootstrapError.malformed("bootstrap version and post-quantum block do not match")
+        }
+        return out
+    }
+
+    /// Header and classical signature: what the post-quantum signatures cover.
+    func encodedPrefix() throws -> Data {
         var out = try encodedHeader()
         guard signature.count == GroupOp.signatureSize else {
             throw GroupBootstrapError.malformed("signature must be \(GroupOp.signatureSize) bytes")
@@ -117,8 +132,11 @@ struct GroupBootstrap: Sendable, Equatable {
             throw GroupBootstrapError.malformed("memberSetRoot must be \(GroupOp.memberSetRootSize) bytes")
         }
 
+        guard version == GroupBootstrap.bootstrapVersion || version == GroupBootstrap.bootstrapVersionPQ else {
+            throw GroupBootstrapError.malformed("unknown bootstrap version")
+        }
         var out = Data(capacity: 256 + members.count * 90)
-        out.append(GroupBootstrap.bootstrapVersion)
+        out.append(version)
         out.append(groupId)
         out.appendBigEndian(currentEpoch)
         out.append(lastOpDigest)
@@ -162,6 +180,8 @@ struct GroupBootstrap: Sendable, Equatable {
         timestampMillis: UInt64,
         memberSetRoot: Data,
         signature: Data,
+        version: UInt8 = GroupBootstrap.bootstrapVersion,
+        pq: Data? = nil,
     ) -> GroupBootstrap {
         GroupBootstrap(
             groupId: groupId,
@@ -173,6 +193,8 @@ struct GroupBootstrap: Sendable, Equatable {
             timestampMillis: timestampMillis,
             memberSetRoot: memberSetRoot,
             signature: signature,
+            version: version,
+            pq: pq,
         )
     }
 
@@ -195,7 +217,7 @@ struct GroupBootstrap: Sendable, Equatable {
     static func decode(_ bytes: Data) -> GroupBootstrap? {
         var c = ByteCursor(bytes)
         guard let version: UInt8 = c.read(1)?.first else { return nil }
-        guard version == GroupBootstrap.bootstrapVersion else { return nil }
+        guard version == GroupBootstrap.bootstrapVersion || version == GroupBootstrap.bootstrapVersionPQ else { return nil }
         guard let groupId = c.read(GroupOp.groupIdSize) else { return nil }
         guard let currentEpoch: UInt64 = c.readBigEndian() else { return nil }
         guard let lastOpDigest = c.read(GroupOp.parentDigestSize) else { return nil }
@@ -236,6 +258,11 @@ struct GroupBootstrap: Sendable, Equatable {
             ))
         }
         guard let signature = c.read(GroupOp.signatureSize) else { return nil }
+        var pq: Data? = nil
+        if version == GroupBootstrap.bootstrapVersionPQ {
+            guard let block = c.read(GroupOp.pqBlockSize), PQGroupBlock.isWellFormed(block) else { return nil }
+            pq = block
+        }
         guard c.isExhausted else { return nil }
         return GroupBootstrap(
             groupId: groupId,
@@ -247,6 +274,8 @@ struct GroupBootstrap: Sendable, Equatable {
             timestampMillis: timestampMillis,
             memberSetRoot: memberSetRoot,
             signature: signature,
+            version: version,
+            pq: pq,
         )
     }
 
@@ -299,6 +328,7 @@ struct GroupBootstrap: Sendable, Equatable {
             // Bootstrap snapshots are an invitation — the user must
             // accept before we enrol our chain or render messages.
             pendingInvitation: true,
+            pq: version == GroupBootstrap.bootstrapVersionPQ,
         )
     }
 }

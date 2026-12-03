@@ -712,6 +712,8 @@ extension ChatStore {
         // The core is the judge of the counter, the signatures and the pinned key.
         do { try session.applyDeviceList(owner: own, signed: signed.encode()) }
         catch { diagLog("devices", "own list not adopted: \(error)"); return false }
+        // The attestation of this very list (docs/PROTOCOL.md 11.12); nil without a post-quantum list key (an old store).
+        let pqObject = session.signPQAttestation(list: signed.encode())
         let oldIDs = Set(devices.devices(of: own))
         guard Storage.saveDeviceList(signed, for: own) else { return false }
         devices.lists[own] = signed
@@ -727,12 +729,16 @@ extension ChatStore {
         applyDeviceGates()
         for idx in state.contacts.indices where !isIdentityBlocked(state.contacts[idx].identityPub) {
             sendDeviceList(signed, toContactAt: idx)
+            offerPQDeviceList(toContactAt: idx)
         }
         var plain = Data([RelayClient.InnerEnvelopeKind.deviceList.rawValue])
         plain.append(signed.encode())
         for d in oldIDs.union(signed.list.deviceIDs).subtracting([1]) {
             sendToSibling(device: d, plaintext: plain, messageId: Self.makeMessageId(), ttl: 7 * 86_400)
         }
+        // Our linked devices pin the attestation of the account like a contact does, so a classical list alone no longer moves
+        // them: the device that was removed gets the attested list too, it is how it learns that it must erase itself.
+        if let pqObject { sendPQDeviceListToSiblings(pqObject, deviceIDs: Array(oldIDs.union(signed.list.deviceIDs))) }
         for d in removing where d != 1 {
             // The notice above is encrypted by now (a device without a ready channel
             // gets nothing). Drop what we hold for the removed device: its libsignal
@@ -785,6 +791,8 @@ extension ChatStore {
         switch kind {
         case .deviceList:
             handleDeviceListEnvelope(payload: payload, from: received)
+        case .pqDeviceList:
+            handlePQDeviceListEnvelope(payload: payload, from: received)
         case .sentTranscript:
             guard DeviceReceiveRules.isOwnSibling(sender: received.peer, senderDevice: received.device, ownIdentity: own, ownDevice: myDeviceID, ownDevices: devices.devices(of: own)) else { return }
             handleSentTranscript(payload)

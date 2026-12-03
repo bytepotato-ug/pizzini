@@ -20,6 +20,9 @@ pub struct GroupBootstrap {
     pub timestamp_millis: u64,
     pub member_set_root: Digest,
     pub signature: Signature,
+    /// 2, or 3 for a snapshot of a group on version 3 (docs/PROTOCOL.md 13.10).
+    pub version: u8,
+    pub pq: Option<Vec<u8>>,
 }
 
 impl GroupBootstrap {
@@ -29,8 +32,11 @@ impl GroupBootstrap {
         if self.members.len() > MAX_MEMBERS {
             return Err(GroupError::Malformed(format!("member count exceeds maxMembers ({MAX_MEMBERS})")));
         }
+        if self.version != BOOTSTRAP_VERSION && self.version != BOOTSTRAP_VERSION_PQ {
+            return Err(GroupError::Malformed("unknown bootstrap version".into()));
+        }
         let mut out = Vec::with_capacity(256 + self.members.len() * 90);
-        out.push(BOOTSTRAP_VERSION);
+        out.push(self.version);
         out.extend_from_slice(&self.group_id);
         out.extend_from_slice(&self.current_epoch.to_be_bytes());
         out.extend_from_slice(&self.last_op_digest);
@@ -58,6 +64,17 @@ impl GroupBootstrap {
 
     /// `encoded()` (`GroupBootstrap.swift:90`).
     pub fn encoded(&self) -> Result<Vec<u8>, GroupError> {
+        let mut out = self.encoded_prefix()?;
+        match (self.version, &self.pq) {
+            (BOOTSTRAP_VERSION, None) => {}
+            (BOOTSTRAP_VERSION_PQ, Some(b)) if b.len() == PQ_BLOCK_LEN => out.extend_from_slice(b),
+            _ => return Err(GroupError::Malformed("bootstrap version and post-quantum block do not match".into())),
+        }
+        Ok(out)
+    }
+
+    /// Header and classical signature: what the post-quantum signatures cover.
+    pub fn encoded_prefix(&self) -> Result<Vec<u8>, GroupError> {
         let mut out = self.encoded_header()?;
         out.extend_from_slice(&self.signature);
         Ok(out)
@@ -75,7 +92,8 @@ impl GroupBootstrap {
     /// members, an unknown role or status byte, a `has_added_by` other than 0 or 1, bad UTF-8 and trailing bytes.
     pub fn decode(bytes: &[u8]) -> Option<GroupBootstrap> {
         let mut c = Cursor::new(bytes);
-        if c.u8()? != BOOTSTRAP_VERSION {
+        let version = c.u8()?;
+        if version != BOOTSTRAP_VERSION && version != BOOTSTRAP_VERSION_PQ {
             return None;
         }
         let group_id = c.arr()?;
@@ -104,6 +122,13 @@ impl GroupBootstrap {
             members.push(GroupMember { peer_id, display_name: name, role, joined_at_epoch, status, added_by });
         }
         let signature = c.arr()?;
+        let pq = if version == BOOTSTRAP_VERSION_PQ {
+            let block = c.read(PQ_BLOCK_LEN)?;
+            pizzini_crypto_core::pq_list::GroupBlock::decode(block)?;
+            Some(block.to_vec())
+        } else {
+            None
+        };
         c.exhausted().then_some(GroupBootstrap {
             group_id,
             display_name,
@@ -114,6 +139,8 @@ impl GroupBootstrap {
             timestamp_millis,
             member_set_root,
             signature,
+            version,
+            pq,
         })
     }
 
@@ -126,6 +153,8 @@ impl GroupBootstrap {
     /// bootstrap tag. `timestamp_millis` is the caller's clock.
     pub fn sign(signer: &dyn GroupSigner, group: &ChatGroup, operator_identity: PeerId, timestamp_millis: u64) -> Option<GroupBootstrap> {
         let mut b = GroupBootstrap {
+            version: if group.pq { BOOTSTRAP_VERSION_PQ } else { BOOTSTRAP_VERSION },
+            pq: None,
             group_id: group.id,
             display_name: group.display_name.clone(),
             members: group.members.clone(),
@@ -138,6 +167,9 @@ impl GroupBootstrap {
         };
         let header = b.encoded_header().ok()?;
         b.signature = signer.sign_identity_v2(TAG_GROUP_BOOTSTRAP, &header)?;
+        if group.pq {
+            b.pq = Some(signer.sign_pq_group(pizzini_crypto_core::pq_list::GROUP_KIND_BOOTSTRAP, &b.encoded_prefix().ok()?)?);
+        }
         Some(b)
     }
 
@@ -156,13 +188,15 @@ impl GroupBootstrap {
         if unique.len() != self.members.len() || self.current_epoch == u64::MAX {
             return None;
         }
-        Some(ChatGroup::fresh(
+        let mut g = ChatGroup::fresh(
             self.group_id,
             self.display_name.clone(),
             self.members.clone(),
             self.timestamp_millis as f64 / 1000.0,
             self.current_epoch,
             self.last_op_digest,
-        ))
+        );
+        g.pq = self.version == BOOTSTRAP_VERSION_PQ;
+        Some(g)
     }
 }

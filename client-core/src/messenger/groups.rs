@@ -171,12 +171,14 @@ impl Messenger {
 
     /// Sign an op against the group's current epoch, parent and member set root (`signOp`, :2424).
     fn sign_next(&self, id: &GroupId, kind: GroupOpKind) -> Result<GroupOp, MessengerError> {
-        let (epoch, parent, root) = {
+        let (epoch, parent, root, pq) = {
             let st = self.st();
             let g = st.groups.iter().find(|g| &g.id == id).ok_or(MessengerError::UnknownGroup)?;
-            (g.current_epoch.checked_add(1).ok_or_else(|| MessengerError::GroupRefused("group epoch exhausted".into()))?, g.last_op_digest, g.member_set_root())
+            (g.current_epoch.checked_add(1).ok_or_else(|| MessengerError::GroupRefused("group epoch exhausted".into()))?, g.last_op_digest, g.member_set_root(), g.pq)
         };
-        GroupOp::sign(&self.signer(), *id, epoch, parent, self.local_pid(), self.now_ms(), root, kind).ok_or_else(|| MessengerError::Crypto("could not sign the group operation".into()))
+        // A group on version 3 is signed with the post-quantum block or not at all.
+        let version = if pq { group::OP_VERSION_PQ } else { group::OP_VERSION };
+        GroupOp::sign_versioned(&self.signer(), version, *id, epoch, parent, self.local_pid(), self.now_ms(), root, kind).ok_or_else(|| MessengerError::Crypto("could not sign the group operation".into()))
     }
 
     fn apply_own(&self, id: &GroupId, op: &GroupOp) -> Result<(ApplyOutcome, ApplySideEffects), MessengerError> {
@@ -488,7 +490,11 @@ impl Messenger {
             inv.iter().map(|p| (*p, st.contacts.get(p.as_slice()).map(|c| c.display_name.clone()).unwrap_or_default())).collect()
         };
         let kind = group::create_kind(&local, &trimmed, &named);
-        let op = GroupOp::sign(&self.signer(), id, 0, group::ZERO_PARENT_DIGEST, local, self.now_ms(), group::member_set_root(&[]), kind)
+        // Version 3 (post-quantum signatures) when this device can sign it and every invitee can check it; otherwise version 2,
+        // for good (PROTOCOL 13.10): a mixed group stays on the version every member understands.
+        let pq = self.with_store(|s| s.pq_group_ready() && inv.iter().all(|p| s.pq_group_capable(p.as_slice()))).unwrap_or(false);
+        let version = if pq { group::OP_VERSION_PQ } else { group::OP_VERSION };
+        let op = GroupOp::sign_versioned(&self.signer(), version, id, 0, group::ZERO_PARENT_DIGEST, local, self.now_ms(), group::member_set_root(&[]), kind)
             .ok_or_else(|| MessengerError::Crypto("could not sign the Create".into()))?;
         let bytes = op.encoded().map_err(|e| MessengerError::GroupRefused(e.to_string()))?;
         let mut g = ChatGroup::create_from_create(&op, &bytes).ok_or_else(|| MessengerError::GroupRefused("structural".into()))?;
@@ -524,6 +530,11 @@ impl Messenger {
             let st = self.st();
             let g = st.groups.iter().find(|g| g.id == id).ok_or(MessengerError::UnknownGroup)?;
             group::can_invite(g, &local, &invitee, st.contacts.contains_key(contact)).map_err(|e| MessengerError::GroupRefused(format!("{e:?}")))?;
+        }
+        // Someone who cannot read version 3 operations cannot join a group on version 3 (PROTOCOL 13.10).
+        let on_pq = self.st().groups.iter().any(|g| g.id == id && g.pq);
+        if on_pq && !self.with_store(|s| s.pq_group_capable(&invitee)).unwrap_or(false) {
+            return Err(MessengerError::GroupRefused("this contact's app cannot join a group with post-quantum signatures yet".into()));
         }
         let name = self.st().contacts.get(contact).map(|c| c.display_name.clone()).unwrap_or_default();
         if self.local_device() != 1 {
@@ -1002,12 +1013,41 @@ impl Messenger {
 
     // ───── inbound ─────────────────────────────────────────────────────
 
+    /// The post-quantum half of a version 3 group object, checked before anything else is done with it (PROTOCOL 11.12): both
+    /// signatures verify and the device key is the one the operator's attestation names for device 1. A version 2 object passes
+    /// (whether its group may take it is the group's rule). What we cannot check yet (no certificate or attestation of the
+    /// operator) is dropped like a forgery: a member that missed it is healed by the next snapshot.
+    fn group_pq_ok(&self, operator: &[u8], kind: u8, prefix: Option<Vec<u8>>, version: u8, block: Option<&[u8]>, what: &str) -> bool {
+        use pizzini_crypto_core::PqGroupVerdict;
+        if version != group::OP_VERSION_PQ {
+            return true;
+        }
+        let (Some(prefix), Some(block)) = (prefix, block) else {
+            self.diag(format!("{what}: version 3 without its post-quantum block dropped"));
+            return false;
+        };
+        match self.with_store(|s| s.pq_verify_group(operator, kind, &prefix, block)) {
+            Some(PqGroupVerdict::Valid) => true,
+            Some(PqGroupVerdict::NeedMaterial) => {
+                self.diag(format!("{what}: no certificate or attestation of its operator to check the post-quantum signature, dropped"));
+                false
+            }
+            _ => {
+                self.diag(format!("{what}: post-quantum signature invalid, dropped"));
+                false
+            }
+        }
+    }
+
     /// `handleGroupOp` (:1555).
     pub(super) async fn handle_group_op(&self, sender: &[u8], payload: &[u8]) {
         let Some(op) = GroupOp::decode(payload) else {
             self.diag("groupOp: malformed signed bytes");
             return;
         };
+        if !self.group_pq_ok(&op.operator_identity, pizzini_crypto_core::pq_list::GROUP_KIND_OP, op.encoded_prefix().ok(), op.version, op.pq.as_deref(), "groupOp") {
+            return;
+        }
         let (Some(sender_p), local) = (pid(sender), self.local_pid()) else { return };
         if matches!(op.kind, GroupOpKind::Create { .. }) {
             let (contact, exists) = {
@@ -1109,6 +1149,11 @@ impl Messenger {
     pub(super) async fn handle_group_bootstrap(&self, sender: &[u8], payload: &[u8]) {
         let Some(sender_p) = pid(sender) else { return };
         let local = self.local_pid();
+        if let Some(b) = group::decode_group_body(payload).and_then(|(_, bytes)| GroupBootstrap::decode(&bytes)) {
+            if !self.group_pq_ok(&b.operator_identity, pizzini_crypto_core::pq_list::GROUP_KIND_BOOTSTRAP, b.encoded_prefix().ok(), b.version, b.pq.as_deref(), "bootstrap") {
+                return;
+            }
+        }
         if let Some((gid, _)) = group::decode_group_body(payload) {
             if self.st().groups.iter().any(|g| g.id == gid) {
                 self.handle_group_resync(&sender_p, payload, gid).await;

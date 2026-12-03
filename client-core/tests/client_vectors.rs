@@ -110,6 +110,7 @@ fn describe(plaintext: &[u8]) -> Value {
         Ok(Inner::SessionRefresh { empty_body }) => json!({"result": "session_refresh", "empty_body": empty_body}),
         Ok(Inner::DeviceList(b)) => json!({"result": "device_list", "body": hex(&b)}),
         Ok(Inner::PqIdentity(b)) => json!({"result": "pq_identity", "body": hex(&b)}),
+        Ok(Inner::PqDeviceList(b)) => json!({"result": "pq_device_list", "body": hex(&b)}),
         Ok(Inner::SentTranscript(t)) => {
             json!({"result": "sent_transcript", "encoded": hex(&t.encode()), "message_id": hex(&t.message_id), "sent_at": t.sent_at_millis.to_string()})
         }

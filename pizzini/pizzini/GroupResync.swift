@@ -58,6 +58,8 @@ extension ChatGroup {
         }
         guard let b = GroupBootstrap.decode(bootstrapBytes) else { return .failure(.malformedBootstrap) }
         guard envelopeGroupId == b.groupId, b.groupId == id else { return .failure(.groupIdMismatch) }
+        // A snapshot of the other version than the group's is never taken (no upgrade, no downgrade).
+        guard (b.version == GroupBootstrap.bootstrapVersionPQ) == pq else { return .failure(.structural) }
         guard sender == b.operatorIdentity else { return .failure(.senderNotOperator) }
         guard operatorIsContact(b.operatorIdentity) else { return .failure(.operatorNotContact) }
         guard (try? b.verifySignature()) == true else { return .failure(.badSignature) }

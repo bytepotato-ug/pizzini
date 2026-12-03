@@ -190,6 +190,10 @@ struct ChatGroup: Codable, Identifiable, Sendable {
     /// before (auto-joined).
     var pendingInvitation: Bool
 
+    /// The group is on version 3 from its Create on: every operation and bootstrap carries the post-quantum block, and none
+    /// without it is taken (docs/PROTOCOL.md 13.10). Never changes. A group stored before this existed is version 2.
+    var pq: Bool = false
+
     /// Bounded sliding window of `epoch → digest(signed op)` for the
     /// most recently applied ops. Used to detect equivocation: if we
     /// receive an op at an already-applied epoch with a *different*
@@ -465,7 +469,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         case pendingOps, log, lastSeenAt, lastMessageAt
         case myCurrentDistributionId, memberDistributionIds, sentSinceRotation
         case lastRotatedAt, mySkdmRecipients, recentOpDigests, pendingInvitation
-        case deviceDistributionIds
+        case deviceDistributionIds, pq
     }
 
     init(from decoder: Decoder) throws {
@@ -490,6 +494,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         // shipped continue to behave exactly as before (auto-joined).
         self.pendingInvitation = try c.decodeIfPresent(Bool.self, forKey: .pendingInvitation) ?? false
         self.deviceDistributionIds = try c.decodeIfPresent([Data: [UInt8: UUID]].self, forKey: .deviceDistributionIds) ?? [:]
+        self.pq = try c.decodeIfPresent(Bool.self, forKey: .pq) ?? false
     }
 
     /// Synthesised-style memberwise init kept explicit because the
@@ -514,7 +519,8 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         mySkdmRecipients: Set<Data> = [],
         recentOpDigests: [String: Data],
         pendingInvitation: Bool = false,
-        deviceDistributionIds: [Data: [UInt8: UUID]] = [:]
+        deviceDistributionIds: [Data: [UInt8: UUID]] = [:],
+        pq: Bool = false
     ) {
         self.id = id
         self.displayName = displayName
@@ -534,6 +540,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         self.recentOpDigests = recentOpDigests
         self.pendingInvitation = pendingInvitation
         self.deviceDistributionIds = deviceDistributionIds
+        self.pq = pq
     }
 
     /// How many superseded dist-ids to retain per sender. Covers a few

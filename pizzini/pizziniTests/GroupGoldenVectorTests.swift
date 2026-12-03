@@ -198,14 +198,27 @@ struct GroupGoldenVectorTests {
     }
 
     private static func opJSON(_ o: GroupOp) -> Obj {
-        ["group_id": hex(o.groupId), "epoch": o.epoch, "parent": hex(o.parentDigest), "operator": hex(o.operatorIdentity),
+        var d: Obj = ["group_id": hex(o.groupId), "epoch": o.epoch, "parent": hex(o.parentDigest), "operator": hex(o.operatorIdentity),
          "ts": o.timestampMillis, "prior": hex(o.priorMemberSetRoot), "kind": kindJSON(o.kind), "signature": hex(o.signature)]
+        // Version 3 (docs/PROTOCOL.md 13.10) names its version and carries its post-quantum block; version 2 vectors stay as they were.
+        if o.version == GroupOp.opVersionPQ || o.pq != nil { d["version"] = Int(o.version); d["pq"] = hex(o.pq ?? Data()) }
+        return d
     }
 
+    /// A block of the shape of the real one (three length prefixed fields), filled with a constant: the codec checks the shape and the
+    /// core checks the signatures.
+    private static let dummyPQBlock: Data = {
+        var d = Data()
+        for len in [3309, 1952, 3309] { d.append(contentsOf: [UInt8(len >> 8), UInt8(len & 0xFF)]); d.append(Data(repeating: 0xAB, count: len)) }
+        return d
+    }()
+
     private static func bootJSON(_ b: GroupBootstrap) -> Obj {
-        ["group_id": hex(b.groupId), "name": b.displayName, "epoch": b.currentEpoch, "last_digest": hex(b.lastOpDigest),
+        var d: Obj = ["group_id": hex(b.groupId), "name": b.displayName, "epoch": b.currentEpoch, "last_digest": hex(b.lastOpDigest),
          "operator": hex(b.operatorIdentity), "ts": b.timestampMillis, "root": hex(b.memberSetRoot), "signature": hex(b.signature),
          "members": b.members.map { memberJSON($0) }]
+        if b.version == GroupBootstrap.bootstrapVersionPQ || b.pq != nil { d["version"] = Int(b.version); d["pq"] = hex(b.pq ?? Data()) }
+        return d
     }
 
     private static func ms(_ d: Date) -> Int { Int((d.timeIntervalSince1970 * 1000).rounded()) }
@@ -296,7 +309,7 @@ struct GroupGoldenVectorTests {
             "dist_history": ChatGroup.distIdHistoryDepth, "op_version": Int(GroupOp.opVersion),
             "pending_unknown": ChatGroup.pendingUnknownOperatorOpsCap, "pending_unknown_per_operator": ChatGroup.pendingUnknownPerOperatorCap,
             "undo_depth": ChatGroup.undoDepth,
-            "bootstrap_version": Int(GroupBootstrap.bootstrapVersion), "tag_op": hex(Session.SignatureContext.groupOp),
+            "bootstrap_version": Int(GroupBootstrap.bootstrapVersion), "op_version_pq": Int(GroupOp.opVersionPQ), "pq_block_size": GroupOp.pqBlockSize, "tag_op": hex(Session.SignatureContext.groupOp),
             "tag_bootstrap": hex(Session.SignatureContext.groupBootstrap), "zero_parent": hex(GroupOp.zeroParentDigest),
             "empty_root": hex(ChatGroup.memberSetRoot(of: [])),
         ] as Obj))
@@ -329,6 +342,15 @@ struct GroupGoldenVectorTests {
             ("rotate", mk(.rotateSenderKey(newDistributionId: UUID(dataBytes: seq(40, 16))))),
             ("epoch_max_ts_max", mk(.rename(newName: "x"), epoch: .max, ts: .max)),
             ("epoch_0_ts_0", mk(.rename(newName: "x"), epoch: 0, ts: 0)),
+            ("v3_rename", GroupOp(groupId: gid, epoch: 1, parentDigest: seq(9, 32), operatorIdentity: a.id, timestampMillis: 1_700_000_000_000, priorMemberSetRoot: prior,
+                                  kind: .rename(newName: "post-quantum"), signature: sig, version: GroupOp.opVersionPQ, pq: dummyPQBlock)),
+            ("v3_create", GroupOp(groupId: gid, epoch: 0, parentDigest: seq(9, 32), operatorIdentity: a.id, timestampMillis: 1_700_000_000_000, priorMemberSetRoot: prior,
+                                  kind: .create(name: "g3", initialMembers: [GroupOpInitialMember(peerId: a.id, role: .admin, displayName: ""), GroupOpInitialMember(peerId: b.id, role: .member, displayName: "Bob")]),
+                                  signature: sig, version: GroupOp.opVersionPQ, pq: dummyPQBlock)),
+            ("v3_without_block", GroupOp(groupId: gid, epoch: 1, parentDigest: seq(9, 32), operatorIdentity: a.id, timestampMillis: 1, priorMemberSetRoot: prior,
+                                         kind: .rename(newName: "x"), signature: sig, version: GroupOp.opVersionPQ, pq: nil)),
+            ("v2_with_block", GroupOp(groupId: gid, epoch: 1, parentDigest: seq(9, 32), operatorIdentity: a.id, timestampMillis: 1, priorMemberSetRoot: prior,
+                                      kind: .rename(newName: "x"), signature: sig, version: GroupOp.opVersion, pq: dummyPQBlock)),
             ("rename_bom", mk(.rename(newName: "\u{FEFF}bom"))),
             ("rename_nul_and_controls", mk(.rename(newName: "a\u{0}b\u{7}\u{202E}c"))),
         ]
@@ -569,6 +591,15 @@ struct GroupGoldenVectorTests {
         let b51 = GroupBootstrap(groupId: gid, displayName: "g", members: fiftyOne, currentEpoch: 1, lastOpDigest: seq(1, 32), operatorIdentity: a.id, timestampMillis: t0, memberSetRoot: ChatGroup.memberSetRoot(of: fiftyOne), signature: Data(repeating: 0, count: 64))
         v.append(vec("bootstrap_encode_51_members", "bootstrap_encode", ["bootstrap": bootJSON(b51)], ["error": true] as Obj))
         let bigName = GroupBootstrap(groupId: gid, displayName: String(repeating: "a", count: 65_536), members: [], currentEpoch: 1, lastOpDigest: seq(1, 32), operatorIdentity: a.id, timestampMillis: t0, memberSetRoot: ChatGroup.memberSetRoot(of: []), signature: Data(repeating: 0, count: 64))
+        // Version 3 bootstrap with its block (docs/PROTOCOL.md 13.10).
+        let boot3 = GroupBootstrap(groupId: boot.groupId, displayName: boot.displayName, members: boot.members, currentEpoch: boot.currentEpoch,
+                                   lastOpDigest: boot.lastOpDigest, operatorIdentity: boot.operatorIdentity, timestampMillis: boot.timestampMillis,
+                                   memberSetRoot: boot.memberSetRoot, signature: boot.signature, version: GroupBootstrap.bootstrapVersionPQ, pq: dummyPQBlock)
+        let enc3 = try! boot3.encoded()
+        v.append(vec("bootstrap_encode_v3", "bootstrap_encode", ["bootstrap": bootJSON(boot3)], ["header": hex(try! boot3.encodedHeader()), "encoded": hex(enc3)] as Obj))
+        v.append(vec("bootstrap_decode_v3", "bootstrap_decode", ["bytes": hex(enc3)], bootJSON(GroupBootstrap.decode(enc3)!)))
+        rec("v3_without_block", Data(enc3.prefix(enc3.count - GroupOp.pqBlockSize)))
+        rec("v3_block_trailing", enc3 + Data([0]))
         var bj = bootJSON(bigName)
         bj["name"] = ""
         bj["name_repeat"] = ["unit": "a", "count": 65_536] as Obj

@@ -1439,6 +1439,10 @@ impl Messenger {
         self.offer_own_list_to(&peer).await;
         // ... and, if it announced a post-quantum identity, our certificate (once, PROTOCOL 11.11).
         self.offer_pq_identity_to(&peer).await;
+        // ... and the attestation of our device list (PROTOCOL 11.12), once per list, if it announced support; and an attestation of
+        // its own that arrived before its certificate, now that the certificate may be here.
+        self.offer_pq_list_to(&peer).await;
+        self.retry_pending_pq_list(&peer, rx.sender_device).await;
         self.st().dev.rx_device = rx.sender_device;
         self.dispatch_contact_envelope(rx, peer).await;
         self.st().dev.rx_device = 1;
@@ -1492,6 +1496,7 @@ impl Messenger {
             Inner::SessionRefresh { .. } if rx.sender_device != 1 => self.diag("sessionRefresh from a device other than 1 ignored"),
             Inner::SessionRefresh { empty_body } => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
             Inner::DeviceList(wire) => self.handle_device_list_envelope(&wire, &peer, rx.sender_device).await,
+            Inner::PqDeviceList(object) => self.handle_pq_device_list_envelope(&object, &peer, rx.sender_device).await,
             Inner::PqIdentity(cert) => {
                 let ok = self.with_store(|s| s.accept_pq_certificate(&peer, &cert)).unwrap_or(false);
                 if ok {
@@ -1603,6 +1608,7 @@ impl Messenger {
         // With the chain we can finally tell the contact about our devices (a no-op without a list of ours), and send what was
         // held for it (`handleChainSeedDelivery`, stage 4).
         self.offer_own_list_to(peer).await;
+        self.offer_pq_list_to(peer).await;
         self.flush_device_backlog(peer, 1).await;
     }
 
@@ -1938,6 +1944,7 @@ fn inner_name(i: &Inner) -> &'static str {
         Inner::ReadSync(_) => "readSync",
         Inner::AccountSync(_) => "accountSync",
         Inner::DeviceList(_) => "deviceList",
+        Inner::PqDeviceList(_) => "pqDeviceList",
         _ => "inner",
     }
 }

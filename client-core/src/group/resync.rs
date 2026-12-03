@@ -55,6 +55,10 @@ pub fn evaluate_incoming_resync(
     if envelope_group_id != b.group_id || b.group_id != g.id {
         return Err(ResyncDrop::GroupIdMismatch);
     }
+    // A snapshot of the other version than the group's is never taken (no upgrade, no downgrade).
+    if (b.version == BOOTSTRAP_VERSION_PQ) != g.pq {
+        return Err(ResyncDrop::Structural);
+    }
     if sender != &b.operator_identity {
         return Err(ResyncDrop::SenderNotOperator);
     }

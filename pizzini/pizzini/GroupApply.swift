@@ -174,6 +174,11 @@ extension ChatGroup {
         guard op.groupId == self.id else {
             return .rejectedMalformed("groupId mismatch")
         }
+        // A group stays on the version of its Create: no operation of the other version is taken, in either direction
+        // (docs/PROTOCOL.md 13.10).
+        guard (op.version == GroupOp.opVersionPQ) == self.pq else {
+            return .rejectedMalformed("group version mismatch")
+        }
 
         // Compute the op's digest once; we need it for both
         // equivocation detection (at this-or-prior epoch) and the
@@ -833,6 +838,7 @@ extension ChatGroup {
             // false because the creator has already implicitly
             // accepted by initiating.
             pendingInvitation: true,
+            pq: op.version == GroupOp.opVersionPQ,
         )
     }
 }

@@ -174,6 +174,17 @@
 #define PIZZINI_DISTRIBUTION_ID_LEN 16
 
 /**
+ * `pizzini_store_stage_pq_device_list`: the owner's certificate is not known yet, so the binding of `Q_list` cannot be checked.
+ * Nothing changed; the attestation arrives again with the next list.
+ */
+#define PIZZINI_ERR_PQ_LIST_NEEDS_CERT -14
+
+/**
+ * `pizzini_store_stage_pq_device_list`: the attestation does not verify (binding, signature, pinned `Q_list`, device set).
+ */
+#define PIZZINI_ERR_PQ_LIST_REFUSED -15
+
+/**
  * Default hashcash difficulty in leading-zero bits.
  * Raised from 18 → 22. Phone-side cost stays under ~1s on the
  * slowest A14-class device. A desktop-GPU attacker drops from
@@ -283,6 +294,36 @@
  * [|| u32 cert length || cert]`.
  */
 #define INIT_RECORD_MIN (((1 + 1) + 2) + SIG_LEN)
+
+#define OBJECT_VERSION 1
+
+/**
+ * What a group object is (first byte of the signing input).
+ */
+#define GROUP_KIND_OP 1
+
+#define GROUP_KIND_BOOTSTRAP 2
+
+#define TAIL_PQ_LIST_CAPABLE 9
+
+#define TAIL_PQ_DEV_INIT 10
+
+#define TAIL_PQ_DEV_REG 11
+
+/**
+ * The newest attestation of the sender's device list (a `ListObject`), attached to a PreKey message of device 1 when the receiver
+ * may not hold it yet (a restored or transferred primary has a new device key and a new `Q_dev`, and the receiver would hold its
+ * first message until the attestation that names them arrives, which needs the session this message opens).
+ */
+#define TAIL_PQ_LIST_OBJECT 12
+
+#define MAX_LIST_OBJECT_LEN (16 * 1024)
+
+/**
+ * The PQ half of a version 3 group op or bootstrap, after the classical signature: `u16 3309 Q_id signature || u16 1952
+ * Q_dev public key (device 1) || u16 3309 Q_dev signature`.
+ */
+#define GROUP_BLOCK_LEN (((((2 + SIG_LEN) + 2) + PK_LEN) + 2) + SIG_LEN)
 
 /**
  * Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
@@ -1786,6 +1827,233 @@ int32_t pizzini_store_take_safety_number_upgrade(struct DeviceStore *store,
  * As `pizzini_store_pair_reset`.
  */
 int32_t pizzini_store_pq_reset(struct DeviceStore *store, const uint8_t *peer, uintptr_t peer_len);
+
+/**
+ * `*out` = 1 if this store holds `Q_list` (the account's post-quantum list key, device 1 only).
+ *
+ * # Safety
+ * `store` live; `out` writable.
+ */
+int32_t pizzini_store_holds_pq_list_key(struct DeviceStore *store, uint8_t *out);
+
+/**
+ * Make `Q_list` if this primary has none (never implicit: loading a store does not make one). `*out_made` = 1 if made.
+ *
+ * # Safety
+ * `store` live; `out_made` writable.
+ */
+int32_t pizzini_store_generate_pq_list_key(struct DeviceStore *store,
+                                           uint8_t *out_made);
+
+/**
+ * This device's `Q_dev` public key (1,952 bytes).
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`.
+ */
+int32_t pizzini_store_own_pq_device_public(struct DeviceStore *store,
+                                           uint8_t *out_buf,
+                                           uintptr_t out_buf_cap,
+                                           uintptr_t *out_len);
+
+/**
+ * Use an external key for this device's `Q_dev`: its 1,952 byte public key and a signature callback. Not persisted; the host
+ * registers it again after every load. A null `sign` (or an empty key) goes back to the software key. The public key is NOT
+ * verified against the callback here; the host makes sure they belong together.
+ *
+ * # Safety
+ * `store` live; `public_key` readable for `public_key_len`; `sign` and `user` stay valid while the store lives.
+ */
+int32_t pizzini_store_set_pq_device_signer(struct DeviceStore *store,
+                                           const uint8_t *public_key,
+                                           uintptr_t public_key_len,
+                                           intptr_t (*sign)(void *user,
+                                                            const uint8_t *message,
+                                                            uintptr_t message_len,
+                                                            const uint8_t *context,
+                                                            uintptr_t context_len,
+                                                            uint8_t *out_sig,
+                                                            uintptr_t out_cap),
+                                           void *user);
+
+/**
+ * Attest `list` (a list this device signed): the object the host sends as inner kind 0x18. Device 1 with `Q_list` only.
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`; `list` readable.
+ */
+int32_t pizzini_store_sign_pq_attestation(struct DeviceStore *store,
+                                          const uint8_t *list,
+                                          uintptr_t list_len,
+                                          uint8_t *out_buf,
+                                          uintptr_t out_buf_cap,
+                                          uintptr_t *out_len);
+
+/**
+ * `*out` = 1 if our newest attestation does not match our list and the `Q_dev` keys we know (device 1): sign a new list and attest it.
+ *
+ * # Safety
+ * `store` live; `out` writable.
+ */
+int32_t pizzini_store_own_pq_attestation_stale(struct DeviceStore *store,
+                                               uint8_t *out);
+
+/**
+ * The attestation to send `peer` as inner kind 0x18, once per own list counter and only to a contact that announced support.
+ * `PIZZINI_ERR_INVALID_ARG` when there is nothing to send. Marks it sent; `pizzini_store_forget_pq_list_object_sent` undoes that.
+ *
+ * # Safety
+ * As `pizzini_store_pq_certificate_for_delivery`.
+ */
+int32_t pizzini_store_pq_list_object_for_delivery(struct DeviceStore *store,
+                                                  const uint8_t *peer,
+                                                  uintptr_t peer_len,
+                                                  uint8_t *out_buf,
+                                                  uintptr_t out_buf_cap,
+                                                  uintptr_t *out_len);
+
+/**
+ * The send of the attestation to `peer` did not happen: offer it again.
+ *
+ * # Safety
+ * `store` live; `peer` readable.
+ */
+int32_t pizzini_store_forget_pq_list_object_sent(struct DeviceStore *store,
+                                                 const uint8_t *peer,
+                                                 uintptr_t peer_len);
+
+/**
+ * Verify an attestation object of `owner` and hold it until its classical list is adopted by `pizzini_store_apply_device_list`.
+ * The classical list inside is written to `out_buf` (the host then runs its normal list handling on it). Errors:
+ * `PIZZINI_ERR_PQ_LIST_NEEDS_CERT`, `PIZZINI_ERR_PQ_LIST_REFUSED`, `PIZZINI_ERR_LIST_STALE`, `PIZZINI_ERR_LIST_FUTURE`,
+ * `PIZZINI_ERR_BAD_SIGNATURE` and `PIZZINI_ERR_LIST_KEY` for the classical list inside, `PIZZINI_ERR_INVALID_ARG` for a malformed
+ * object or an owner that is neither a contact nor (on a linked device) our account.
+ *
+ * # Safety
+ * `store` live; `owner` and `object` readable; `out_buf` writable for `out_buf_cap`.
+ */
+int32_t pizzini_store_stage_pq_device_list(struct DeviceStore *store,
+                                           const uint8_t *owner,
+                                           uintptr_t owner_len,
+                                           const uint8_t *object,
+                                           uintptr_t object_len,
+                                           uint64_t now_secs,
+                                           uint8_t *out_buf,
+                                           uintptr_t out_buf_cap,
+                                           uintptr_t *out_len);
+
+/**
+ * An attestation of `owner` that arrived before the owner's certificate, now that the certificate is known: the host feeds it to
+ * `pizzini_store_stage_pq_device_list` again. `PIZZINI_ERR_INVALID_ARG` when there is none or the certificate is still missing.
+ *
+ * # Safety
+ * As `pizzini_store_pq_certificate_for_delivery`.
+ */
+int32_t pizzini_store_take_pending_pq_list(struct DeviceStore *store,
+                                           const uint8_t *owner,
+                                           uintptr_t owner_len,
+                                           uint8_t *out_buf,
+                                           uintptr_t out_buf_cap,
+                                           uintptr_t *out_len);
+
+/**
+ * The devices the newest attestation of `peer` names, as `n` records of 33 bytes (`id` then the 32 byte hash of its `Q_dev`, all
+ * zero for a device without one).
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`; `peer` readable.
+ */
+int32_t pizzini_store_pq_list_devices(struct DeviceStore *store,
+                                      const uint8_t *peer,
+                                      uintptr_t peer_len,
+                                      uint8_t *out_buf,
+                                      uintptr_t out_buf_cap,
+                                      uintptr_t *out_len);
+
+/**
+ * What we know of `peer`'s post-quantum device list: `*out_status` 0 none, 1 announced support, 2 an attestation is pinned;
+ * `*out_required` = 1 if a classical list of it is only adopted together with an attestation.
+ *
+ * # Safety
+ * `store` live; `peer` readable; out pointers writable.
+ */
+int32_t pizzini_store_pq_list_status(struct DeviceStore *store,
+                                     const uint8_t *peer,
+                                     uintptr_t peer_len,
+                                     uint8_t *out_status,
+                                     uint8_t *out_required);
+
+/**
+ * `SHA-256` of the pinned `Q_list` of `peer` (32 bytes) for display next to the safety number. `*out_present` = 0 if none.
+ *
+ * # Safety
+ * `store` live; `peer` readable; `out` writable for 32 bytes; `out_present` writable.
+ */
+int32_t pizzini_store_pq_list_fingerprint(struct DeviceStore *store,
+                                          const uint8_t *peer,
+                                          uintptr_t peer_len,
+                                          uint8_t *out,
+                                          uint8_t *out_present);
+
+/**
+ * `*out` = 1 if this device can sign version 3 group objects (device 1, `Q_id`, `Q_dev`, our attestation names that `Q_dev`).
+ *
+ * # Safety
+ * `store` live; `out` writable.
+ */
+int32_t pizzini_store_pq_group_ready(struct DeviceStore *store,
+                                     uint8_t *out);
+
+/**
+ * `*out` = 1 if we can verify the version 3 group objects of `peer` and it can verify ours.
+ *
+ * # Safety
+ * `store` live; `peer` readable; `out` writable.
+ */
+int32_t pizzini_store_pq_group_capable(struct DeviceStore *store,
+                                       const uint8_t *peer,
+                                       uintptr_t peer_len,
+                                       uint8_t *out);
+
+/**
+ * The PQ block (8,576 bytes) of a version 3 group object: `kind` 1 operation, 2 bootstrap; `prefix` the classical encoding up to and
+ * including the XEd25519 signature.
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`; `prefix` readable.
+ */
+int32_t pizzini_store_pq_sign_group(struct DeviceStore *store,
+                                    uint8_t kind,
+                                    const uint8_t *prefix,
+                                    uintptr_t prefix_len,
+                                    uint8_t *out_buf,
+                                    uintptr_t out_buf_cap,
+                                    uintptr_t *out_len);
+
+/**
+ * Verify the PQ block of a group object by `operator`. `*out_verdict`: 0 valid, 1 invalid, 2 we lack the operator's certificate or attestation.
+ *
+ * # Safety
+ * `store` live; `operator`, `prefix`, `block` readable; `out_verdict` writable.
+ */
+int32_t pizzini_store_pq_verify_group(struct DeviceStore *store,
+                                      const uint8_t *operator_,
+                                      uintptr_t operator_len,
+                                      uint8_t kind,
+                                      const uint8_t *prefix,
+                                      uintptr_t prefix_len,
+                                      const uint8_t *block,
+                                      uintptr_t block_len,
+                                      uint8_t *out_verdict);
+
+/**
+ * Tests only: behave like an app of phase 2 (no attestation, no device proof, no capability record).
+ *
+ * # Safety
+ * `store` live.
+ */
+int32_t pizzini_store_emulate_app_without_pq_lists(struct DeviceStore *store,
+                                                   uint8_t on);
 
 /**
  * Safety number v2 (docs/PROTOCOL.md 14) from both identities and both fingerprints. 60 ASCII digits to `out_buf`.

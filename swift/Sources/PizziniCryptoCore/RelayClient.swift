@@ -294,6 +294,10 @@ public final class RelayClient: @unchecked Sendable {
         /// contact that announced it understands post-quantum identities. The receiver pins it on first use, or checks it
         /// against the fingerprint of the card it scanned.
         case pqIdentity = 0x17
+        /// A device list together with its post-quantum attestation (docs/PROTOCOL.md 11.12): the classical signed list and the
+        /// attestation of its devices under `Q_list`, about 9 KB. Sent to a contact that announced it understands it and to our own
+        /// linked devices; never through the relay's list store.
+        case pqDeviceList = 0x18
     }
     private static let frameTypeHello: UInt8 = 1
     private static let frameTypeSend: UInt8 = 2

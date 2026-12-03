@@ -136,6 +136,10 @@ extension ChatStore {
         // bootstrap directly from the op's `initialMembers`
         // without running through `apply`, so this value is
         // structural rather than validated against any local view.
+        // Version 3 (post-quantum signatures) when this device can sign it and every invitee can check it; otherwise version 2, for
+        // good (docs/PROTOCOL.md 13.10): a mixed group stays on the version every member understands.
+        let createVersion = session.pqGroupReady && initialContacts.allSatisfy { session.pqGroupCapable(peer: $0.identityPub) }
+            ? GroupOp.opVersionPQ : GroupOp.opVersion
         guard let signedOp = signOp(
             session: session,
             groupId: groupId,
@@ -144,6 +148,7 @@ extension ChatStore {
             operatorIdentity: myCard.peerId,
             priorMemberSetRoot: ChatGroup.memberSetRoot(of: []),
             kind: kind,
+            version: createVersion,
         ) else { return nil }
 
         // Construct local state from the freshly-signed Create op.
@@ -231,6 +236,11 @@ extension ChatStore {
         if state.groups[gIdx].members.contains(where: {
             $0.peerId == contact.identityPub && $0.status != .removed
         }) { return false }
+        // Someone who cannot read version 3 operations cannot join a group on version 3 (docs/PROTOCOL.md 13.10).
+        if state.groups[gIdx].pq, !session.pqGroupCapable(peer: contact.identityPub) {
+            diagLog("group", "invite refused: \(short(contact.identityPub)) cannot take part in a group with post-quantum signatures yet")
+            return false
+        }
 
         let kind = GroupOpKind.addMember(
             peerId: contact.identityPub,
@@ -1581,6 +1591,10 @@ extension ChatStore {
             diagLog("group", "groupOp ← \(short(sender)): malformed signed bytes")
             return
         }
+        guard groupPQCheck(
+            session: session, operatorIdentity: op.operatorIdentity, kind: .op, prefix: try? op.encodedPrefix(),
+            version: op.version, block: op.pq, what: "groupOp",
+        ) else { return }
         diagLog("group", "groupOp ← \(short(sender)): kind=\(opKindLabel(op.kind))"
             + " group=\(short(op.groupId)) epoch=\(op.epoch)"
             + " operator=\(short(op.operatorIdentity))")
@@ -1781,6 +1795,12 @@ extension ChatStore {
     /// local user must tap Join before the chain is enrolled.
     func handleGroupBootstrap(payload: Data, fromPeer sender: Data) {
         guard let myCard else { return }
+        if let (_, rawBootstrap) = GroupEnvelope.decodeBootstrap(payload), let b = GroupBootstrap.decode(rawBootstrap) {
+            guard let session, groupPQCheck(
+                session: session, operatorIdentity: b.operatorIdentity, kind: .bootstrap, prefix: try? b.encodedPrefix(),
+                version: b.version, block: b.pq, what: "bootstrap",
+            ) else { return }
+        }
         // A snapshot of a group we already hold is an admin resync (13.5), not an invitation.
         if let (heldId, _) = GroupEnvelope.decodeBootstrap(payload), let held = groupIndex(forId: heldId) {
             handleGroupResync(payload: payload, fromPeer: sender, groupAt: held)
@@ -2457,8 +2477,12 @@ extension ChatStore {
         operatorIdentity: Data,
         priorMemberSetRoot: Data,
         kind: GroupOpKind,
+        version explicitVersion: UInt8? = nil,
     ) -> GroupOp? {
         let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        // A group on version 3 is signed with the post-quantum block or not at all (docs/PROTOCOL.md 13.10). The Create names its
+        // version itself; every later operation follows the group.
+        let version = explicitVersion ?? (state.groups.first(where: { $0.id == groupId })?.pq == true ? GroupOp.opVersionPQ : GroupOp.opVersion)
         let unsigned = GroupOp(
             groupId: groupId,
             epoch: epoch,
@@ -2468,6 +2492,7 @@ extension ChatStore {
             priorMemberSetRoot: priorMemberSetRoot,
             kind: kind,
             signature: Data(repeating: 0, count: GroupOp.signatureSize),
+            version: version,
         )
         guard let header = try? unsigned.encodedHeader(),
               let sig = try? session.identitySign(
@@ -2475,7 +2500,7 @@ extension ChatStore {
                   contextTag: Session.SignatureContext.groupOp,
               )
         else { return nil }
-        return GroupOp(
+        let classical = GroupOp(
             groupId: unsigned.groupId,
             epoch: unsigned.epoch,
             parentDigest: unsigned.parentDigest,
@@ -2484,6 +2509,21 @@ extension ChatStore {
             priorMemberSetRoot: unsigned.priorMemberSetRoot,
             kind: unsigned.kind,
             signature: sig,
+            version: version,
+        )
+        guard version == GroupOp.opVersionPQ else { return classical }
+        guard let prefix = try? classical.encodedPrefix(), let block = session.pqSignGroup(.op, prefix: prefix) else { return nil }
+        return GroupOp(
+            groupId: classical.groupId,
+            epoch: classical.epoch,
+            parentDigest: classical.parentDigest,
+            operatorIdentity: classical.operatorIdentity,
+            timestampMillis: classical.timestampMillis,
+            priorMemberSetRoot: classical.priorMemberSetRoot,
+            kind: classical.kind,
+            signature: sig,
+            version: version,
+            pq: block,
         )
     }
 
@@ -2509,6 +2549,7 @@ extension ChatStore {
             timestampMillis: now,
             memberSetRoot: group.memberSetRoot,
             signature: Data(repeating: 0, count: GroupOp.signatureSize),
+            version: group.pq ? GroupBootstrap.bootstrapVersionPQ : GroupBootstrap.bootstrapVersion,
         )
         guard let header = try? unsigned.encodedHeader(),
               let sig = try? session.identitySign(
@@ -2516,7 +2557,7 @@ extension ChatStore {
                   contextTag: Session.SignatureContext.groupBootstrap,
               )
         else { return nil }
-        return GroupBootstrap(
+        let classical = GroupBootstrap(
             groupId: unsigned.groupId,
             displayName: unsigned.displayName,
             members: unsigned.members,
@@ -2526,7 +2567,45 @@ extension ChatStore {
             timestampMillis: unsigned.timestampMillis,
             memberSetRoot: unsigned.memberSetRoot,
             signature: sig,
+            version: unsigned.version,
         )
+        guard group.pq else { return classical }
+        guard let prefix = try? classical.encodedPrefix(), let block = session.pqSignGroup(.bootstrap, prefix: prefix) else { return nil }
+        return GroupBootstrap(
+            groupId: classical.groupId,
+            displayName: classical.displayName,
+            members: classical.members,
+            currentEpoch: classical.currentEpoch,
+            lastOpDigest: classical.lastOpDigest,
+            operatorIdentity: classical.operatorIdentity,
+            timestampMillis: classical.timestampMillis,
+            memberSetRoot: classical.memberSetRoot,
+            signature: sig,
+            version: classical.version,
+            pq: block,
+        )
+    }
+
+    /// The post-quantum half of a version 3 group object, checked before anything else is done with it (docs/PROTOCOL.md 11.12):
+    /// both signatures verify and the device key is the one the operator's attestation names for device 1. A version 2 object
+    /// passes (whether its group may take it is the group's rule). What cannot be checked yet (no certificate or attestation of
+    /// the operator) is dropped like a forgery: a member that missed it is healed by the next snapshot.
+    func groupPQCheck(session: Session, operatorIdentity: Data, kind: Session.PQGroupObject, prefix: Data?, version: UInt8, block: Data?, what: String) -> Bool {
+        guard version == GroupOp.opVersionPQ else { return true }
+        guard let prefix, let block else {
+            diagLog("group", "\(what): version 3 without its post-quantum block dropped")
+            return false
+        }
+        switch session.pqVerifyGroup(operatorIdentity: operatorIdentity, kind: kind, prefix: prefix, block: block) {
+        case .valid:
+            return true
+        case .needMaterial:
+            diagLog("group", "\(what): no certificate or attestation of its operator to check the post-quantum signature, dropped")
+            return false
+        case .invalid:
+            diagLog("group", "\(what): post-quantum signature invalid, dropped")
+            return false
+        }
     }
 
     private func broadcastGroupOp(

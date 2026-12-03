@@ -130,6 +130,9 @@ pub struct ChatGroup {
     /// Transient, never stored: the state before each of the last [`UNDO_DEPTH`] applied operations, so that a contested
     /// epoch can be decided by the fork rule (PROTOCOL 13.3 step 3). Not part of equality.
     pub undo: UndoLog,
+    /// The group is on version 3 from its Create on: every operation and bootstrap carries the post-quantum block, and none
+    /// without it is taken (docs/PROTOCOL.md 13.10). Never changes.
+    pub pq: bool,
 }
 
 /// How many applied operations a group can take back (PROTOCOL 13.3, fork rule).
@@ -243,6 +246,7 @@ impl ChatGroup {
             pending_invitation: true,
             recent_op_digests: BTreeMap::from([(current_epoch, last_op_digest)]),
             undo: UndoLog::default(),
+            pq: false,
         }
     }
 
