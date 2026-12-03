@@ -200,6 +200,7 @@ fn state_json(g: &ChatGroup) -> Value {
         "prev_dist": Value::Object(g.previous_member_distribution_ids.iter().map(|(p, h)| (hex(p), json!(h.iter().map(|d| hex(d)).collect::<Vec<_>>()))).collect::<Map<_, _>>()),
         "device_recipients": device_recipients, "sent": g.sent_since_rotation, "last_rotated_ms": (g.last_rotated_at * 1000.0).round() as i64,
         "skdm_recipients": skdm, "invited": g.pending_invitation, "recent": recent,
+        "undo": g.undo.epochs(), "lost": g.undo.lost_count(),
     })
 }
 
@@ -235,6 +236,7 @@ fn group_from_state(o: &Value) -> ChatGroup {
         my_skdm_recipients: o["skdm_recipients"].as_array().map(|a| a.iter().map(peer).collect()).unwrap_or_default(),
         pending_invitation: o["invited"].as_bool().unwrap_or(false),
         recent_op_digests: recent,
+        undo: Default::default(),
     }
 }
 
@@ -249,6 +251,7 @@ fn outcome_json(o: &ApplyOutcome) -> Value {
         ApplyOutcome::RejectedMalformed(r) => json!({"type": "malformed", "reason": r}),
         ApplyOutcome::RejectedMemberSetMismatch { local, claimed } => json!({"type": "mismatch", "local": hex(local), "claimed": hex(claimed)}),
         ApplyOutcome::RejectedPreJoinHistory { epoch } => json!({"type": "prejoin", "epoch": epoch}),
+        ApplyOutcome::RejectedLostFork { epoch } => json!({"type": "lost_fork", "epoch": epoch}),
     }
 }
 
@@ -256,7 +259,8 @@ fn sx_json(sx: &ApplySideEffects) -> Value {
     let mut new_active: Vec<String> = sx.new_active_members.iter().map(|p| hex(p)).collect();
     new_active.sort();
     json!({"new_active": new_active, "rotate": sx.request_self_rotation, "clear": sx.request_self_chain_clear,
-           "equivocation": sx.equivocation_epoch, "roles": sx.roles_changed})
+           "equivocation": sx.equivocation_epoch, "roles": sx.roles_changed, "reorg": sx.reorg_epoch,
+           "undone": sx.undone_ops.iter().map(|b| hex(&blake3_hash(b))).collect::<Vec<_>>()})
 }
 
 // ───── the walks ─────
@@ -290,6 +294,19 @@ fn run_walk(input: &Value) -> Value {
                 out = json!({"outcome": outcome_json(&outcome), "sx": sx_json(&sx)});
             }
             "replay" => g.replay_pending(),
+            "clear_undo" => g.undo.clear(),
+            "resync" => {
+                let local = peer(&s["local"]);
+                let contact = s["operator_is_contact"].as_bool().unwrap();
+                let mut one = g.clone();
+                out = match evaluate_incoming_resync(&hx(&s["payload"]), &peer(&s["sender"]), &local, &|_| contact, &mut one) {
+                    Ok(sx) => {
+                        g = one;
+                        json!({"result": "Ok", "sx": sx_json(&sx)})
+                    }
+                    Err(e) => json!({"result": format!("{e:?}")}),
+                };
+            }
             "set_member_dist" => g.set_member_dist_id(d(), &p()),
             "set_device_dist" => g.set_device_dist_id(d(), &p(), device()),
             "forget_chains" => g.forget_chains(&p()),
@@ -336,7 +353,8 @@ fn run(op: &str, input: &Value) -> Value {
         "constants" => json!({
             "max_members": MAX_MEMBERS, "rotation_time": ROTATION_TIME_THRESHOLD_SECS as u64, "rotation_messages": ROTATION_MESSAGE_THRESHOLD,
             "recent_window": RECENT_OP_DIGESTS_WINDOW, "pending_cap": PENDING_OPS_CAP, "pending_per_operator": PENDING_OPS_PER_OPERATOR_CAP,
-            "dist_history": DIST_ID_HISTORY_DEPTH, "op_version": OP_VERSION, "bootstrap_version": BOOTSTRAP_VERSION,
+            "dist_history": DIST_ID_HISTORY_DEPTH, "op_version": OP_VERSION, "pending_unknown": PENDING_UNKNOWN_OPERATOR_OPS_CAP,
+            "pending_unknown_per_operator": PENDING_UNKNOWN_PER_OPERATOR_CAP, "undo_depth": UNDO_DEPTH, "bootstrap_version": BOOTSTRAP_VERSION,
             "tag_op": hex(TAG_GROUP_OP), "tag_bootstrap": hex(TAG_GROUP_BOOTSTRAP), "zero_parent": hex(&ZERO_PARENT_DIGEST),
             "empty_root": hex(&member_set_root(&[])),
         }),

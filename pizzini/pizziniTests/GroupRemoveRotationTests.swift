@@ -5,14 +5,14 @@ import Testing
 
 /// The mandatory sender-key rotation after a RemoveMember (docs/PROTOCOL.md 13.6) carries no signed
 /// RotateSenderKey operation. If it did, every remaining member would sign a different operation for
-/// the same epoch, each receiver would call the others' operations an equivocation, the operation
-/// chains would fork and a later admin operation (a rename) would never apply on the other side.
+/// the same epoch; with the fork rule (13.3) the chains still converge, but all rotations except one would
+/// be taken back, and a rotation is never signed again.
 ///
 /// Two layers, because a `ChatStore` cannot be wired to a second one in process (one global
 /// `SQLiteStorage`, outbound frames need a connected relay and delivery tokens, and nothing captures them):
 ///  1. a real `ChatStore` as the admin runs the real remove path and must not advance the epoch for its rotation;
 ///  2. four members with real libsignal sessions and the real `ChatGroup.apply` run the whole scenario.
-///     The signed rotation is run next to it as a control that must fork.
+///     The signed rotation is run next to it as a control: it converges, and loses all rotations but one.
 @MainActor
 @Suite("Group: rotation after RemoveMember forks nothing")
 struct GroupRemoveRotationTests {
@@ -206,8 +206,12 @@ struct GroupRemoveRotationTests {
         #expect(!g.acceptsDistId(oldB, from: s.b.id))
     }
 
-    @Test("control: the same rotation WITH a signed RotateSenderKey op each forks the chain and the rename does not apply")
-    func signedRotationForks() throws {
+    /// Control. Before the fork rule (PROTOCOL 13.3) three signed rotations at one epoch forked the chain for good:
+    /// each receiver called the others' operations an equivocation and a later rename never applied on the other side.
+    /// Now the contested epoch is decided by rank, so the chains converge, but only the winner's rotation survives and
+    /// the rotations of the others are taken back; that is why the host still signs no rotation here.
+    @Test("control: the same rotation WITH a signed RotateSenderKey op each converges by the fork rule, and the losing rotations are taken back")
+    func signedRotationConverges() throws {
         let s = try start()
         // Each remaining member signs its own operation for epoch 2 (what the host did before the fix).
         var rotations: [(Member, GroupOp)] = []
@@ -220,18 +224,20 @@ struct GroupRemoveRotationTests {
         }
         for (from, op) in rotations {
             for to in s.remaining where to !== from {
-                guard case .rejectedEquivocation = to.apply(op) else { Issue.record("expected an equivocation at \(to.name) for \(from.name)'s op"); continue }
+                switch to.apply(op) {
+                case .applied, .rejectedLostFork: break   // the op won, or it lost the contested epoch
+                default: Issue.record("unexpected outcome at \(to.name) for \(from.name)'s op")
+                }
             }
         }
-        #expect(s.remaining.allSatisfy { !$0.equivocations.isEmpty })
-        #expect(Set(s.remaining.map { $0.group.lastOpDigest }).count == 3, "three different chains of operations")
-        // A renames on top of ITS chain: B and C cannot apply it.
+        #expect(s.remaining.allSatisfy { $0.equivocations.isEmpty })
+        #expect(Set(s.remaining.map { $0.group.lastOpDigest }).count == 1, "one chain of operations")
+        // A renames on top of the common chain: B and C apply it too.
         let rename = try realSignedOp(by: s.a.session, groupId: gid, epoch: 3, parent: s.a.group.lastOpDigest,
                                       kind: .rename(newName: "renamed"), priorMemberSetRoot: s.a.group.memberSetRoot)
-        #expect({ if case .applied = s.a.apply(rename) { return true } else { return false } }())
-        for m in [s.b, s.c] {
-            #expect({ if case .rejectedEquivocation = m.apply(rename) { return true } else { return false } }())
-            #expect(m.group.displayName == "team")
+        for m in s.remaining {
+            #expect({ if case .applied = m.apply(rename) { return true } else { return false } }())
+            #expect(m.group.displayName == "renamed")
         }
     }
 }

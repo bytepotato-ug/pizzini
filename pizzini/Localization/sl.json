@@ -949,5 +949,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Številke zgoraj vključujejo postkvantni identiteti vas in stika %@. Vrstica zgoraj je bila prvič videna, ko jo je poslal stik %@, zato za gotovost primerjajte številke.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Varnostna številka s tem stikom se je spremenila, ker zdaj vključuje vaši postkvantni identiteti.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Varnostna številka s tem stikom se je spremenila, ker zdaj vključuje vaši postkvantni identiteti. Za preverjanje jo znova primerjajte s stikom.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ta stik ni mogel dokazati svoje postkvantne identitete. Njegova nova varna seja je zavrnjena, vaša trenutna seja pa ostane. Če je bila aplikacija znova nameščena, osebno znova skenirajte kodo stika."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ta stik ni mogel dokazati svoje postkvantne identitete. Njegova nova varna seja je zavrnjena, vaša trenutna seja pa ostane. Če je bila aplikacija znova nameščena, osebno znova skenirajte kodo stika.",
+ "An admin resynchronised this group.": "Skupino je znova sinhroniziral skrbnik.",
+ "Couldn't resync members. Try again.": "Članov ni bilo mogoče znova sinhronizirati. Poskusite znova.",
+ "Resync members": "Znova sinhroniziraj člane",
+ "Waiting for your main device to carry this out.": "Čakanje, da to izvede vaša glavna naprava."
 }

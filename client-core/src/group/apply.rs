@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::state::{GroupRole, MemberStatus};
+use super::state::{fork_rank, GroupRole, MemberStatus, UNDO_DEPTH};
 use super::*;
 
 /// `ChatGroup.ApplyOutcome` (`GroupApply.swift:22`).
@@ -18,6 +18,9 @@ pub enum ApplyOutcome {
     RejectedMalformed(String),
     RejectedMemberSetMismatch { local: Digest, claimed: Digest },
     RejectedPreJoinHistory { epoch: u64 },
+    /// A contested epoch (PROTOCOL 13.3, fork rule): the op has the same parent as the one applied here at its epoch and
+    /// ranks behind it. Nothing changes and nobody is warned; the author takes it back when he sees the winner.
+    RejectedLostFork { epoch: u64 },
 }
 
 /// `ChatGroup.ApplySideEffects` (`GroupApply.swift:90`): what the host must do after an op was applied.
@@ -32,8 +35,12 @@ pub struct ApplySideEffects {
     /// Set on an equivocation (the host shows the warning).
     pub equivocation_epoch: Option<u64>,
     pub roles_changed: bool,
-    local_identity_pub: Option<PeerId>,
-    local_device: u8,
+    /// Set when the op took the place of ops applied here before (fork rule): the epoch it was applied at.
+    pub reorg_epoch: Option<u64>,
+    /// The signed bytes of the ops that were taken back, oldest first. The host re-issues those it authored (13.3).
+    pub undone_ops: Vec<Vec<u8>>,
+    pub(crate) local_identity_pub: Option<PeerId>,
+    pub(crate) local_device: u8,
 }
 
 impl Default for ApplySideEffects {
@@ -51,6 +58,8 @@ impl ApplySideEffects {
             request_self_chain_clear: false,
             equivocation_epoch: None,
             roles_changed: false,
+            reorg_epoch: None,
+            undone_ops: Vec::new(),
             local_identity_pub,
             local_device,
         }
@@ -101,8 +110,7 @@ impl ChatGroup {
             }
             if let Some(known) = self.digest_for_epoch(op.epoch) {
                 if known != op_digest {
-                    sx.equivocation_epoch = Some(op.epoch);
-                    return ApplyOutcome::RejectedEquivocation { epoch: op.epoch };
+                    return self.contested_epoch(op, op_digest, sx);
                 }
             }
             return ApplyOutcome::RejectedDuplicate;
@@ -113,6 +121,11 @@ impl ChatGroup {
         }
 
         if op.parent_digest != self.last_op_digest {
+            if self.undo.lost.contains(&op.parent_digest) {
+                // Built on an op that lost a contested epoch: it lost with it.
+                self.undo.note_lost(op_digest);
+                return ApplyOutcome::RejectedLostFork { epoch: op.epoch };
+            }
             sx.equivocation_epoch = Some(op.epoch);
             return ApplyOutcome::RejectedEquivocation { epoch: op.epoch };
         }
@@ -122,11 +135,13 @@ impl ChatGroup {
         if let Some(mismatch) = self.member_set_root_mismatch(op) {
             return mismatch;
         }
+        let before = self.core();
         match self.execute_mutation(op, sx) {
             Mutation::Ok => {
                 self.current_epoch = op.epoch;
                 self.last_op_digest = op_digest;
                 self.record_digest(op_digest, op.epoch);
+                self.push_undo(op, op_digest, &signed_bytes, before);
                 self.replay_pending_with(sx);
                 ApplyOutcome::Applied { epoch: op.epoch }
             }
@@ -170,27 +185,140 @@ impl ChatGroup {
         self.pending_ops = kept;
     }
 
-    /// `queuePending` (`GroupApply.swift:344`): not when full (1024), not a copy, not when the operator already holds 64
-    /// slots.
+    /// `queuePending` (`GroupApply.swift:344`), two lanes (PROTOCOL 13.3). Ops of somebody the group knows
+    /// ([`ChatGroup::operator_may_queue`]) share 1008 slots, at most 64 per operator. Ops of a key the group does not know
+    /// (a member added in the gap that is still to close, or a throwaway key) share 16 slots, at most 4 per operator, and
+    /// are never allowed to take a slot of the first lane: a flood of ops signed by throwaway keys used to fill all 1024
+    /// slots and no genuine op was parked any more. Neither lane evicts: what is parked stays. A copy is not parked twice.
     fn queue_pending(&mut self, signed_bytes: &[u8]) {
-        if self.pending_ops.len() >= PENDING_OPS_CAP {
-            return;
-        }
         if self.pending_ops.iter().any(|b| b == signed_bytes) {
             return;
         }
-        if let Some(incoming) = GroupOp::decode(signed_bytes) {
-            let owned = self
-                .pending_ops
-                .iter()
-                .filter_map(|b| GroupOp::decode(b))
-                .filter(|o| o.operator_identity == incoming.operator_identity)
-                .count();
-            if owned >= PENDING_OPS_PER_OPERATOR_CAP {
-                return;
-            }
+        let Some(incoming) = GroupOp::decode(signed_bytes) else { return };
+        if matches!(incoming.kind, GroupOpKind::Create { .. }) {
+            return;
+        }
+        let known = self.operator_may_queue(&incoming);
+        let parked: Vec<GroupOp> = self.pending_ops.iter().filter_map(|b| GroupOp::decode(b)).collect();
+        let (lane_len, lane_owned) = parked.iter().filter(|o| self.operator_may_queue(o) == known).fold((0usize, 0usize), |(n, own), o| {
+            (n + 1, own + usize::from(o.operator_identity == incoming.operator_identity))
+        });
+        let (lane_cap, per_operator) = if known {
+            (PENDING_OPS_CAP - PENDING_UNKNOWN_OPERATOR_OPS_CAP, PENDING_OPS_PER_OPERATOR_CAP)
+        } else {
+            (PENDING_UNKNOWN_OPERATOR_OPS_CAP, PENDING_UNKNOWN_PER_OPERATOR_CAP)
+        };
+        if lane_len >= lane_cap || lane_owned >= per_operator {
+            return;
         }
         self.pending_ops.push(signed_bytes.to_vec());
+    }
+
+    /// Is the operator somebody this group knows: a member row (removed rows count, a removed member can be added again), or
+    /// a peer that an already parked AddMember of a current admin names.
+    pub fn operator_may_queue(&self, op: &GroupOp) -> bool {
+        if self.members.iter().any(|m| m.peer_id == op.operator_identity) {
+            return true;
+        }
+        self.pending_ops.iter().filter_map(|b| GroupOp::decode(b)).any(|q| {
+            matches!(&q.kind, GroupOpKind::AddMember { peer_id, .. } if *peer_id == op.operator_identity)
+                && self.members.iter().any(|m| m.peer_id == q.operator_identity && m.role == GroupRole::Admin && m.status != MemberStatus::Removed)
+        })
+    }
+
+    fn core(&self) -> super::state::GroupCore {
+        super::state::GroupCore {
+            display_name: self.display_name.clone(),
+            members: self.members.clone(),
+            current_epoch: self.current_epoch,
+            last_op_digest: self.last_op_digest,
+        }
+    }
+
+    fn push_undo(&mut self, op: &GroupOp, digest: Digest, signed_bytes: &[u8], before: super::state::GroupCore) {
+        self.undo.points.push(super::state::UndoPoint {
+            epoch: op.epoch,
+            op_bytes: signed_bytes.to_vec(),
+            rank: fork_rank(&op.kind, &digest),
+            before,
+        });
+        if self.undo.points.len() > UNDO_DEPTH {
+            let excess = self.undo.points.len() - UNDO_DEPTH;
+            self.undo.points.drain(0..excess);
+        }
+    }
+
+    /// An op for an epoch we already applied another op at (PROTOCOL 13.3 step 3, the fork rule). Same parent, so the two
+    /// are siblings: every member decides the same way, the better rank ([`fork_rank`]) wins. If it is the new one and we
+    /// still hold the state before ours, we take back ours (and everything above it) and apply the new one on top of the
+    /// common parent; if ours wins, the new one is dropped. Without the same parent, or without the state to go back to
+    /// (after a restart, or past [`UNDO_DEPTH`]), it stays an equivocation and the group needs a resync (13.5).
+    fn contested_epoch(&mut self, op: &GroupOp, op_digest: Digest, sx: &mut ApplySideEffects) -> ApplyOutcome {
+        if self.undo.lost.contains(&op.parent_digest) {
+            self.undo.note_lost(op_digest);
+            return ApplyOutcome::RejectedLostFork { epoch: op.epoch };
+        }
+        let sibling = op.epoch >= 1 && self.digest_for_epoch(op.epoch - 1) == Some(op.parent_digest);
+        let Some(idx) = self.undo.points.iter().position(|u| u.epoch == op.epoch) else {
+            sx.equivocation_epoch = Some(op.epoch);
+            return ApplyOutcome::RejectedEquivocation { epoch: op.epoch };
+        };
+        if !sibling || self.undo.points[idx].before.last_op_digest != op.parent_digest {
+            sx.equivocation_epoch = Some(op.epoch);
+            return ApplyOutcome::RejectedEquivocation { epoch: op.epoch };
+        }
+        if fork_rank(&op.kind, &op_digest) >= self.undo.points[idx].rank {
+            self.undo.note_lost(op_digest);
+            return ApplyOutcome::RejectedLostFork { epoch: op.epoch };
+        }
+        // The new op wins. Try it on a copy of the state before ours, so a bad op changes nothing.
+        let mut trial = self.clone();
+        let undone_points: Vec<_> = trial.undo.points.drain(idx..).collect();
+        for u in &undone_points {
+            trial.undo.note_lost(blake3_hash(&u.op_bytes));
+        }
+        let undone: Vec<Vec<u8>> = undone_points.into_iter().map(|u| u.op_bytes).collect();
+        let before = self.undo.points[idx].before.clone();
+        trial.restore_core(before, op.epoch);
+        let mut inner = ApplySideEffects::new(sx.local_identity_pub, sx.local_device);
+        let out = trial.apply_with(op, &mut inner);
+        if !matches!(out, ApplyOutcome::Applied { .. }) {
+            return out;
+        }
+        *self = trial;
+        sx.new_active_members.extend(inner.new_active_members);
+        sx.request_self_rotation |= inner.request_self_rotation;
+        sx.request_self_chain_clear |= inner.request_self_chain_clear;
+        sx.roles_changed |= inner.roles_changed;
+        sx.reorg_epoch = Some(op.epoch);
+        sx.undone_ops = undone;
+        out
+    }
+
+    /// Go back to the protocol state before the op at `epoch`. Local chain bookkeeping stays: a member we hold a chain of is
+    /// active again, chains of members the restored state no longer lists are forgotten.
+    fn restore_core(&mut self, core: super::state::GroupCore, epoch: u64) {
+        self.display_name = core.display_name;
+        self.current_epoch = core.current_epoch;
+        self.last_op_digest = core.last_op_digest;
+        let mut members = core.members;
+        for m in members.iter_mut() {
+            if m.status == MemberStatus::PendingSkdm && self.current_dist_id(&m.peer_id, 1).is_some() {
+                m.status = MemberStatus::Active;
+            }
+        }
+        let gone: Vec<PeerId> = self
+            .members
+            .iter()
+            .filter(|m| m.status != MemberStatus::Removed && !members.iter().any(|r| r.peer_id == m.peer_id && r.status != MemberStatus::Removed))
+            .map(|m| m.peer_id)
+            .collect();
+        self.members = members;
+        for p in gone {
+            self.forget_chains(&p);
+            self.my_skdm_recipients.remove(&p);
+        }
+        self.recent_op_digests.retain(|e, _| *e < epoch);
     }
 
     /// `applyAlreadyParked` (`GroupApply.swift:372`): the same gates as a fresh op except the group id and the epoch.
@@ -212,11 +340,13 @@ impl ChatGroup {
         if let Some(mismatch) = self.member_set_root_mismatch(op) {
             return mismatch;
         }
+        let before = self.core();
         match self.execute_mutation(op, sx) {
             Mutation::Ok => {
                 self.current_epoch = op.epoch;
                 self.last_op_digest = op_digest;
                 self.record_digest(op_digest, op.epoch);
+                self.push_undo(op, op_digest, signed_bytes, before);
                 ApplyOutcome::Applied { epoch: op.epoch }
             }
             Mutation::Rejected(reason) => ApplyOutcome::RejectedMalformed(reason),

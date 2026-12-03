@@ -930,5 +930,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Yukarıdaki rakamlar, sizin ve şu kişinin kuantum sonrası kimliklerini içerir: %@. Yukarıdaki satır ilk kez şu kişi gönderdiğinde görüldü: %@. Emin olmak için rakamları karşılaştırın.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Bu kişiyle olan güvenlik numarası değişti, çünkü artık kuantum sonrası kimliklerinizi de içeriyor.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Bu kişiyle olan güvenlik numarası değişti, çünkü artık kuantum sonrası kimliklerinizi de içeriyor. Doğrulamak için kişiyle yeniden karşılaştırın.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Bu kişi kuantum sonrası kimliğini kanıtlayamadı. Kişinin yeni güvenli oturumu reddedildi, mevcut oturumunuz olduğu gibi kalıyor. Uygulama yeniden yüklendiyse kişinin kodunu yüz yüze yeniden tarayın."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Bu kişi kuantum sonrası kimliğini kanıtlayamadı. Kişinin yeni güvenli oturumu reddedildi, mevcut oturumunuz olduğu gibi kalıyor. Uygulama yeniden yüklendiyse kişinin kodunu yüz yüze yeniden tarayın.",
+ "An admin resynchronised this group.": "Bir yönetici grubu yeniden senkronize etti.",
+ "Couldn't resync members. Try again.": "Üyeler yeniden senkronize edilemedi. Yeniden deneyin.",
+ "Resync members": "Üyeleri yeniden senkronize et",
+ "Waiting for your main device to carry this out.": "Ana cihazınızın bunu yapması bekleniyor."
 }

@@ -923,5 +923,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "上方的數字包含你與 %@ 的後量子身分。上方那一行是在 %@ 傳送時第一次看到的，所以請比對數字以確認。",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。請再次與對方比對，以進行驗證。",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "這個聯絡人無法證明自己的後量子身分。對方的新安全工作階段已被拒絕，你目前的工作階段維持不變。如果對方重新安裝了 App，請當面再掃描一次對方的代碼。"
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "這個聯絡人無法證明自己的後量子身分。對方的新安全工作階段已被拒絕，你目前的工作階段維持不變。如果對方重新安裝了 App，請當面再掃描一次對方的代碼。",
+ "An admin resynchronised this group.": "管理員已重新同步此群組。",
+ "Couldn't resync members. Try again.": "無法重新同步成員。請再試一次。",
+ "Resync members": "重新同步成員",
+ "Waiting for your main device to carry this out.": "正在等待你的主要裝置執行。"
 }

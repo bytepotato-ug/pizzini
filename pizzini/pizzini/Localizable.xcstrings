@@ -318,6 +318,144 @@
             "state" : "translated",
             "value" : "%@ has not shown a post-quantum identity yet, so the digits above cover the two identity keys only. They change once it does, and you will see a line in the chat."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt %@ zatím neukázal postkvantovou identitu, proto číslice výše zahrnují jen dva identitní klíče. Změní se, jakmile ji ukáže, a v konverzaci uvidíte řádek."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ har endnu ikke vist en post-kvanteidentitet, så cifrene ovenfor dækker kun de to identitetsnøgler. De ændres, når det sker, og så får du en linje i samtalen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat noch keine Post-Quanten-Identität gezeigt, deshalb gelten die Ziffern oben nur für die beiden Identitätsschlüssel. Sie ändern sich, sobald es so weit ist, und im Chat erscheint dann eine Zeile."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η επαφή %@ δεν έχει δείξει ακόμη μετακβαντική ταυτότητα, για αυτό τα ψηφία παραπάνω καλύπτουν μόνο τα δύο κλειδιά ταυτότητας. Θα αλλάξουν μόλις τη δείξει, και θα δείτε μια γραμμή στη συνομιλία."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ aún no ha mostrado una identidad poscuántica, así que los dígitos de arriba solo cubren las dos claves de identidad. Cambiarán cuando lo haga, y verás una línea en el chat."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ei ole vielä näyttänyt postkvantti-identiteettiä, joten yllä olevat numerot kattavat vain kaksi identiteettiavainta. Ne muuttuvat, kun se tulee näkyviin, ja näet siitä rivin keskustelussa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’a pas encore présenté d’identité post-quantique, les chiffres ci-dessus ne couvrent donc que les deux clés d’identité. Ils changeront dès que ce sera le cas, et une ligne apparaîtra dans la discussion."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt %@ još nije pokazao postkvantni identitet, pa gornje znamenke obuhvaćaju samo dva ključa identiteta. Promijenit će se čim ga pokaže, a u razgovoru ćete vidjeti redak."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ még nem mutatott be posztkvantum-identitást, ezért a fenti számjegyek csak a két identitáskulcsot fedik le. Megváltoznak, amint bemutatja, és erről egy sort fog látni a csevegésben."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ non ha ancora mostrato un’identità post-quantistica, quindi le cifre qui sopra coprono solo le due chiavi di identità. Cambieranno quando lo farà, e nella chat vedrai una riga."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相手(%@)の耐量子アイデンティティはまだ確認できていないため、上の数字は2つのアイデンティティの鍵だけをもとにしています。確認できると数字が変わり、チャットにお知らせが表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대(%@)의 양자 내성 신원이 아직 확인되지 않아서, 위 숫자는 신원 키 두 개만 반영해요. 확인되면 숫자가 바뀌고, 대화에 안내 문구가 표시돼요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ har ikke vist en postkvanteidentitet ennå, så sifrene ovenfor dekker bare de to identitetsnøklene. De endres når den vises, og du får se en linje i samtalen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ heeft nog geen post-quantumidentiteit getoond, dus de cijfers hierboven gelden alleen voor de twee identiteitssleutels. Ze veranderen zodra dat gebeurt, en je ziet dan een regel in de chat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt %@ nie pokazał jeszcze tożsamości postkwantowej, więc cyfry powyżej obejmują tylko dwa klucze tożsamości. Zmienią się, gdy ją pokaże, a na czacie zobaczysz wiersz."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ainda não mostrou uma identidade pós-quântica, por isso os dígitos acima cobrem apenas as duas chaves de identidade. Mudam quando o fizer, e verá uma linha na conversa."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nu a arătat încă o identitate post-cuantică, așa că cifrele de mai sus acoperă doar cele două chei de identitate. Se vor schimba când o va arăta, iar în conversație veți vedea un rând."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt %@ zatiaľ neukázal postkvantovú identitu, preto číslice vyššie zahŕňajú iba dva identitné kľúče. Zmenia sa, keď ju ukáže, a v konverzácii uvidíte riadok."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stik %@ še ni pokazal postkvantne identitete, zato številke zgoraj zajemajo le oba identitetna ključa. Spremenile se bodo, ko jo pokaže, v klepetu pa boste videli vrstico."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ har inte visat någon postkvantidentitet ännu, så siffrorna ovan omfattar bara de två identitetsnycklarna. De ändras när den visas, och då ser du en rad i chatten."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ henüz kuantum sonrası kimliğini göstermedi, bu yüzden yukarıdaki rakamlar yalnızca iki kimlik anahtarını kapsıyor. Gösterdiğinde rakamlar değişir ve sohbette bir satır görürsünüz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Контакт %@ ще не показав постквантової ідентичності, тому цифри вище охоплюють лише два ключі ідентичності. Вони зміняться, щойно вона з’явиться, і в чаті ви побачите рядок."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 尚未出示後量子身分，因此上方的數字只涵蓋兩個身分金鑰。出示後數字會改變，你會在聊天中看到一行提示。"
+          }
         }
       }
     },
@@ -11365,6 +11503,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一個帳號最多可有 5 台裝置。"
+          }
+        }
+      }
+    },
+    "An admin resynchronised this group." : {
+      "comment" : "System line shown inside a group conversation after an admin sent a fresh copy of the group state to bring all members back in line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An admin resynchronised this group."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupina byla znovu synchronizována správcem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En admin har synkroniseret gruppen igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Admin-Person hat die Gruppe neu synchronisiert."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η ομάδα συγχρονίστηκε ξανά από διαχειριστή."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un admin ha vuelto a sincronizar el grupo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ylläpitäjä synkronoi ryhmän uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe a été resynchronisé par un admin."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Administrator je ponovno sinkronizirao grupu."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Egy admin újra szinkronizálta a csoportot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un admin ha sincronizzato di nuovo il gruppo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者がグループを再同期しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "관리자가 그룹을 다시 동기화했어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En admin synkroniserte gruppen på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een beheerder heeft de groep opnieuw gesynchroniseerd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grupa została ponownie zsynchronizowana przez administratora."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um admin sincronizou o grupo novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un administrator a sincronizat din nou grupul."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupina bola znova synchronizovaná správcom."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupino je znova sinhroniziral skrbnik."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En admin synkroniserade gruppen igen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yönetici grubu yeniden senkronize etti."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Групу повторно синхронізовано адміністратором."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理員已重新同步此群組。"
           }
         }
       }
@@ -29049,6 +29336,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法重新傳送金鑰。請再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn't resync members. Try again." : {
+      "comment" : "Error shown in Group Settings when an admin could not send the group state to the members again",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't resync members. Try again."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Členy se nepodařilo znovu synchronizovat. Zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke synkronisere medlemmerne igen. Prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitglieder konnten nicht neu synchronisiert werden. Versuche es erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δεν ήταν δυνατός ο νέος συγχρονισμός των μελών. Δοκιμάστε ξανά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo volver a sincronizar a los miembros. Inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jäsenten synkronointi uudelleen epäonnistui. Yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de resynchroniser les membres. Réessayez."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Članove nije moguće ponovno sinkronizirati. Pokušajte ponovno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tagok újraszinkronizálása nem sikerült. Próbálja újra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile sincronizzare di nuovo i membri. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーを再同期できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멤버를 다시 동기화하지 못했어요. 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke synkronisere medlemmene på nytt. Prøv igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de leden niet opnieuw synchroniseren. Probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się ponownie zsynchronizować członków. Spróbuj ponownie."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível sincronizar os membros novamente. Tente de novo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membrii nu au putut fi sincronizați din nou. Încercați din nou."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Členov sa nepodarilo znova synchronizovať. Skúste znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Članov ni bilo mogoče znova sinhronizirati. Poskusite znova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det gick inte att synkronisera medlemmarna igen. Försök igen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üyeler yeniden senkronize edilemedi. Yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося повторно синхронізувати учасників. Спробуйте ще раз."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重新同步成員。請再試一次。"
           }
         }
       }
@@ -63065,154 +63501,143 @@
             "state" : "translated",
             "value" : "Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card."
           }
-        }
-      }
-    },
-    "Older versions of the app cannot read a card that carries the device list key. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list from the card." : {
-      "comment" : "Explanation under the switch for a card for older apps in the QR code details",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Older versions of the app cannot read a card that carries the device list key. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list from the card."
-          }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starší verze aplikace neumějí číst kartu, která obsahuje klíč seznamu zařízení. Zapněte to jen u kontaktu, kterému se při skenování zobrazí chyba. Takový kontakt pak z karty nezíská žádnou ochranu vašeho seznamu zařízení."
+            "value" : "Starší verze aplikace neumějí přečíst kartu, která obsahuje klíč seznamu zařízení nebo postkvantový otisk. Zapněte to jen u kontaktu, kterému se při skenování zobrazí chyba. Takový kontakt pak z karty nezíská ochranu vašeho seznamu zařízení ani kontrolu vaší postkvantové identity."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ældre versioner af appen kan ikke læse et kort med enhedslistens nøgle. Slå kun dette til for en kontakt, der får en fejl ved scanning. Den kontakt får så ingen beskyttelse af din enhedsliste fra kortet."
+            "value" : "Ældre versioner af appen kan ikke læse et kort, der indeholder nøglen til enhedslisten eller post-kvantefingeraftrykket. Slå kun dette til for en kontakt, der får en fejl ved scanning. Den kontakt får så ingen beskyttelse af din enhedsliste og ingen kontrol af din post-kvanteidentitet fra kortet."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ältere Versionen der App können keine Karte lesen, die den Schlüssel der Geräteliste enthält. Schalte das nur für einen Kontakt ein, bei dem beim Scannen ein Fehler erscheint. Dieser Kontakt erhält dann über die Karte keinen Schutz für deine Geräteliste."
+            "value" : "Ältere Versionen der App können keine Karte lesen, die den Schlüssel der Geräteliste oder den Post-Quanten-Fingerabdruck enthält. Schalte dies nur für einen Kontakt ein, bei dem beim Scannen ein Fehler erscheint. Dieser Kontakt erhält dann über die Karte keinen Schutz für deine Geräteliste und keine Prüfung deiner Post-Quanten-Identität."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Οι παλαιότερες εκδόσεις της εφαρμογής δεν μπορούν να διαβάσουν κάρτα που περιέχει το κλειδί λίστας συσκευών. Ενεργοποιήστε το μόνο για μια επαφή που βλέπει σφάλμα κατά τη σάρωση. Τότε η επαφή αυτή δεν λαμβάνει από την κάρτα καμία προστασία για τη λίστα συσκευών σας."
+            "value" : "Παλαιότερες εκδόσεις της εφαρμογής δεν μπορούν να διαβάσουν κάρτα που περιέχει το κλειδί της λίστας συσκευών ή το μετακβαντικό δακτυλικό αποτύπωμα. Ενεργοποιήστε το μόνο για επαφή που βλέπει σφάλμα κατά τη σάρωση. Η επαφή αυτή τότε δεν έχει προστασία για τη λίστα συσκευών σας ούτε έλεγχο της μετακβαντικής ταυτότητάς σας από την κάρτα."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las versiones antiguas de la app no pueden leer una tarjeta que incluya la clave de la lista de dispositivos. Actívalo solo para un contacto que vea un error al escanear. Ese contacto no recibe entonces ninguna protección de tu lista de dispositivos a través de la tarjeta."
+            "value" : "Las versiones antiguas de la app no pueden leer una tarjeta que lleve la clave de la lista de dispositivos o la huella poscuántica. Activa esto solo para un contacto al que le salga un error al escanear. Ese contacto no tendrá entonces protección para tu lista de dispositivos ni comprobación de tu identidad poscuántica a partir de la tarjeta."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sovelluksen vanhemmat versiot eivät voi lukea korttia, joka sisältää laiteluettelon avaimen. Ota tämä käyttöön vain yhteystiedolle, joka näkee skannatessaan virheen. Tämä yhteystieto ei silloin saa kortin kautta mitään suojaa laiteluettelollesi."
+            "value" : "Sovelluksen vanhemmat versiot eivät osaa lukea korttia, jossa on laiteluettelon avain tai postkvanttisormenjälki. Ota tämä käyttöön vain yhteystiedolle, jolla näkyy virhe skannattaessa. Tämä yhteystieto ei silloin saa kortista suojaa laiteluettelollesi eikä tarkistusta postkvantti-identiteetistäsi."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les anciennes versions de l’app ne peuvent pas lire une carte qui contient la clé de la liste d’appareils. Activez cette option uniquement pour un contact qui voit une erreur au scan. Ce contact ne reçoit alors, par la carte, aucune protection de votre liste d’appareils."
+            "value" : "Les anciennes versions de l’application ne peuvent pas lire une carte qui contient la clé de la liste d’appareils ou l’empreinte post-quantique. N’activez cette option que pour un contact qui voit une erreur au scan. Ce contact ne bénéficie alors, via la carte, d’aucune protection de votre liste d’appareils ni d’aucune vérification de votre identité post-quantique."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starije verzije aplikacije ne mogu čitati karticu koja sadrži ključ popisa uređaja. Uključite ovo samo za kontakt kojem se pri skeniranju prikaže pogreška. Taj kontakt tada putem kartice ne dobiva nikakvu zaštitu vašeg popisa uređaja."
+            "value" : "Starije verzije aplikacije ne mogu pročitati karticu koja sadrži ključ popisa uređaja ili postkvantni otisak. Uključite ovo samo za kontakt kojem se pri skeniranju prikaže pogreška. Taj kontakt tada s kartice ne dobiva zaštitu vašeg popisa uređaja niti provjeru vašeg postkvantnog identiteta."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Az alkalmazás régebbi verziói nem tudják beolvasni az eszközlista kulcsát tartalmazó kártyát. Csak olyan névjegynél kapcsolja be, akinél hiba jelenik meg beolvasáskor. Ez a névjegy ekkor a kártyáról nem kap védelmet az Ön eszközlistájához."
+            "value" : "Az alkalmazás régebbi verziói nem tudják beolvasni azt a névjegykártyát, amely az eszközlista kulcsát vagy a posztkvantum-ujjlenyomatot tartalmazza. Csak olyan névjegynél kapcsolja be, akinél hiba jelenik meg beolvasáskor. Ez a névjegy ekkor a kártyáról nem kap védelmet az Ön eszközlistájához, és az Ön posztkvantum-identitását sem ellenőrzi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le versioni meno recenti dell’app non riescono a leggere una scheda che contiene la chiave dell’elenco dei dispositivi. Attivalo solo per un contatto che vede un errore durante la scansione. Quel contatto non riceve allora, dalla scheda, alcuna protezione del tuo elenco dei dispositivi."
+            "value" : "Le versioni precedenti dell’app non riescono a leggere una scheda che contiene la chiave dell’elenco dei dispositivi o l’impronta post-quantistica. Attiva questa opzione solo per un contatto a cui compare un errore durante la scansione. Quel contatto non riceve così dalla scheda alcuna protezione per il tuo elenco dei dispositivi né alcuna verifica della tua identità post-quantistica."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "古いバージョンのアプリは、端末リストの鍵を含むカードを読み取れません。スキャン時にエラーが出る連絡先に対してのみ、オンにしてください。その場合、その連絡先は、カードを通じては端末リストの保護を受けられません。"
+            "value" : "古いバージョンのアプリは、端末リストの鍵または耐量子フィンガープリントを含むカードを読み取れません。スキャン時にエラーが出る連絡先に対してだけ、これをオンにしてください。その連絡先には、カードによる端末リストの保護も、あなたの耐量子アイデンティティの確認も行われなくなります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이전 버전 앱은 기기 목록 키가 들어 있는 카드를 읽을 수 없어요. 스캔할 때 오류가 나는 연락처에게만 켜세요. 그러면 그 연락처는 카드로는 내 기기 목록에 대한 보호를 받지 못해요."
+            "value" : "이전 버전의 앱은 기기 목록 키나 양자 내성 지문이 들어 있는 카드를 읽지 못해요. 스캔할 때 오류가 나는 연락처에만 켜세요. 그 연락처는 카드를 통해 내 기기 목록을 보호받지 못하고, 내 양자 내성 신원도 확인하지 못해요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eldre versjoner av appen kan ikke lese et kort som inneholder nøkkelen til enhetslisten. Slå dette på bare for en kontakt som får en feil ved skanning. Den kontakten får da ingen beskyttelse av enhetslisten din fra kortet."
+            "value" : "Eldre versjoner av appen kan ikke lese et kort som inneholder nøkkelen til enhetslisten eller postkvantefingeravtrykket. Slå dette på bare for en kontakt som får en feil ved skanning. Den kontakten får da ingen beskyttelse av enhetslisten din og ingen kontroll av postkvanteidentiteten din fra kortet."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oudere versies van de app kunnen geen kaart lezen die de sleutel van de apparatenlijst bevat. Zet dit alleen aan voor een contact dat bij het scannen een foutmelding ziet. Dat contact krijgt dan via de kaart geen bescherming voor je apparatenlijst."
+            "value" : "Oudere versies van de app kunnen geen kaart lezen die de sleutel van de apparatenlijst of de post-quantumvingerafdruk bevat. Zet dit alleen aan voor een contact bij wie bij het scannen een fout verschijnt. Dat contact krijgt dan via de kaart geen bescherming voor jouw apparatenlijst en geen controle van jouw post-quantumidentiteit."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starsze wersje aplikacji nie odczytają karty zawierającej klucz listy urządzeń. Włącz to tylko dla kontaktu, który przy skanowaniu widzi błąd. Taki kontakt nie ma wtedy z karty żadnej ochrony twojej listy urządzeń."
+            "value" : "Starsze wersje aplikacji nie odczytają karty, która zawiera klucz listy urządzeń lub postkwantowy odcisk klucza. Włącz to tylko dla kontaktu, u którego podczas skanowania pojawia się błąd. Taki kontakt nie dostanie wtedy z karty ochrony twojej listy urządzeń ani sprawdzenia twojej tożsamości postkwantowej."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As versões antigas da app não conseguem ler um cartão que traga a chave da lista de dispositivos. Ative isto apenas para um contacto que veja um erro ao ler. Esse contacto fica então sem a proteção da sua lista de dispositivos através do cartão."
+            "value" : "As versões antigas da app não conseguem ler um cartão que inclua a chave da lista de dispositivos ou a impressão digital pós-quântica. Ative isto apenas para um contacto a quem apareça um erro ao ler o código. Esse contacto fica então sem proteção da sua lista de dispositivos e sem verificação da sua identidade pós-quântica a partir do cartão."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versiunile mai vechi ale aplicației nu pot citi un card care conține cheia listei de dispozitive. Activați opțiunea doar pentru un contact care vede o eroare la scanare. Acel contact nu primește atunci, prin card, nicio protecție pentru lista dvs. de dispozitive."
+            "value" : "Versiunile mai vechi ale aplicației nu pot citi un card care conține cheia listei de dispozitive sau amprenta post-cuantică. Activați opțiunea doar pentru un contact care vede o eroare la scanare. Acel contact nu primește atunci, prin card, nicio protecție pentru lista dumneavoastră de dispozitive și nicio verificare a identității dumneavoastră post-cuantice."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Staršie verzie aplikácie nedokážu prečítať kartu, ktorá nesie kľúč zoznamu zariadení. Zapnite to iba pre kontakt, ktorému sa pri skenovaní zobrazí chyba. Takýto kontakt potom z karty nezíska žiadnu ochranu vášho zoznamu zariadení."
+            "value" : "Staršie verzie aplikácie nevedia prečítať kartu, ktorá obsahuje kľúč zoznamu zariadení alebo postkvantový odtlačok. Zapnite to len pre kontakt, ktorému sa pri skenovaní zobrazí chyba. Takýto kontakt potom z karty nedostane ochranu vášho zoznamu zariadení ani kontrolu vašej postkvantovej identity."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starejše različice aplikacije ne morejo prebrati kartice, ki vsebuje ključ seznama naprav. To vklopite samo za stik, ki ob skeniranju vidi napako. Ta stik potem prek kartice ne dobi nobene zaščite vašega seznama naprav."
+            "value" : "Starejše različice aplikacije ne morejo prebrati kartice, ki vsebuje ključ seznama naprav ali postkvantni prstni odtis. Vklopite to samo za stik, ki se mu pri skeniranju prikaže napaka. Ta stik potem s kartice ne dobi zaščite vašega seznama naprav in ne preverjanja vaše postkvantne identitete."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Äldre versioner av appen kan inte läsa ett kort som innehåller nyckeln för enhetslistan. Slå på det här bara för en kontakt som får ett fel vid skanning. Den kontakten får då inget skydd för din enhetslista från kortet."
+            "value" : "Äldre versioner av appen kan inte läsa ett kort som innehåller nyckeln för enhetslistan eller postkvantfingeravtrycket. Slå bara på detta för en kontakt som får ett fel vid skanning. Den kontakten får då inget skydd för din enhetslista och ingen kontroll av din postkvantidentitet från kortet."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uygulamanın eski sürümleri, cihaz listesi anahtarını taşıyan bir kartı okuyamaz. Bunu yalnızca tarama sırasında hata gören bir kişi için açın. O kişi bu durumda karttan cihaz listeniz için hiçbir koruma almaz."
+            "value" : "Uygulamanın eski sürümleri, cihaz listesi anahtarını veya kuantum sonrası parmak izini taşıyan bir kartı okuyamaz. Bunu yalnızca taramada hata gören bir kişi için açın. O kişi bu durumda karttan cihaz listeniz için koruma ve kuantum sonrası kimliğiniz için doğrulama alamaz."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Старіші версії застосунку не можуть прочитати картку, що містить ключ списку пристроїв. Вмикайте це лише для контакту, який під час сканування бачить помилку. Такий контакт тоді не отримує з картки жодного захисту вашого списку пристроїв."
+            "value" : "Старіші версії застосунку не можуть прочитати картку, яка містить ключ списку пристроїв або постквантовий відбиток. Вмикайте це лише для контакту, у якого під час сканування виникає помилка. Тоді такий контакт не отримує з картки ні захисту вашого списку пристроїв, ні перевірки вашої постквантової ідентичності."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "舊版 App 無法讀取帶有裝置清單金鑰的名片。只有在某位聯絡人掃描時看到錯誤，才需要開啟這項設定。這樣一來，該聯絡人就無法從名片取得對你的裝置清單的任何保護。"
+            "value" : "舊版 App 無法讀取含有裝置清單金鑰或後量子指紋的名片。只有在掃描時出現錯誤的聯絡人，才需要開啟這個選項。開啟後，該聯絡人無法透過名片取得對你裝置清單的保護，也無法檢查你的後量子身分。"
           }
         }
       }
@@ -73319,12 +73744,149 @@
       }
     },
     "Post-quantum" : {
-      "comment" : "Label of a row in the technical details of a contact card: the start of the post-quantum fingerprint it carries",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Post-quantum"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantový"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-kvante"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-Quanten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Μετακβαντικό"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poscuántica"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantique"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantni"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posztkvantum"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantistica"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "耐量子"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "양자 내성"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvante"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkwantowy"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pós-quântica"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-cuantică"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantový"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantni"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvant"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kuantum sonrası"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Постквантовий"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後量子"
           }
         }
       }
@@ -73336,6 +73898,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Post-quantum identity"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantová identita"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-kvanteidentitet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-Quanten-Identität"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Μετακβαντική ταυτότητα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identidad poscuántica"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantti-identiteetti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identité post-quantique"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantni identitet"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posztkvantum-identitás"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identità post-quantistica"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "耐量子アイデンティティ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "양자 내성 신원"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvanteidentitet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantumidentiteit"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tożsamość postkwantowa"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identidade pós-quântica"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identitate post-cuantică"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantová identita"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantna identiteta"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postkvantidentitet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kuantum sonrası kimlik"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Постквантова ідентичність"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後量子身分"
           }
         }
       }
@@ -84618,6 +85318,154 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已還原 %@ 的備份。"
+          }
+        }
+      }
+    },
+    "Resync members" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resync members"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znovu synchronizovat členy"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser medlemmer igen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitglieder neu synchronisieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Νέος συγχρονισμός μελών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a sincronizar miembros"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronoi jäsenet uudelleen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resynchroniser les membres"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponovno sinkroniziraj članove"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagok újraszinkronizálása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizza di nuovo i membri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーを再同期"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멤버 다시 동기화"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser medlemmer på nytt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leden opnieuw synchroniseren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zsynchronizuj członków ponownie"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar membros novamente"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizează din nou membrii"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znova synchronizovať členov"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znova sinhroniziraj člane"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronisera medlemmar igen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üyeleri yeniden senkronize et"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторно синхронізувати учасників"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新同步成員"
           }
         }
       }
@@ -97697,6 +98545,144 @@
             "state" : "translated",
             "value" : "The contact card has an unreadable post-quantum fingerprint."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktní karta má nečitelný postkvantový otisk."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktkortet har et post-kvantefingeraftryk, der ikke kan læses."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kontaktkarte enthält einen unlesbaren Post-Quanten-Fingerabdruck."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η κάρτα επαφής έχει μετακβαντικό δακτυλικό αποτύπωμα που δεν διαβάζεται."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tarjeta de contacto tiene una huella poscuántica ilegible."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yhteystietokortin postkvanttisormenjälki ei ole luettavissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carte de contact contient une empreinte post-quantique illisible."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktna kartica ima nečitljiv postkvantni otisak."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A névjegykártyán a posztkvantum-ujjlenyomat olvashatatlan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La scheda contatto ha un’impronta post-quantistica illeggibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連絡先カードの耐量子フィンガープリントを読み取れません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연락처 카드의 양자 내성 지문을 읽을 수 없어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktkortet har et postkvantefingeravtrykk som ikke kan leses."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De contactkaart bevat een onleesbare post-quantumvingerafdruk."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kontaktu zawiera nieczytelny postkwantowy odcisk klucza."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O cartão de contacto tem uma impressão digital pós-quântica ilegível."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cardul de contact are o amprentă post-cuantică ilizibilă."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktná karta má nečitateľný postkvantový odtlačok."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kartica stika ima neberljiv postkvantni prstni odtis."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontaktkortet har ett postkvantfingeravtryck som inte går att läsa."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kişi kartındaki kuantum sonrası parmak izi okunamıyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У контактній картці нечитабельний постквантовий відбиток."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這張聯絡人名片的後量子指紋無法讀取。"
+          }
         }
       }
     },
@@ -99496,16 +100482,292 @@
             "state" : "translated",
             "value" : "The digits above include the post-quantum identities of you and %@. The line above is the one from the QR code you scanned."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Číslice výše zahrnují postkvantové identity vás a kontaktu %@. Řádek výše pochází z QR kódu, který jste naskenovali."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrene ovenfor omfatter post-kvanteidentiteterne for dig og %@. Linjen ovenfor er den fra den QR-kode, du scannede."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Ziffern oben enthalten die Post-Quanten-Identitäten von dir und %@. Die Zeile oben stammt aus dem QR-Code, den du gescannt hast."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ψηφία παραπάνω περιλαμβάνουν τις μετακβαντικές ταυτότητες δικές σας και της επαφής %@. Η γραμμή παραπάνω είναι αυτή από τον κωδικό QR που σαρώσατε."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los dígitos de arriba incluyen las identidades poscuánticas tuya y de %@. La línea de arriba es la del código QR que escaneaste."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yllä olevat numerot sisältävät sekä sinun että yhteystiedon %@ postkvantti-identiteetit. Yllä oleva rivi on peräisin skannaamastasi QR-koodista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les chiffres ci-dessus incluent votre identité post-quantique et celle de %@. La ligne ci-dessus est celle du QR code que vous avez scanné."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gornje znamenke uključuju postkvantne identitete vas i kontakta %@. Gornji redak je onaj iz QR koda koji ste skenirali."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A fenti számjegyek tartalmazzák az Ön és %@ posztkvantum-identitását. A fenti sor a beolvasott QR-kódból származik."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le cifre qui sopra includono le identità post-quantistiche tua e di %@. La riga qui sopra è quella del codice QR che hai scansionato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上の数字には、あなたと相手(%@)の耐量子アイデンティティが含まれています。上の行は、読み取ったQRコードの値です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위 숫자에는 나와 상대(%@)의 양자 내성 신원이 포함돼 있어요. 위 줄은 스캔한 QR 코드에서 가져온 값이에요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sifrene ovenfor omfatter postkvanteidentitetene til deg og %@. Linjen ovenfor er den fra QR-koden du skannet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De cijfers hierboven bevatten de post-quantumidentiteiten van jou en %@. De regel erboven is die uit de QR-code die je hebt gescand."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cyfry powyżej obejmują twoją tożsamość postkwantową i tożsamość postkwantową kontaktu %@. Wiersz powyżej pochodzi z kodu QR, który zeskanowano."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os dígitos acima incluem as identidades pós-quânticas suas e de %@. A linha acima é a do código QR que leu."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrele de mai sus includ identitățile post-cuantice ale dumneavoastră și ale contactului %@. Rândul de mai sus este cel din codul QR scanat."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Číslice vyššie zahŕňajú postkvantové identity vás a kontaktu %@. Riadok vyššie je ten z QR kódu, ktorý ste naskenovali."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Številke zgoraj vključujejo postkvantni identiteti vas in stika %@. Vrstica zgoraj je tista iz kode QR, ki ste jo skenirali."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siffrorna ovan omfattar postkvantidentiteterna för dig och %@. Raden ovan är den från QR-koden du skannade."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yukarıdaki rakamlar, sizin ve şu kişinin kuantum sonrası kimliklerini içerir: %@. Yukarıdaki satır, taradığınız QR kodundan gelen satırdır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цифри вище охоплюють вашу постквантову ідентичність і постквантову ідентичність контакту %@. Рядок вище взято з QR-коду, який ви відсканували."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上方的數字包含你與 %@ 的後量子身分。上方那一行來自你掃描的 QR Code。"
+          }
         }
       }
     },
     "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure." : {
-      "comment" : "Caption under the post-quantum identity on the Safety number screen. The placeholders are the contact name, twice",
+      "comment" : "Caption under the post-quantum identity on the Safety number screen. The placeholder is the contact name",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Číslice výše zahrnují postkvantové identity vás a kontaktu %@. Řádek výše byl poprvé zaznamenán, když ho odeslal kontakt %@, takže pro jistotu porovnejte číslice."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrene ovenfor omfatter post-kvanteidentiteterne for dig og %@. Linjen ovenfor blev første gang set, da %@ sendte den, så sammenlign cifrene for at være sikker."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Ziffern oben enthalten die Post-Quanten-Identitäten von dir und %@. Die Zeile oben wurde zum ersten Mal gesehen, als %@ sie gesendet hat. Vergleiche die Ziffern deshalb zur Sicherheit."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα ψηφία παραπάνω περιλαμβάνουν τις μετακβαντικές ταυτότητες δικές σας και της επαφής %@. Η γραμμή παραπάνω εμφανίστηκε για πρώτη φορά όταν την έστειλε η επαφή %@, οπότε συγκρίνετε τα ψηφία για να βεβαιωθείτε."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los dígitos de arriba incluyen las identidades poscuánticas tuya y de %@. La línea de arriba se vio por primera vez cuando %@ la envió, así que compara los dígitos para asegurarte."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yllä olevat numerot sisältävät sekä sinun että yhteystiedon %@ postkvantti-identiteetit. Yllä oleva rivi nähtiin ensimmäisen kerran, kun %@ lähetti sen, joten varmista vertaamalla numeroita."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les chiffres ci-dessus incluent votre identité post-quantique et celle de %@. La ligne ci-dessus a été vue pour la première fois quand %@ l’a envoyée, comparez donc les chiffres pour vous en assurer."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gornje znamenke uključuju postkvantne identitete vas i kontakta %@. Gornji redak prvi je put viđen kad ga je poslao kontakt %@, pa usporedite znamenke da budete sigurni."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A fenti számjegyek tartalmazzák az Ön és %@ posztkvantum-identitását. A fenti sort akkor látta először az alkalmazás, amikor %@ elküldte, ezért a biztonság kedvéért hasonlítsa össze a számjegyeket."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le cifre qui sopra includono le identità post-quantistiche tua e di %@. La riga qui sopra è stata vista per la prima volta quando %@ l’ha inviata, quindi confronta le cifre per averne la certezza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上の数字には、あなたと相手(%@)の耐量子アイデンティティが含まれています。上の行は、相手(%@)が送ってきたときに初めて確認した値です。確実にするため、数字を見比べてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위 숫자에는 나와 상대(%@)의 양자 내성 신원이 포함돼 있어요. 위 줄은 상대(%@)가 보냈을 때 처음 확인된 값이니, 숫자를 비교해서 확실히 하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sifrene ovenfor omfatter postkvanteidentitetene til deg og %@. Linjen ovenfor ble først sett da %@ sendte den, så sammenlign sifrene for å være sikker."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De cijfers hierboven bevatten de post-quantumidentiteiten van jou en %@. De regel erboven werd voor het eerst gezien toen %@ hem stuurde, dus vergelijk de cijfers om zeker te zijn."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cyfry powyżej obejmują twoją tożsamość postkwantową i tożsamość postkwantową kontaktu %@. Wiersz powyżej został po raz pierwszy zobaczony, gdy wysłał go kontakt %@, więc dla pewności porównaj cyfry."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os dígitos acima incluem as identidades pós-quânticas suas e de %@. A linha acima foi vista pela primeira vez quando %@ a enviou, por isso compare os dígitos para ter a certeza."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrele de mai sus includ identitățile post-cuantice ale dumneavoastră și ale contactului %@. Rândul de mai sus a fost văzut prima dată când l-a trimis contactul %@, așa că comparați cifrele pentru a vă asigura."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Číslice vyššie zahŕňajú postkvantové identity vás a kontaktu %@. Riadok vyššie bol prvýkrát zaznamenaný, keď ho odoslal kontakt %@, preto pre istotu porovnajte číslice."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Številke zgoraj vključujejo postkvantni identiteti vas in stika %@. Vrstica zgoraj je bila prvič videna, ko jo je poslal stik %@, zato za gotovost primerjajte številke."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siffrorna ovan omfattar postkvantidentiteterna för dig och %@. Raden ovan sågs första gången när %@ skickade den, så jämför siffrorna för att vara säker."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yukarıdaki rakamlar, sizin ve şu kişinin kuantum sonrası kimliklerini içerir: %@. Yukarıdaki satır ilk kez şu kişi gönderdiğinde görüldü: %@. Emin olmak için rakamları karşılaştırın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цифри вище охоплюють вашу постквантову ідентичність і постквантову ідентичність контакту %@. Рядок вище вперше було помічено, коли його надіслав контакт %@, тому для певності порівняйте цифри."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上方的數字包含你與 %@ 的後量子身分。上方那一行是在 %@ 傳送時第一次看到的，所以請比對數字以確認。"
           }
         }
       }
@@ -104258,6 +105520,144 @@
             "state" : "translated",
             "value" : "The safety number with this contact changed because it now includes your post-quantum identities."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezpečnostní číslo s tímto kontaktem se změnilo, protože nyní zahrnuje vaše postkvantové identity."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sikkerhedsnummeret med denne kontakt er ændret, fordi det nu omfatter jeres post-kvanteidentiteter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Sicherheitsnummer mit diesem Kontakt hat sich geändert, weil sie jetzt eure Post-Quanten-Identitäten enthält."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ο αριθμός ασφαλείας με αυτή την επαφή άλλαξε, επειδή πλέον περιλαμβάνει τις μετακβαντικές ταυτότητές σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El número de seguridad con este contacto cambió porque ahora incluye vuestras identidades poscuánticas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän yhteystiedon turvanumero muuttui, koska se sisältää nyt teidän postkvantti-identiteettinne."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le numéro de sécurité avec ce contact a changé, car il inclut désormais vos identités post-quantiques."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigurnosni broj s ovim kontaktom promijenio se jer sada uključuje vaše postkvantne identitete."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A névjeggyel közös biztonsági szám megváltozott, mert most már tartalmazza az Önök posztkvantum-identitását."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il numero di sicurezza con questo contatto è cambiato perché ora include le vostre identità post-quantistiche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sikkerhetsnummeret med denne kontakten er endret fordi det nå omfatter postkvanteidentitetene deres."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het veiligheidsnummer met dit contact is veranderd, omdat het nu jullie post-quantumidentiteiten bevat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numer bezpieczeństwa z tym kontaktem zmienił się, bo teraz obejmuje wasze tożsamości postkwantowe."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O número de segurança com este contacto mudou porque passou a incluir as identidades pós-quânticas das duas pessoas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numărul de siguranță cu acest contact s-a schimbat, deoarece include acum identitățile post-cuantice ale ambelor părți."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezpečnostné číslo s týmto kontaktom sa zmenilo, pretože teraz zahŕňa vaše postkvantové identity."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varnostna številka s tem stikom se je spremenila, ker zdaj vključuje vaši postkvantni identiteti."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Säkerhetsnumret med den här kontakten har ändrats, eftersom det nu omfattar era postkvantidentiteter."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişiyle olan güvenlik numarası değişti, çünkü artık kuantum sonrası kimliklerinizi de içeriyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Номер безпеки з цим контактом змінився, бо тепер він містить ваші постквантові ідентичності."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。"
+          }
         }
       }
     },
@@ -104268,6 +105668,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezpečnostní číslo s tímto kontaktem se změnilo, protože nyní zahrnuje vaše postkvantové identity. Pro ověření ho porovnejte s kontaktem znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sikkerhedsnummeret med denne kontakt er ændret, fordi det nu omfatter jeres post-kvanteidentiteter. Sammenlign det med kontakten igen for at bekræfte."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Sicherheitsnummer mit diesem Kontakt hat sich geändert, weil sie jetzt eure Post-Quanten-Identitäten enthält. Vergleiche sie noch einmal mit dem Kontakt, um sie zu verifizieren."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ο αριθμός ασφαλείας με αυτή την επαφή άλλαξε, επειδή πλέον περιλαμβάνει τις μετακβαντικές ταυτότητές σας. Συγκρίνετέ τον ξανά με την επαφή για να τον επαληθεύσετε."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El número de seguridad con este contacto cambió porque ahora incluye vuestras identidades poscuánticas. Compáralo de nuevo con el contacto para verificarlo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän yhteystiedon turvanumero muuttui, koska se sisältää nyt teidän postkvantti-identiteettinne. Vahvista vertaamalla sitä yhteystiedon kanssa uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le numéro de sécurité avec ce contact a changé, car il inclut désormais vos identités post-quantiques. Comparez-le de nouveau avec ce contact pour le vérifier."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigurnosni broj s ovim kontaktom promijenio se jer sada uključuje vaše postkvantne identitete. Usporedite ga s kontaktom ponovno radi provjere."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A névjeggyel közös biztonsági szám megváltozott, mert most már tartalmazza az Önök posztkvantum-identitását. Az ellenőrzéshez hasonlítsa össze újra a névjeggyel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il numero di sicurezza con questo contatto è cambiato perché ora include le vostre identità post-quantistiche. Confrontalo di nuovo con il contatto per verificarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。確認するには、もう一度相手と見比べてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요. 확인하려면 상대와 다시 비교하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sikkerhetsnummeret med denne kontakten er endret fordi det nå omfatter postkvanteidentitetene deres. Sammenlign det med kontakten på nytt for å verifisere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het veiligheidsnummer met dit contact is veranderd, omdat het nu jullie post-quantumidentiteiten bevat. Vergelijk het opnieuw met het contact om te verifiëren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numer bezpieczeństwa z tym kontaktem zmienił się, bo teraz obejmuje wasze tożsamości postkwantowe. Porównaj go z kontaktem jeszcze raz, aby zweryfikować."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O número de segurança com este contacto mudou porque passou a incluir as identidades pós-quânticas das duas pessoas. Compare-o novamente com o contacto para o verificar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numărul de siguranță cu acest contact s-a schimbat, deoarece include acum identitățile post-cuantice ale ambelor părți. Comparați-l din nou cu contactul pentru a-l verifica."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezpečnostné číslo s týmto kontaktom sa zmenilo, pretože teraz zahŕňa vaše postkvantové identity. Na overenie ho porovnajte s kontaktom znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varnostna številka s tem stikom se je spremenila, ker zdaj vključuje vaši postkvantni identiteti. Za preverjanje jo znova primerjajte s stikom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Säkerhetsnumret med den här kontakten har ändrats, eftersom det nu omfattar era postkvantidentiteter. Jämför det med kontakten igen för att verifiera."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişiyle olan güvenlik numarası değişti, çünkü artık kuantum sonrası kimliklerinizi de içeriyor. Doğrulamak için kişiyle yeniden karşılaştırın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Номер безпеки з цим контактом змінився, бо тепер він містить ваші постквантові ідентичності. Порівняйте його з контактом ще раз, щоб перевірити."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。請再次與對方比對，以進行驗證。"
           }
         }
       }
@@ -107107,13 +108645,13 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tento kontakt nedokázal potvrdit svou totožnost. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně."
+            "value" : "Tento kontakt nedokázal prokázat svou totožnost. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Denne kontakt kunne ikke bekræfte sin identitet. Den nye sikre session afvises, og din nuværende session bliver, som den er. Hvis appen er geninstalleret, så scan kontaktens kode igen personligt."
+            "value" : "Denne kontakt kunne ikke bevise sin identitet. Den nye sikre session afvises, og din nuværende session bliver, som den er. Hvis appen er geninstalleret, så scan kontaktens kode igen personligt."
           }
         },
         "de" : {
@@ -107209,7 +108747,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tento kontakt nedokázal potvrdiť svoju totožnosť. Jeho nová zabezpečená relácia bola odmietnutá a vaša aktuálna relácia zostáva. Ak bola aplikácia preinštalovaná, naskenujte kód kontaktu znova osobne."
+            "value" : "Tento kontakt nedokázal preukázať svoju totožnosť. Jeho nová zabezpečená relácia bola odmietnutá a vaša aktuálna relácia zostáva. Ak bola aplikácia preinštalovaná, naskenujte kód kontaktu znova osobne."
           }
         },
         "sl" : {
@@ -107255,13 +108793,13 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tento kontakt nedokázal potvrdit svou totožnost. Jeho nové zprávy čekají. Chcete-li pokračovat, setkejte se osobně: jeden z vás zobrazí kód, druhý ho naskenuje."
+            "value" : "Tento kontakt nedokázal prokázat svou totožnost. Jeho nové zprávy čekají. Chcete-li pokračovat, setkejte se osobně: jeden z vás zobrazí kód, druhý ho naskenuje."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Denne kontakt kunne ikke bekræfte sin identitet. Kontaktens nye beskeder venter. For at fortsætte skal I mødes personligt: den ene viser en kode, den anden scanner den."
+            "value" : "Denne kontakt kunne ikke bevise sin identitet. Kontaktens nye beskeder venter. For at fortsætte skal I mødes personligt: den ene viser en kode, den anden scanner den."
           }
         },
         "de" : {
@@ -107357,7 +108895,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tento kontakt nedokázal potvrdiť svoju totožnosť. Jeho nové správy čakajú. Ak chcete pokračovať, stretnite sa osobne: jedna osoba zobrazí kód a druhá ho naskenuje."
+            "value" : "Tento kontakt nedokázal preukázať svoju totožnosť. Jeho nové správy čakajú. Ak chcete pokračovať, stretnite sa osobne: jedna osoba zobrazí kód a druhá ho naskenuje."
           }
         },
         "sl" : {
@@ -107399,6 +108937,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt nedokázal prokázat svou postkvantovou identitu. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakt kunne ikke bevise sin post-kvanteidentitet. Den nye sikre session afvises, og din nuværende session bliver, som den er. Hvis appen er geninstalleret, så scan kontaktens kode igen personligt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Kontakt konnte seine Post-Quanten-Identität nicht nachweisen. Die neue sichere Sitzung wird abgelehnt, deine bisherige bleibt bestehen. Wurde die App neu installiert, scanne den Code des Kontakts noch einmal persönlich."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτή η επαφή δεν μπόρεσε να αποδείξει τη μετακβαντική ταυτότητά της. Η νέα ασφαλής συνεδρία της απορρίπτεται και η τρέχουσα συνεδρία σας παραμένει. Αν η εφαρμογή έχει εγκατασταθεί ξανά, σαρώστε πάλι τον κωδικό της επαφής αυτοπροσώπως."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto no pudo demostrar su identidad poscuántica. Su nueva sesión segura se rechaza y tu sesión actual se mantiene. Si se reinstaló la app, escanea de nuevo su código en persona."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä yhteystieto ei pystynyt todistamaan postkvantti-identiteettiään. Sen uusi suojattu istunto hylätään, ja nykyinen istuntosi pysyy voimassa. Jos sovellus on asennettu uudelleen, skannaa yhteystiedon koodi uudelleen kasvokkain."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce contact n’a pas pu prouver son identité post-quantique. Sa nouvelle session sécurisée est refusée et votre session actuelle est conservée. Si l’application a été réinstallée, scannez de nouveau son code en personne."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj kontakt nije uspio dokazati svoj postkvantni identitet. Njegova nova sigurna sesija je odbijena, a vaša trenutna sesija ostaje. Ako je aplikacija ponovno instalirana, ponovno skenirajte kod kontakta uživo."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a névjegy nem tudta igazolni a posztkvantum-identitását. Az új biztonságos munkamenetét az alkalmazás elutasítja, az Ön jelenlegi munkamenete pedig megmarad. Ha az alkalmazást újratelepítették, olvassa be újra a névjegy kódját személyesen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo contatto non è riuscito a dimostrare la propria identità post-quantistica. La sua nuova sessione sicura viene rifiutata e la tua sessione attuale resta attiva. Se l’app è stata reinstallata, scansiona di nuovo il suo codice di persona."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先は耐量子アイデンティティを証明できませんでした。相手の新しい安全なセッションは拒否され、現在のセッションはそのまま残ります。アプリを再インストールした場合は、直接会って相手のコードをもう一度読み取ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처는 양자 내성 신원을 증명하지 못했어요. 상대의 새 보안 세션은 거부되고, 지금 세션은 그대로 유지돼요. 앱을 다시 설치했다면 직접 만나 상대 코드를 다시 스캔하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakten kunne ikke bevise postkvanteidentiteten sin. Den nye sikre økten avvises, og din nåværende økt blir værende. Hvis appen er installert på nytt, skann koden til kontakten på nytt, ansikt til ansikt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit contact kon zijn post-quantumidentiteit niet bewijzen. De nieuwe beveiligde sessie wordt geweigerd en jouw huidige sessie blijft bestaan. Is de app opnieuw geïnstalleerd, scan dan persoonlijk opnieuw de code van dit contact."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten kontakt nie udowodnił swojej tożsamości postkwantowej. Jego nowa bezpieczna sesja została odrzucona, a obecna sesja pozostaje bez zmian. Jeśli aplikacja została zainstalowana ponownie, zeskanuj kod kontaktu jeszcze raz, osobiście."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto não conseguiu provar a sua identidade pós-quântica. A nova sessão segura é recusada e a sessão atual mantém-se. Se a app foi reinstalada, leia novamente o código do contacto, pessoalmente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest contact nu a putut dovedi identitatea sa post-cuantică. Noua sesiune securizată este refuzată, iar sesiunea actuală rămâne activă. Dacă aplicația a fost reinstalată, scanați din nou codul contactului, în persoană."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt nedokázal preukázať svoju postkvantovú identitu. Jeho nová zabezpečená relácia bola odmietnutá a vaša aktuálna relácia zostáva. Ak bola aplikácia preinštalovaná, naskenujte kód kontaktu znova osobne."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta stik ni mogel dokazati svoje postkvantne identitete. Njegova nova varna seja je zavrnjena, vaša trenutna seja pa ostane. Če je bila aplikacija znova nameščena, osebno znova skenirajte kodo stika."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här kontakten kunde inte bevisa sin postkvantidentitet. Den nya säkra sessionen avvisas och din nuvarande session finns kvar. Om appen har installerats om, skanna kontaktens kod igen personligen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişi kuantum sonrası kimliğini kanıtlayamadı. Kişinin yeni güvenli oturumu reddedildi, mevcut oturumunuz olduğu gibi kalıyor. Uygulama yeniden yüklendiyse kişinin kodunu yüz yüze yeniden tarayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей контакт не зміг підтвердити свою постквантову ідентичність. Новий безпечний сеанс від цього контакту відхилено, а ваш поточний сеанс залишається. Якщо застосунок перевстановлено, відскануйте код контакту знову, особисто."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個聯絡人無法證明自己的後量子身分。對方的新安全工作階段已被拒絕，你目前的工作階段維持不變。如果對方重新安裝了 App，請當面再掃描一次對方的代碼。"
           }
         }
       }
@@ -120233,6 +121909,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等對方回掃你⋯"
+          }
+        }
+      }
+    },
+    "Waiting for your main device to carry this out." : {
+      "comment" : "System line shown inside a group conversation after an action was handed to the main device of the account, which signs all group actions. The action appears once the main device has done it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your main device to carry this out."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká se, až to provede vaše hlavní zařízení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Venter på, at din hovedenhed udfører det."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Hauptgerät muss das noch ausführen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αναμονή για την εκτέλεση από την κύρια συσκευή σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando a que tu dispositivo principal lo lleve a cabo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odotetaan, että päälaitteesi suorittaa tämän."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de l’exécution par votre appareil principal."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeka se da to izvrši vaš glavni uređaj."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Várakozás arra, hogy a fő eszköze végrehajtsa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa che il tuo dispositivo principale lo esegua."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メインの端末が実行するのを待っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주 기기가 실행하기를 기다리는 중이에요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Venter på at hovedenheten din skal utføre dette."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachten tot je hoofdapparaat dit uitvoert."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oczekiwanie, aż twoje główne urządzenie to wykona."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A aguardar que o seu dispositivo principal execute isto."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se așteaptă ca dispozitivul dvs. principal să execute acțiunea."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čaká sa, kým to vykoná vaše hlavné zariadenie."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čakanje, da to izvede vaša glavna naprava."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Väntar på att din huvudenhet ska utföra detta."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana cihazınızın bunu yapması bekleniyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очікування, поки ваш основний пристрій це виконає."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待你的主要裝置執行。"
           }
         }
       }

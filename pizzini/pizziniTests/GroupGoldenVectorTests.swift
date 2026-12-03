@@ -91,7 +91,7 @@ struct GroupGoldenVectorTests {
 
         func sign(_ a: Actor, tag: Data, _ payload: Data) -> Data {
             let key = GroupGoldenVectorTests.sha(a.id + tag + payload)
-            if let h = sigsIn[key] {
+            if let h = sigsOut[key] ?? sigsIn[key] {
                 sigsOut[key] = h
                 return GroupGoldenVectorTests.unhex(h)
             }
@@ -235,6 +235,7 @@ struct GroupGoldenVectorTests {
             "device_recipients": g.skdmDeviceRecipients.map { "\(hex($0.peer)):\($0.device)" }.sorted(),
             "sent": Int(g.sentSinceRotation), "last_rotated_ms": ms(g.lastRotatedAt),
             "skdm_recipients": g.mySkdmRecipients.map { hex($0) }.sorted(), "invited": g.pendingInvitation, "recent": recent,
+            "undo": g.undo.epochs.map { $0 as Any }, "lost": g.undo.lost.count,
         ]
     }
 
@@ -275,12 +276,14 @@ struct GroupGoldenVectorTests {
         case let .rejectedMalformed(r): ["type": "malformed", "reason": r]
         case let .rejectedMemberSetMismatch(l, c): ["type": "mismatch", "local": hex(l), "claimed": hex(c)]
         case let .rejectedPreJoinHistory(e): ["type": "prejoin", "epoch": e]
+        case let .rejectedLostFork(e): ["type": "lost_fork", "epoch": e]
         }
     }
 
     private static func sxJSON(_ sx: ChatGroup.ApplySideEffects) -> Obj {
         ["new_active": sx.newActiveMembers.map { hex($0) }.sorted(), "rotate": sx.requestSelfRotation, "clear": sx.requestSelfChainClear,
-         "equivocation": sx.equivocationEpoch.map { $0 as Any } ?? NSNull(), "roles": sx.rolesChanged]
+         "equivocation": sx.equivocationEpoch.map { $0 as Any } ?? NSNull(), "roles": sx.rolesChanged,
+         "reorg": sx.reorgEpoch.map { $0 as Any } ?? NSNull(), "undone": sx.undoneOps.map { hex(Blake3.hash($0)) }]
     }
 
     // MARK: constants
@@ -291,6 +294,8 @@ struct GroupGoldenVectorTests {
             "rotation_messages": Int(ChatGroup.rotationMessageThreshold), "recent_window": ChatGroup.recentOpDigestsWindow,
             "pending_cap": ChatGroup.pendingOpsCap, "pending_per_operator": ChatGroup.pendingOpsPerOperatorCap,
             "dist_history": ChatGroup.distIdHistoryDepth, "op_version": Int(GroupOp.opVersion),
+            "pending_unknown": ChatGroup.pendingUnknownOperatorOpsCap, "pending_unknown_per_operator": ChatGroup.pendingUnknownPerOperatorCap,
+            "undo_depth": ChatGroup.undoDepth,
             "bootstrap_version": Int(GroupBootstrap.bootstrapVersion), "tag_op": hex(Session.SignatureContext.groupOp),
             "tag_bootstrap": hex(Session.SignatureContext.groupBootstrap), "zero_parent": hex(GroupOp.zeroParentDigest),
             "empty_root": hex(ChatGroup.memberSetRoot(of: [])),
@@ -635,6 +640,12 @@ struct GroupGoldenVectorTests {
             steps.append(["t": "apply", "op": GroupGoldenVectorTests.hex(raw), "local": l.map { GroupGoldenVectorTests.hex($0) } ?? NSNull(), "device": device ?? self.device, "quiet": quiet])
         }
         mutating func replay() { steps.append(["t": "replay"]) }
+        mutating func clearUndo() { steps.append(["t": "clear_undo"]) }
+        /// An admin resync (13.5) of a group we hold: `payload` is the body of a kind 0x09 envelope.
+        mutating func resync(_ payload: Data, sender: Actor, local: Actor? = nil, contact: Bool = true) {
+            steps.append(["t": "resync", "payload": GroupGoldenVectorTests.hex(payload), "sender": GroupGoldenVectorTests.hex(sender.id),
+                          "local": GroupGoldenVectorTests.hex((local?.id ?? self.local)!), "operator_is_contact": contact])
+        }
         mutating func step(_ o: Obj) { steps.append(o) }
     }
 
@@ -662,6 +673,16 @@ struct GroupGoldenVectorTests {
                 let op = GroupOp.decode(unhex(s["op"] as! String))!
                 out = ["outcome": outcomeJSON(g.apply(op, sideEffects: &sx)), "sx": sxJSON(sx)] as Obj
             case "replay": g.replayPending()
+            case "clear_undo": g.undo.clear()
+            case "resync":
+                let r = g.evaluateIncomingResync(
+                    payload: unhex(s["payload"] as! String), sender: peer("sender"), local: peer("local"),
+                    operatorIsContact: { _ in s["operator_is_contact"] as! Bool }
+                )
+                switch r {
+                case let .success(sx): out = ["result": "Ok", "sx": sxJSON(sx)] as Obj
+                case let .failure(why): out = ["result": why.rawValue] as Obj
+                }
             case "set_member_dist": g.setMemberDistId(UUID(dataBytes: peer("dist")), for: peer("peer"))
             case "set_device_dist": g.setDeviceDistId(UUID(dataBytes: peer("dist")), for: peer("peer"), device: UInt8(s["device"] as! Int))
             case "forget_chains": g.forgetChains(of: peer("peer"))
@@ -761,6 +782,9 @@ struct GroupGoldenVectorTests {
             let altAt1 = ctx.op(A, .rename(newName: "other one"), epoch: 1, parent: create.g.lastOpDigest, prior: create.g.memberSetRoot)
             w.apply(o1)
             w.apply(o1)
+            // The fork rule (see forkWalks) decides a contested epoch while the undo state is there; without it (after a
+            // restart) the same situation is an equivocation, which is what this walk is about.
+            w.clearUndo()
             w.apply(altAt1)
             let o2 = s.go(A, .rename(newName: "two"))
             w.apply(o2)
@@ -771,6 +795,7 @@ struct GroupGoldenVectorTests {
             w.apply(badParentZero)
             // Epoch 0 and epoch 2 again with different content.
             w.apply(ctx.op(A, .rename(newName: "zero"), epoch: 0, parent: GroupOp.zeroParentDigest, prior: s.g.memberSetRoot))
+            w.clearUndo()
             w.apply(ctx.op(A, .rename(newName: "two b"), epoch: 2, parent: o1.digestOrFail(), prior: s.g.memberSetRoot))
             w.apply(o2)
             w.step(["t": "q_digest", "epoch": 1]); w.step(["t": "q_digest", "epoch": 2]); w.step(["t": "q_digest", "epoch": 3])
@@ -811,18 +836,20 @@ struct GroupGoldenVectorTests {
         do {
             let s = base()
             var w = Walk("queue_per_operator_cap_64", create: s, local: B)
+            // The operator is a member (the lane of operators the group knows allows 64 each; a stranger gets 4, see forkWalks).
             var ops: [GroupOp] = []
-            for i in 0..<66 { ops.append(ctx.op(X, .removeMember(peerId: C.id), epoch: UInt64(5 + i), parent: Data(repeating: UInt8(i), count: 32), prior: s.g.memberSetRoot)) }
+            for i in 0..<66 { ops.append(ctx.op(C, .removeMember(peerId: B.id), epoch: UInt64(5 + i), parent: Data(repeating: UInt8(i), count: 32), prior: s.g.memberSetRoot)) }
             for (i, o) in ops.enumerated() { w.apply(o, quiet: i != 62 && i != 63 && i != 64 && i != 65) }
             // A different operator is not blocked by the full one.
             w.apply(ctx.op(A, .removeMember(peerId: C.id), epoch: 5, parent: Data(repeating: 0xAA, count: 32), prior: s.g.memberSetRoot))
             w.apply(ops[0])
             addWalk(&v, w)
+            // Undecodable entries in the queue count in neither lane (the caps count parked ops that decode): 1023 of them do
+            // not keep a genuine op out. The lane caps themselves are walked in forkWalks (1008 and 16 slots).
             var st = stateJSON(s.g)
             st["invited"] = false
-            // 1023 undecodable entries then valid ones: the global cap of 1024 counts everything in the queue.
             st["pending_raw"] = (0..<1023).map { hex(be(UInt64($0), 2)) }
-            var w2 = Walk("queue_global_cap_1024", state: st, local: B)
+            var w2 = Walk("queue_undecodable_entries_take_no_slot", state: st, local: B)
             w2.apply(ops[0], quiet: true)
             w2.apply(ops[1], quiet: false)
             w2.apply(ops[2], quiet: false)
@@ -1065,6 +1092,334 @@ struct GroupGoldenVectorTests {
         }
     }
 
+    // MARK: fork rule, queue lanes, resync (PROTOCOL 13.3 and 13.5)
+
+    private static func forkWalks(_ v: inout [Obj], _ ctx: Ctx) {
+        let A = ctx.actor("A"), B = ctx.actor("B"), C = ctx.actor("C"), D = ctx.actor("D"), E = ctx.actor("E"), X = ctx.actor("X")
+        /// Admins A and B, member C, one rename applied (epoch 1): the contest is at epoch 2.
+        func chain() -> (Sim, GroupOp) {
+            let s = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            let o1 = s.go(A, .rename(newName: "base"))
+            return (s, o1)
+        }
+        func ranked(_ x: GroupOp, _ y: GroupOp) -> (win: GroupOp, lose: GroupOp) {
+            let rx = ChatGroup.forkRank(of: x.kind, digest: x.digestOrFail()), ry = ChatGroup.forkRank(of: y.kind, digest: y.digestOrFail())
+            return ry.isLess(than: rx) ? (y, x) : (x, y)
+        }
+
+        // Two admins sign at epoch 2 with the same parent, in both orders of arrival: the lower digest wins everywhere.
+        do {
+            let (s, o1) = chain()
+            let (win, lose) = ranked(s.op(A, .rename(newName: "from A")), s.op(B, .rename(newName: "from B")))
+            let c = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = c.go(A, .rename(newName: "base"))
+            _ = c.g.apply(win)
+            // The chain goes on from the winner on both.
+            let later = c.op(A, .rename(newName: "later"))
+            var w1 = Walk("fork_winner_first", create: s, local: C)
+            w1.apply(o1); w1.apply(win); w1.apply(lose); w1.apply(later)
+            w1.step(["t": "q_digest", "epoch": 2]); w1.step(["t": "q_digest", "epoch": 3])
+            addWalk(&v, w1)
+            var w2 = Walk("fork_loser_first", create: s, local: C)
+            w2.apply(o1); w2.apply(lose); w2.apply(win); w2.apply(later)
+            w2.step(["t": "q_digest", "epoch": 2]); w2.step(["t": "q_digest", "epoch": 3])
+            addWalk(&v, w2)
+            // The same as the loser's author sees it, on device 2 (the take back still reports what was undone).
+            var w3 = Walk("fork_loser_first_as_author_device_2", create: s, local: lose.operatorIdentity == A.id ? A : B, device: 2)
+            w3.apply(o1); w3.apply(lose); w3.apply(win); w3.apply(later)
+            addWalk(&v, w3)
+        }
+
+        // Taking away authority (RemoveMember, DemoteAdmin) outranks whatever is signed at the same epoch, whatever the digests say.
+        do {
+            let (s, o1) = chain()
+            let removal = s.op(A, .removeMember(peerId: B.id))
+            let renameB = s.op(B, .rename(newName: "b stays"))
+            var w1 = Walk("fork_class0_removal_first", create: s, local: C)
+            w1.apply(o1); w1.apply(removal); w1.apply(renameB)
+            addWalk(&v, w1)
+            // B signs more on top of his rename before the removal arrives: all of it goes, and B's late op is dropped quietly.
+            let bl = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = bl.go(A, .rename(newName: "base"))
+            _ = bl.go(B, .rename(newName: "b stays"))
+            let onTop = bl.go(B, .promoteAdmin(peerId: C.id))
+            let late = ctx.op(B, .rename(newName: "late"), epoch: 3, parent: renameB.digestOrFail(), prior: s.g.memberSetRoot)   // built on B's rename
+            var w2 = Walk("fork_class0_rename_first_then_removal", create: s, local: C)
+            w2.apply(o1); w2.apply(renameB); w2.apply(onTop); w2.apply(removal); w2.apply(late)
+            w2.step(["t": "q_role", "peer": hex(C.id)])
+            addWalk(&v, w2)
+            // DemoteAdmin is class 0 too.
+            let demotion = s.op(A, .demoteAdmin(peerId: B.id))
+            var w3 = Walk("fork_class0_demotion_outranks", create: s, local: C)
+            w3.apply(o1); w3.apply(renameB); w3.apply(demotion)
+            w3.apply(ctx.op(B, .rename(newName: "demoted"), epoch: 3, parent: demotion.digestOrFail(), prior: s.g.memberSetRoot))
+            addWalk(&v, w3)
+        }
+
+        // A deep take back: three ops on the loser, then the winner. The undo list and the lost digests show in the state.
+        do {
+            let (s, o1) = chain()
+            let (win, lose) = ranked(s.op(A, .rename(newName: "from A")), s.op(B, .rename(newName: "from B")))
+            let bl = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = bl.go(A, .rename(newName: "base"))
+            func apply(_ op: GroupOp) { guard case .applied = bl.g.apply(op) else { fatalError("loser branch op rejected") } }
+            apply(lose)
+            let t1 = bl.go(A, .rename(newName: "on the loser"))
+            let t2 = bl.go(A, .promoteAdmin(peerId: C.id))
+            let t3 = bl.go(A, .rename(newName: "still on the loser"))
+            let c = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = c.go(A, .rename(newName: "base"))
+            _ = c.g.apply(win)
+            let next = c.op(A, .rename(newName: "winner side"))
+            var w = Walk("fork_deep_take_back", create: s, local: C)
+            w.apply(o1); w.apply(lose); w.apply(t1); w.apply(t2); w.apply(t3)
+            w.step(["t": "q_role", "peer": hex(C.id)])
+            w.apply(win)                                    // takes back four ops (epochs 2 to 5)
+            w.step(["t": "q_role", "peer": hex(C.id)])
+            w.apply(t1)                                     // built on the loser, the next epoch: dropped quietly
+            w.apply(next)                                   // the winner's chain goes on
+            w.apply(t2)                                     // built on the dropped op: dropped quietly too
+            w.apply(ctx.op(A, .rename(newName: "stranger"), epoch: 4, parent: Data(repeating: 9, count: 32), prior: s.g.memberSetRoot))   // a parent nobody saw: equivocation
+            addWalk(&v, w)
+            // A descendant of the loser at an epoch we already hold goes the same quiet way (the contested path).
+            var w2 = Walk("fork_descendant_of_loser_at_a_held_epoch", create: s, local: C)
+            w2.apply(o1); w2.apply(lose); w2.apply(t1); w2.apply(win); w2.apply(next); w2.apply(t1)
+            addWalk(&v, w2)
+        }
+
+        // No state to go back to: after a restart (nothing stored) or beyond the depth, a contest is an equivocation.
+        do {
+            let (s, o1) = chain()
+            let (win, lose) = ranked(s.op(A, .rename(newName: "from A")), s.op(B, .rename(newName: "from B")))
+            var w = Walk("fork_no_undo_state_is_equivocation", create: s, local: C)
+            w.apply(o1); w.apply(lose); w.clearUndo(); w.apply(win)
+            addWalk(&v, w)
+            let bl = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = bl.go(A, .rename(newName: "base"))
+            _ = bl.g.apply(lose)
+            var w2 = Walk("fork_beyond_undo_depth", create: s, local: C)
+            w2.apply(o1); w2.apply(lose)
+            for i in 0...ChatGroup.undoDepth {          // depth + 1 ops: the loser's point falls out
+                w2.apply(bl.go(A, .rename(newName: "n\(i)")), quiet: i != 0 && i != ChatGroup.undoDepth)
+            }
+            w2.apply(win)
+            addWalk(&v, w2)
+        }
+
+        // A contesting op that does not apply changes nothing.
+        do {
+            let (s, o1) = chain()
+            let ours = s.op(A, .rename(newName: "ours"))
+            // C is no admin: a lower rank must not take our op back; the op is refused for its authorization.
+            var byC = ctx.op(C, .rename(newName: "c 0"), epoch: 2, parent: s.g.lastOpDigest, prior: s.g.memberSetRoot)
+            var tries = 0
+            while !(byC.digestOrFail().lexicographicallyPrecedes(ours.digestOrFail())) && tries < 64 {
+                tries += 1
+                byC = ctx.op(C, .rename(newName: "c \(tries)"), epoch: 2, parent: s.g.lastOpDigest, prior: s.g.memberSetRoot)
+            }
+            // A class 0 op of an admin that fails its mutation (the member is not in the group): the trial is dropped.
+            let badRemoval = s.op(B, .removeMember(peerId: X.id))
+            var forged = try! ours.encoded(); forged[forged.count - 1] ^= 1
+            var w = Walk("fork_contesting_op_that_does_not_apply", create: s, local: C)
+            w.apply(o1); w.apply(ours); w.apply(byC); w.apply(badRemoval)
+            w.apply(ctx.op(B, .rename(newName: "wrong root"), epoch: 2, parent: s.g.lastOpDigest, prior: Data(repeating: 4, count: 32)))
+            w.apply(raw: forged)
+            addWalk(&v, w)
+        }
+
+        // Queue lanes.
+        do {
+            // A flood of throwaway keys takes the 16 slots of the unknown lane and nothing else; the genuine op survives.
+            let s = Sim(ctx, creator: A, members: [(B, .member, "Bob"), (C, .member, "Carol")])
+            var w = Walk("queue_flood_does_not_displace_genuine_op", create: s, local: B)
+            let throwaways = (0..<20).map { ctx.actor("T\($0)") }
+            for (i, t) in throwaways.enumerated() {
+                w.apply(ctx.op(t, .rename(newName: "spam"), epoch: 9, parent: Data(repeating: UInt8(i), count: 32), prior: s.g.memberSetRoot), quiet: i != 15 && i != 16 && i != 19)
+            }
+            let o1 = s.go(A, .rename(newName: "one"))
+            let o2 = s.go(A, .rename(newName: "two"))
+            let o3 = s.go(A, .rename(newName: "three"))
+            let o4 = s.go(A, .rename(newName: "four"))
+            let genuine = s.op(A, .rename(newName: "genuine five"))
+            w.apply(genuine)
+            w.apply(o3); w.apply(o2); w.apply(o4)
+            w.apply(o1)
+            addWalk(&v, w)
+            // One unknown operator gets 4 slots, the unknown lane 16 in all; a member operator is not held back by either.
+            var w2 = Walk("queue_unknown_operator_cap_4", create: s, local: B)
+            for i in 0..<6 { w2.apply(ctx.op(X, .rename(newName: "x\(i)"), epoch: UInt64(5 + i), parent: Data(repeating: UInt8(i), count: 32), prior: s.g.memberSetRoot)) }
+            w2.apply(ctx.op(X, .rename(newName: "x0"), epoch: 5, parent: Data(repeating: 0, count: 32), prior: s.g.memberSetRoot))   // a copy is not parked twice
+            addWalk(&v, w2)
+            var w3 = Walk("queue_unknown_lane_cap_16", create: s, local: B)
+            let strangers = (0..<5).map { ctx.actor("U\($0)") }
+            for (k, u) in strangers.enumerated() {
+                for i in 0..<4 { w3.apply(ctx.op(u, .rename(newName: "u\(k)-\(i)"), epoch: UInt64(5 + i), parent: Data(repeating: UInt8(k), count: 32), prior: s.g.memberSetRoot), quiet: k != 3 && k != 4) }
+            }
+            w3.apply(ctx.op(C, .rename(newName: "member op"), epoch: 5, parent: Data(repeating: 9, count: 32), prior: s.g.memberSetRoot))   // known lane: still room
+            addWalk(&v, w3)
+        }
+        do {
+            // The known lane has 1008 slots, 64 per operator: 16 member operators (15 full, one with 48) fill it.
+            let ops = (0..<16).map { ctx.actor("K\($0)") }
+            let s = Sim(ctx, creator: A, members: ops.map { ($0, GroupRole.member, "") })
+            var w = Walk("queue_known_lane_cap_1008", create: s, local: ops[0])
+            var total = 0
+            for (k, o) in ops.enumerated() {
+                let n = k < 15 ? ChatGroup.pendingOpsPerOperatorCap : 48
+                for i in 0..<n {
+                    total += 1
+                    w.apply(ctx.op(o, .rename(newName: "k"), epoch: UInt64(5 + i), parent: Data(repeating: UInt8(k), count: 32), prior: s.g.memberSetRoot), quiet: true)
+                }
+            }
+            precondition(total == ChatGroup.pendingOpsCap - ChatGroup.pendingUnknownOperatorOpsCap)
+            let late = ctx.actor("K16")
+            // The lane is full: another member, even the creator, is refused; a stranger still has the unknown lane.
+            w.apply(ctx.op(A, .rename(newName: "creator late"), epoch: 5, parent: Data(repeating: 0xEE, count: 32), prior: s.g.memberSetRoot))
+            w.apply(ctx.op(ops[15], .rename(newName: "k"), epoch: 60, parent: Data(repeating: 0xEF, count: 32), prior: s.g.memberSetRoot))
+            w.apply(ctx.op(late, .rename(newName: "stranger"), epoch: 5, parent: Data(repeating: 0xF0, count: 32), prior: s.g.memberSetRoot))
+            addWalk(&v, w)
+        }
+        do {
+            // Closure: a peer named by a parked AddMember of a current admin is known, so its ops get a slot of the first lane
+            // even when the unknown lane is full. A parked AddMember of a mere member does not count.
+            let s = Sim(ctx, creator: A, members: [(B, .member, "Bob"), (C, .member, "Carol")])
+            let o1 = s.go(A, .rename(newName: "one"))
+            let o2 = s.go(A, .rename(newName: "two"))
+            let addD = s.go(A, .addMember(peerId: D.id, role: .admin, displayName: "Dave"))
+            let byD = s.op(D, .rename(newName: "by Dave"))
+            let addEbyC = ctx.op(C, .addMember(peerId: E.id, role: .member, displayName: "Eve"), epoch: 4, parent: Data(repeating: 5, count: 32), prior: s.g.memberSetRoot)
+            let byE = ctx.op(E, .rename(newName: "by Eve"), epoch: 5, parent: Data(repeating: 6, count: 32), prior: s.g.memberSetRoot)
+            var w = Walk("queue_closure_rule", create: s, local: B)
+            for (k, u) in (0..<4).map({ ctx.actor("W\($0)") }).enumerated() {
+                for i in 0..<4 { w.apply(ctx.op(u, .rename(newName: "w\(k)-\(i)"), epoch: UInt64(20 + i), parent: Data(repeating: UInt8(k), count: 32), prior: s.g.memberSetRoot), quiet: true) }
+            }
+            w.apply(byE)                    // unknown lane is full: refused
+            w.apply(addEbyC)                // the AddMember itself is by a member: known lane
+            w.apply(byE)                    // named by a member's AddMember only: still refused
+            w.apply(addD)                   // an admin's AddMember, parked
+            w.apply(byD)                    // named by it: parked in the first lane although the unknown lane is full
+            w.apply(o1); w.apply(o2)        // the chain closes: AddMember, then the op of the new admin apply
+            addWalk(&v, w)
+        }
+
+        // The admin resync (13.5).
+        do {
+            func body(_ b: GroupBootstrap, envelopeGroup: Data? = nil) -> Data {
+                GroupEnvelope.encodeBootstrap(groupId: envelopeGroup ?? b.groupId, bootstrapBytes: try! b.encoded())
+            }
+            func fresh() -> Sim { Sim(ctx, creator: A, members: [(B, .member, "Bob"), (C, .member, "Carol")]) }
+            // What an admin holds that we do not yet: epochs 1 to 3, a new member D.
+            let s = fresh()
+            let o1 = s.go(A, .rename(newName: "one"))
+            let ahead = fresh()
+            _ = ahead.go(A, .rename(newName: "one"))
+            _ = ahead.go(A, .addMember(peerId: D.id, role: .member, displayName: "Dave"))
+            _ = ahead.go(A, .rename(newName: "three"))
+            let good = ctx.bootstrap(A, group: ahead.g)
+            var w = Walk("resync_refusals_then_accept", create: s, local: B)
+            w.apply(o1)
+            w.resync(Data(repeating: 0, count: 15), sender: A)
+            w.resync(cat(gid, Data(repeating: 1, count: 40)), sender: A)
+            w.resync(body(good, envelopeGroup: Data(repeating: 1, count: 16)), sender: A)
+            let other = Sim(ctx, creator: A, members: [(B, .member, "Bob")], groupId: Data(repeating: 3, count: 16))
+            w.resync(body(ctx.bootstrap(A, group: other.g)), sender: A)
+            w.resync(body(good), sender: C)
+            w.resync(body(good), sender: A, contact: false)
+            w.resync(body(ctx.bootstrap(A, group: ahead.g, tag: Session.SignatureContext.groupOp)), sender: A)
+            w.resync(body(ctx.bootstrap(A, group: ahead.g, root: Data(repeating: 1, count: 32))), sender: A)
+            var noAdmin = ahead.g.members; noAdmin[0].role = .member
+            w.resync(body(ctx.bootstrap(A, group: ahead.g, members: noAdmin)), sender: A)
+            w.resync(body(good), sender: A, local: X)
+            w.resync(body(ctx.bootstrap(A, group: ahead.g, members: ahead.g.members + [ahead.g.members[1]])), sender: A)
+            w.resync(body(ctx.bootstrap(A, group: ahead.g, epoch: .max)), sender: A)
+            let xAdmin = ahead.g.members + [GroupMember(peerId: X.id, displayName: "X", role: .admin, joinedAtEpoch: 3, status: .active, addedBy: A.id)]
+            w.resync(body(ctx.bootstrap(X, group: ahead.g, members: xAdmin)), sender: X)          // an admin there, not here
+            w.resync(body(ctx.bootstrap(A, group: s.g)), sender: A)                               // the same epoch and digest
+            var higher = s.g; higher.lastOpDigest = Data(repeating: 0xFF, count: 32)
+            w.resync(body(ctx.bootstrap(A, group: higher)), sender: A)                            // same epoch, higher digest
+            var lowerEpoch = s.g; lowerEpoch.currentEpoch = 0
+            w.resync(body(ctx.bootstrap(A, group: lowerEpoch)), sender: A)                        // an older epoch
+            w.resync(body(good), sender: A)                                                       // accepted
+            w.resync(body(good), sender: A)                                                       // and then it is nothing new
+            w.step(["t": "q_root"])
+            addWalk(&v, w)
+
+            // Same epoch, lower digest wins; the undo points go; the queue is replayed on top of the snapshot.
+            let (fs, fo1) = chain()
+            let (win, lose) = ranked(fs.op(A, .rename(newName: "from A")), fs.op(B, .rename(newName: "from B")))
+            let lowSide = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = lowSide.go(A, .rename(newName: "base"))
+            _ = lowSide.g.apply(win)
+            let highSide = Sim(ctx, creator: A, members: [(B, .admin, "Bob"), (C, .member, "Carol")])
+            _ = highSide.go(A, .rename(newName: "base"))
+            _ = highSide.g.apply(lose)
+            let lowAt2 = lowSide.g
+            let step3 = lowSide.go(A, .rename(newName: "three"))
+            let parkedAt4 = lowSide.op(A, .rename(newName: "four"))
+            var w2 = Walk("resync_heals_a_fork", create: fs, local: C)
+            w2.apply(fo1); w2.apply(lose)
+            w2.apply(parkedAt4)                                                                    // epoch 4 while we are at 2: parked
+            w2.resync(body(ctx.bootstrap(A, group: highSide.g)), sender: A)                        // our own state: nothing new
+            w2.resync(body(ctx.bootstrap(A, group: lowAt2)), sender: A)                            // lower digest at the same epoch
+            w2.apply(step3)                                                                        // the next epoch: applies, and the parked op follows
+            addWalk(&v, w2)
+
+            // The queue is replayed on the adopted state (the snapshot is at epoch 3, a parked op waits at 4).
+            let q = fresh()
+            let qo1 = q.go(A, .rename(newName: "one"))
+            let qAhead = fresh()
+            _ = qAhead.go(A, .rename(newName: "one")); _ = qAhead.go(A, .rename(newName: "two")); _ = qAhead.go(A, .rename(newName: "three"))
+            let parkedNext = qAhead.op(A, .rename(newName: "four"))
+            var w3 = Walk("resync_replays_the_queue", create: q, local: B)
+            w3.apply(qo1); w3.apply(parkedNext)
+            w3.resync(body(ctx.bootstrap(A, group: qAhead.g)), sender: A)
+            addWalk(&v, w3)
+
+            // Chains of members that stay are kept, of members that were removed or came back are forgotten; roles and new
+            // members show in the side effects, a removal elsewhere asks for a rotation.
+            let r = fresh()
+            let r1 = r.go(A, .addMember(peerId: D.id, role: .member, displayName: "Dave"))
+            let rAhead = fresh()
+            _ = rAhead.go(A, .addMember(peerId: D.id, role: .member, displayName: "Dave"))
+            _ = rAhead.go(A, .removeMember(peerId: D.id))
+            _ = rAhead.go(A, .addMember(peerId: D.id, role: .member, displayName: "Dave again"))
+            _ = rAhead.go(A, .promoteAdmin(peerId: C.id))
+            _ = rAhead.go(A, .addMember(peerId: E.id, role: .member, displayName: "Eve"))
+            var w4 = Walk("resync_chains_kept_and_forgotten", create: r, local: B)
+            w4.apply(r1)
+            w4.step(["t": "set_member_dist", "peer": hex(C.id), "dist": hex(dist(5))])
+            w4.step(["t": "set_member_dist", "peer": hex(D.id), "dist": hex(dist(6))])
+            w4.step(["t": "set_device_dist", "peer": hex(D.id), "dist": hex(dist(7)), "device": 2])
+            w4.resync(body(ctx.bootstrap(A, group: rAhead.g)), sender: A)
+            w4.step(["t": "q_current_dist", "peer": hex(C.id), "device": 1])
+            w4.step(["t": "q_current_dist", "peer": hex(D.id), "device": 1])
+            w4.step(["t": "q_current_dist", "peer": hex(D.id), "device": 2])
+            addWalk(&v, w4)
+
+            // A removal: someone else asks for our rotation, we ourselves clear our chain.
+            let m = fresh()
+            let m1 = m.go(A, .rename(newName: "one"))
+            let mCarol = fresh()
+            _ = mCarol.go(A, .rename(newName: "one")); _ = mCarol.go(A, .removeMember(peerId: C.id))
+            let mSelf = fresh()
+            _ = mSelf.go(A, .rename(newName: "one")); _ = mSelf.go(A, .removeMember(peerId: C.id)); _ = mSelf.go(A, .removeMember(peerId: B.id))
+            var w5 = Walk("resync_removals", create: m, local: B)
+            w5.apply(m1)
+            w5.step(["t": "set_member_dist", "peer": hex(C.id), "dist": hex(dist(5))])
+            w5.resync(body(ctx.bootstrap(A, group: mCarol.g)), sender: A)
+            w5.step(["t": "q_current_dist", "peer": hex(C.id), "device": 1])
+            w5.resync(body(ctx.bootstrap(A, group: mSelf.g)), sender: A)
+            addWalk(&v, w5)
+
+            // The undo points are gone after a resync, so a contest at an older epoch is an equivocation again.
+            var w6 = Walk("resync_clears_the_undo_points", create: fs, local: C)
+            w6.apply(fo1); w6.apply(lose)
+            w6.resync(body(ctx.bootstrap(A, group: lowAt2)), sender: A)
+            w6.apply(lose)
+            addWalk(&v, w6)
+        }
+    }
+
     // MARK: create from create
 
     private static func createCases(_ v: inout [Obj], _ ctx: Ctx) {
@@ -1206,6 +1561,9 @@ struct GroupGoldenVectorTests {
         g2.deviceDistributionIds[B.id] = [2: UUID(dataBytes: dist(2))]
         g2.previousMemberDistributionIds[B.id] = [UUID(dataBytes: dist(3))]
         g2.pendingInvitation = true
+        // The undo points are memory only: the inputs the Rust replay rebuilds from JSON do not carry them.
+        g1.undo.clear()
+        g2.undo.clear()
         let groups = [g1, g2]
         let groupsJSON = groups.map { stateJSON($0) }
         // The cross group check on its own.
@@ -1319,6 +1677,7 @@ struct GroupGoldenVectorTests {
         bootstrapCodec(&v, ctx)
         createCases(&v, ctx)
         walks(&v, ctx)
+        forkWalks(&v, ctx)
         receive(&v, ctx)
         gates(&v, ctx)
         return (v, ctx.cacheJSON())

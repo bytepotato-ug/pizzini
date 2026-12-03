@@ -923,5 +923,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "위 숫자에는 나와 상대(%@)의 양자 내성 신원이 포함돼 있어요. 위 줄은 상대(%@)가 보냈을 때 처음 확인된 값이니, 숫자를 비교해서 확실히 하세요.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요. 확인하려면 상대와 다시 비교하세요.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "이 연락처는 양자 내성 신원을 증명하지 못했어요. 상대의 새 보안 세션은 거부되고, 지금 세션은 그대로 유지돼요. 앱을 다시 설치했다면 직접 만나 상대 코드를 다시 스캔하세요."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "이 연락처는 양자 내성 신원을 증명하지 못했어요. 상대의 새 보안 세션은 거부되고, 지금 세션은 그대로 유지돼요. 앱을 다시 설치했다면 직접 만나 상대 코드를 다시 스캔하세요.",
+ "An admin resynchronised this group.": "관리자가 그룹을 다시 동기화했어요.",
+ "Couldn't resync members. Try again.": "멤버를 다시 동기화하지 못했어요. 다시 시도하세요.",
+ "Resync members": "멤버 다시 동기화",
+ "Waiting for your main device to carry this out.": "주 기기가 실행하기를 기다리는 중이에요."
 }

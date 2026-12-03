@@ -120,6 +120,7 @@ fn group(b: u8) -> ChatGroup {
         my_skdm_recipients: BTreeSet::from([<[u8; 33]>::try_from(id33(1)).unwrap(), <[u8; 33]>::try_from(id33(2)).unwrap()]),
         pending_invitation: true,
         recent_op_digests: digests,
+        undo: Default::default(),
     }
 }
 

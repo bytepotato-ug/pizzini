@@ -954,5 +954,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Číslice výše zahrnují postkvantové identity vás a kontaktu %@. Řádek výše byl poprvé zaznamenán, když ho odeslal kontakt %@, takže pro jistotu porovnejte číslice.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Bezpečnostní číslo s tímto kontaktem se změnilo, protože nyní zahrnuje vaše postkvantové identity.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Bezpečnostní číslo s tímto kontaktem se změnilo, protože nyní zahrnuje vaše postkvantové identity. Pro ověření ho porovnejte s kontaktem znovu.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Tento kontakt nedokázal prokázat svou postkvantovou identitu. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Tento kontakt nedokázal prokázat svou postkvantovou identitu. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně.",
+ "An admin resynchronised this group.": "Skupina byla znovu synchronizována správcem.",
+ "Couldn't resync members. Try again.": "Členy se nepodařilo znovu synchronizovat. Zkuste to znovu.",
+ "Resync members": "Znovu synchronizovat členy",
+ "Waiting for your main device to carry this out.": "Čeká se, až to provede vaše hlavní zařízení."
 }

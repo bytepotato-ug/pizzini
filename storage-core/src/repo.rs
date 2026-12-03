@@ -635,6 +635,7 @@ pub fn load_groups(conn: &Connection) -> Result<Vec<ChatGroup>> {
             my_skdm_recipients: recipients,
             pending_invitation: h.pending,
             recent_op_digests: digests,
+            undo: Default::default(),
         });
     }
     Ok(groups)

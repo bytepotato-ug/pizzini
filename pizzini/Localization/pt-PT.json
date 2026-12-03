@@ -933,5 +933,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Os dígitos acima incluem as identidades pós-quânticas suas e de %@. A linha acima foi vista pela primeira vez quando %@ a enviou, por isso compare os dígitos para ter a certeza.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "O número de segurança com este contacto mudou porque passou a incluir as identidades pós-quânticas das duas pessoas.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "O número de segurança com este contacto mudou porque passou a incluir as identidades pós-quânticas das duas pessoas. Compare-o novamente com o contacto para o verificar.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Este contacto não conseguiu provar a sua identidade pós-quântica. A nova sessão segura é recusada e a sessão atual mantém-se. Se a app foi reinstalada, leia novamente o código do contacto, pessoalmente."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Este contacto não conseguiu provar a sua identidade pós-quântica. A nova sessão segura é recusada e a sessão atual mantém-se. Se a app foi reinstalada, leia novamente o código do contacto, pessoalmente.",
+ "An admin resynchronised this group.": "Um admin sincronizou o grupo novamente.",
+ "Couldn't resync members. Try again.": "Não foi possível sincronizar os membros novamente. Tente de novo.",
+ "Resync members": "Sincronizar membros novamente",
+ "Waiting for your main device to carry this out.": "A aguardar que o seu dispositivo principal execute isto."
 }

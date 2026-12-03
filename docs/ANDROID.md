@@ -419,7 +419,7 @@ ignore list is clean; the only new direct dependency is `icu_normalizer =2.4.0` 
 unicode-org release account, repository unicode-org/icu4x, published 2026-10-22, already in `Cargo.lock`), and
 `libsignal-protocol` moved from dev to normal dependencies of `client-core`. `gradle/verification-metadata.xml` is unchanged.
 
-**Not done / open risks:** (a) housekeeping frames (group op, SKDM, bootstrap, read receipt) have no outbox entry and
+**Not done / open risks (2026-12-03: (a), (d), (g) and the fork part of (c) are closed, see "Stage 4 follow up 2" in 3.7):** (a) housekeeping frames (group op, SKDM, bootstrap, read receipt) have no outbox entry and
 no retry, as in Swift: a lost bootstrap or SKDM is repaired only by `resend_group_keys` or the next rotation; (b) group
 legs are retried by the outbox walk until their TTL although receivers never acknowledge group traffic (Swift does the
 same, they end as failed); (c) a RotateSenderKey signed by an older build after a remove can still fork a mixed group;
@@ -702,7 +702,31 @@ contacts' device lists too (added). The Rust transfer flag `invalidate_group_cha
 * The Kotlin restore test cannot complete the session refresh (the 6 hour cooldown); the Rust e2e covers it.
 * The new phone keeps its QR private key in memory until the flow is dropped.
 * The Swift golden vector tests take about 70 seconds each; under heavy load several e2e suites in parallel were slow.
-* Two devices of one account that sign a group operation at the same epoch fork the operation chain (PROTOCOL 13.9 limit).
+* ~~Two devices of one account that sign a group operation at the same epoch fork the operation chain~~ (closed 2026-12-03, see "Stage 4 follow up 2" below: only device 1 signs, and a contested epoch has a rule).
+
+**Stage 4 follow up 2 (2026-12-03): the group operation chain under concurrency, queue flood, housekeeping that survives.** The review plan items 4, 5 and 7
+(`pq-hardening-plan` section 4). Spec: PROTOCOL 13.3 (fork rule, queue lanes), 13.5 (resync), 13.7 (housekeeping), 13.9 (only device 1 signs), 11.9 (`accountSync` `0x09`).
+
+* *Fork rule* (`group/apply.rs`, `contested_epoch`). Two ops at one epoch with the same parent are siblings: the lower rank wins, `(class, digest)` with
+  RemoveMember and DemoteAdmin in class 0 so an admin who is being removed cannot undo it. A member keeps the state before each of its last 8 applied ops
+  (memory only, never stored: **no schema change**) and, when the winner arrives second, takes back its own op and everything above it and applies the winner;
+  the taken back ops come back in `ApplySideEffects::undone_ops` and device 1 signs its own again (`reissue_undone`). Ops built on a lost op are dropped quietly
+  (`RejectedLostFork`, no integrity warning). After a restart, or past 8 ops, a contest is an equivocation as before and a resync heals it.
+* *Resync* (`group/resync.rs`, `Messenger::resync_group`, FFI `resync_group`): the bootstrap snapshot of 13.5 sent to members that hold the group; taken from an
+  admin the receiver already lists as admin, and only when it outranks the held state (higher epoch, or the same epoch with the lower digest). Builds from before
+  ignore it (they ignored a snapshot of a held group already).
+* *Only device 1 signs*: a device other than 1 asks device 1 over `accountSync` `0x09` (`forward_group_op`), the request waits in the backlog, device 1 serves it with the
+  guards of a tap and mirrors the result (`serve_group_op_request`); `pending_group_requests()` and the events `GroupOpRequested` and `GroupOpSettled` show the wait.
+* *Queue lanes*: 1008 slots for ops of a known operator (64 per operator), 16 for any other key (4 per operator), nothing evicted. A flood of 1152 ops from a contact
+  that is no member leaves the genuine ops their slots (`groups_fork_e2e`, through the real relay with the loopback only test hook `send_raw_inner_for_test`).
+* *Housekeeping and chunk copies*: op, SKDM and bootstrap for device 1 of a contact go through the device backlog (`send_housekeeping_queued`), in order, 7 days; chunk
+  copies for other devices have a counted budget of their own (`send_chunk_to_device`, 32 items and 2 MiB per device). A group made right after pairing, before any
+  token existed, now delivers (negative control: with the old `send_housekeeping` the invitation never arrives). No outbox entry: the outbox keeps sealed frames and
+  the failure was that nothing could be sealed yet; receivers acknowledge no housekeeping and a relayed frame is never retried (F-501).
+* *Tests*: `group_fork` (11, pure state machine), `groups_fork_e2e` (3, real relay), vectors `client_groups.json` re-recorded by Swift (fork contests in both orders,
+  class 0, take back with undo list, lost digests, no undo state, queue lanes, resync), Kotlin `twoAdminsAtTheSameEpochEndOnOneChain`.
+* *Open*: a device other than 1 of a new build cannot change a group while its device 1 is an older build (the request is ignored there); pending requests and the served
+  ids are memory only (the request itself survives in the backlog); two admins on an older build still fork each other and are healed only by leaving and being added again.
 
 ## 4. Android security mapping
 

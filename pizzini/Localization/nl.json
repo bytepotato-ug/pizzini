@@ -933,5 +933,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "De cijfers hierboven bevatten de post-quantumidentiteiten van jou en %@. De regel erboven werd voor het eerst gezien toen %@ hem stuurde, dus vergelijk de cijfers om zeker te zijn.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Het veiligheidsnummer met dit contact is veranderd, omdat het nu jullie post-quantumidentiteiten bevat.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Het veiligheidsnummer met dit contact is veranderd, omdat het nu jullie post-quantumidentiteiten bevat. Vergelijk het opnieuw met het contact om te verifiëren.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Dit contact kon zijn post-quantumidentiteit niet bewijzen. De nieuwe beveiligde sessie wordt geweigerd en jouw huidige sessie blijft bestaan. Is de app opnieuw geïnstalleerd, scan dan persoonlijk opnieuw de code van dit contact."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Dit contact kon zijn post-quantumidentiteit niet bewijzen. De nieuwe beveiligde sessie wordt geweigerd en jouw huidige sessie blijft bestaan. Is de app opnieuw geïnstalleerd, scan dan persoonlijk opnieuw de code van dit contact.",
+ "An admin resynchronised this group.": "Een beheerder heeft de groep opnieuw gesynchroniseerd.",
+ "Couldn't resync members. Try again.": "Kon de leden niet opnieuw synchroniseren. Probeer het opnieuw.",
+ "Resync members": "Leden opnieuw synchroniseren",
+ "Waiting for your main device to carry this out.": "Wachten tot je hoofdapparaat dit uitvoert."
 }

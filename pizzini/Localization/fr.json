@@ -933,5 +933,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Les chiffres ci-dessus incluent votre identité post-quantique et celle de %@. La ligne ci-dessus a été vue pour la première fois quand %@ l’a envoyée, comparez donc les chiffres pour vous en assurer.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Le numéro de sécurité avec ce contact a changé, car il inclut désormais vos identités post-quantiques.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Le numéro de sécurité avec ce contact a changé, car il inclut désormais vos identités post-quantiques. Comparez-le de nouveau avec ce contact pour le vérifier.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ce contact n’a pas pu prouver son identité post-quantique. Sa nouvelle session sécurisée est refusée et votre session actuelle est conservée. Si l’application a été réinstallée, scannez de nouveau son code en personne."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ce contact n’a pas pu prouver son identité post-quantique. Sa nouvelle session sécurisée est refusée et votre session actuelle est conservée. Si l’application a été réinstallée, scannez de nouveau son code en personne.",
+ "An admin resynchronised this group.": "Le groupe a été resynchronisé par un admin.",
+ "Couldn't resync members. Try again.": "Impossible de resynchroniser les membres. Réessayez.",
+ "Resync members": "Resynchroniser les membres",
+ "Waiting for your main device to carry this out.": "En attente de l’exécution par votre appareil principal."
 }

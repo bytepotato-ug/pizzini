@@ -81,6 +81,18 @@ struct GroupSettingsView: View {
                                   systemImage: "paperplane")
                         }
                     }
+                    // Only an admin on the main device sends the signed snapshot (13.5, 13.9).
+                    if isAdmin, store.myDeviceID == 1 {
+                        Button {
+                            if !store.resyncGroup(groupId: groupID) {
+                                errorMessage = String(localized: "Couldn't resync members. Try again.", comment: "Error shown in Group Settings when an admin could not send the group state to the members again")
+                            } else {
+                                errorMessage = nil
+                            }
+                        } label: {
+                            Label("Resync members", systemImage: "arrow.triangle.2.circlepath.circle")
+                        }
+                    }
                 } header: {
                     Text("Sender-key hygiene")
                 } footer: {

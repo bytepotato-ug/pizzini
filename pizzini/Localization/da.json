@@ -933,5 +933,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Cifrene ovenfor omfatter post-kvanteidentiteterne for dig og %@. Linjen ovenfor blev første gang set, da %@ sendte den, så sammenlign cifrene for at være sikker.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Sikkerhedsnummeret med denne kontakt er ændret, fordi det nu omfatter jeres post-kvanteidentiteter.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Sikkerhedsnummeret med denne kontakt er ændret, fordi det nu omfatter jeres post-kvanteidentiteter. Sammenlign det med kontakten igen for at bekræfte.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Denne kontakt kunne ikke bevise sin post-kvanteidentitet. Den nye sikre session afvises, og din nuværende session bliver, som den er. Hvis appen er geninstalleret, så scan kontaktens kode igen personligt."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Denne kontakt kunne ikke bevise sin post-kvanteidentitet. Den nye sikre session afvises, og din nuværende session bliver, som den er. Hvis appen er geninstalleret, så scan kontaktens kode igen personligt.",
+ "An admin resynchronised this group.": "En admin har synkroniseret gruppen igen.",
+ "Couldn't resync members. Try again.": "Kunne ikke synkronisere medlemmerne igen. Prøv igen.",
+ "Resync members": "Synkroniser medlemmer igen",
+ "Waiting for your main device to carry this out.": "Venter på, at din hovedenhed udfører det."
 }

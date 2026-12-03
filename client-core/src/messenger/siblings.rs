@@ -310,6 +310,13 @@ impl Messenger {
                     _ => {}
                 }
             }
+            AccountChange::GroupOpRequest { group_id, request_id, kind } => {
+                // Only device 1 signs group operations (PROTOCOL 13.9); another device that gets a request ignores it.
+                if self.local_device() != 1 {
+                    return;
+                }
+                self.serve_group_op_request(*group_id, *request_id, kind.clone()).await;
+            }
             AccountChange::Settings(pairs) => {
                 // Setting 1: send read receipts by default.
                 for (k, v) in pairs {

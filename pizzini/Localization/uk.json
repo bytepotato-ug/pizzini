@@ -949,5 +949,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Цифри вище охоплюють вашу постквантову ідентичність і постквантову ідентичність контакту %@. Рядок вище вперше було помічено, коли його надіслав контакт %@, тому для певності порівняйте цифри.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Номер безпеки з цим контактом змінився, бо тепер він містить ваші постквантові ідентичності.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Номер безпеки з цим контактом змінився, бо тепер він містить ваші постквантові ідентичності. Порівняйте його з контактом ще раз, щоб перевірити.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Цей контакт не зміг підтвердити свою постквантову ідентичність. Новий безпечний сеанс від цього контакту відхилено, а ваш поточний сеанс залишається. Якщо застосунок перевстановлено, відскануйте код контакту знову, особисто."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Цей контакт не зміг підтвердити свою постквантову ідентичність. Новий безпечний сеанс від цього контакту відхилено, а ваш поточний сеанс залишається. Якщо застосунок перевстановлено, відскануйте код контакту знову, особисто.",
+ "An admin resynchronised this group.": "Групу повторно синхронізовано адміністратором.",
+ "Couldn't resync members. Try again.": "Не вдалося повторно синхронізувати учасників. Спробуйте ще раз.",
+ "Resync members": "Повторно синхронізувати учасників",
+ "Waiting for your main device to carry this out.": "Очікування, поки ваш основний пристрій це виконає."
 }

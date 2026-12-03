@@ -213,7 +213,7 @@
     <string name="the_transparency_log_40b8c0">"Záznam transparentnosti"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Druhá osoba ho naskenuje v Pizzini a potom ukáže svoj. Obe naskenovania odomknú konverzáciu."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Táto verzia obsahuje %1$d overených položiek v zázname transparentnosti. Relé s novšou verziou sa tu zobrazí ako nenájdené, kým sa aplikácia neaktualizuje."</string>
-    <string name="this_contact_could_not_prove_it_d2219d">"Tento kontakt nedokázal potvrdiť svoju totožnosť. Jeho nové správy čakajú. Ak chcete pokračovať, stretnite sa osobne: jedna osoba zobrazí kód a druhá ho naskenuje."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Tento kontakt nedokázal preukázať svoju totožnosť. Jeho nové správy čakajú. Ak chcete pokračovať, stretnite sa osobne: jedna osoba zobrazí kód a druhá ho naskenuje."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tento súbor je spustiteľný. Neotvárajte."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tento súbor môže obsahovať skryté údaje o autorovi."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Táto pozvánka už nie je platná: počas vášho rozhodovania bolo vaše členstvo zrušené správcom."</string>

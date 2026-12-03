@@ -200,8 +200,8 @@ extension ChatStore {
 
     /// `sentTranscript` to every other device of our own account. `recipient` is
     /// a contact's identity (33 bytes) or a group id (16 bytes). `backlog: false`
-    /// is for the chunks of a file: a device without a ready channel misses the
-    /// file (a catch-up of up to 1024 chunks would not fit the backlog).
+    /// is for the chunks of a file: they go through `sendChunkToDevice`, a small
+    /// backlog of its own (a catch-up of up to 1024 chunks would not fit).
     @MainActor
     func sendTranscripts(recipient: Data, messageId: Data, sentAt: Date, inner: Data, backlog: Bool = true) {
         guard let own = myIdentityPublicCached else { return }
@@ -210,7 +210,14 @@ extension ChatStore {
         let t = SentTranscript(messageId: messageId, sentAtMillis: UInt64(sentAt.timeIntervalSince1970 * 1000), recipient: recipient, inner: inner)
         var plain = Data([RelayClient.InnerEnvelopeKind.sentTranscript.rawValue])
         plain.append(t.encode())
-        for d in siblings { sendToSibling(device: d, plaintext: plain, messageId: Self.makeMessageId(), allowBacklog: backlog) }
+        for d in siblings {
+            if backlog {
+                sendToSibling(device: d, plaintext: plain, messageId: Self.makeMessageId())
+            } else {
+                guard let own = myIdentityPublicCached else { return }
+                sendChunkToDevice(identity: own, device: d, plaintext: plain, messageId: Self.makeMessageId())
+            }
+        }
     }
 
     /// Send `plaintext` (kind byte first) to one of our own other devices, now
@@ -223,25 +230,82 @@ extension ChatStore {
 
     /// Send `plaintext` (kind byte first) to ONE device of an identity (a contact's
     /// or our own), now if the channel to it is ready, else from the backlog when it is.
+    /// True when a relay took the frame now.
     @MainActor
-    func sendToDevice(identity: Data, device: UInt8, plaintext: Data, messageId: Data, ttl: UInt32 = 3 * 86_400, allowBacklog: Bool = true) {
-        guard let session else { return }
+    @discardableResult
+    func sendToDevice(identity: Data, device: UInt8, plaintext: Data, messageId: Data, ttl: UInt32 = 3 * 86_400, allowBacklog: Bool = true) -> Bool {
+        guard let session else { return false }
         guard deviceChannelReady(identity, device), let token = mintToken(forPeer: identity, device: device) else {
             if allowBacklog { Storage.appendBacklog(peer: identity, device: device, messageId: messageId, inner: plaintext, ttl: ttl) }
             ensureDeviceChannel(identity: identity, device: device)
-            return
+            return false
         }
         do {
             let sealed = try session.encryptSealed(peer: identity, device: device, messageId: messageId, plaintext: plaintext)
             guard persistSession() else {
                 rollbackToken(forPeer: identity, device: device, mintedIndex: token.index)
-                return
+                return false
             }
             let n = sendSealedToRelays(toPeer: identity, toDevice: device, sealedCiphertext: sealed, ttlSeconds: ttl, baseToken: HashChainToken.encode(token))
-            if n == 0 { rollbackToken(forPeer: identity, device: device, mintedIndex: token.index) }
+            if n == 0 {
+                rollbackToken(forPeer: identity, device: device, mintedIndex: token.index)
+                if allowBacklog { Storage.appendBacklog(peer: identity, device: device, messageId: messageId, inner: plaintext, ttl: ttl) }
+            }
+            return n > 0
         } catch {
             rollbackToken(forPeer: identity, device: device, mintedIndex: token.index)
             if allowBacklog { Storage.appendBacklog(peer: identity, device: device, messageId: messageId, inner: plaintext, ttl: ttl) }
+            return false
+        }
+    }
+
+    /// A copy of a file chunk for another device: now when the channel is ready,
+    /// else (or when no relay took it) kept in a small backlog of its own. A
+    /// catch-up of up to 1024 chunks does not fit the backlog, so a chunk over the
+    /// budget is dropped and the reassembler discards the half file; a small file
+    /// or voice note arrives after the device came back. The ttl value marks the
+    /// chunk items, so they are counted apart from everything else.
+    @MainActor
+    @discardableResult
+    func sendChunkToDevice(identity: Data, device: UInt8, plaintext: Data, messageId: Data) -> Bool {
+        if sendToDevice(identity: identity, device: device, plaintext: plaintext, messageId: messageId, ttl: ChunkBacklog.ttl, allowBacklog: false) {
+            return true
+        }
+        let held = Storage.backlog(peer: identity, device: device).filter { $0.ttl == ChunkBacklog.ttl }
+        let bytes = held.reduce(0) { $0 + $1.inner.count }
+        if held.count < ChunkBacklog.itemsPerDevice, bytes + plaintext.count <= ChunkBacklog.bytesPerDevice {
+            Storage.appendBacklog(peer: identity, device: device, messageId: messageId, inner: plaintext, ttl: ChunkBacklog.ttl)
+        }
+        return false
+    }
+
+    /// The chunk copies of a one to one file for the other devices of a contact.
+    @MainActor
+    func sendChunkCompanions(forContactAt idx: Int, inner: Data) {
+        let identity = state.contacts[idx].identityPub
+        for d in devices.devices(of: identity) where d != 1 {
+            sendChunkToDevice(identity: identity, device: d, plaintext: inner, messageId: Self.makeMessageId())
+        }
+    }
+
+    /// Send what every ready channel is owed (the maintenance loop; a channel that
+    /// is not ready yet is set up).
+    @MainActor
+    func flushAllDeviceBacklogs() {
+        var keys: [DeviceDirectory.Key] = []
+        for contact in state.contacts {
+            for d in devices.devices(of: contact.identityPub) where !Storage.backlog(peer: contact.identityPub, device: d).isEmpty {
+                keys.append(.init(identity: contact.identityPub, device: d))
+            }
+        }
+        if let own = myIdentityPublicCached {
+            for d in devices.siblings(ownIdentity: own) where !Storage.backlog(peer: own, device: d).isEmpty {
+                keys.append(.init(identity: own, device: d))
+            }
+        }
+        for k in keys {
+            if deviceChannelReady(k.identity, k.device) { flushDeviceBacklog(identity: k.identity, device: k.device) }
+            else if k.device != 1 { ensureDeviceChannel(identity: k.identity, device: k.device) }
         }
     }
 
@@ -759,4 +823,13 @@ extension ChatStore {
         let mode = RelayWireDecision.nextMode(needsV4: needsRelayProtocolV4, knowledge: relayWire[host] ?? .init(), now: Date())
         return mode == .v4 ? 4 : 3
     }
+}
+
+/// The small backlog for copies of file chunks (a catch-up of a whole file does
+/// not fit the device backlog). The ttl value marks such items, so they are
+/// counted apart and a chunk cannot push a list or an account sync out.
+enum ChunkBacklog {
+    static let ttl: UInt32 = 6 * 3600
+    static let itemsPerDevice = 32
+    static let bytesPerDevice = 32 * 64 * 1024 + 4096
 }

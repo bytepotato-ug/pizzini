@@ -923,5 +923,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "上の数字には、あなたと相手(%@)の耐量子アイデンティティが含まれています。上の行は、相手(%@)が送ってきたときに初めて確認した値です。確実にするため、数字を見比べてください。",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。確認するには、もう一度相手と見比べてください。",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "この連絡先は耐量子アイデンティティを証明できませんでした。相手の新しい安全なセッションは拒否され、現在のセッションはそのまま残ります。アプリを再インストールした場合は、直接会って相手のコードをもう一度読み取ってください。"
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "この連絡先は耐量子アイデンティティを証明できませんでした。相手の新しい安全なセッションは拒否され、現在のセッションはそのまま残ります。アプリを再インストールした場合は、直接会って相手のコードをもう一度読み取ってください。",
+ "An admin resynchronised this group.": "管理者がグループを再同期しました。",
+ "Couldn't resync members. Try again.": "メンバーを再同期できませんでした。もう一度お試しください。",
+ "Resync members": "メンバーを再同期",
+ "Waiting for your main device to carry this out.": "メインの端末が実行するのを待っています。"
 }

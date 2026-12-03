@@ -509,6 +509,10 @@ pub enum AccountChange {
     /// 1 accepted, 2 declined, 3 left.
     GroupDecision { group_id: [u8; ID_LEN], decision: u8 },
     Settings(Vec<(u8, u8)>),
+    /// A group operation another device of the account asks device 1 to sign (PROTOCOL 13.9): only device 1 signs group
+    /// operations, a request carries the kind and payload of the op (Create, AddMember, RemoveMember, Rename, PromoteAdmin,
+    /// DemoteAdmin; for a Create the `group_id` is the one the asking device chose).
+    GroupOpRequest { group_id: [u8; ID_LEN], request_id: [u8; ID_LEN], kind: crate::group::GroupOpKind },
 }
 
 impl AccountChange {
@@ -522,6 +526,7 @@ impl AccountChange {
             Self::ContactRemoved { .. } => 0x06,
             Self::GroupDecision { .. } => 0x07,
             Self::Settings(_) => 0x08,
+            Self::GroupOpRequest { .. } => 0x09,
         }
     }
 }
@@ -621,6 +626,14 @@ impl AccountSync {
                     d.push(*v);
                 }
             }
+            AccountChange::GroupOpRequest { group_id, request_id, kind } => {
+                d.extend_from_slice(group_id);
+                d.extend_from_slice(request_id);
+                d.push(kind.kind_byte());
+                let payload = kind.encoded_payload().unwrap_or_default();
+                d.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+                d.extend_from_slice(&payload);
+            }
         }
         d
     }
@@ -695,6 +708,18 @@ impl AccountSync {
                     pairs.push((k, v));
                 }
                 AccountChange::Settings(pairs)
+            }
+            0x09 => {
+                let group_id: [u8; ID_LEN] = r.bytes(Self::GROUP_ID_LEN)?.try_into().ok()?;
+                let request_id: [u8; ID_LEN] = r.bytes(ID_LEN)?.try_into().ok()?;
+                let kind_byte = r.u8()?;
+                // RotateSenderKey is no request: a device other than 1 rotates without an operation (13.9).
+                if !(0x01..=0x06).contains(&kind_byte) {
+                    return None;
+                }
+                let len = r.u32()? as usize;
+                let kind = crate::group::GroupOpKind::decode(kind_byte, r.bytes(len)?)?;
+                AccountChange::GroupOpRequest { group_id, request_id, kind }
             }
             _ => return None,
         };

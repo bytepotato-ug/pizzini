@@ -25,13 +25,18 @@ mod apply;
 mod bootstrap;
 mod op;
 mod policy;
+mod resync;
 mod state;
 
 pub use apply::{ApplyOutcome, ApplySideEffects};
+pub use resync::{evaluate_incoming_resync, ResyncDrop};
 pub use bootstrap::{BootstrapError, GroupBootstrap};
 pub use op::{GroupOp, GroupOpKind, InitialMember};
 pub use policy::*;
-pub use state::{distribution_id_collides_across_groups, member_set_root, ChatGroup, DeviceChainKey, GroupMember, GroupRole, MemberStatus};
+pub use state::{
+    distribution_id_collides_across_groups, fork_rank, member_set_root, ChatGroup, DeviceChainKey, ForkRank, GroupMember, GroupRole, MemberStatus, UndoLog,
+    UNDO_DEPTH,
+};
 
 use libsignal_protocol::PublicKey;
 
@@ -58,6 +63,10 @@ pub const RECENT_OP_DIGESTS_WINDOW: usize = 16_384;
 pub const PENDING_OPS_CAP: usize = 1024;
 /// Queued future epoch ops of one operator (`ChatGroup.pendingOpsPerOperatorCap`, `Group.swift:254`).
 pub const PENDING_OPS_PER_OPERATOR_CAP: usize = 64;
+/// Of the [`PENDING_OPS_CAP`] slots, those that ops of a key the group does not know may take (PROTOCOL 13.3).
+pub const PENDING_UNKNOWN_OPERATOR_OPS_CAP: usize = 16;
+/// Queued future epoch ops of one operator the group does not know.
+pub const PENDING_UNKNOWN_PER_OPERATOR_CAP: usize = 4;
 /// Superseded distribution ids remembered per sender (`ChatGroup.distIdHistoryDepth`, `Group.swift:493`).
 pub const DIST_ID_HISTORY_DEPTH: usize = 4;
 /// `GroupOp.opVersion` (`GroupOp.swift:112`).

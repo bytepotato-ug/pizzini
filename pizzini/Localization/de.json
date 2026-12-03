@@ -933,5 +933,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Die Ziffern oben enthalten die Post-Quanten-Identitäten von dir und %@. Die Zeile oben wurde zum ersten Mal gesehen, als %@ sie gesendet hat. Vergleiche die Ziffern deshalb zur Sicherheit.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Die Sicherheitsnummer mit diesem Kontakt hat sich geändert, weil sie jetzt eure Post-Quanten-Identitäten enthält.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Die Sicherheitsnummer mit diesem Kontakt hat sich geändert, weil sie jetzt eure Post-Quanten-Identitäten enthält. Vergleiche sie noch einmal mit dem Kontakt, um sie zu verifizieren.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Dieser Kontakt konnte seine Post-Quanten-Identität nicht nachweisen. Die neue sichere Sitzung wird abgelehnt, deine bisherige bleibt bestehen. Wurde die App neu installiert, scanne den Code des Kontakts noch einmal persönlich."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Dieser Kontakt konnte seine Post-Quanten-Identität nicht nachweisen. Die neue sichere Sitzung wird abgelehnt, deine bisherige bleibt bestehen. Wurde die App neu installiert, scanne den Code des Kontakts noch einmal persönlich.",
+ "An admin resynchronised this group.": "Eine Admin-Person hat die Gruppe neu synchronisiert.",
+ "Couldn't resync members. Try again.": "Mitglieder konnten nicht neu synchronisiert werden. Versuche es erneut.",
+ "Resync members": "Mitglieder neu synchronisieren",
+ "Waiting for your main device to carry this out.": "Dein Hauptgerät muss das noch ausführen."
 }

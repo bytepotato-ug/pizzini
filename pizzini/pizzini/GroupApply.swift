@@ -78,6 +78,11 @@ extension ChatGroup {
         /// history before you joined" state rather than a misleading
         /// silent duplicate-drop.
         case rejectedPreJoinHistory(epoch: UInt64)
+        /// A contested epoch (PROTOCOL 13.3, fork rule): the op has the same
+        /// parent as the one applied here at its epoch and ranks behind it, or it
+        /// builds on an op that lost. Nothing changes and nobody is warned; the
+        /// author takes it back when he sees the winner.
+        case rejectedLostFork(epoch: UInt64)
     }
 
     /// Side effects accumulated during `apply(_:sideEffects:)`. The host
@@ -120,6 +125,14 @@ extension ChatGroup {
         /// host can use this to refresh any cached `isAdmin` state.
         /// Currently informational only.
         var rolesChanged: Bool = false
+
+        /// Set when the op took the place of ops applied here before (fork rule):
+        /// the epoch it was applied at.
+        var reorgEpoch: UInt64? = nil
+
+        /// The signed bytes of the ops that were taken back, oldest first. The
+        /// host re-issues those it authored (PROTOCOL 13.3).
+        var undoneOps: [Data] = []
 
         /// Identity-pub of the local user, captured at the start of
         /// `apply(_:sideEffects:)` so post-mutation predicates
@@ -208,8 +221,7 @@ extension ChatGroup {
             // equivocation from idempotent re-receive via the cached
             // digest at that epoch.
             if let known = digest(forEpoch: op.epoch), known != opDigest {
-                sx.equivocationEpoch = op.epoch
-                return .rejectedEquivocation(epoch: op.epoch)
+                return contestedEpoch(op, opDigest: opDigest, sideEffects: &sx)
             }
             return .rejectedDuplicate
         }
@@ -224,6 +236,11 @@ extension ChatGroup {
         // match the digest of our most-recently-applied op, otherwise
         // the operator is forking the chain.
         if op.parentDigest != lastOpDigest {
+            if undo.lost.contains(op.parentDigest) {
+                // Built on an op that lost a contested epoch: it lost with it.
+                undo.noteLost(opDigest)
+                return .rejectedLostFork(epoch: op.epoch)
+            }
             sx.equivocationEpoch = op.epoch
             return .rejectedEquivocation(epoch: op.epoch)
         }
@@ -255,11 +272,13 @@ extension ChatGroup {
         }
 
         // Phase 6: domain mutation.
+        let before = core
         switch executeMutation(op: op, sideEffects: &sx) {
         case .ok:
             currentEpoch = op.epoch
             lastOpDigest = opDigest
             recordDigest(opDigest, atEpoch: op.epoch)
+            pushUndo(op, digest: opDigest, signedBytes: signedBytes, before: before)
             replayPending(sideEffects: &sx)
             return .applied(epoch: op.epoch)
         case let .rejected(reason):
@@ -346,25 +365,147 @@ extension ChatGroup {
 
     // ─── helpers ────────────────────────────────────────────────────
 
+    /// Two lanes (PROTOCOL 13.3). Ops of somebody the group knows
+    /// (`operatorMayQueue`) share 1008 slots, at most 64 per operator. Ops of a
+    /// key the group does not know (a member added in the gap that is still to
+    /// close, or a throwaway key) share 16 slots, at most 4 per operator, and never
+    /// take a slot of the first lane: a flood of ops signed by throwaway keys used
+    /// to fill all slots and no genuine op was parked any more. Neither lane
+    /// evicts. A copy is not parked twice; a Create is never parked.
     private mutating func queuePending(signedBytes: Data) {
-        if pendingOps.count >= ChatGroup.pendingOpsCap { return }
         if pendingOps.contains(signedBytes) { return }
-        // Per-operator sub-cap. Without this, one
-        // compromised admin can sign `pendingOpsCap` future-epoch ops
-        // and pin the entire queue, silently dropping every other
-        // admin's legitimate future ops. With it, the worst-case
-        // impact of a single bad admin is bounded to their own
-        // `pendingOpsPerOperatorCap` slots.
-        if let incoming = GroupOp.decode(signedBytes) {
-            let ownedByThisOperator = pendingOps.reduce(0) { acc, bytes in
-                guard let op = GroupOp.decode(bytes) else { return acc }
-                return op.operatorIdentity == incoming.operatorIdentity ? acc + 1 : acc
-            }
-            if ownedByThisOperator >= ChatGroup.pendingOpsPerOperatorCap {
-                return
+        guard let incoming = GroupOp.decode(signedBytes) else { return }
+        if case .create = incoming.kind { return }
+        let known = operatorMayQueue(incoming)
+        var laneLen = 0
+        var laneOwned = 0
+        for bytes in pendingOps {
+            guard let o = GroupOp.decode(bytes), operatorMayQueue(o) == known else { continue }
+            laneLen += 1
+            if o.operatorIdentity == incoming.operatorIdentity { laneOwned += 1 }
+        }
+        let laneCap = known
+            ? ChatGroup.pendingOpsCap - ChatGroup.pendingUnknownOperatorOpsCap
+            : ChatGroup.pendingUnknownOperatorOpsCap
+        let perOperator = known ? ChatGroup.pendingOpsPerOperatorCap : ChatGroup.pendingUnknownPerOperatorCap
+        if laneLen >= laneCap || laneOwned >= perOperator { return }
+        pendingOps.append(signedBytes)
+    }
+
+    /// Is the operator somebody this group knows: a member row (removed rows count,
+    /// a removed member can be added again), or a peer that an already parked
+    /// AddMember of a current admin names.
+    func operatorMayQueue(_ op: GroupOp) -> Bool {
+        if members.contains(where: { $0.peerId == op.operatorIdentity }) { return true }
+        for bytes in pendingOps {
+            guard let q = GroupOp.decode(bytes), case let .addMember(peerId, _, _) = q.kind,
+                  peerId == op.operatorIdentity else { continue }
+            if members.contains(where: { $0.peerId == q.operatorIdentity && $0.role == .admin && $0.status != .removed }) {
+                return true
             }
         }
-        pendingOps.append(signedBytes)
+        return false
+    }
+
+    private var core: GroupCore {
+        GroupCore(displayName: displayName, members: members, currentEpoch: currentEpoch, lastOpDigest: lastOpDigest)
+    }
+
+    static func forkRank(of kind: GroupOpKind, digest: Data) -> ForkRank {
+        switch kind {
+        case .removeMember, .demoteAdmin: ForkRank(cls: 0, digest: digest)
+        default: ForkRank(cls: 1, digest: digest)
+        }
+    }
+
+    private mutating func pushUndo(_ op: GroupOp, digest: Data, signedBytes: Data, before: GroupCore) {
+        undo.points.append(UndoPoint(
+            epoch: op.epoch,
+            opBytes: signedBytes,
+            rank: ChatGroup.forkRank(of: op.kind, digest: digest),
+            before: before,
+        ))
+        if undo.points.count > ChatGroup.undoDepth {
+            undo.points.removeFirst(undo.points.count - ChatGroup.undoDepth)
+        }
+    }
+
+    /// An op for an epoch we already applied another op at (PROTOCOL 13.3 step 3,
+    /// the fork rule). Same parent, so the two are siblings: every member decides
+    /// the same way, the better rank wins. If it is the new one and we still hold
+    /// the state before ours, we take back ours (and everything above it) and apply
+    /// the new one on top of the common parent; if ours wins, the new one is
+    /// dropped. Without the same parent, or without the state to go back to (after
+    /// a restart, or past `undoDepth`), it stays an equivocation and the group
+    /// needs a resync (13.5).
+    private mutating func contestedEpoch(
+        _ op: GroupOp,
+        opDigest: Data,
+        sideEffects sx: inout ApplySideEffects,
+    ) -> ApplyOutcome {
+        if undo.lost.contains(op.parentDigest) {
+            undo.noteLost(opDigest)
+            return .rejectedLostFork(epoch: op.epoch)
+        }
+        let sibling = op.epoch >= 1 && digest(forEpoch: op.epoch - 1) == op.parentDigest
+        guard let idx = undo.points.firstIndex(where: { $0.epoch == op.epoch }) else {
+            sx.equivocationEpoch = op.epoch
+            return .rejectedEquivocation(epoch: op.epoch)
+        }
+        if !sibling || undo.points[idx].before.lastOpDigest != op.parentDigest {
+            sx.equivocationEpoch = op.epoch
+            return .rejectedEquivocation(epoch: op.epoch)
+        }
+        let newRank = ChatGroup.forkRank(of: op.kind, digest: opDigest)
+        if !newRank.isLess(than: undo.points[idx].rank) {
+            undo.noteLost(opDigest)
+            return .rejectedLostFork(epoch: op.epoch)
+        }
+        // The new op wins. Try it on a copy of the state before ours, so a bad op
+        // changes nothing.
+        var trial = self
+        let undonePoints = Array(trial.undo.points[idx...])
+        trial.undo.points.removeSubrange(idx...)
+        for u in undonePoints { trial.undo.noteLost(Blake3.hash(u.opBytes)) }
+        let before = undo.points[idx].before
+        trial.restoreCore(before, atEpoch: op.epoch)
+        var inner = ApplySideEffects(localIdentityPub: sx.localIdentityPub, localDevice: sx.localDevice)
+        let out = trial.apply(op, sideEffects: &inner)
+        guard case .applied = out else { return out }
+        self = trial
+        sx.newActiveMembers.formUnion(inner.newActiveMembers)
+        sx.requestSelfRotation = sx.requestSelfRotation || inner.requestSelfRotation
+        sx.requestSelfChainClear = sx.requestSelfChainClear || inner.requestSelfChainClear
+        sx.rolesChanged = sx.rolesChanged || inner.rolesChanged
+        sx.reorgEpoch = op.epoch
+        sx.undoneOps = undonePoints.map(\.opBytes)
+        return out
+    }
+
+    /// Go back to the protocol state before the op at `epoch`. Local chain
+    /// bookkeeping stays: a member we hold a chain of is active again, chains of
+    /// members the restored state no longer lists are forgotten.
+    private mutating func restoreCore(_ restored: GroupCore, atEpoch epoch: UInt64) {
+        displayName = restored.displayName
+        currentEpoch = restored.currentEpoch
+        lastOpDigest = restored.lastOpDigest
+        var restoredMembers = restored.members
+        for i in restoredMembers.indices
+        where restoredMembers[i].status == .pendingSKDM && currentDistId(of: restoredMembers[i].peerId, device: 1) != nil {
+            restoredMembers[i].status = .active
+        }
+        let gone = members.filter { m in
+            m.status != .removed && !restoredMembers.contains { $0.peerId == m.peerId && $0.status != .removed }
+        }.map(\.peerId)
+        members = restoredMembers
+        for p in gone {
+            forgetChains(of: p)
+            mySkdmRecipients.remove(p)
+        }
+        recentOpDigests = recentOpDigests.filter { entry in
+            guard let e = UInt64(entry.key) else { return false }
+            return e < epoch
+        }
     }
 
     /// Same path as `apply(_:)` but skips the queue check — invoked
@@ -400,11 +541,13 @@ extension ChatGroup {
         if let mismatch = memberSetRootMismatch(for: op) {
             return mismatch
         }
+        let before = core
         switch executeMutation(op: op, sideEffects: &sx) {
         case .ok:
             currentEpoch = op.epoch
             lastOpDigest = opDigest
             recordDigest(opDigest, atEpoch: op.epoch)
+            pushUndo(op, digest: opDigest, signedBytes: signedBytes, before: before)
             return .applied(epoch: op.epoch)
         case let .rejected(reason):
             return .rejectedMalformed(reason)

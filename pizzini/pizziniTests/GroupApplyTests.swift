@@ -329,8 +329,10 @@ struct ChatGroupApplyRejectionTests {
             groupId: env.group.id,
             kind: .rename(newName: "v2"),
             epoch: 1,
-            parent: GroupOp.zeroParentDigest, // doesn't matter — we're past this epoch
+            parent: GroupOp.zeroParentDigest, // not the parent of the applied op
         )
+        // With the same parent as the applied op this is a contested epoch decided by the fork rule (PROTOCOL 13.3,
+        // see GroupForkTests); a parent that is not the applied op's one stays an equivocation.
         if case let .rejectedEquivocation(epoch) = env.group.apply(op2) {
             #expect(epoch == 1)
         } else {
@@ -458,6 +460,8 @@ struct ChatGroupApplyQueueTests {
             _ = env.group.apply(op)
         }
         #expect(env.group.pendingOps.count <= 1024)
+        // One known operator (the admin) holds at most 64 slots of the first lane (PROTOCOL 13.3, queue lanes).
+        #expect(env.group.pendingOps.count == ChatGroup.pendingOpsPerOperatorCap)
     }
 
     @Test("a 5-deep chain in REVERSE order drains via the sorted replay path")

@@ -134,6 +134,11 @@ struct ChatGroup: Codable, Identifiable, Sendable {
     /// a rotation AND an app restart — a far narrower window.
     var previousMemberDistributionIds: [Data: [UUID]] = [:]
 
+    /// Memory only, never encoded and never stored: the state before each of the
+    /// last `undoDepth` applied operations, so a contested epoch can be decided by
+    /// the fork rule (PROTOCOL 13.3 step 3). Gone after a relaunch.
+    var undo = UndoLog()
+
     /// Counter advanced by every successful `group_encrypt` from this
     /// device. Crosses `ChatGroup.rotationMessageThreshold` triggers a
     /// rotation. Reset on rotation.
@@ -279,6 +284,20 @@ struct ChatGroup: Codable, Identifiable, Sendable {
     /// cap, which is well above the realistic admin count for a
     /// healthy group.
     static let pendingOpsPerOperatorCap: Int = 64
+
+    /// Of the `pendingOpsCap` slots, those that ops of a key the group does not
+    /// know may take (PROTOCOL 13.3, queue lanes). The rest is the lane of known
+    /// operators (1008 slots).
+    static let pendingUnknownOperatorOpsCap: Int = 16
+
+    /// Queued future epoch ops of one operator the group does not know.
+    static let pendingUnknownPerOperatorCap: Int = 4
+
+    /// How many applied operations a group can take back (fork rule, PROTOCOL 13.3).
+    static let undoDepth: Int = 8
+
+    /// Digests of lost ops remembered (descendants of them are dropped quietly).
+    static let lostDigestsKept: Int = 256
 
     /// Convenience accessor: the active members (excluding `.removed`
     /// rows we keep around for op-log integrity).
@@ -587,6 +606,56 @@ struct ChatGroup: Codable, Identifiable, Sendable {
         deviceDistributionIds[peer]?[device] = nil
         if deviceDistributionIds[peer]?.isEmpty == true { deviceDistributionIds[peer] = nil }
         skdmDeviceRecipients.remove(DeviceChainKey(peer: peer, device: device))
+    }
+}
+
+/// The protocol fields an operation changes (what a contested epoch restores).
+/// Chain bookkeeping is local and stays.
+struct GroupCore: Sendable {
+    var displayName: String
+    var members: [GroupMember]
+    var currentEpoch: UInt64
+    var lastOpDigest: Data
+}
+
+/// Rank of an op at a contested epoch: smaller wins. Class 0 (RemoveMember,
+/// DemoteAdmin) outranks every other kind, then the lower BLAKE3 digest of the
+/// signed bytes wins.
+struct ForkRank: Sendable, Equatable {
+    let cls: UInt8
+    let digest: Data
+
+    func isLess(than other: ForkRank) -> Bool {
+        if cls != other.cls { return cls < other.cls }
+        return byteLexLess(digest, other.digest)
+    }
+}
+
+/// One applied operation and the state before it.
+struct UndoPoint: Sendable {
+    let epoch: UInt64
+    let opBytes: Data
+    let rank: ForkRank
+    let before: GroupCore
+}
+
+/// The undo points (oldest first) and the digests of ops that lost a contested
+/// epoch. Memory only.
+struct UndoLog: Sendable {
+    var points: [UndoPoint] = []
+    var lost: [Data] = []
+
+    var epochs: [UInt64] { points.map(\.epoch) }
+
+    mutating func clear() {
+        points.removeAll()
+        lost.removeAll()
+    }
+
+    mutating func noteLost(_ d: Data) {
+        guard !lost.contains(d) else { return }
+        lost.append(d)
+        if lost.count > ChatGroup.lostDigestsKept { lost.removeFirst() }
     }
 }
 

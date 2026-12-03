@@ -551,6 +551,13 @@ final class ChatStore: NSObject {
     /// Counter of our own list as last sent to each contact (this launch only).
     var ownListSentTo: [Data: UInt32] = [:]
     var deviceMaintenanceTask: Task<Void, Never>?
+    /// Group operations this device asked device 1 to sign and has not seen arrive yet
+    /// (PROTOCOL 13.9). Memory only; a request ends when its effect is in the group, or
+    /// after 7 days.
+    var pendingGroupRequests: [PendingGroupRequest] = []
+    /// The ids of requests device 1 already served (256 kept, memory only), so a copy
+    /// from the backlog is done once.
+    var servedGroupRequestIds: [Data] = []
     /// What this install has learned about each relay's protocol version.
     var relayWire: [String: RelayWireDecision.Knowledge] = [:]
 
@@ -2898,9 +2905,9 @@ final class ChatStore: NSObject {
                     ttlSeconds: ttl,
                     baseToken: token,
                 )
-                // The contact's other devices and ours get the chunk too (a device
-                // whose channel is not ready misses the file; there is no catch-up).
-                sendBestEffortCompanions(forContactAt: idx, inner: inner, ttl: ttl)
+                // The contact's other devices and ours get the chunk too (a device whose
+                // channel is not ready gets it from the small chunk backlog, if it fits).
+                sendChunkCompanions(forContactAt: idx, inner: inner)
                 sendTranscripts(recipient: contactId, messageId: messageId, sentAt: now, inner: inner, backlog: false)
                 // Only mark the chunk relayed if a relay actually took it.
                 // `readyRelays` can empty between the entry guard and here
@@ -3283,6 +3290,8 @@ final class ChatStore: NSObject {
         // takes the v2 path.
         drainPendingV2Sends(forContactAt: idx)
         flushHeldMessages()
+        // Housekeeping (group operations, keys, bootstraps) that waited for the chain.
+        flushDeviceBacklog(identity: peer, device: 1)
         // With the chain we can finally tell the contact about our devices
         // (a no-op when the account has no linked device).
         sendCurrentDeviceList(toContactAt: idx)
@@ -5678,6 +5687,10 @@ extension ChatStore: RelayClientDelegate {
                 pzLog(
                     "[pizzini] BUNDLE_REQUEST from \(self.short(fromPeer)) rate-limited; last served \(last)"
                 )
+                // A kill between the bundle and the chain leaves a contact that holds our bundle stamp but never got a
+                // chain, and it asks again because it cannot send. The chain is owed, not a new bundle: serve it (once,
+                // the chain stamp then stops it). Same rule as the Rust core (`handle_bundle_request`).
+                self.maybeServePendingChain(forContactAt: idx)
                 return
             }
             do {

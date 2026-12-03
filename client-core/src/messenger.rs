@@ -247,6 +247,13 @@ pub enum MessengerEvent {
     GroupChanged { group_id: [u8; 16] },
     /// A group was removed from this device (declined, left).
     GroupRemoved { group_id: [u8; 16] },
+    /// This device asked device 1 to sign a group operation (PROTOCOL 13.9) and waits for it: the host shows the change as
+    /// pending. [`MessengerEvent::GroupOpSettled`] ends it.
+    GroupOpRequested { group_id: [u8; 16], request_id: [u8; 16] },
+    /// A pending request ended: `done` when the operation arrived (device 1 signed it), else it ran out of time (7 days).
+    GroupOpSettled { group_id: [u8; 16], request_id: [u8; 16], done: bool },
+    /// An admin resynchronised this group (a signed snapshot, 13.5): save `group(id)`; `from` is the admin.
+    GroupResynced { group_id: [u8; 16], from: Vec<u8> },
     /// A system line for the conversation of `scope` (the host shows it as a system row).
     System { scope: Vec<u8>, text: String },
     /// A peer's read receipt covered own rows of `scope` (1:1) or legs of group messages.
@@ -353,6 +360,8 @@ struct State {
     dev: devices::DeviceRuntime,
     /// Frames the session replacement guard refused, per contact device (in memory).
     held_replacements: crate::replacement::HeldReplacements,
+    /// Group operations a device other than 1 asked device 1 to sign, and the requests device 1 already served (memory only).
+    group_requests: groups::GroupRequests,
     /// `(contact, when)` of bundles refused for lack of the pair tag, in memory, newest per contact.
     pair_refusals: Vec<(Vec<u8>, f64)>,
     /// `(contact, requesting device)` we answered with a bundle that carried no post-quantum proof because the contact had not
@@ -433,6 +442,7 @@ impl Messenger {
                 jitter_cap: jitter0,
                 dev: devices::DeviceRuntime::new(),
                 held_replacements: crate::replacement::HeldReplacements::default(),
+                group_requests: groups::GroupRequests::default(),
                 pair_refusals: Vec::new(),
                 served_plain: Vec::new(),
                 repaired_at: Vec::new(),
@@ -1071,6 +1081,7 @@ impl Messenger {
     pub async fn tick(&self) {
         let now = self.now();
         self.device_maintenance().await;
+        self.settle_group_requests();
         let flipped = self.st().outbox.expire(now);
         for id in flipped {
             self.emit(MessengerEvent::Failed { message_id: id }).await;
@@ -1600,6 +1611,9 @@ impl Messenger {
         let code_showing = self.with_store(|s| s.has_live_repair_offer()).unwrap_or(false);
         if !code_showing && self.contact(from).and_then(|c| c.last_bundle_served_at).is_some_and(|t| now - t < CHAIN_SERVE_COOLDOWN) {
             self.diag("BUNDLE_REQUEST rate limited (6 h per requester)");
+            // A kill between the bundle and the chain leaves a contact that holds a bundle stamp but never got a chain, and it
+            // asks again because it cannot send. The chain is owed, not a new bundle: serve it (once, the stamp then stops it).
+            self.maybe_serve_pending_chain(from).await;
             return;
         }
         let bundle = match self.0.store.lock() {

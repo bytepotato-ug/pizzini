@@ -933,5 +933,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Le cifre qui sopra includono le identità post-quantistiche tua e di %@. La riga qui sopra è stata vista per la prima volta quando %@ l’ha inviata, quindi confronta le cifre per averne la certezza.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Il numero di sicurezza con questo contatto è cambiato perché ora include le vostre identità post-quantistiche.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Il numero di sicurezza con questo contatto è cambiato perché ora include le vostre identità post-quantistiche. Confrontalo di nuovo con il contatto per verificarlo.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Questo contatto non è riuscito a dimostrare la propria identità post-quantistica. La sua nuova sessione sicura viene rifiutata e la tua sessione attuale resta attiva. Se l’app è stata reinstallata, scansiona di nuovo il suo codice di persona."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Questo contatto non è riuscito a dimostrare la propria identità post-quantistica. La sua nuova sessione sicura viene rifiutata e la tua sessione attuale resta attiva. Se l’app è stata reinstallata, scansiona di nuovo il suo codice di persona.",
+ "An admin resynchronised this group.": "Un admin ha sincronizzato di nuovo il gruppo.",
+ "Couldn't resync members. Try again.": "Impossibile sincronizzare di nuovo i membri. Riprova.",
+ "Resync members": "Sincronizza di nuovo i membri",
+ "Waiting for your main device to carry this out.": "In attesa che il tuo dispositivo principale lo esegua."
 }

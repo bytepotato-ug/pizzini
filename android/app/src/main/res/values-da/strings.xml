@@ -211,7 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Gennemsigtighedsloggen"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Den anden person scanner denne med Pizzini og viser dig derefter sin. Begge scanninger åbner samtalen."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Denne version indeholder %1$d verificerede poster fra gennemsigtighedsloggen. Et relæ, der kører en nyere version, vises her som ikke fundet, indtil appen opdateres."</string>
-    <string name="this_contact_could_not_prove_it_d2219d">"Denne kontakt kunne ikke bekræfte sin identitet. Kontaktens nye beskeder venter. For at fortsætte skal I mødes personligt: den ene viser en kode, den anden scanner den."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Denne kontakt kunne ikke bevise sin identitet. Kontaktens nye beskeder venter. For at fortsætte skal I mødes personligt: den ene viser en kode, den anden scanner den."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Denne fil kan køres. Åbn den ikke."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Denne fil kan indeholde skjulte oplysninger om forfatteren."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Denne invitation er ikke længere gyldig. En admin fjernede dig fra gruppen, mens du overvejede det."</string>

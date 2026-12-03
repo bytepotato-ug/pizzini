@@ -173,4 +173,40 @@ struct AccountSyncCodecTests {
         let s = ReadSync(scope: group, upToMessageId: Data(count: 16), readAtMillis: 5)
         #expect(ReadSync.decode(s.encode()) == s)
     }
+
+    @Test("a group operation request round-trips for kinds 1 to 6, and the strict decoder refuses what is no request")
+    func groupOpRequest() {
+        let peer = Data(repeating: 0xB2, count: 33)
+        let rid = Data(repeating: 0x33, count: 16)
+        let kinds: [GroupOpKind] = [
+            .create(name: "team", initialMembers: [
+                GroupOpInitialMember(peerId: me, role: .admin, displayName: ""),
+                GroupOpInitialMember(peerId: peer, role: .member, displayName: "B"),
+            ]),
+            .addMember(peerId: peer, role: .member, displayName: "B"),
+            .removeMember(peerId: peer),
+            .rename(newName: "x"),
+            .promoteAdmin(peerId: peer),
+            .demoteAdmin(peerId: peer),
+        ]
+        for kind in kinds {
+            let s = AccountSync(stampMillis: 5, change: .groupOpRequest(groupId: group, requestId: rid, kind: kind))
+            let bytes = s.encode()
+            #expect(bytes[1] == 0x09)
+            #expect(AccountSync.decode(bytes) == s)
+            for cut in 0..<bytes.count { #expect(AccountSync.decode(bytes.prefix(cut)) == nil, "cut \(cut)") }
+            #expect(AccountSync.decode(bytes + Data([0])) == nil)
+        }
+        // A rotation (kind 7) and kind 0 are no requests; a payload that does not belong to its kind is refused.
+        let base = AccountSync(stampMillis: 5, change: .groupOpRequest(groupId: group, requestId: rid, kind: .removeMember(peerId: peer))).encode()
+        let kindAt = 2 + 8 + 16 + 16
+        var rot = base; rot[kindAt] = 0x07
+        #expect(AccountSync.decode(rot) == nil)
+        var zero = base; zero[kindAt] = 0x00
+        #expect(AccountSync.decode(zero) == nil)
+        var wrong = base; wrong[kindAt] = 0x04
+        #expect(AccountSync.decode(wrong) == nil)
+        // The request has no last writer key: it is applied once, by id.
+        #expect(AccountSync(stampMillis: 5, change: .groupOpRequest(groupId: group, requestId: rid, kind: .rename(newName: "x"))).lastWriterKey == nil)
+    }
 }

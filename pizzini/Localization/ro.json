@@ -941,5 +941,9 @@
  "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "Cifrele de mai sus includ identitățile post-cuantice ale dumneavoastră și ale contactului %@. Rândul de mai sus a fost văzut prima dată când l-a trimis contactul %@, așa că comparați cifrele pentru a vă asigura.",
  "The safety number with this contact changed because it now includes your post-quantum identities.": "Numărul de siguranță cu acest contact s-a schimbat, deoarece include acum identitățile post-cuantice ale ambelor părți.",
  "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "Numărul de siguranță cu acest contact s-a schimbat, deoarece include acum identitățile post-cuantice ale ambelor părți. Comparați-l din nou cu contactul pentru a-l verifica.",
- "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Acest contact nu a putut dovedi identitatea sa post-cuantică. Noua sesiune securizată este refuzată, iar sesiunea actuală rămâne activă. Dacă aplicația a fost reinstalată, scanați din nou codul contactului, în persoană."
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Acest contact nu a putut dovedi identitatea sa post-cuantică. Noua sesiune securizată este refuzată, iar sesiunea actuală rămâne activă. Dacă aplicația a fost reinstalată, scanați din nou codul contactului, în persoană.",
+ "An admin resynchronised this group.": "Un administrator a sincronizat din nou grupul.",
+ "Couldn't resync members. Try again.": "Membrii nu au putut fi sincronizați din nou. Încercați din nou.",
+ "Resync members": "Sincronizează din nou membrii",
+ "Waiting for your main device to carry this out.": "Se așteaptă ca dispozitivul dvs. principal să execute acțiunea."
 }

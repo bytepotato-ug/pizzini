@@ -220,6 +220,12 @@ pub enum MessengerEventRecord {
     GroupInvitation { group_id: Vec<u8>, operator: Vec<u8> },
     GroupChanged { group_id: Vec<u8> },
     GroupRemoved { group_id: Vec<u8> },
+    /// This device asked device 1 to sign a group operation and waits for it (PROTOCOL 13.9).
+    GroupOpRequested { group_id: Vec<u8>, request_id: Vec<u8> },
+    /// A pending request ended: `done` when the operation arrived, else it ran out of time.
+    GroupOpSettled { group_id: Vec<u8>, request_id: Vec<u8>, done: bool },
+    /// An admin resynchronised the group with a signed snapshot (PROTOCOL 13.5): save it.
+    GroupResynced { group_id: Vec<u8>, from: Vec<u8> },
     System { scope: Vec<u8>, text: String },
     ReadReceipt { peer: Vec<u8> },
     /// A transfer finished: store `data`. `row_id` is `None` when the message was deleted for everyone before (erase it).
@@ -234,6 +240,17 @@ pub enum MessengerEventRecord {
     ReadSynced { scope: Vec<u8>, up_to: Option<Vec<u8>>, at_millis: u64 },
     /// A change another device of ours made was applied: `kind` is the change type name (`blockChanged`, `contactChanged`, ...).
     AccountSynced { kind: String },
+}
+
+/// A group operation a device other than 1 asked device 1 to sign. `kind` is `Create`, `AddMember`, `RemoveMember`, `Rename`,
+/// `PromoteAdmin` or `DemoteAdmin`.
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct PendingGroupRequestRecord {
+    pub group_id: Vec<u8>,
+    pub request_id: Vec<u8>,
+    pub kind: String,
+    /// Unix seconds.
+    pub created_at: f64,
 }
 
 /// Called once per event, in order, from a blocking thread.
@@ -423,6 +440,9 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::GroupInvitation { group_id, operator } => MessengerEventRecord::GroupInvitation { group_id: group_id.to_vec(), operator },
         MessengerEvent::GroupChanged { group_id } => MessengerEventRecord::GroupChanged { group_id: group_id.to_vec() },
         MessengerEvent::GroupRemoved { group_id } => MessengerEventRecord::GroupRemoved { group_id: group_id.to_vec() },
+        MessengerEvent::GroupOpRequested { group_id, request_id } => MessengerEventRecord::GroupOpRequested { group_id: group_id.to_vec(), request_id: request_id.to_vec() },
+        MessengerEvent::GroupOpSettled { group_id, request_id, done } => MessengerEventRecord::GroupOpSettled { group_id: group_id.to_vec(), request_id: request_id.to_vec(), done },
+        MessengerEvent::GroupResynced { group_id, from } => MessengerEventRecord::GroupResynced { group_id: group_id.to_vec(), from },
         MessengerEvent::System { scope, text } => MessengerEventRecord::System { scope, text },
         MessengerEvent::ReadReceipt { peer } => MessengerEventRecord::ReadReceipt { peer },
         MessengerEvent::AttachmentComplete { scope, from, row_id, completion } => {
@@ -486,6 +506,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
                 cc::envelope::AccountChange::ContactRemoved { .. } => "contactRemoved",
                 cc::envelope::AccountChange::GroupDecision { .. } => "groupDecision",
                 cc::envelope::AccountChange::Settings(_) => "settings",
+                cc::envelope::AccountChange::GroupOpRequest { .. } => "groupOpRequest",
             }
             .to_string(),
         },
@@ -905,6 +926,22 @@ impl PizziniMessenger {
     pub async fn rotate_group_chain(&self, group_id: Vec<u8>) {
         let m = self.messenger.clone();
         let _ = self.handle.spawn(async move { m.rotate_group_chain(&group_id).await }).await;
+    }
+
+    /// Admin, device 1: send the current state of the group, signed, to every active member (PROTOCOL 13.5). It heals a
+    /// group whose operation chain forked and brings a member that missed operations up to date.
+    pub async fn resync_group(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.resync_group(&group_id).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
+    }
+
+    /// Group operations this device asked device 1 to sign that have not come back yet (empty on device 1).
+    pub fn pending_group_requests(&self) -> Vec<PendingGroupRequestRecord> {
+        self.messenger
+            .pending_group_requests()
+            .into_iter()
+            .map(|r| PendingGroupRequestRecord { group_id: r.group_id.to_vec(), request_id: r.request_id.to_vec(), kind: r.kind.label().to_string(), created_at: r.created_at })
+            .collect()
     }
 
     pub async fn resend_group_keys(&self, group_id: Vec<u8>) -> Result<(), PizziniError> {
