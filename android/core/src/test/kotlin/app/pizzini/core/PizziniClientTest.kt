@@ -339,14 +339,14 @@ class PizziniClientTest {
         // side, the event is lost, the client carries on.
         val relay = startRelay()
         val seen = LinkedBlockingQueue<String>()
-        var thrown = 0
+        // Counted before the event is published: the test thread reads `thrown` right after it took the event from
+        // `seen`, and with the old order (publish, then count) a fast reader saw 1 (CI, 2026-12-03).
+        val thrown = java.util.concurrent.atomic.AtomicInteger()
         val listener = object : ClientListener {
             override fun onEvent(event: ClientEvent) {
+                val n = if (thrown.get() < 2) thrown.incrementAndGet() else 0
                 seen.add(event.javaClass.simpleName)
-                if (thrown < 2) {
-                    thrown++
-                    throw IllegalStateException("listener bug $thrown")
-                }
+                if (n > 0) throw IllegalStateException("listener bug $n")
             }
         }
         val store = PizziniStore.create()
@@ -364,7 +364,7 @@ class PizziniClientTest {
         // StateChanged(Connecting) and StateChanged(Connected) both threw; the link is up regardless.
         assertEquals("StateChanged", seen.poll(20, TimeUnit.SECONDS))
         assertEquals("StateChanged", seen.poll(20, TimeUnit.SECONDS))
-        assertEquals(2, thrown)
+        assertEquals(2, thrown.get())
         runBlocking { assertEquals(RelayOutcomeRecord.Ack, client.requestStatus("127.0.0.1")) }
         assertEquals("Status", seen.poll(20, TimeUnit.SECONDS))
         assertEquals(LinkStateRecord.Connected, client.relays().single().state)
