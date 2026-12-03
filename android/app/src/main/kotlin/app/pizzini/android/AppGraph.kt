@@ -4,7 +4,17 @@ import android.app.Application
 import android.content.Context
 import app.pizzini.android.engine.ArtiRuntime
 import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.push.AndroidDistributorBus
+import app.pizzini.android.push.PushController
+import app.pizzini.android.push.PushState
+import app.pizzini.android.push.PushStore
 import app.pizzini.android.security.KeyUnavailableException
+import app.pizzini.android.service.Notifications
+import app.pizzini.android.service.SyncPort
+import app.pizzini.android.service.WakeLimits
+import app.pizzini.android.service.WakeNotifier
+import app.pizzini.android.service.wakeSync
+import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.security.KeystoreKeyWrapper
 import app.pizzini.android.storage.SealedFileStorage
 import app.pizzini.android.storage.StorageCorruptException
@@ -14,7 +24,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,6 +85,113 @@ class AppGraph(private val app: Application) {
 
     val engine: PizziniEngine? get() = (phase.value as? Phase.Ready)?.engine
 
+    /** Short jobs (a push wake-up sync, telling the relays to forget the push endpoint) that need Tor and the links up for a while. */
+    private val leases = AtomicInteger()
+
+    private val _push = MutableStateFlow<PushController?>(null)
+
+    /** The UnifiedPush state machine; null until the identity is open. */
+    val push: StateFlow<PushController?> = _push.asStateFlow()
+
+    /** The engine, once it is ready; null after [timeoutMillis]. Starts loading when it has not (a push wake-up can be the first thing the process does). */
+    suspend fun awaitEngine(timeoutMillis: Long): PizziniEngine? {
+        ensureLoaded()
+        return withTimeoutOrNull(timeoutMillis) { phase.filterIsInstance<Phase.Ready>().first().engine }
+    }
+
+    /** Run [block] on the process wide scope (a broadcast receiver hands its work here and finishes when it is done). */
+    fun launchBackground(block: suspend () -> Unit) {
+        scope.launch { block() }
+    }
+
+    /** The push state machine once the identity is open; null after [timeoutMillis] (locked phone, no identity yet). */
+    suspend fun awaitPush(timeoutMillis: Long): PushController? =
+        withTimeoutOrNull(timeoutMillis) {
+            ensureLoaded()
+            push.filterNotNull().first()
+        }
+
+    /** A wake-up from the distributor: a bounded sync over Tor, then the generic notification (service/WakeSync.kt). */
+    suspend fun runWakeSync(limits: WakeLimits = WakeLimits()) {
+        val e = awaitEngine(20_000) ?: run {
+            // Locked after a restart, or still loading: the wake-up says a message waits, so say that and nothing more.
+            Notifications.newMessage(app)
+            return
+        }
+        if (activityVisible) return
+        wakeSync(EngineSyncPort(e), WakeNotifier { Notifications.newMessage(app) }, limits)
+    }
+
+    private inner class EngineSyncPort(private val e: PizziniEngine) : SyncPort {
+        override val relaysOnline: StateFlow<Int> = e.connection.map { it.relaysOnline }.stateIn(scope, SharingStarted.Eagerly, 0)
+        override val incoming: SharedFlow<String> get() = e.incoming
+        override fun acquire() {
+            leases.incrementAndGet()
+            onVisibilityOrStayChanged()
+        }
+
+        override suspend fun settle(maxMillis: Long) {
+            e.settleAcks(maxMillis)
+        }
+
+        override fun release() {
+            leases.decrementAndGet()
+            onVisibilityOrStayChanged()
+        }
+    }
+
+    fun setPushEnabled(on: Boolean) {
+        val c = _push.value ?: return
+        scope.launch {
+            if (on) {
+                c.enable()
+            } else {
+                c.disable()
+                holdUntilRelaysForgot()
+            }
+        }
+    }
+
+    fun choosePushDistributor(pkg: String) {
+        _push.value?.let { c -> scope.launch { c.choose(pkg) } }
+    }
+
+    fun retryPush() {
+        _push.value?.let { c -> scope.launch { c.retry() } }
+    }
+
+    /** The settings screen opened: look at what is installed now (a distributor may have been installed or removed). */
+    fun refreshPush() {
+        _push.value?.let { c -> scope.launch { c.start() } }
+    }
+
+    /** Keep Tor up (at most 90 seconds) until a relay took the DEREGISTER_PUSH; if not, it is retried the next time the engine runs. */
+    private suspend fun holdUntilRelaysForgot() {
+        val e = engine ?: return
+        leases.incrementAndGet()
+        onVisibilityOrStayChanged()
+        try {
+            withTimeoutOrNull(90_000) { while (e.push.deregisterPending) delay(500) }
+        } finally {
+            leases.decrementAndGet()
+            onVisibilityOrStayChanged()
+        }
+    }
+
+    private fun attachPush(engine: PizziniEngine, s: AppStorage) {
+        val controller = PushController(
+            store = object : PushStore {
+                override fun load(): PushState = PushState.decode(s.loadState(PUSH_BLOB))
+                override fun save(state: PushState) = s.saveState(PUSH_BLOB, state.encode())
+            },
+            bus = AndroidDistributorBus(app),
+            sink = engine.push,
+        )
+        engine.push.onDeregistered = controller::relaysForgot
+        _push.value = controller
+        scope.launch { controller.start() }
+    }
+
     /** Open storage and, when an identity exists, the engine. Safe to call again after `Locked` or `Failed`. */
     fun ensureLoaded() {
         if (phase.value is Phase.Ready || phase.value is Phase.Onboarding) return
@@ -85,7 +212,9 @@ class AppGraph(private val app: Application) {
                 _phase.value = Phase.Onboarding
                 return
             }
-            _phase.value = Phase.Ready(openEngine(PizziniEngine.restoreIdentity(s), s, w))
+            val engine = openEngine(PizziniEngine.restoreIdentity(s), s, w)
+            _phase.value = Phase.Ready(engine)
+            attachPush(engine, s)
             onVisibilityOrStayChanged()
         } catch (e: KeyUnavailableException) {
             _phase.value = Phase.Locked
@@ -115,7 +244,9 @@ class AppGraph(private val app: Application) {
                 val w = wrapper ?: return@withLock
                 try {
                     val store = PizziniEngine.createIdentity(s)
-                    _phase.value = Phase.Ready(openEngine(store, s, w))
+                    val engine = openEngine(store, s, w)
+                    _phase.value = Phase.Ready(engine)
+                    attachPush(engine, s)
                 } catch (e: Exception) {
                     _phase.value = Phase.Failed(e.javaClass.simpleName)
                 }
@@ -128,6 +259,9 @@ class AppGraph(private val app: Application) {
     fun resetIdentity() {
         scope.launch {
             mutex.withLock {
+                // Tell the distributor to forget us (its endpoint then answers 404 or 410 and the relays drop it), then wipe.
+                _push.value?.disable()
+                _push.value = null
                 (phase.value as? Phase.Ready)?.engine?.close()
                 storage?.wipe()
                 wrapper?.destroy()
@@ -159,7 +293,7 @@ class AppGraph(private val app: Application) {
         val e = engine ?: return
         // Off the main thread (stopping waits for the core to finish what it is doing and writes everything), and one at a
         // time, so a quick on and off cannot run the other way round. The decision is made when it runs, not when it was asked.
-        scope.launch(serial) { if (activityVisible || stayReachable) e.start() else e.stop() }
+        scope.launch(serial) { if (activityVisible || stayReachable || leases.get() > 0) e.start() else e.stop() }
     }
 
     private fun loadTrust(): TransparencyLog = try {
@@ -171,5 +305,6 @@ class AppGraph(private val app: Application) {
 
     companion object {
         private const val KEY_STAY = "stay_reachable"
+        private const val PUSH_BLOB = "push"
     }
 }

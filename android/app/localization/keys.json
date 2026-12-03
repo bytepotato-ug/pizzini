@@ -223,6 +223,19 @@
     "Couldn't create the group.": "Error line under the Create button of the new group screen when the group could not be made.",
     "Save a copy": "Button in the file dialog of the Android app. It writes the received file to a place the user chooses on the phone, with the system file picker.",
     "Couldn't save this file.": "Error line in the file dialog when writing the file to the chosen place failed.",
-    "Read receipts are off until you switch them on. When on, contacts you have enabled see when you open their messages. Each chat can override this on its Safety number screen.": "Explanation next to the Send read receipts switch in the settings of the Android app. The chat menu entry and the screen title are \"Safety number\"; use the exact translation of that title from the existing app."
+    "Read receipts are off until you switch them on. When on, contacts you have enabled see when you open their messages. Each chat can override this on its Safety number screen.": "Explanation next to the Send read receipts switch in the settings of the Android app. The chat menu entry and the screen title are \"Safety number\"; use the exact translation of that title from the existing app.",
+    "Push notifications": "Title of the Android settings section for UnifiedPush.",
+    "Use push notifications": "Label of the switch that turns UnifiedPush on or off.",
+    "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Explanation under the push switch. UnifiedPush is a name, do not translate; the three app names are examples.",
+    "No distributor app is installed. Install one to use push. Without one, Pizzini only receives messages while it is open or while Stay reachable is on.": "Shown when push is on but no UnifiedPush distributor app is installed. 'Stay reachable' is the title of another setting.",
+    "Choose a distributor": "Heading above the list of installed UnifiedPush distributor apps, when the user has to pick one.",
+    "Distributor: %@": "Shows the name of the chosen distributor app. %@ is the app name.",
+    "Push is active. Pizzini checks for messages when a wake-up arrives.": "Status line: registration complete.",
+    "Waiting for the distributor to answer.": "Status line: registered with the distributor app, its address has not arrived yet.",
+    "The distributor could not register Pizzini.": "Status line: the distributor app refused the registration.",
+    "The distributor removed Pizzini, or was uninstalled.": "Status line: the push registration is gone because the distributor app dropped it or was removed.",
+    "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Privacy note in the push section. A relay is one of Pizzini's servers. A wake-up is a signal without content.",
+    "More about UnifiedPush: unifiedpush.org": "Plain text, not a link. Keep the address unchanged.",
+    "Checking for new messages": "Title of the short notification shown while Pizzini connects to fetch a waiting message after a push wake-up."
   }
 }

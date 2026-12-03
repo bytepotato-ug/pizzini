@@ -22,6 +22,8 @@
     <string name="cancel_editing_d07a5a">"Anulează editarea"</string>
     <string name="cancel_reply_2355f7">"Anulează răspunsul"</string>
     <string name="chats_ef5b40">"Conversații"</string>
+    <string name="checking_for_new_messages_c7bbab">"Se verifică mesajele noi"</string>
+    <string name="choose_a_distributor_50025f">"Alegeți un distribuitor"</string>
     <string name="clean_reproducible_build_69d63f">"Curat (eligibil pentru compilare reproductibilă)"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_the_numbers_b01a0c">"Comparați numerele"</string>
@@ -64,6 +66,7 @@
     <string name="demote_to_member_67b5c7">"Retrogradează la membru"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Cu modificări locale (versiune de dezvoltare, a nu se instala)"</string>
     <string name="dismiss_48845b">"Închide"</string>
+    <string name="distributor_8ab054">"Distribuitor: %1$s"</string>
     <string name="edit_464c4f">"Editează"</string>
     <string name="edited_1fb9f4">"editat"</string>
     <string name="editing_message_7dbfd4">"Se editează mesajul"</string>
@@ -103,6 +106,7 @@
     <string name="loading_ba3bbb">"Se încarcă…"</string>
     <string name="members_1044a4">"Membri"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Mesajele și cheile sunt stocate criptat doar pe acest telefon. Copiile de rezervă Android ale aplicației sunt dezactivate. Cheia care le protejează este criptată de Android Keystore și nu părăsește niciodată acest telefon."</string>
+    <string name="more_about_unifiedpush_488055">"Mai multe despre UnifiedPush: unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"Mai multe emoji"</string>
     <string name="name_dcd1d5">"Nume"</string>
     <string name="name_e_g_alice_880ffb">"nume (de ex. Alice)"</string>
@@ -111,6 +115,7 @@
     <string name="new_message_78f597">"Mesaj nou"</string>
     <string name="new_name_04eea2">"Nume nou"</string>
     <string name="no_contacts_yet_645a0f">"Niciun contact încă."</string>
+    <string name="no_distributor_app_is_installed_758dd4">"Nu este instalată nicio aplicație distribuitor. Instalați una pentru a folosi push. Fără ea, Pizzini primește mesaje doar cât timp este deschis sau cât timp „Disponibilitate permanentă” este activată."</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nu mai există contacte de adăugat: fiecare contact asociat 1:1 este deja în acest grup. Asociați mai întâi alte contacte."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Fără numere de telefon. Asociere prin coduri QR, față în față."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Fără telemetrie, fără analiză, fără SDK-uri terțe."</string>
@@ -136,6 +141,8 @@
     <string name="privacy_54a57c">"Confidențialitate"</string>
     <string name="promote_to_admin_ae687c">"Promovează la administrator"</string>
     <string name="protocol_cf0883">"Protocol"</string>
+    <string name="push_is_active_pizzini_checks_8799fa">"Push este activ. Pizzini verifică mesajele când sosește un semnal de trezire."</string>
+    <string name="push_notifications_a1fa44">"Notificări push"</string>
     <string name="queued_waiting_for_the_9492dc">"În coadă, se așteaptă conexiunea"</string>
     <string name="react_01fad9">"Reacționează"</string>
     <string name="read_9b9a8d">"Citit"</string>
@@ -190,6 +197,8 @@
     <string name="starting_tor_0b3bc8">"Se pornește Tor…"</string>
     <string name="stay_reachable_c22550">"Disponibilitate permanentă"</string>
     <string name="that_s_your_own_card_72757f">"Este propriul dumneavoastră card"</string>
+    <string name="the_distributor_could_not_392997">"Distribuitorul nu a putut înregistra Pizzini."</string>
+    <string name="the_distributor_removed_pizzini_7918ff">"Distribuitorul a eliminat Pizzini sau a fost dezinstalat."</string>
     <string name="the_group_disappears_from_this_08eee1">"Grupul dispare de pe acest dispozitiv. Ceilalți membri pot continua să vă afișeze ca în așteptare până când administratorul vă elimină."</string>
     <string name="the_group_disappears_from_this_fd3fc7">"Grupul dispare de pe acest dispozitiv. Ceilalți membri își păstrează copia și vă văd în continuare ca membru până când un administrator vă elimină."</string>
     <string name="the_secure_session_was_renewed_80a521">"Sesiunea securizată a fost reînnoită. Mesajele trimise în ultimele momente pot lipsi. Numărul dumneavoastră de siguranță nu s-a schimbat."</string>
@@ -214,15 +223,19 @@
     <string name="try_again_d8b839">"Încearcă din nou"</string>
     <string name="type_a_message_745cbc">"scrieți un mesaj"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Necunoscut (compilat în afara unui checkout git)"</string>
+    <string name="use_push_notifications_d7111d">"Utilizarea notificărilor push"</string>
     <string name="verified_1_1_4b246f">"verificare directă 1:1"</string>
     <string name="verified_against_transparency_576964">"Verificat în jurnalul de transparență"</string>
     <string name="verifying_this_relay_against_the_52e758">"Se verifică acest releu în jurnalul de transparență…"</string>
     <string name="version_69ea5a">"Versiunea %1$s"</string>
     <string name="waiting_for_keys_80b699">"se așteaptă chei"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Se așteaptă mesaje prin Tor."</string>
+    <string name="waiting_for_the_distributor_to_f5f60b">"Se așteaptă răspunsul distribuitorului."</string>
     <string name="waiting_for_them_to_scan_you_1cf8d7">"Se așteaptă ca cealaltă parte să vă scaneze înapoi…"</string>
+    <string name="wakes_pizzini_when_a_message_is_c6b6e9">"Trezește Pizzini când așteaptă un mesaj, printr-o aplicație distribuitor UnifiedPush de pe acest telefon (de exemplu ntfy, NextPush sau Sunup). Nu sunt implicate servicii Google."</string>
     <string name="was_added_to_this_group_you_have_a8a873">"%1$s face acum parte din acest grup. Nu ați verificat personal identitatea acestei persoane; a verificat-o doar administratorul care a adăugat-o."</string>
     <string name="welcome_to_pizzini_5f5f21">"Bun venit în Pizzini"</string>
+    <string name="what_the_distributor_learns_that_10dc2e">"Ce află distribuitorul: că a sosit un semnal de trezire și când, plus adresa releului care l-a trimis. Nu află niciodată cine v-a scris, ce s-a scris sau cât de mare a fost."</string>
     <string name="you_08b041">"Dumneavoastră"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Nu mai faceți parte din acest grup."</string>
     <string name="you_bb0347">"dvs."</string>

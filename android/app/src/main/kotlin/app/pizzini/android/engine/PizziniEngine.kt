@@ -139,6 +139,19 @@ class PizziniEngine(
     private val rebuildSignal = Channel<Unit>(Channel.CONFLATED)
     private val m: PizziniMessenger = buildMessenger()
 
+    /** Receipts handed to the core whose ACK has not been confirmed yet; a wake-up sync waits for zero before it disconnects. */
+    private val acksInFlight = java.util.concurrent.atomic.AtomicInteger()
+
+    /** The relay side of UnifiedPush (docs/PROTOCOL.md 7.10a): REGISTER_PUSH kind 3 and DEREGISTER_PUSH on every relay link. */
+    val push: PushRegistrar = PushRegistrar(
+        link = object : PushRelayLink {
+            override suspend fun register(endpoint: String): Int = m.registerPushUnified(endpoint).toInt()
+            override suspend fun deregister(): Int = m.deregisterPush().toInt()
+        },
+        scope = scope,
+        online = { try { m.connectedRelays().toInt() } catch (e: Exception) { 0 } },
+    )
+
     private fun fleet(): List<RelayDescriptorRecord> = options.relays.ifEmpty { trustedRelays() }
 
     private fun loadEngineState(): EngineState = try {
@@ -264,6 +277,13 @@ class PizziniEngine(
         store.close()
     }
 
+    /** Wait (at most [maxMillis]) until every received message has been acknowledged to its relay. True when none is left. */
+    suspend fun settleAcks(maxMillis: Long): Boolean {
+        val deadline = System.nanoTime() + maxMillis * 1_000_000L
+        while (acksInFlight.get() > 0 && System.nanoTime() < deadline) delay(25)
+        return acksInFlight.get() == 0
+    }
+
     override fun reconnect() {
         tor.retireCircuits()
         m.disconnect()
@@ -300,6 +320,7 @@ class PizziniEngine(
                 markAllDirty()
                 persistSignal.trySend(Unit)
             }
+            push.sync(online)
             if (online > 0) retryBundleRequests()
             publishContacts()
             polls++
@@ -410,11 +431,14 @@ class PizziniEngine(
         }
         if (!written) return
         val receipt = ev.receipt
+        acksInFlight.incrementAndGet()
         scope.launch {
             try {
                 m.confirmReceived(receipt)
             } catch (e: Exception) {
                 // Unknown or already confirmed receipt, or the messenger was shut down: nothing to do.
+            } finally {
+                acksInFlight.decrementAndGet()
             }
         }
     }

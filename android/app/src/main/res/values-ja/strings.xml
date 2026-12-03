@@ -22,6 +22,8 @@
     <string name="cancel_editing_d07a5a">"編集をキャンセル"</string>
     <string name="cancel_reply_2355f7">"返信をキャンセル"</string>
     <string name="chats_ef5b40">"チャット"</string>
+    <string name="checking_for_new_messages_c7bbab">"新着メッセージを確認中"</string>
+    <string name="choose_a_distributor_50025f">"ディストリビューターを選択"</string>
     <string name="clean_reproducible_build_69d63f">"クリーン(再現可能なビルドの対象)"</string>
     <string name="commit_82a9c4">"コミット"</string>
     <string name="compare_the_numbers_b01a0c">"番号を比べる"</string>
@@ -64,6 +66,7 @@
     <string name="demote_to_member_67b5c7">"メンバーに降格"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"ダーティ(開発ビルド。展開しないでください)"</string>
     <string name="dismiss_48845b">"閉じる"</string>
+    <string name="distributor_8ab054">"ディストリビューター：%1$s"</string>
     <string name="edit_464c4f">"編集"</string>
     <string name="edited_1fb9f4">"編集済み"</string>
     <string name="editing_message_7dbfd4">"メッセージを編集中"</string>
@@ -101,6 +104,7 @@
     <string name="loading_ba3bbb">"読み込み中…"</string>
     <string name="members_1044a4">"メンバー"</string>
     <string name="messages_and_keys_are_stored_44d47c">"メッセージと鍵は、この端末にのみ暗号化して保存されます。アプリのAndroidバックアップはオフです。それらを守る鍵はAndroid Keystoreによって暗号化され、この端末の外に出ることはありません。"</string>
+    <string name="more_about_unifiedpush_488055">"UnifiedPushの詳細：unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"その他の絵文字"</string>
     <string name="name_dcd1d5">"名前"</string>
     <string name="name_e_g_alice_880ffb">"名前(例: 田中)"</string>
@@ -109,6 +113,7 @@
     <string name="new_message_78f597">"新着メッセージ"</string>
     <string name="new_name_04eea2">"新しい名前"</string>
     <string name="no_contacts_yet_645a0f">"連絡先はまだありません。"</string>
+    <string name="no_distributor_app_is_installed_758dd4">"ディストリビューターアプリがインストールされていません。プッシュを使うにはインストールしてください。インストールしない場合、Pizziniがメッセージを受信するのは、アプリを開いている間か「常に受信可能」がオンの間だけです。"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"追加できる連絡先がもうありません。1対1でペアリングした連絡先は、すべてこのグループに入っています。先に連絡先をペアリングしてください。"</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"電話番号は不要です。直接会ってQRコードでペアリングします。"</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"テレメトリも、分析も、サードパーティのSDKもありません。"</string>
@@ -134,6 +139,8 @@
     <string name="privacy_54a57c">"プライバシー"</string>
     <string name="promote_to_admin_ae687c">"管理者に昇格"</string>
     <string name="protocol_cf0883">"プロトコル"</string>
+    <string name="push_is_active_pizzini_checks_8799fa">"プッシュは有効です。起動信号が届くと、Pizziniは新着メッセージを確認します。"</string>
+    <string name="push_notifications_a1fa44">"プッシュ通知"</string>
     <string name="queued_waiting_for_the_9492dc">"送信待ち、接続を待っています"</string>
     <string name="react_01fad9">"リアクション"</string>
     <string name="read_9b9a8d">"既読"</string>
@@ -188,6 +195,8 @@
     <string name="starting_tor_0b3bc8">"Torを起動中…"</string>
     <string name="stay_reachable_c22550">"常に受信可能"</string>
     <string name="that_s_your_own_card_72757f">"これはご自身のカードです"</string>
+    <string name="the_distributor_could_not_392997">"ディストリビューターがPizziniを登録できませんでした。"</string>
+    <string name="the_distributor_removed_pizzini_7918ff">"ディストリビューターがPizziniを削除したか、ディストリビューターがアンインストールされました。"</string>
     <string name="the_group_disappears_from_this_08eee1">"このグループは、この端末から消えます。管理者があなたを削除するまで、ほかのメンバーには、あなたが保留中のまま表示される場合があります。"</string>
     <string name="the_group_disappears_from_this_fd3fc7">"このグループは、この端末から消えます。ほかのメンバーの端末には残り、管理者があなたを削除するまで、あなたはメンバーのまま表示されます。"</string>
     <string name="the_secure_session_was_renewed_80a521">"セキュアなセッションを更新しました。直前に送られたメッセージが欠けている可能性があります。安全番号は変わっていません。"</string>
@@ -210,15 +219,19 @@
     <string name="try_again_d8b839">"もう一度試す"</string>
     <string name="type_a_message_745cbc">"メッセージを入力"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"不明(gitのチェックアウト外でビルド)"</string>
+    <string name="use_push_notifications_d7111d">"プッシュ通知を使う"</string>
     <string name="verified_1_1_4b246f">"1対1で確認済み"</string>
     <string name="verified_against_transparency_576964">"透明性ログと照合済み"</string>
     <string name="verifying_this_relay_against_the_52e758">"このリレーを透明性ログと照合しています…"</string>
     <string name="version_69ea5a">"バージョン %1$s"</string>
     <string name="waiting_for_keys_80b699">"鍵を待っています"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Tor経由でメッセージを待っています。"</string>
+    <string name="waiting_for_the_distributor_to_f5f60b">"ディストリビューターの応答を待っています。"</string>
     <string name="waiting_for_them_to_scan_you_1cf8d7">"相手にも読み取ってもらうのを待っています…"</string>
+    <string name="wakes_pizzini_when_a_message_is_c6b6e9">"メッセージが待機しているとき、このスマートフォンのUnifiedPushディストリビューターアプリ（たとえばntfy、NextPush、Sunup）を通じてPizziniを起動します。Googleのサービスは使用しません。"</string>
     <string name="was_added_to_this_group_you_have_a8a873">"グループに追加されました: %1$s。この人の確認は、まだご自身では行っていません。確認したのは、追加した管理者だけです。"</string>
     <string name="welcome_to_pizzini_5f5f21">"Pizziniへようこそ"</string>
+    <string name="what_the_distributor_learns_that_10dc2e">"ディストリビューターが知ること：起動信号が届いたことと、その時刻、そして送信したリレーのアドレス。誰があなたにメッセージを書いたか、何が書かれたか、どのくらいの大きさだったかは、決して知りません。"</string>
     <string name="you_08b041">"あなた"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"このグループのメンバーではなくなりました。"</string>
     <string name="you_bb0347">"自分"</string>

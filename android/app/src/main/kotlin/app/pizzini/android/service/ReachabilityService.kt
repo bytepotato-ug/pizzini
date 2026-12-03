@@ -1,8 +1,6 @@
 package app.pizzini.android.service
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -39,19 +37,12 @@ class ReachabilityService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, getString(R.string.stay_reachable_c22550), NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_MESSAGES, getString(R.string.new_message_78f597), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                lockscreenVisibility = Notification.VISIBILITY_SECRET
-                setShowBadge(false)
-            },
-        )
+        Notifications.ensureChannels(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CHANNEL_SERVICE)
+        val n = Notification.Builder(this, Notifications.CHANNEL_SERVICE)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentTitle(getString(R.string.pizzini_is_connected_a729db))
             .setContentText(getString(R.string.waiting_for_messages_through_tor_a29d4b))
@@ -59,7 +50,7 @@ class ReachabilityService : Service() {
             .setOngoing(true)
             .setContentIntent(open)
             .build()
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        ServiceCompat.startForeground(this, Notifications.ID_FOREGROUND, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         graph.ensureLoaded()
         attach()
         return START_STICKY
@@ -87,16 +78,8 @@ class ReachabilityService : Service() {
     private suspend fun watchIncoming(engine: PizziniEngine) {
         engine.incoming.collect {
             if (graph.activityVisible) return@collect
-            val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             // No sender, no text, no chat id: the same promise as the iOS push (docs/PROTOCOL.md 10).
-            val n = Notification.Builder(this, CHANNEL_MESSAGES)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
-                .setContentTitle(getString(R.string.new_message_78f597))
-                .setVisibility(Notification.VISIBILITY_SECRET)
-                .setAutoCancel(true)
-                .setContentIntent(open)
-                .build()
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_MESSAGE, n)
+            Notifications.newMessage(this)
         }
     }
 
@@ -111,11 +94,6 @@ class ReachabilityService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val CHANNEL_SERVICE = "service"
-        private const val CHANNEL_MESSAGES = "messages"
-        private const val NOTIFICATION_ID = 1
-        private const val NOTIFICATION_MESSAGE = 2
-
         fun start(context: Context) {
             context.startForegroundService(Intent(context, ReachabilityService::class.java))
         }

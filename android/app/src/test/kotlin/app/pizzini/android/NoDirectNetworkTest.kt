@@ -49,8 +49,15 @@ class NoDirectNetworkTest {
         assertTrue(manifest.contains("android:networkSecurityConfig=\"@xml/network_security_config\""))
         assertTrue(manifest.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""))
         assertFalse(manifest.contains("android:debuggable"))
-        assertFalse("no exported component other than the launcher activity", Regex("<service[^>]*android:exported=\"true\"").containsMatchIn(manifest))
-        assertFalse(Regex("<(receiver|provider)").containsMatchIn(manifest))
+        // The only exported components besides the launcher activity are the two a UnifiedPush distributor app talks to
+        // (docs/ANDROID-APP.md, Push): the broadcast receiver that checks a secret token on every intent, and the empty
+        // service the distributor binds to raise our priority. Nothing else: no provider, no other receiver or service.
+        val exportedServices = Regex("<service[^>]*?android:name=\"([^\"]+)\"[^>]*android:exported=\"true\"").findAll(manifest).map { it.groupValues[1] }.toList()
+        assertEquals(listOf(".push.RaiseToForegroundService"), exportedServices)
+        assertEquals(listOf(".push.PushReceiver"), Regex("<receiver[^>]*?android:name=\"([^\"]+)\"").findAll(manifest).map { it.groupValues[1] }.toList())
+        assertFalse(Regex("<provider").containsMatchIn(manifest))
+        // The wake-up path starts nothing but our own services; no component asks Android for a wake lock or an alarm.
+        assertFalse(manifest.contains("WAKE_LOCK"))
         val permissions = Regex("<uses-permission android:name=\"([^\"]+)\"").findAll(manifest).map { it.groupValues[1].removePrefix("android.permission.") }.toSet()
         assertEquals(
             setOf("INTERNET", "ACCESS_NETWORK_STATE", "CAMERA", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE"),

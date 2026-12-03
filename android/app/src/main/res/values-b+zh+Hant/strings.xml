@@ -22,6 +22,8 @@
     <string name="cancel_editing_d07a5a">"取消編輯"</string>
     <string name="cancel_reply_2355f7">"取消回覆"</string>
     <string name="chats_ef5b40">"聊天"</string>
+    <string name="checking_for_new_messages_c7bbab">"正在檢查新訊息"</string>
+    <string name="choose_a_distributor_50025f">"選擇分發器"</string>
     <string name="clean_reproducible_build_69d63f">"乾淨（符合可重現建置條件）"</string>
     <string name="commit_82a9c4">"提交"</string>
     <string name="compare_the_numbers_b01a0c">"比對數字"</string>
@@ -64,6 +66,7 @@
     <string name="demote_to_member_67b5c7">"降為成員"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"未提交變更（開發版，請勿部署）"</string>
     <string name="dismiss_48845b">"關閉"</string>
+    <string name="distributor_8ab054">"分發器：%1$s"</string>
     <string name="edit_464c4f">"編輯"</string>
     <string name="edited_1fb9f4">"已編輯"</string>
     <string name="editing_message_7dbfd4">"編輯訊息"</string>
@@ -101,6 +104,7 @@
     <string name="loading_ba3bbb">"載入中⋯"</string>
     <string name="members_1044a4">"成員"</string>
     <string name="messages_and_keys_are_stored_44d47c">"訊息與金鑰只會加密儲存在這支手機上。App 的 Android 備份已關閉。保護它們的金鑰由 Android Keystore 加密，且絕不會離開這支手機。"</string>
+    <string name="more_about_unifiedpush_488055">"進一步了解 UnifiedPush：unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"更多表情符號"</string>
     <string name="name_dcd1d5">"名稱"</string>
     <string name="name_e_g_alice_880ffb">"名稱（例如：小明）"</string>
@@ -109,6 +113,7 @@
     <string name="new_message_78f597">"新訊息"</string>
     <string name="new_name_04eea2">"新名稱"</string>
     <string name="no_contacts_yet_645a0f">"還沒有聯絡人。"</string>
+    <string name="no_distributor_app_is_installed_758dd4">"尚未安裝分發器應用程式。請安裝一個以使用推播。沒有的話，Pizzini 只會在開啟時，或「隨時接收訊息」開啟時接收訊息。"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"沒有更多可加入的聯絡人：每位一對一配對的聯絡人都已在這個群組中，或請先配對更多聯絡人。"</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"沒有電話號碼。當面以 QR Code 配對。"</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"沒有遙測，沒有分析，沒有第三方 SDK。"</string>
@@ -134,6 +139,8 @@
     <string name="privacy_54a57c">"隱私"</string>
     <string name="promote_to_admin_ae687c">"升為管理員"</string>
     <string name="protocol_cf0883">"協定"</string>
+    <string name="push_is_active_pizzini_checks_8799fa">"推播已啟用。喚醒訊號送達時，Pizzini 會檢查訊息。"</string>
+    <string name="push_notifications_a1fa44">"推播通知"</string>
     <string name="queued_waiting_for_the_9492dc">"已排入佇列，等待連線"</string>
     <string name="react_01fad9">"表情回應"</string>
     <string name="read_9b9a8d">"已讀"</string>
@@ -188,6 +195,8 @@
     <string name="starting_tor_0b3bc8">"正在啟動 Tor⋯"</string>
     <string name="stay_reachable_c22550">"隨時接收訊息"</string>
     <string name="that_s_your_own_card_72757f">"這是你自己的名片"</string>
+    <string name="the_distributor_could_not_392997">"分發器無法註冊 Pizzini。"</string>
+    <string name="the_distributor_removed_pizzini_7918ff">"分發器已移除 Pizzini，或已被解除安裝。"</string>
     <string name="the_group_disappears_from_this_08eee1">"這個群組會從這台裝置消失。在管理員把你移除之前，其他成員可能仍會把你顯示為待處理。"</string>
     <string name="the_group_disappears_from_this_fd3fc7">"這個群組會從這台裝置消失。其他成員保有他們的副本，在管理員把你移除之前，仍會看到你是成員。"</string>
     <string name="the_secure_session_was_renewed_80a521">"安全工作階段已重新建立。最近傳送的訊息可能遺失。你的安全碼沒有變更。"</string>
@@ -210,15 +219,19 @@
     <string name="try_again_d8b839">"再試一次"</string>
     <string name="type_a_message_745cbc">"輸入訊息"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"未知（在 git checkout 之外建置）"</string>
+    <string name="use_push_notifications_d7111d">"使用推播通知"</string>
     <string name="verified_1_1_4b246f">"已一對一驗證"</string>
     <string name="verified_against_transparency_576964">"已對照透明度日誌驗證"</string>
     <string name="verifying_this_relay_against_the_52e758">"正在對照透明度日誌驗證這個中繼站⋯"</string>
     <string name="version_69ea5a">"版本 %1$s"</string>
     <string name="waiting_for_keys_80b699">"等待金鑰"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"正在透過 Tor 等待訊息。"</string>
+    <string name="waiting_for_the_distributor_to_f5f60b">"正在等待分發器回應。"</string>
     <string name="waiting_for_them_to_scan_you_1cf8d7">"正在等對方回掃你⋯"</string>
+    <string name="wakes_pizzini_when_a_message_is_c6b6e9">"當有訊息等待時，透過此手機上的 UnifiedPush 分發器應用程式（例如 ntfy、NextPush 或 Sunup）喚醒 Pizzini。不會使用任何 Google 服務。"</string>
     <string name="was_added_to_this_group_you_have_a8a873">"%1$s 已加入這個群組。你尚未親自驗證對方的身分，只有將對方加入的管理員驗證過。"</string>
     <string name="welcome_to_pizzini_5f5f21">"歡迎使用 Pizzini"</string>
+    <string name="what_the_distributor_learns_that_10dc2e">"分發器會知道的事：喚醒訊號已送達及送達時間，以及發出該訊號的中繼站位址。它絕不會知道是誰寫給你、寫了什麼，或內容有多大。"</string>
     <string name="you_08b041">"你"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"你已不再是這個群組的成員。"</string>
     <string name="you_bb0347">"你"</string>
