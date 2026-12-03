@@ -475,7 +475,7 @@ class PizziniEngine(
         for ((key, owed) in due) {
             var done = false
             try {
-                done = m.sendAck(unhex(owed.peerHex), unhex(owed.idHex))
+                done = m.sendAck(unhex(owed.peerHex), owed.device.toUByte(), unhex(owed.idHex))
             } catch (e: Exception) {
                 // Try again at the next poll.
             }
@@ -568,7 +568,7 @@ class PizziniEngine(
         // Database mode: the message is committed, and the ACK is OWED from this moment until a relay took it. That debt is
         // written down (durably) before the ACK may leave, so a kill in between does not lose it: the core drops a redelivered
         // duplicate without an ACK, the sender's retry would never settle it (docs/ANDROID-APP.md, persistence).
-        val owed = if (db != null) OwedAck(hex(ev.from), hex(ev.messageId), clock()) else null
+        val owed = if (db != null) OwedAck(hex(ev.from), hex(ev.messageId), clock(), ev.device.toInt()) else null
         val owedKey = owed?.key
         if (owed != null) {
             synchronized(lock) {

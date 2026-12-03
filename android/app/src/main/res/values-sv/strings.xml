@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Du läggs till som administratör automatiskt. Högst %1$d medlemmar per grupp."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du lades till i den här gruppen av en administratör som du har parat ihop dig med via QR. När du går med skapas en avsändarnyckelkedja på den här enheten och skickas ut till de andra medlemmarna så att de kan dekryptera dina meddelanden."</string>
     <string name="your_clipboard_is_empty_7939cd">"Urklippet är tomt."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Dina meddelanden sparas tills vidare på det gamla sättet. Inget går förlorat. Flytten till den nya lagringen försöks igen vid nästa start."</string>
     <string name="your_qr_code_38dfcd">"Din QR-kod"</string>
 </resources>

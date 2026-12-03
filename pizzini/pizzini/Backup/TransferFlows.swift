@@ -271,7 +271,11 @@ final class TransferReceiveFlow {
     /// A handshake that did not succeed: keep listening, but stop after too many.
     private func handshakeFailed() {
         task = nil
-        if attempts.recordFailure() { fail(.tooManyAttempts) }
+        if attempts.recordFailure() {
+            // After a commit this phone holds the identity and must keep telling the user so: too many attempts only closes the
+            // window for the late question, it never turns the screen into a failure.
+            if phase == .committedUnconfirmed { stop() } else { fail(.tooManyAttempts) }
+        }
     }
 
     private func run(_ connection: NWConnection) async {
@@ -428,6 +432,8 @@ final class TransferReceiveFlow {
     }
 
     private func fail(_ failure: TransferFailure) {
+        // The user's "different" is the real reason, not the cancellation that follows it (the old phone's flow has the same guard).
+        if case .failed(.numbersDiffer) = phase { return }
         stop()
         channel?.close()
         qrText = nil

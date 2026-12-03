@@ -18,10 +18,13 @@ use std::time::Duration;
 use pizzini_crypto_core::{extract_bundle_verify_key, DeviceStore, SealReceiveError};
 use tokio::sync::mpsc;
 
+mod devices;
 mod files;
 mod groups;
 mod message_actions;
+mod siblings;
 
+pub use devices::{bundle_device, default_device_name, PreparedLinking, RemovedReason};
 pub use files::SentFile;
 pub use groups::GroupSend;
 pub use message_actions::ReadReceiptsMode;
@@ -91,6 +94,14 @@ impl HelloSigner for StoreSigner {
         Some(self.store.lock().ok()?.device_public_bytes())
     }
     fn device_list(&self) -> Vec<u8> {
+        // The newest own list the store holds (it follows every list this install published or adopted); the `list` field
+        // is only the fallback of a host that sets one by hand.
+        if let Ok(s) = self.store.lock() {
+            let own = s.identity_public_bytes();
+            if let Some(l) = s.peer_list(&own) {
+                return l.wire.clone();
+            }
+        }
         self.list.lock().map(|l| l.clone()).unwrap_or_default()
     }
     fn sign_device(&self, message: &[u8]) -> Option<Vec<u8>> {
@@ -169,7 +180,8 @@ pub enum SendOutcome {
 pub enum MessengerEvent {
     /// A message from a contact. Persist it, then `confirm_received(receipt)`: the ACK goes out only then.
     /// `needs_ack` is false for kinds that are never acknowledged (PROTOCOL 11.3).
-    Received { receipt: u64, from: Vec<u8>, message_id: MessageId, inner: Inner, sealed_size: usize, needs_ack: bool },
+    /// `device` is the sender's device the message came from: an ACK sent later (`send_ack`) goes back to it.
+    Received { receipt: u64, from: Vec<u8>, device: u8, message_id: MessageId, inner: Inner, sealed_size: usize, needs_ack: bool },
     /// An envelope that is no known kind (empty or unknown byte): the app shows "Received an unknown envelope".
     UnknownEnvelope { from: Vec<u8>, kind: Option<u8> },
     /// A known kind whose body failed the codec; nothing changed, and message actions are acknowledged anyway.
@@ -210,6 +222,18 @@ pub enum MessengerEvent {
     ReadReceipt { peer: Vec<u8> },
     /// A transfer finished. `row_id` is the new row, `None` when a tombstone dropped it (the host erases the bytes).
     AttachmentComplete { scope: Vec<u8>, from: Vec<u8>, row_id: Option<String>, completion: Box<crate::attachment::Completion> },
+    /// The newest device list of `owner` (a contact, or our own identity) was adopted and named these changes (stage 4).
+    DeviceListChanged { owner: Vec<u8>, added: Vec<u8>, removed: Vec<u8> },
+    /// This device was removed from the account (or a link was never confirmed): the host erases it (the same cryptographic
+    /// erasure as the duress wipe, for this device only). Device 1 is never erased by a list.
+    DeviceRemovedSelf { reason: RemovedReason },
+    /// The session and delivery chain toward one device of `peer` (a contact or our own identity) are ready.
+    DeviceChannelReady { peer: Vec<u8>, device: u8 },
+    /// Another device of ours read `scope` up to `up_to` (readSync); the host moves its "last seen" mark.
+    ReadSynced { scope: Vec<u8>, up_to: Option<Vec<u8>>, at_millis: u64 },
+    /// A change another device of ours made was applied (accountSync). Fields the core does not model (verified, muted at)
+    /// are for the host.
+    AccountSynced { change: crate::envelope::AccountChange },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -265,6 +289,8 @@ pub(crate) struct Leg {
 struct Receipt {
     from: Vec<u8>,
     message_id: MessageId,
+    /// The device of `from` the message came from: the ACK goes back to that device.
+    device: u8,
 }
 
 struct State {
@@ -292,6 +318,8 @@ struct State {
     default_read_receipts: bool,
     /// Runtime copy of `MessengerConfig::group_fanout_jitter_cap`.
     jitter_cap: Duration,
+    /// Linked devices (stage 4): the directory, the timers and the channels.
+    dev: devices::DeviceRuntime,
 }
 
 struct Inner_ {
@@ -362,9 +390,18 @@ impl Messenger {
                 group_routing: HashMap::new(),
                 default_read_receipts: false,
                 jitter_cap: jitter0,
+                dev: devices::DeviceRuntime::new(),
             }),
             events: etx,
         }));
+        {
+            // A linked device knows its own id from the store; the rows of the device list screen follow the lists.
+            let local = m.local_device();
+            if local != 1 {
+                m.st().dev.dir.own_devices = vec![crate::devices::OwnDevice { id: local, name: default_device_name(local), added_at: m.now(), is_local: true }];
+            }
+            m.apply_hello_version();
+        }
         let pump = m.clone();
         let mut events_in = events_in;
         tokio::spawn(async move {
@@ -467,6 +504,7 @@ impl Messenger {
             groups,
             logs: st.logs.take_changes(),
             ledger,
+            devices: Some(st.dev.view()).filter(|v| !v.is_trivial()),
         }
     }
 
@@ -790,6 +828,11 @@ impl Messenger {
         let leg = self.prepare_leg(peer, id, inner, &extra, tok)?;
         self.persist_or_fail(&[id])?;
         let relayed = self.ship_leg(&leg).await;
+        if extra.group_message_id.is_none() {
+            // The contact's other devices get the same message, our own other devices a transcript (stage 4). Without a list
+            // either answer is "no other device" and nothing happens.
+            self.after_one_to_one_send(peer, id, inner, leg.sent_at, leg.ttl).await;
+        }
         Ok((relayed, leg.sent_at))
     }
 
@@ -863,19 +906,20 @@ impl Messenger {
     /// The app persisted the message of `receipt`: send its ACK (ChatStore.swift `emitAck`, :5504-5575).
     pub async fn confirm_received(&self, receipt: u64) -> Result<(), MessengerError> {
         let r = self.st().receipts.remove(&receipt).ok_or(MessengerError::UnknownReceipt)?;
-        self.emit_ack(&r.from, &r.message_id).await;
+        self.emit_ack_to(&r.from, r.device, &r.message_id).await;
         Ok(())
     }
 
     /// The ACK of a message that an earlier run of the app stored but did not get to acknowledge. The host keeps a list of
     /// those: the core drops a redelivered duplicate without an ACK (:5010-5036), so the sender's retry of the same bytes
-    /// never settles it. True when a relay took the ACK (or when nobody is owed one any more); false when it could not
-    /// leave (no chain, no relay): the host keeps the entry for the next connection.
-    pub async fn send_ack(&self, peer: &[u8], message_id: &MessageId) -> bool {
+    /// never settles it. `device` is the sender's device the message came from (`Received::device`), as for every ACK.
+    /// True when a relay took the ACK (or when nobody is owed one any more); false when it could not leave (no chain, no
+    /// relay): the host keeps the entry for the next connection.
+    pub async fn send_ack(&self, peer: &[u8], device: u8, message_id: &MessageId) -> bool {
         if !self.contact(peer).is_some_and(|c| !c.blocked) {
             return true;
         }
-        self.emit_ack(peer, message_id).await
+        self.emit_ack_to(peer, device, message_id).await
     }
 
     /// Open receipts the app has not confirmed (a crash loses them with the process; the host's owed list settles it).
@@ -883,30 +927,40 @@ impl Messenger {
         self.st().receipts.len()
     }
 
+    /// The ACK of the message being processed goes back to the device it came from (`inboundDevice`).
     async fn emit_ack(&self, peer: &[u8], message_id: &MessageId) -> bool {
-        let Some(tok) = self.mint(peer) else {
+        let device = self.st().dev.rx_device;
+        self.emit_ack_to(peer, device, message_id).await
+    }
+
+    async fn emit_ack_to(&self, peer: &[u8], device: u8, message_id: &MessageId) -> bool {
+        let Some(tok) = self.mint_for(peer, device) else {
             self.diag("cannot emit ACK: chain missing or exhausted");
-            self.recover_chain_after_exhaustion(peer).await;
+            if device == 1 {
+                self.recover_chain_after_exhaustion(peer).await;
+            } else {
+                self.ensure_device_channel(peer, device).await;
+            }
             return false;
         };
         let mut inner = vec![InnerKind::Ack.byte()];
         inner.extend_from_slice(message_id);
-        let sealed = match self.seal(peer, &rand_bytes(), &inner) {
+        let sealed = match self.seal(&pizzini_crypto_core::peer_ref(peer, device), &rand_bytes(), &inner) {
             Ok(s) => s,
             Err(e) => {
                 self.diag(format!("failed to emit ACK: {e}"));
-                self.rollback(peer, tok.index);
+                self.rollback_for(peer, device, tok.index);
                 return false;
             }
         };
         if !self.persist() {
             self.diag("ACK ABORTED: session persist failed, no ciphertext on wire");
-            self.rollback(peer, tok.index);
+            self.rollback_for(peer, device, tok.index);
             return false;
         }
-        let r = self.0.client.fanout_ack(peer, 1, &sealed, DEFAULT_TTL_SECONDS, &self.scoped(&tok)).await;
+        let r = self.0.client.fanout_ack(peer, device, &sealed, DEFAULT_TTL_SECONDS, &self.scoped(&tok)).await;
         if !r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack) {
-            self.rollback(peer, tok.index);
+            self.rollback_for(peer, device, tok.index);
             return false;
         }
         true
@@ -957,6 +1011,7 @@ impl Messenger {
     /// The outbox walk (`runRetryWalk`, ChatStore.swift:5397-5470): expire, retry, collect.
     pub async fn tick(&self) {
         let now = self.now();
+        self.device_maintenance().await;
         let flipped = self.st().outbox.expire(now);
         for id in flipped {
             self.emit(MessengerEvent::Failed { message_id: id }).await;
@@ -997,19 +1052,40 @@ impl Messenger {
     async fn on_event(&self, ev: Event) {
         match ev {
             Event::State { state: LinkState::Connected, .. } => self.tick().await,
-            Event::State { .. } | Event::HelloV4EndedWithoutAnyFrame { .. } => {}
+            Event::State { .. } => {}
+            // A version 4 HELLO that was never answered by one frame, then the connection ended (7.13.10).
+            Event::HelloV4EndedWithoutAnyFrame { relay } => self.note_relay_protocol(&relay, crate::devices::rules::relay_wire::Observation::V4ClosedBeforeAnyFrame),
             Event::Frame { relay, frame } => match frame {
                 Incoming::Send { sealed } | Incoming::Ack { sealed } => self.handle_sealed(&sealed).await,
                 Incoming::ChainSeed { sealed, .. } => self.handle_chain_seed_frame(&sealed).await,
-                Incoming::BundleRequest { from, from_device } => self.handle_bundle_request(&from, from_device).await,
-                Incoming::BundleResponse { from, bundle, .. } => self.handle_bundle_response(&from, &bundle).await,
+                // Device 1 of a contact keeps the unchanged handlers; everything else (a device other than 1, or one of our
+                // own devices) goes to the device flows (`ChatStore+DeviceRelay.swift`).
+                Incoming::BundleRequest { from, from_device } => {
+                    if from_device == 1 && from != self.0.own {
+                        self.handle_bundle_request(&from, from_device).await
+                    } else {
+                        self.handle_device_bundle_request(&from, from_device).await
+                    }
+                }
+                Incoming::BundleResponse { from, from_device, bundle } => {
+                    if from_device == 1 && from != self.0.own {
+                        self.handle_bundle_response(&from, &bundle).await
+                    } else {
+                        self.handle_device_bundle(&from, from_device, &bundle).await
+                    }
+                }
                 // The relay's self report. The host compares the binary hash with the transparency log (the
                 // iOS RelayAttestationView). It is also proof that the relay has processed this connection's
                 // HELLO and registered the route: frames on one connection are handled in order (relay
                 // main.rs registers the route before its frame loop).
-                Incoming::Status(status) => self.emit(MessengerEvent::RelayStatus { relay, status }).await,
+                Incoming::Status(status) => {
+                    self.note_status_protocol(&relay, status.protocol_version);
+                    self.emit(MessengerEvent::RelayStatus { relay, status }).await
+                }
             },
         }
+        // Envelopes the device gate refused because a list was missing are tried again once one was adopted.
+        self.retry_gated_frames().await;
     }
 
     /// Decrypt, or say why not. `Ok(None)` means the frame is handled (a refresh started, a frame dropped).
@@ -1025,11 +1101,16 @@ impl Messenger {
                 self.diag(format!("{pipe}: ratchet decrypt failed, session refresh candidate"));
                 if sender_device == 1 && sender != self.0.own {
                     self.handle_ratchet_failure(&sender).await;
+                } else {
+                    // A device other than 1, or one of our own devices: drop that device's session and ask for a new bundle.
+                    self.reset_device_channel(&sender, sender_device).await;
                 }
                 None
             }
             Err(SealReceiveError::UnknownDevice) | Err(SealReceiveError::DeviceProof) => {
-                self.diag(format!("{pipe}: frame from a device the gate does not know (linked devices are stage 4), dropped"));
+                // Known contact, but the device is not (yet) in its list or sent no valid proof: nothing was decrypted. Keep
+                // the bytes for the list that may still be on its way (L11).
+                self.hold_gated_frame(sealed, pipe == "chain-seed-frame").await;
                 None
             }
             Err(e) => {
@@ -1048,17 +1129,33 @@ impl Messenger {
         // The ratchet advanced: save it before anything else (:4977-4982).
         let _ = self.persist();
         let peer = rx.sender_identity_pub.clone();
+        // The envelope may have carried a newer device list of its sender.
+        self.sync_list_from_core(&peer).await;
         if self.is_blocked(&peer) {
             return;
         }
-        if peer == self.0.own || rx.sender_device != 1 {
-            self.diag("envelope from an own or linked device dropped (stage 4)");
+        // Another device of OUR OWN account: a sibling channel, never a contact.
+        if peer == self.0.own {
+            if !rx.is_duplicate {
+                self.st().dev.rx_device = rx.sender_device;
+                self.handle_sibling_envelope(&rx).await;
+                self.st().dev.rx_device = 1;
+            }
             return;
         }
         if self.contact(&peer).is_none() {
             self.diag("DROPPED sealed frame from an unknown peer");
             return;
         }
+        // The contact just showed it understands device keys: give it our list (once per change).
+        self.offer_own_list_to(&peer).await;
+        self.st().dev.rx_device = rx.sender_device;
+        self.dispatch_contact_envelope(rx, peer).await;
+        self.st().dev.rx_device = 1;
+    }
+
+    /// The rest of `handleSealedFrame` for an envelope of a known contact device: the device is in `dev.rx_device`.
+    async fn dispatch_contact_envelope(&self, rx: pizzini_crypto_core::SealReceived, peer: Vec<u8>) {
         // A relay queue redelivery or the copy from another relay: never an ACK (:5010-5036).
         if rx.is_duplicate {
             return;
@@ -1092,15 +1189,21 @@ impl Messenger {
                     AckVerdict::WrongSender => self.diag("ACK recipient mismatch, ignored (F-PAIR-01)"),
                 }
             }
+            Inner::ChainSeedDelivery(chain) if rx.sender_device != 1 => self.install_device_chain(&peer, rx.sender_device, chain).await,
             Inner::ChainSeedDelivery(chain) => self.install_chain(&peer, chain).await,
+            Inner::ChainRefreshRequest if rx.sender_device != 1 => {
+                // A device's chain is renewed by the channel set-up, rate limited like a bundle request.
+                self.reset_device_channel(&peer, rx.sender_device).await;
+            }
             Inner::ChainRefreshRequest => {
                 // Device 1 only; the 30 minute cooldown bounds a buggy peer (ChatStore.swift:3208-3225, 5088-5101).
                 self.serve_chain(&peer, CHAIN_REFRESH_COOLDOWN).await;
             }
+            Inner::SessionRefresh { .. } if rx.sender_device != 1 => self.diag("sessionRefresh from a device other than 1 ignored"),
             Inner::SessionRefresh { empty_body } => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
-            inner @ (Inner::SentTranscript(_) | Inner::ReadSync(_) | Inner::AccountSync(_) | Inner::DeviceList(_)) => {
-                // Only our own devices may send these, a contact's are dropped without a trace (:5057-5062); the
-                // device list kind is the stage 4 path.
+            Inner::DeviceList(wire) => self.handle_device_list_envelope(&wire, &peer, rx.sender_device).await,
+            inner @ (Inner::SentTranscript(_) | Inner::ReadSync(_) | Inner::AccountSync(_)) => {
+                // Only our own devices may send these, a contact's are dropped without a trace (:5057-5062).
                 self.diag(format!("dropped a {:?} from a contact device", inner_name(&inner)));
             }
             Inner::ReadReceipt { highest } => self.handle_read_receipt(&peer, highest),
@@ -1143,16 +1246,17 @@ impl Messenger {
                 c.session_established = true;
             }
         }
+        let device = self.st().dev.rx_device;
         let receipt = {
             let mut st = self.st();
             let r = st.next_receipt;
             st.next_receipt += 1;
             if needs_ack {
-                st.receipts.insert(r, Receipt { from: from.clone(), message_id });
+                st.receipts.insert(r, Receipt { from: from.clone(), message_id, device });
             }
             r
         };
-        self.emit(MessengerEvent::Received { receipt, from, message_id, inner, sealed_size: size, needs_ack }).await;
+        self.emit(MessengerEvent::Received { receipt, from, device, message_id, inner, sealed_size: size, needs_ack }).await;
     }
 
     /// `handleChainSeedFrame` (ChatStore.swift:4758-4856): the no token pipe carries exactly two kinds.
@@ -1160,15 +1264,26 @@ impl Messenger {
         let Some(rx) = self.open(sealed, "chain-seed-frame").await else { return };
         let _ = self.persist();
         let peer = rx.sender_identity_pub.clone();
+        self.sync_list_from_core(&peer).await;
         if rx.is_duplicate || self.is_blocked(&peer) {
             return;
         }
-        if peer == self.0.own || rx.sender_device != 1 || self.contact(&peer).is_none() {
-            self.diag("chain-seed-frame from an own, linked or unknown sender dropped");
+        let device = rx.sender_device;
+        // The seed of one of our own devices, or of a device of a contact other than 1, belongs to that device's channel.
+        if peer == self.0.own {
+            self.note_sibling_alive(device);
+            if let Ok(Inner::ChainSeedDelivery(chain)) = decode_inner(&rx.plaintext) {
+                self.install_device_chain(&peer, device, chain).await;
+            }
+            return;
+        }
+        if self.contact(&peer).is_none() {
+            self.diag("chain-seed-frame from an unknown sender dropped");
             return;
         }
         match decode_inner(&rx.plaintext) {
-            Ok(Inner::SessionRefresh { empty_body }) => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
+            Ok(Inner::ChainSeedDelivery(chain)) if device != 1 => self.install_device_chain(&peer, device, chain).await,
+            Ok(Inner::SessionRefresh { empty_body }) if device == 1 => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
             Ok(Inner::ChainSeedDelivery(chain)) => self.install_chain(&peer, chain).await,
             _ => self.diag("chain-seed-frame REJECTED an inner kind other than chainSeedDelivery or sessionRefresh"),
         }
@@ -1185,6 +1300,10 @@ impl Messenger {
         self.changed();
         self.emit(MessengerEvent::ChainInstalled { peer: peer.to_vec() }).await;
         self.drain_pending_sends(peer).await;
+        // With the chain we can finally tell the contact about our devices (a no-op without a list of ours), and send what was
+        // held for it (`handleChainSeedDelivery`, stage 4).
+        self.offer_own_list_to(peer).await;
+        self.flush_device_backlog(peer, 1).await;
     }
 
     // ───── bundles and chains ──────────────────────────────────────────
@@ -1399,6 +1518,12 @@ impl Messenger {
         } else {
             self.diag(format!("session refresh not started: {started:?}"));
         }
+    }
+
+    /// `reshipDeliveryChain(toPeer:)`: after a transfer, a fresh delivery token chain for `peer` (no cooldown; the chain cursors
+    /// are not part of a snapshot). True when a chain went out. Used by `backup::restore::run_post_import_task`.
+    pub async fn reship_delivery_chain(&self, peer: &[u8]) -> bool {
+        self.serve_chain(peer, 0.0).await
     }
 
     /// Start a refresh on purpose (after a restore or a transfer, `reship_chain` true).

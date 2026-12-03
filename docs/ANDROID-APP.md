@@ -173,7 +173,7 @@ A locked device stops before any file is touched.
 **ACK after persistence, and a kill in between.** A received message is committed first (the core flushes before it announces
 the event), then its ACK is written into the `owed` blob, then the ACK may leave (`confirm_received`, which flushes again before
 it sends). The entry is removed when `confirm_received` returned. If the process dies in between, the entry is still there at the
-next start and is sent as soon as a relay is up (`PizziniMessenger.send_ack(peer, message id)`). This is needed because the core
+next start and is sent as soon as a relay is up (`PizziniMessenger.send_ack(peer, device, message id)`, to the sender's device the message came from, as every ACK). This is needed because the core
 drops a redelivered duplicate without an ACK (the Swift rule it ports), and the sender retries the same bytes: without the list
 the sender would never see "delivered" for a message that was stored. `AckAfterPersistenceTest` holds the ACK, kills the engine
 (no flush, no clean shutdown), starts a new one on the same files, and checks that the text is there once, that the sender sees
@@ -266,7 +266,7 @@ Stage stays "the shared core owns the rules"; the additions are the seams a host
 * `client-core`: `Messenger::group_message_status()` and `Messenger::attachment_status()`, read only views of the outbox.
 * Stage 3 switch (each small): `PizziniStorage.verify_legacy(legacy)` (compares the database with the blobs that were imported, returns
   what differs, never message text), `PizziniStorage.stored_counts()` (counts in the file), `legacy_group_id(blob)` (the id inside a
-  group blob, to find its rows), `PizziniMessenger.send_ack(peer, message id)` with `Messenger::send_ack` and `emit_ack` returning
+  group blob, to find its rows), `PizziniMessenger.send_ack(peer, device, message id)` with `Messenger::send_ack` and `emit_ack` returning
   whether a relay took the ACK. The import itself (`import_legacy`) is from the stage 3 storage work.
 
 ## Strings

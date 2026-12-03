@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Tor로 메시지를 기다리는 중이에요.",
  "Waiting for the distributor to answer.": "배포자의 응답을 기다리는 중이에요.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "메시지가 대기 중이면 이 휴대폰의 UnifiedPush 배포자 앱(예: ntfy, NextPush, Sunup)을 통해 Pizzini를 깨워요. Google 서비스는 사용되지 않아요.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "배포자가 알게 되는 것: 깨우기 신호가 도착했다는 사실과 시각, 그리고 신호를 보낸 릴레이의 주소예요. 누가 나에게 메시지를 보냈는지, 무슨 내용인지, 크기가 얼마인지는 절대 알지 못해요."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "배포자가 알게 되는 것: 깨우기 신호가 도착했다는 사실과 시각, 그리고 신호를 보낸 릴레이의 주소예요. 누가 나에게 메시지를 보냈는지, 무슨 내용인지, 크기가 얼마인지는 절대 알지 못해요.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "메시지는 당분간 예전 방식으로 보관돼요. 사라진 것은 없어요. 새 저장소로 옮기는 작업은 다음에 앱을 시작할 때 다시 시도해요."
 }

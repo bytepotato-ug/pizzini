@@ -6,8 +6,8 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 
-/** A message that is stored but whose ACK has not left yet. */
-class OwedAck(val peerHex: String, val idHex: String, val atMillis: Long) {
+/** A message that is stored but whose ACK has not left yet. [device] is the sender's device it came from: the ACK goes back there. */
+class OwedAck(val peerHex: String, val idHex: String, val atMillis: Long, val device: Int = 1) {
     val key: String get() = "$peerHex:$idHex"
 }
 
@@ -40,14 +40,15 @@ class OwedAcks {
             o.writeByte(VERSION)
             o.writeInt(map.size)
             for (v in map.values) {
-                o.writeUTF(v.peerHex); o.writeUTF(v.idHex); o.writeLong(v.atMillis)
+                o.writeUTF(v.peerHex); o.writeUTF(v.idHex); o.writeLong(v.atMillis); o.writeByte(v.device)
             }
         }
         return bos.toByteArray()
     }
 
     companion object {
-        private const val VERSION = 1
+        /** 2 adds the sender's device. 1 (no device: always the first device) is still read. */
+        private const val VERSION = 2
         private const val MAX = 2000
 
         /** A damaged blob gives an empty list: an ACK that is not sent costs the sender a "delivered" mark, nothing else. */
@@ -56,10 +57,15 @@ class OwedAcks {
             if (b == null) return out
             try {
                 DataInputStream(ByteArrayInputStream(b)).use { i ->
-                    if (i.readUnsignedByte() != VERSION) return out
+                    val version = i.readUnsignedByte()
+                    if (version != 1 && version != VERSION) return out
                     val n = i.readInt()
                     if (n !in 0..MAX) return out
-                    repeat(n) { out.add(OwedAck(i.readUTF(), i.readUTF(), i.readLong())) }
+                    repeat(n) {
+                        val peer = i.readUTF(); val id = i.readUTF(); val at = i.readLong()
+                        val device = if (version >= 2) i.readUnsignedByte() else 1
+                        out.add(OwedAck(peer, id, at, if (device in 1..255) device else 1))
+                    }
                 }
             } catch (e: EOFException) {
                 return OwedAcks()

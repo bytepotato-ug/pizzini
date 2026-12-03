@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"A sua função é admin, atribuída automaticamente. Máximo de %1$d membros por grupo."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"A sua adição a este grupo foi feita por um admin com quem emparelhou por código QR. Entrar cria neste dispositivo uma cadeia de chaves de remetente e difunde-a aos outros membros, para que possam decifrar as suas mensagens."</string>
     <string name="your_clipboard_is_empty_7939cd">"A área de transferência está vazia."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"As mensagens continuam, por agora, guardadas da forma antiga. Não se perde nada. A mudança para o novo armazenamento será tentada de novo no próximo arranque."</string>
     <string name="your_qr_code_38dfcd">"O seu código QR"</string>
 </resources>

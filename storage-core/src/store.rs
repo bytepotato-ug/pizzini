@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use pizzini_client_core::actions::{ChatLog, Row};
+use pizzini_client_core::devices::directory::DeviceStateView;
 use pizzini_client_core::group::ChatGroup;
 use pizzini_client_core::ledger::Ledger;
 use pizzini_client_core::messenger::{Contact, Messenger, MessengerError};
@@ -122,6 +123,8 @@ struct Shadow {
     /// scope -> row id bytes -> fingerprint.
     rows: HashMap<Vec<u8>, HashMap<[u8; 16], Fp>>,
     refresh: HashSet<(Vec<u8>, i64, i64)>,
+    /// What was last written of the linked devices state (stage 4).
+    devices: Option<DeviceStateView>,
 }
 
 /// What a commit changed in the shadow, applied only after the transaction committed.
@@ -135,6 +138,7 @@ struct Delta {
     rows_scope_set: Vec<(Vec<u8>, HashMap<[u8; 16], Fp>)>,
     rows_scope_del: Vec<Vec<u8>>,
     refresh: Vec<(Vec<u8>, i64, i64)>,
+    devices: Option<DeviceStateView>,
 }
 
 /// What `Store::load_all` read, ready to hand to a messenger with [`Loaded::apply_to`].
@@ -147,6 +151,8 @@ pub struct Loaded {
     pub groups: Vec<ChatGroup>,
     pub logs: Vec<(Vec<u8>, ChatLog)>,
     pub ledger: Ledger,
+    /// The linked devices state (stage 4); trivial for an account without a second device.
+    pub devices: DeviceStateView,
 }
 
 impl Loaded {
@@ -165,6 +171,7 @@ impl Loaded {
         m.import_ledger(self.ledger.clone());
         m.import_outbox(self.outbox.clone());
         m.import_refresh_log(self.refresh_log.clone());
+        m.import_device_state(self.devices.clone());
         Ok(())
     }
 }
@@ -214,6 +221,12 @@ impl Store {
     /// Run `f` with the connection (read access for the host: counts, meta values, integrity).
     pub fn with_db<T>(&self, f: impl FnOnce(&Database) -> Result<T>) -> Result<T> {
         f(&self.lock())
+    }
+
+    /// Forget what was written (the shadow of fingerprints). Called after the database was replaced by a snapshot import
+    /// (`snapshot`): the next `load_all` records the imported rows again.
+    pub fn reset_shadow(&self) {
+        *self.shadow.lock().unwrap_or_else(|e| e.into_inner()) = Shadow::default();
     }
 
     pub fn user_version(&self) -> Result<i32> {
@@ -273,8 +286,10 @@ impl Store {
         }
         let ledger = repo::load_ledger(conn)?;
         let device_store = repo::load_device_store(conn)?;
+        let devices = crate::devices::load(conn)?;
+        shadow.devices = Some(devices.clone());
         *self.shadow.lock().unwrap_or_else(|e| e.into_inner()) = shadow;
-        Ok(Loaded { device_store, contacts, outbox, refresh_log, groups, logs, ledger })
+        Ok(Loaded { device_store, contacts, outbox, refresh_log, groups, logs, ledger, devices })
     }
 
     fn commit_inner(&self, snapshot: Option<&[u8]>, view: &StateView, meta: Option<(&str, &[u8])>) -> Result<Delta> {
@@ -375,6 +390,12 @@ impl Store {
             if let Some(l) = &view.ledger {
                 repo::save_ledger(conn, l)?;
             }
+            if let Some(dv) = &view.devices {
+                if shadow.devices.as_ref() != Some(dv) {
+                    crate::devices::save(conn, dv, now)?;
+                    d.devices = Some(dv.clone());
+                }
+            }
             let fresh: Vec<_> = view
                 .refresh_log
                 .iter()
@@ -425,6 +446,9 @@ impl Store {
         }
         for k in d.refresh {
             s.refresh.insert(k);
+        }
+        if d.devices.is_some() {
+            s.devices = d.devices;
         }
     }
 

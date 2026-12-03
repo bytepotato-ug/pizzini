@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Odotetaan viestejä Torin kautta.",
  "Waiting for the distributor to answer.": "Odotetaan jakelijan vastausta.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Herättää Pizzinin, kun viesti odottaa, puhelimen UnifiedPush-jakelijasovelluksen kautta (esimerkiksi ntfy, NextPush tai Sunup). Google-palveluita ei käytetä.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Tämän jakelija saa tietää: että herätyssignaali saapui ja milloin, sekä sen lähettäneen välityspalvelimen osoitteen. Se ei koskaan saa tietää, kuka kirjoitti sinulle, mitä kirjoitettiin tai kuinka suuri viesti oli."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Tämän jakelija saa tietää: että herätyssignaali saapui ja milloin, sekä sen lähettäneen välityspalvelimen osoitteen. Se ei koskaan saa tietää, kuka kirjoitti sinulle, mitä kirjoitettiin tai kuinka suuri viesti oli.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Viestisi säilyvät toistaiseksi vanhalla tavalla. Mitään ei ole kadonnut. Siirtoa uuteen tallennustilaan yritetään uudelleen seuraavalla käynnistyksellä."
 }

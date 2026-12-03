@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Sinut lisätään ylläpitäjäksi automaattisesti. Jäsenten enimmäismäärä ryhmässä: %1$d."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Sinut lisäsi tähän ryhmään ylläpitäjä, jonka kanssa olet yhdistänyt QR-koodilla. Liittyminen luo tälle laitteelle lähettäjäavainketjun ja lähettää sen muille jäsenille, jotta he voivat purkaa viestisi."</string>
     <string name="your_clipboard_is_empty_7939cd">"Leikepöytäsi on tyhjä."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Viestisi säilyvät toistaiseksi vanhalla tavalla. Mitään ei ole kadonnut. Siirtoa uuteen tallennustilaan yritetään uudelleen seuraavalla käynnistyksellä."</string>
     <string name="your_qr_code_38dfcd">"QR-koodisi"</string>
 </resources>

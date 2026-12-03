@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Pasas a ser admin automáticamente. Máximo de %1$d miembros por grupo."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Te ha añadido a este grupo una persona admin con quien te has emparejado mediante QR. Al unirte se genera en este dispositivo una cadena de claves de remitente que se difunde a los demás miembros para que puedan descifrar tus mensajes."</string>
     <string name="your_clipboard_is_empty_7939cd">"El portapapeles está vacío."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Tus mensajes se guardan por ahora de la forma anterior. No se pierde nada. El traslado al nuevo almacenamiento se volverá a intentar en el próximo inicio."</string>
     <string name="your_qr_code_38dfcd">"Tu código QR"</string>
 </resources>

@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Du blir automatisk admin. Maks. %1$d medlemmer per gruppe."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du ble lagt til i denne gruppen av en admin du har lagt til som kontakt med QR-kode. Når du blir med, lages en avsendernøkkelkjede på denne enheten og sendes til de andre medlemmene, slik at de kan dekryptere meldingene dine."</string>
     <string name="your_clipboard_is_empty_7939cd">"Utklippstavlen er tom."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Meldingene dine lagres foreløpig på den gamle måten. Ingenting går tapt. Flyttingen til den nye lagringen prøves på nytt ved neste oppstart."</string>
     <string name="your_qr_code_38dfcd">"QR-koden din"</string>
 </resources>

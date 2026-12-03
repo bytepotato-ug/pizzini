@@ -11,9 +11,11 @@
 
 pub mod actions;
 pub mod attachment;
+pub mod backup;
 pub mod card;
 pub mod client;
 pub mod connector;
+pub mod devices;
 mod emoji_table;
 pub mod envelope;
 pub mod fleet;

@@ -239,5 +239,6 @@
     <string name="you_re_added_as_admin_443686">"あなたは自動的に管理者になります。1グループあたり最大%1$d人のメンバーです。"</string>
     <string name="you_were_added_to_this_group_by_a8033b">"QRでペアリングした管理者によって、このグループに追加されました。参加すると、この端末で送信者鍵チェーンが生成され、ほかのメンバーに配信されます。これによって、ほかのメンバーが、あなたのメッセージを復号できるようになります。"</string>
     <string name="your_clipboard_is_empty_7939cd">"クリップボードが空です。"</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"メッセージは今のところ従来の方法で保存されています。失われたものはありません。新しい保存先への移行は、次回の起動時にもう一度試されます。"</string>
     <string name="your_qr_code_38dfcd">"あなたのQRコード"</string>
 </resources>

@@ -159,6 +159,7 @@ fn full_view() -> StateView {
             (g.id.to_vec(), Some(ChatLog { rows: (1..=4).map(|n| row(n, true)).collect() })),
         ],
         ledger: Some(ledger()),
+        devices: None,
     }
 }
 

@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Se așteaptă mesaje prin Tor.",
  "Waiting for the distributor to answer.": "Se așteaptă răspunsul distribuitorului.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Trezește Pizzini când așteaptă un mesaj, printr-o aplicație distribuitor UnifiedPush de pe acest telefon (de exemplu ntfy, NextPush sau Sunup). Nu sunt implicate servicii Google.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Ce află distribuitorul: că a sosit un semnal de trezire și când, plus adresa releului care l-a trimis. Nu află niciodată cine v-a scris, ce s-a scris sau cât de mare a fost."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Ce află distribuitorul: că a sosit un semnal de trezire și când, plus adresa releului care l-a trimis. Nu află niciodată cine v-a scris, ce s-a scris sau cât de mare a fost.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Mesajele rămân deocamdată păstrate în felul vechi. Nu se pierde nimic. Mutarea în noul spațiu de stocare va fi încercată din nou la următoarea pornire."
 }

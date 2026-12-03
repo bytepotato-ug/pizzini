@@ -636,6 +636,67 @@ assumes the host imported the whole state before `set_sink`; `with_storage` does
 reproducibility of the Android library with the added C code was not re-measured (`CFLAGS` carries the same `-ffile-prefix-map` as
 before).
 
+### 3.7 Stage 4 progress (2026-12-03): backup, transfer and linked devices in Rust
+
+**Done (iOS not migrated, Android app not switched).** Two parts, both in `pizzini-client-core` with the database side in `pizzini-storage`.
+
+*Backup and transfer* (`client-core/src/backup/`, `storage-core/src/snapshot.rs`, `ffi-uniffi/src/backup.rs`): recovery key (8 groups of 4 Crockford
+base32, tolerant parsing), Argon2id (128 MiB, 4 passes), backup file with ChaCha20-Poly1305 per 64 KiB chunk and index and total in the associated data,
+snapshot export and import of the 18 tables of PROTOCOL 21.1 with every import rule of the Swift importer, and a Noise NKpsk0 handshake with the six digit
+check number written on RustCrypto crates already in `Cargo.lock`. Both transfer state machines (new phone and old phone) run over a small async `Transport`
+trait with an in-memory pair; the rules of 21.3 (old phone offline before the snapshot, outcome unknown, late confirmation) are in the state machines, the
+countdown and the erase are events for the platform. Sockets, Bonjour or NSD and QR rendering stay platform glue. Attachment files go through an
+`AttachmentFiles` trait the platform implements.
+
+*Linked devices* (`client-core/src/devices/`, `messenger/devices.rs`, `messenger/siblings.rs`, `storage-core/src/devices.rs`, `ffi-uniffi/src/devices.rs`): device
+directory and signed list v2 handling (receiver rules, counter rules, list key pinning, key change as remove plus add, id never reused), own list upkeep,
+per-device bundles and chains, fan-out to the devices of a contact and to own siblings, sent transcripts, read sync, account sync with the stamp rules,
+per-device ratchet repair, held frames (60 minutes, 20 frames, 4 per claimed account), half-linked timers (15 and 20 minutes), the restore rules (waiting for the
+newest own list, the decision enum for a backup without a list key), `DeviceRemovedSelf` as an event, the HELLO v4 version choice and the relay marker M6,
+and the linking provisioning (`LinkProvisioning`, `LinkSendFlow`) over the transfer channel of the backup part. The device tables persist through
+`StateView.devices` into the existing schema v6 (no schema change).
+
+**Golden vectors.** `client-core/tests/vectors/backup_core.json` (266 vectors) and `client_devices.json` (417 vectors), recorded by
+`BackupGoldenVectorTests` and `DeviceGoldenVectorTests` (`TEST_RUNNER_PIZZINI_RECORD_VECTORS=1`), replayed byte for byte by `backup_vectors.rs` and
+`devices_vectors.rs`. A backup Swift wrote is read by Rust and a backup Rust wrote (`client-core/tests/fixtures/rust/`) is restored by Swift
+(`BackupRustFixtureTests`).
+
+**Swift changes.** Backup: the new phone flow showed "cancelled" after "numbers differ" (now keeps "numbers differ"); a failed handshake while the new phone is
+committed but unconfirmed no longer flips to "too many attempts"; a test only `fixedFileSalt` parameter of `BackupFileWriter`. Devices: no bug found; pure helpers
+(`DeviceListTransition`, `AccountSyncRules`) were extracted so the vectors can record the decisions, behavior unchanged.
+
+**Tests (2026-12-03).** `cargo test --workspace --locked`: 498 passed, 0 failed, three runs in a row by each workstream and a fourth by the lead. New: backup 43
+integration tests (`backup_e2e`, `backup_transfer` 10 of 10 green each), devices `devices_e2e` 4 and `devices_linking` 2 (10 of 10 green each), 15 unit tests,
+2 storage tests. All e2e tests run through the real relay binary with the STATUS registration barrier. Kotlin: 52 passed and 1 skipped for the whole suite after
+`BackupTest` (7) and `LinkedDevicesTest` (2); each file 10 of 10 green. Swift: 871 tests, all green. `cargo audit --deny warnings` with the CI ignore list is clean.
+
+**Supply chain.** No crate is new to the build; five were already in `Cargo.lock` and are now direct dependencies of `pizzini-client-core`, pinned with `=`: `argon2` 0.5.3,
+`chacha20poly1305` 0.10.1, `hkdf` 0.12.4, `hmac` 0.12.1 (owners `newpavlov` and the RustCrypto teams, repositories under `RustCrypto/`), `x25519-dalek` 3.0.0
+(owners `isislovecruft` and the dalek-cryptography x25519 maintainers, `dalek-cryptography/curve25519-dalek`). `pizzini-device-list` moved from dev dependency
+to dependency. `gradle/verification-metadata.xml` is unchanged.
+
+**Where spec and code disagreed, and what was done.** PROTOCOL 21.1 said 13 tables, the code writes and requires 18 (fixed). 21.1 named the cleared chain
+columns of `contacts` only; `device_peers` has them too, and `device_backlog` is not in the snapshot (fixed). 11.8 and 21.4 said a restored side keeps working with
+its chain or asks contacts in the usual way; the snapshot clears the outbound chain, so a restored phone cannot send until the contact answers with a bundle
+(6 hour cooldown, 8.5) (fixed, measured in `backup_e2e`). DEVICES-AND-BACKUP implementation note 13 said 10 minutes for held frames, code and PROTOCOL 7.13 say 60
+(fixed). 7.13: a contact's device 1 gets no per-device bundle request, and only a request a relay took counts for the 10 minute limit (added); restoring drops the
+contacts' device lists too (added). Open for review, not a Swift bug: the Rust transfer flag `invalidate_group_chains` is set for a transfer, Swift sets it only for
+backup and linked device imports.
+
+**Not done (stage 4 is not complete).**
+
+* Per device group sender key chains (PROTOCOL 13.9): the messenger does not use `ChatGroup.device_distribution_ids`. Group SKDM and group legs go only to device 1
+  of each member, a group message from a contact's second device cannot be decrypted, and group transcripts, group read sync, group decisions and mirrored own group
+  operations are not sent. Linked devices therefore work for 1:1 chats only until this is done.
+* An end to end test of the v3 only relay fallback (the real relay answers both versions; a fake relay is needed). The rule is covered by a unit test and the
+  Swift vectors only.
+* `LinkSendFlow` is not exposed through UniFFI (it needs a foreign platform trait like the transfer one); the FFI has `prepare_linking` and `complete_linking`.
+* The Kotlin restore test cannot complete the session refresh (the 6 hour cooldown); the Rust e2e covers it.
+* A backup through Android's file picker needs a copy to and from a path; there is no stream callback yet.
+* The new phone keeps its QR private key in memory until the flow is dropped.
+* Rust rejects an all zero X25519 result in the handshake; whether CryptoKit does too was not checked.
+* The Swift golden vector tests take about 70 seconds each; under heavy load several e2e suites in parallel were slow and `backup_e2e` failed once by timeout (passed alone).
+
 ## 4. Android security mapping
 
 ### 4.1 Database key wrap: Keystore and StrongBox

@@ -1,0 +1,481 @@
+//! Linked devices end to end (stage 4): one account with two devices, a contact with one, a real relay process.
+//!
+//! The account B has device 1 (B1, the primary) and device 2 (B2, linked through `prepare_linking` and `complete_linking`,
+//! the same steps the iOS app takes). A is a plain contact. The tests run: the list reaching the contact, a message from A
+//! reaching both devices, a message from either device of B showing on the other as a sent transcript, read sync, account
+//! sync, the removal of B2 (it erases itself, A stops encrypting to it), and the half-linked timer.
+//!
+//! Timing sensitive: run it in a loop (the report counts runs).
+
+mod common;
+
+use std::collections::{BTreeSet, HashMap};
+use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use common::{fast_timing, Relay};
+use pizzini_client_core::actions::{RowKind, Side};
+use pizzini_client_core::client::{Client, ClientConfig};
+use pizzini_client_core::connector::{BoxStream, ConnectFuture, Connector};
+use pizzini_client_core::envelope::{AccountChange, Inner};
+use pizzini_client_core::fleet::RelayDescriptor;
+use pizzini_client_core::messenger::{Clock, Messenger, MessengerConfig, MessengerEvent, Persister, RemovedReason, SendOutcome, StoreSigner};
+use pizzini_crypto_core::DeviceStore;
+use tokio::sync::mpsc;
+
+struct MapConnector(HashMap<String, u16>);
+
+impl Connector for MapConnector {
+    fn connect<'a>(&'a self, relay: &'a RelayDescriptor) -> ConnectFuture<'a> {
+        Box::pin(async move {
+            let port = self.0.get(&relay.host).copied().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown test relay"))?;
+            let s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+            s.set_nodelay(true)?;
+            Ok(Box::new(s) as BoxStream)
+        })
+    }
+}
+
+struct Snap;
+
+impl Persister for Snap {
+    fn persist(&self, snapshot: &[u8]) -> bool {
+        assert!(!snapshot.is_empty());
+        true
+    }
+}
+
+/// Every event of a peer, kept until a test takes it (a match is removed, the rest stays).
+struct Events {
+    log: Arc<Mutex<Vec<MessengerEvent>>>,
+}
+
+impl Events {
+    fn new(name: &'static str, mut rx: mpsc::Receiver<MessengerEvent>) -> Self {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let l2 = log.clone();
+        let verbose = std::env::var("PZ_DIAG").is_ok();
+        tokio::spawn(async move {
+            while let Some(e) = rx.recv().await {
+                if verbose && !matches!(e, MessengerEvent::StateChanged) {
+                    eprintln!("[{name}] {e:?}");
+                }
+                l2.lock().unwrap().push(e);
+            }
+        });
+        Events { log }
+    }
+
+    async fn wait<T>(&self, secs: u64, what: &str, mut pick: impl FnMut(&MessengerEvent) -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            {
+                let mut g = self.log.lock().unwrap();
+                if let Some((i, t)) = g.iter().enumerate().find_map(|(i, e)| pick(e).map(|t| (i, t))) {
+                    g.remove(i);
+                    return t;
+                }
+            }
+            if Instant::now() > deadline {
+                let g = self.log.lock().unwrap();
+                let diag: Vec<String> = g.iter().filter_map(|e| if let MessengerEvent::Diag(d) = e { Some(d.clone()) } else { None }).rev().take(25).collect();
+                panic!("timed out waiting for {what}; last diag lines: {diag:#?}");
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    /// True when nothing `pick` accepts arrives within `ms`.
+    async fn none_within(&self, ms: u64, mut pick: impl FnMut(&MessengerEvent) -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(ms);
+        loop {
+            if self.log.lock().unwrap().iter().any(&mut pick) {
+                return false;
+            }
+            if Instant::now() > deadline {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+}
+
+struct Peer {
+    name: &'static str,
+    m: Messenger,
+    ev: Events,
+    store: Arc<Mutex<DeviceStore>>,
+    client: Arc<Client>,
+    clock: Arc<AtomicU64>,
+    id: Vec<u8>,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+fn make_peer(name: &'static str, relays: &[(String, u16)], store: DeviceStore, tick: Option<Duration>) -> Peer {
+    let store = Arc::new(Mutex::new(store));
+    let (id, vk, device) = {
+        let s = store.lock().unwrap();
+        (s.identity_public_bytes(), s.delivery_token_verify_key_bytes().unwrap(), s.local_device())
+    };
+    let map: HashMap<String, u16> = relays.iter().cloned().collect();
+    let (client, events) = Client::new(ClientConfig {
+        peer_id: id.clone(),
+        verify_key: vk,
+        device_id: device,
+        hello_version: if device == 1 { 3 } else { 4 },
+        signer: Arc::new(StoreSigner::new(store.clone())),
+        relays: relays.iter().map(|(h, p)| RelayDescriptor::new(h, h, *p)).collect(),
+        connector: Arc::new(MapConnector(map)),
+        timing: fast_timing(),
+        event_capacity: 64,
+    })
+    .expect("client config");
+    let client = Arc::new(client);
+    client.connect();
+    let clock = Arc::new(AtomicU64::new(now_secs()));
+    let c2 = clock.clone();
+    let clk: Clock = Arc::new(move || c2.load(Ordering::SeqCst) as f64);
+    let cfg = MessengerConfig { clock: clk, tick_interval: tick, decoy_delay: (Duration::from_millis(50), Duration::from_millis(80)), ..MessengerConfig::default() };
+    let (m, rx) = Messenger::start(client.clone(), events, store.clone(), Arc::new(Snap), cfg).expect("messenger");
+    Peer { name, m, ev: Events::new(name, rx), store, client, clock, id }
+}
+
+impl Peer {
+    async fn connected(&self) {
+        let t = Instant::now() + Duration::from_secs(20);
+        while self.client.connected_links().len() < self.client.links().len() {
+            assert!(Instant::now() < t, "{}: relays did not connect", self.name);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // A STATUS answer proves each relay registered the route (see common/mod.rs).
+        let n = self.client.links().len();
+        for link in self.client.links() {
+            link.request_status().await;
+        }
+        let mut answered = std::collections::HashSet::new();
+        while answered.len() < n {
+            let relay = self
+                .ev
+                .wait(20, "relay status", |e| match e {
+                    MessengerEvent::RelayStatus { relay, .. } => Some(relay.clone()),
+                    _ => None,
+                })
+                .await;
+            answered.insert(relay);
+        }
+    }
+
+    async fn expect_text(&self, from: &[u8], text: &str) -> (u64, [u8; 16]) {
+        let from = from.to_vec();
+        let text = text.to_string();
+        self.ev
+            .wait(30, &format!("{}: a text message {text:?}", self.name), move |e| match e {
+                MessengerEvent::Received { receipt, from: f, message_id, inner: Inner::Chat { text: t, .. }, needs_ack: true, .. } if *f == from && *t == text => {
+                    Some((*receipt, *message_id))
+                }
+                _ => None,
+            })
+            .await
+    }
+}
+
+fn text_rows(m: &Messenger, scope: &[u8], side: Side) -> Vec<String> {
+    m.rows(scope).into_iter().filter(|r| r.side == side && r.kind == RowKind::Text).map(|r| r.text).collect()
+}
+
+async fn eventually(secs: u64, what: &str, mut cond: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while !cond() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// A and B1 added each other, sessions and chains are in place.
+async fn pair(a: &Peer, b: &Peer) {
+    a.connected().await;
+    b.connected().await;
+    // Both publish their first list before anything else: the list rides inside the padding of the first envelopes, which is
+    // what tells the other side that device keys are understood.
+    a.m.ensure_own_device_list().await;
+    b.m.ensure_own_device_list().await;
+    b.m.add_contact(&a.id).await.unwrap();
+    a.m.add_contact(&b.id).await.unwrap();
+    let (aid, bid) = (a.id.clone(), b.id.clone());
+    a.ev.wait(60, "A: chain from B", |e| matches!(e, MessengerEvent::ChainInstalled { peer } if *peer == bid).then_some(())).await;
+    b.ev.wait(60, "B: chain from A", |e| matches!(e, MessengerEvent::ChainInstalled { peer } if *peer == aid).then_some(())).await;
+    assert!(a.m.contact(&b.id).unwrap().session_established);
+    assert!(b.m.contact(&a.id).unwrap().session_established);
+    // A short message carries the sender's one device list inside its padding (an envelope under 36 bytes of plaintext has
+    // room for it): that is how a contact learns that device keys are understood (`peer_understands_device_keys`).
+    for (from, to, text) in [(a, b, "hi"), (b, a, "hi back")] {
+        from.m.send_text(&to.id, text).await.unwrap();
+        let (r, _) = to.expect_text(&from.id, text).await;
+        to.m.confirm_received(r).await.unwrap();
+    }
+    eventually(30, "both sides hold the other's list", || a.m.device_list_wire(&b.id).is_some() && b.m.device_list_wire(&a.id).is_some()).await;
+}
+
+/// What the app does: the new device makes its own key, the main device prepares and, after the import, completes.
+async fn link_second_device(b1: &Peer, relays: &[(String, u16)], contacts: &[&Peer]) -> Peer {
+    let (dev_pub, dev_priv) = {
+        let tmp = DeviceStore::fresh().unwrap();
+        (tmp.device_public_bytes(), tmp.device_private_bytes())
+    };
+    let prep = b1.m.prepare_linking("Tablet", &dev_pub).expect("prepare linking");
+    assert_eq!(prep.new_device_id, 2);
+    let mut store2 = DeviceStore::from_serialized(&prep.device_store_blob).unwrap();
+    assert_eq!(store2.local_device(), 2);
+    store2.set_device_private(&dev_priv).unwrap();
+    let b2 = make_peer("B2", relays, store2, Some(Duration::from_millis(700)));
+    for c in contacts {
+        let kept = pizzini_client_core::messenger::Contact {
+            identity: c.id.clone(),
+            blocked: false,
+            session_established: false,
+            outbound_chain: None,
+            peer_verify_key: None,
+            last_bundle_served_at: None,
+            last_chain_served_at: None,
+            ttl_seconds: 86_400,
+            display_name: String::new(),
+            read_receipts: Default::default(),
+        };
+        b2.m.import_contact(kept).unwrap();
+    }
+    b2.m.adopt_imported_lists(prep.own_devices.clone()).await;
+    b2.m.begin_link_pending();
+    b2.connected().await;
+    assert!(b1.m.complete_linking(&prep).await, "the list naming the new device is published");
+    b2
+}
+
+fn one_relay() -> (Relay, Vec<(String, u16)>) {
+    let r = Relay::start();
+    let list = vec![("relay-a.test".to_string(), r.port)];
+    (r, list)
+}
+
+#[tokio::test]
+async fn two_devices_fan_out_transcripts_sync_and_removal() {
+    let (_r, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    pair(&a, &b1).await;
+
+    let b2 = link_second_device(&b1, &relays, &[&a]).await;
+    assert_eq!(b1.m.devices_of(&b1.id), vec![1, 2]);
+    assert_eq!(b1.m.siblings(), vec![2]);
+    assert_eq!(b2.m.siblings(), vec![1]);
+
+    // The list reaches A, and A and B2 build a channel in both directions.
+    eventually(60, "A learns B's list", || a.m.devices_of(&b1.id) == vec![1, 2]).await;
+    let bid = b1.id.clone();
+    a.ev.wait(60, "A: channel to B2", |e| matches!(e, MessengerEvent::DeviceChannelReady { peer, device: 2 } if *peer == bid).then_some(())).await;
+    // B2 confirmed by device 1: the half linked timer is off.
+    eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+
+    // 1. A writes: both devices of B receive it, each acknowledges.
+    let out = a.m.send_text(&b1.id, "hello both").await.unwrap();
+    let id = match out {
+        SendOutcome::Sent { message_id, .. } => message_id,
+        SendOutcome::Queued => panic!("a chain exists"),
+    };
+    let (r1, id1) = b1.expect_text(&a.id, "hello both").await;
+    let (r2, id2) = b2.expect_text(&a.id, "hello both").await;
+    assert_eq!((id1, id2), (id, id), "every device receives the message under the sender's id");
+    b1.m.confirm_received(r1).await.unwrap();
+    b2.m.confirm_received(r2).await.unwrap();
+    let bid = b1.id.clone();
+    a.ev.wait(30, "ACK", move |e| matches!(e, MessengerEvent::Delivered { peer, message_id } if *peer == bid && *message_id == id).then_some(())).await;
+
+    // 2. B1 writes: A receives it, B2 shows it as a message this account sent.
+    b1.m.send_text(&a.id, "from b1").await.unwrap();
+    let (ra, _) = a.expect_text(&b1.id, "from b1").await;
+    a.m.confirm_received(ra).await.unwrap();
+    eventually(30, "B2 shows B1's message", || text_rows(&b2.m, &a.id, Side::Me).contains(&"from b1".to_string())).await;
+
+    // 3. B2 writes: A receives it from B (the ACK goes back to B2), B1 shows the transcript.
+    b2.m.send_text(&a.id, "from b2").await.unwrap();
+    let (ra, mid) = a.expect_text(&b1.id, "from b2").await;
+    a.m.confirm_received(ra).await.unwrap();
+    let aid = a.id.clone();
+    b2.ev.wait(30, "B2: ACK from A", move |e| matches!(e, MessengerEvent::Delivered { peer, message_id } if *peer == aid && *message_id == mid).then_some(())).await;
+    eventually(30, "B1 shows B2's message", || text_rows(&b1.m, &a.id, Side::Me).contains(&"from b2".to_string())).await;
+
+    // 4. Read sync: B1 reads the chat with A, B2 moves its mark.
+    b1.m.mark_read(&a.id).await;
+    let aid = a.id.clone();
+    b2.ev.wait(30, "B2: read sync", move |e| matches!(e, MessengerEvent::ReadSynced { scope, .. } if *scope == aid).then_some(())).await;
+    assert!(b2.m.last_seen(&a.id).is_some());
+
+    // 5. Account sync: a block on B1 reaches B2, an older stamp does not undo it.
+    b1.m.send_account_sync(AccountChange::BlockChanged { identity: a.id.clone(), blocked: true }).await;
+    b2.ev.wait(30, "B2: account sync", |e| matches!(e, MessengerEvent::AccountSynced { change: AccountChange::BlockChanged { blocked: true, .. } }).then_some(())).await;
+    assert!(b2.m.contact(&a.id).unwrap().blocked);
+    b1.clock.fetch_sub(3600, Ordering::SeqCst);
+    b1.m.send_account_sync(AccountChange::BlockChanged { identity: a.id.clone(), blocked: false }).await;
+    assert!(b2.ev.none_within(1500, |e| matches!(e, MessengerEvent::AccountSynced { .. })).await, "an older stamp is not applied");
+    assert!(b2.m.contact(&a.id).unwrap().blocked);
+    // The test clock counts whole seconds: one more, or the stamp equals the first block's and counts as the same change.
+    b1.clock.fetch_add(3601, Ordering::SeqCst);
+    b1.m.send_account_sync(AccountChange::BlockChanged { identity: a.id.clone(), blocked: false }).await;
+    b2.ev.wait(30, "B2: unblock", |e| matches!(e, MessengerEvent::AccountSynced { change: AccountChange::BlockChanged { blocked: false, .. } }).then_some(())).await;
+
+    // 5b. A file: B1 sends it to A, A completes it, B2 shows it as a file this account sent (one transcript per chunk).
+    let body = b"hello from a linked account".to_vec();
+    b1.m.send_file(&a.id, "note.txt", Some("text/plain"), &body, None).await.unwrap();
+    let bid = b1.id.clone();
+    let got = a.ev.wait(30, "A: the file", move |e| match e {
+        MessengerEvent::AttachmentComplete { scope, completion, .. } if *scope == bid => Some(completion.data.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(got, body);
+    let aid = a.id.clone();
+    let sib = b2.ev.wait(30, "B2: the file transcript", move |e| match e {
+        MessengerEvent::AttachmentComplete { scope, from, completion, .. } if *scope == aid => Some((from.clone(), completion.data.clone())),
+        _ => None,
+    })
+    .await;
+    assert_eq!(sib.1, body);
+    assert_eq!(sib.0, b1.id, "shown as sent by this account");
+    assert!(b2.m.rows(&a.id).iter().any(|r| r.side == Side::Me && r.kind == RowKind::Attachment));
+
+    // 6. Removal: B1 removes B2. B2 erases itself, A stops encrypting to it.
+    assert!(b1.m.remove_linked_device(2).await);
+    let reason = b2.ev.wait(30, "B2: removed", |e| match e {
+        MessengerEvent::DeviceRemovedSelf { reason } => Some(*reason),
+        _ => None,
+    })
+    .await;
+    assert_eq!(reason, RemovedReason::ListNoLongerNamesDevice);
+    assert!(b2.m.is_removed_from_account());
+    eventually(60, "A learns the removal", || a.m.devices_of(&b1.id) == vec![1]).await;
+    let (before, _) = (text_rows(&b2.m, &a.id, Side::Peer).len(), ());
+    a.m.send_text(&b1.id, "only b1 now").await.unwrap();
+    let (r, _) = b1.expect_text(&a.id, "only b1 now").await;
+    b1.m.confirm_received(r).await.unwrap();
+    assert!(b2.ev.none_within(1500, |e| matches!(e, MessengerEvent::Received { inner: Inner::Chat { text, .. }, .. } if text == "only b1 now")).await, "the removed device gets nothing");
+    assert_eq!(text_rows(&b2.m, &a.id, Side::Peer).len(), before);
+    assert_eq!(b1.m.devices_of(&b1.id), vec![1]);
+    assert_eq!(b1.m.own_devices().len(), 1);
+}
+
+#[tokio::test]
+async fn a_linked_device_that_never_hears_from_device_one_erases_itself() {
+    let (_r, relays) = one_relay();
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), None);
+    b1.connected().await;
+    b1.m.ensure_own_device_list().await;
+    let (dev_pub, dev_priv) = {
+        let tmp = DeviceStore::fresh().unwrap();
+        (tmp.device_public_bytes(), tmp.device_private_bytes())
+    };
+    let prep = b1.m.prepare_linking("Tablet", &dev_pub).unwrap();
+    let mut store2 = DeviceStore::from_serialized(&prep.device_store_blob).unwrap();
+    store2.set_device_private(&dev_priv).unwrap();
+    // Imported, but the main device never publishes: nothing is heard.
+    let b2 = make_peer("B2", &relays, store2, None);
+    b2.m.begin_link_pending();
+    b2.m.tick().await;
+    assert!(!b2.m.is_removed_from_account(), "the 15 minutes have not passed");
+    b2.clock.fetch_add(15 * 60 + 1, Ordering::SeqCst);
+    b2.m.tick().await;
+    let reason = b2.ev.wait(5, "B2: erase", |e| match e {
+        MessengerEvent::DeviceRemovedSelf { reason } => Some(*reason),
+        _ => None,
+    })
+    .await;
+    assert_eq!(reason, RemovedReason::LinkNeverConfirmed);
+    let _: BTreeSet<u8> = BTreeSet::new();
+}
+
+#[tokio::test]
+async fn a_restored_primary_is_accepted_by_its_contacts() {
+    // B1 is restored on a new phone: the backup has the list key and the sessions are dropped, but the device key is new. The
+    // contact pinned the old list; the restored primary publishes its new key into a newer list under the same list key and
+    // attaches it to its first envelopes, which is how the contact accepts the new key without a second channel.
+    let (_r, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    pair(&a, &b1).await;
+    let old_device_key = b1.store.lock().unwrap().device_public_bytes();
+    let backup = b1.store.lock().unwrap().serialize_export().unwrap();
+    let backup = pizzini_client_core::backup::restore::drop_restored_sessions(&backup, std::slice::from_ref(&a.id)).unwrap();
+    b1.client.disconnect();
+    let restored = DeviceStore::from_serialized(&backup).unwrap();
+    assert!(restored.holds_list_key(), "the backup carries the list key");
+    assert_ne!(restored.device_public_bytes(), old_device_key, "a restored device has a new device key");
+    let b1r = make_peer("B1r", &relays, restored, Some(Duration::from_millis(700)));
+    let kept = pizzini_client_core::messenger::Contact {
+        identity: a.id.clone(),
+        blocked: false,
+        session_established: false,
+        outbound_chain: None,
+        peer_verify_key: None,
+        last_bundle_served_at: None,
+        last_chain_served_at: None,
+        ttl_seconds: 86_400,
+        display_name: String::new(),
+        read_receipts: Default::default(),
+    };
+    b1r.m.import_contact(kept).unwrap();
+    b1r.connected().await;
+    b1r.m.after_import(pizzini_client_core::devices::restore::ImportKind::Backup).await;
+    // The restored list names the new key (counter above what the contacts hold).
+    assert!(b1r.m.device_list_wire(&b1r.id).is_some());
+    // A's 6 hour cooldown for bundle requests of that requester would hide the refresh.
+    a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
+    assert_eq!(b1r.m.start_session_refresh(&a.id, true).await, pizzini_client_core::refresh::Start::Started);
+    let bid = b1.id.clone();
+    a.ev.wait(60, "A: the restored primary is accepted", move |e| matches!(e, MessengerEvent::SessionRenewed { peer, show_row: true } if *peer == bid).then_some(())).await;
+    let counter_at_a = a.m.device_list_wire(&b1.id).map(|w| pizzini_device_list::decode_signed(&w, 5).unwrap().body.counter);
+    assert!(counter_at_a.is_some());
+    // The chain A served during the refresh was sealed with the old session, which the restored device cannot read (PROTOCOL 11.8,
+    // "Chain served during a refresh"): the next bundle request, 6 hours later, brings a readable one. The text waits for it.
+    a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
+    assert!(matches!(b1r.m.send_text(&a.id, "welcome back").await.unwrap(), SendOutcome::Queued));
+    let (r, _) = a.expect_text(&b1.id, "welcome back").await;
+    a.m.confirm_received(r).await.unwrap();
+    // And the other way round.
+    a.m.send_text(&b1.id, "after the restore").await.unwrap();
+    let (r, _) = b1r.expect_text(&a.id, "after the restore").await;
+    b1r.m.confirm_received(r).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_main_device_removes_a_linked_device_that_never_answered() {
+    // The new device is provisioned and published but never starts: after 20 minutes the main device takes it out of the list
+    // again (it has erased itself by then), and its id is never handed out again.
+    let (_r, relays) = one_relay();
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), None);
+    b1.connected().await;
+    b1.m.ensure_own_device_list().await;
+    let (dev_pub, _priv) = {
+        let tmp = DeviceStore::fresh().unwrap();
+        (tmp.device_public_bytes(), tmp.device_private_bytes())
+    };
+    let prep = b1.m.prepare_linking("Tablet", &dev_pub).unwrap();
+    assert!(b1.m.complete_linking(&prep).await);
+    assert_eq!(b1.m.devices_of(&b1.id), vec![1, 2]);
+    // A minute later the main device repeats the list and the channel set-up; nothing is removed yet.
+    b1.clock.fetch_add(61, Ordering::SeqCst);
+    b1.m.tick().await;
+    assert_eq!(b1.m.devices_of(&b1.id), vec![1, 2]);
+    b1.clock.fetch_add(20 * 60, Ordering::SeqCst);
+    b1.m.tick().await;
+    assert_eq!(b1.m.devices_of(&b1.id), vec![1], "the device that never answered is removed");
+    // The id 2 is burnt: the next device gets 3.
+    let (next_pub, _) = {
+        let tmp = DeviceStore::fresh().unwrap();
+        (tmp.device_public_bytes(), tmp.device_private_bytes())
+    };
+    let again = b1.m.prepare_linking("Phone", &next_pub).unwrap();
+    assert_eq!(again.new_device_id, 3);
+}

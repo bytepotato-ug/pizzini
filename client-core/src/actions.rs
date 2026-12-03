@@ -641,3 +641,37 @@ pub fn withdraw_undelivered_original(outbox: &mut Outbox, row: &Row) -> Vec<Mess
     }
     ids
 }
+
+// ───── Our own other devices (stage 4, ChatStore+SiblingSync.swift) ────────────────────────────────────
+
+/// An edit, a delete for everyone or a reaction that another device of OUR account made (`applySiblingAction`). The rules
+/// are those of a local action (`Actor::Local`: rows of ours only, the reaction is ours), the ordering is the sender's
+/// stamp as for a peer's action, the tombstone or pending entry is kept under our own identity as author.
+pub fn apply_own_device_action(log: &mut ChatLog, ledger: &mut Ledger, scope: &Scope, own: &[u8], action: &MessageAction, sent_at_ms: u64, now: f64) -> PeerOutcome {
+    let sent_at = action_time(sent_at_ms, now);
+    let result = apply(log, action, &Actor::Local, now, Some(sent_at));
+    let ledger_changed = record_peer_action(ledger, action, &result, log, scope, own, sent_at, now);
+    PeerOutcome { result, ledger_changed }
+}
+
+/// A row our own other device sent is already in `log` under `row_id`: apply the edits and the delete that overtook it
+/// (`applyPendingSiblingActions`).
+pub fn on_own_device_row_arrived(log: &mut ChatLog, ledger: &mut Ledger, scope: &Scope, own: &[u8], row_id: &str, now: f64) -> Vec<ActionResult> {
+    let Some(row) = log.rows.iter().find(|r| r.id == row_id) else { return Vec::new() };
+    let refs = references(row);
+    let waiting = ledger.take_pending(&scope.id, own, &refs, now);
+    let mut results = Vec::new();
+    for w in waiting {
+        let Ok(target) = <[u8; ID_LEN]>::try_from(w.target.as_slice()) else { continue };
+        let action = match w.kind {
+            PendingKind::Edit => MessageAction::Edit { target, text: w.text.clone().unwrap_or_default() },
+            PendingKind::Delete => MessageAction::DeleteForEveryone { target },
+        };
+        let result = apply(log, &action, &Actor::Local, now, Some(w.sent_at));
+        if matches!(action, MessageAction::DeleteForEveryone { .. }) && result.outcome == Outcome::Applied {
+            record_peer_action(ledger, &action, &result, log, scope, own, w.sent_at, now);
+        }
+        results.push(result);
+    }
+    results
+}

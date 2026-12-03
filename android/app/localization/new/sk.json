@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Čaká sa na správy cez Tor.",
  "Waiting for the distributor to answer.": "Čaká sa na odpoveď distribútora.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Prebudí Pizzini, keď čaká správa, prostredníctvom aplikácie distribútora UnifiedPush v tomto telefóne (napríklad ntfy, NextPush alebo Sunup). Nie sú zapojené žiadne služby Google.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Čo distribútor zistí: že prišiel signál na prebudenie a kedy, a adresu relé, ktoré ho poslalo. Nikdy nezistí, kto vám napísal, čo bolo napísané ani aká veľká správa bola."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Čo distribútor zistí: že prišiel signál na prebudenie a kedy, a adresu relé, ktoré ho poslalo. Nikdy nezistí, kto vám napísal, čo bolo napísané ani aká veľká správa bola.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Vaše správy zatiaľ zostávajú uložené postaru. Nič sa nestratilo. Presun do nového úložiska sa zopakuje pri ďalšom spustení."
 }

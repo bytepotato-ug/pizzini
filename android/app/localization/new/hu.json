@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Várakozás üzenetekre a Toron át.",
  "Waiting for the distributor to answer.": "Várakozás a disztribútor válaszára.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Felébreszti a Pizzinit, ha üzenet várakozik, a telefonon lévő UnifiedPush disztribútor alkalmazáson keresztül (például ntfy, NextPush vagy Sunup). Nem vesz részt benne Google-szolgáltatás.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Amit a disztribútor megtud: hogy ébresztőjel érkezett és mikor, valamint az azt küldő relé címét. Soha nem tudja meg, ki írt Önnek, mit írtak, vagy mekkora volt."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Amit a disztribútor megtud: hogy ébresztőjel érkezett és mikor, valamint az azt küldő relé címét. Soha nem tudja meg, ki írt Önnek, mit írtak, vagy mekkora volt.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Az üzenetek egyelőre a régi módon maradnak tárolva. Semmi sem veszett el. Az új tárolóba költözést a következő indításkor újra megpróbáljuk."
 }

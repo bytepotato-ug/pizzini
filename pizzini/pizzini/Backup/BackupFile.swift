@@ -196,11 +196,17 @@ nonisolated final class BackupFileWriter {
     let url: URL
 
     /// - Parameter setKey: the 32-byte set key (see `BackupKeyStore`).
+    /// - Parameter fixedFileSalt: test seam only (the golden vectors): the file salt is random unless given.
     init(url: URL, setKey: SymmetricKey, setSalt: Data, params: Argon2id.Params,
-         totalPlaintextLength: UInt64, createdAt: Date = Date()) throws {
+         totalPlaintextLength: UInt64, createdAt: Date = Date(), fixedFileSalt: Data? = nil) throws {
         guard setSalt.count == BackupHeader.saltLength else { throw BackupError.writerMisuse }
         var fileSalt = [UInt8](repeating: 0, count: BackupHeader.saltLength)
-        guard SecRandomCopyBytes(kSecRandomDefault, fileSalt.count, &fileSalt) == errSecSuccess else { throw BackupError.writerMisuse }
+        if let fixedFileSalt {
+            guard fixedFileSalt.count == BackupHeader.saltLength else { throw BackupError.writerMisuse }
+            fileSalt = Array(fixedFileSalt)
+        } else {
+            guard SecRandomCopyBytes(kSecRandomDefault, fileSalt.count, &fileSalt) == errSecSuccess else { throw BackupError.writerMisuse }
+        }
         let chunks = (totalPlaintextLength + UInt64(BackupHeader.chunkSize) - 1) / UInt64(BackupHeader.chunkSize)
         let header = BackupHeader(
             params: params, setSalt: setSalt, fileSalt: Data(fileSalt),

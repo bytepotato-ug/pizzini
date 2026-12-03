@@ -182,7 +182,7 @@ pub enum SessionRefreshStart {
 pub enum MessengerEventRecord {
     /// Persist, then `confirm_received(receipt)` when `needs_ack`. `plaintext` is the whole inner plaintext (kind byte first),
     /// `text` the readable text of a chat, reply or edit.
-    Received { receipt: u64, from: Vec<u8>, message_id: Vec<u8>, kind: u8, text: Option<String>, plaintext: Vec<u8>, needs_ack: bool },
+    Received { receipt: u64, from: Vec<u8>, device: u8, message_id: Vec<u8>, kind: u8, text: Option<String>, plaintext: Vec<u8>, needs_ack: bool },
     UnknownEnvelope { from: Vec<u8>, kind: Option<u8> },
     Rejected { from: Vec<u8>, reason: String },
     Delivered { peer: Vec<u8>, message_id: Vec<u8> },
@@ -208,6 +208,16 @@ pub enum MessengerEventRecord {
     ReadReceipt { peer: Vec<u8> },
     /// A transfer finished: store `data`. `row_id` is `None` when the message was deleted for everyone before (erase it).
     AttachmentComplete { scope: Vec<u8>, from: Vec<u8>, row_id: Option<String>, filename: String, mime: String, tier: String, total_size: u64, attachment_id: Vec<u8>, data: Vec<u8> },
+    /// The device list of `owner` (a contact, or our own identity) changed (stage 4, linked devices).
+    DeviceListChanged { owner: Vec<u8>, added: Vec<u8>, removed: Vec<u8> },
+    /// This device was removed from the account (or a link was never confirmed): erase it. `reason` is `list` or `link`.
+    DeviceRemovedSelf { reason: String },
+    /// The session and delivery chain toward one device of `peer` are ready.
+    DeviceChannelReady { peer: Vec<u8>, device: u8 },
+    /// Another device of ours read `scope` up to `up_to`.
+    ReadSynced { scope: Vec<u8>, up_to: Option<Vec<u8>>, at_millis: u64 },
+    /// A change another device of ours made was applied: `kind` is the change type name (`blockChanged`, `contactChanged`, ...).
+    AccountSynced { kind: String },
 }
 
 /// Called once per event, in order, from a blocking thread.
@@ -413,14 +423,14 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
                 data: c.data,
             }
         }
-        MessengerEvent::Received { receipt, from, message_id, inner, needs_ack, .. } => {
+        MessengerEvent::Received { receipt, from, device, message_id, inner, needs_ack, .. } => {
             let text = match &inner {
                 Inner::Chat { text, .. } => Some(text.clone()),
                 Inner::Action { action: cc::envelope::MessageAction::Reply { text, .. } | cc::envelope::MessageAction::Edit { text, .. }, .. } => Some(text.clone()),
                 _ => None,
             };
             let plaintext = encode_inner(&inner).unwrap_or_default();
-            MessengerEventRecord::Received { receipt, from, message_id: message_id.to_vec(), kind: plaintext.first().copied().unwrap_or(0), text, plaintext, needs_ack }
+            MessengerEventRecord::Received { receipt, from, device, message_id: message_id.to_vec(), kind: plaintext.first().copied().unwrap_or(0), text, plaintext, needs_ack }
         }
         MessengerEvent::UnknownEnvelope { from, kind } => MessengerEventRecord::UnknownEnvelope { from, kind },
         MessengerEvent::Rejected { from, rejection } => MessengerEventRecord::Rejected { from, reason: format!("{rejection:?}") },
@@ -438,6 +448,28 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
         MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
         MessengerEvent::RelayStatus { relay, status } => MessengerEventRecord::RelayStatus { relay, status: status.into() },
+        MessengerEvent::DeviceListChanged { owner, added, removed } => MessengerEventRecord::DeviceListChanged { owner, added, removed },
+        MessengerEvent::DeviceRemovedSelf { reason } => MessengerEventRecord::DeviceRemovedSelf {
+            reason: match reason {
+                cc::messenger::RemovedReason::ListNoLongerNamesDevice => "list".to_string(),
+                cc::messenger::RemovedReason::LinkNeverConfirmed => "link".to_string(),
+            },
+        },
+        MessengerEvent::DeviceChannelReady { peer, device } => MessengerEventRecord::DeviceChannelReady { peer, device },
+        MessengerEvent::ReadSynced { scope, up_to, at_millis } => MessengerEventRecord::ReadSynced { scope, up_to, at_millis },
+        MessengerEvent::AccountSynced { change } => MessengerEventRecord::AccountSynced {
+            kind: match change {
+                cc::envelope::AccountChange::ChatCleared { .. } => "chatCleared",
+                cc::envelope::AccountChange::MessageRemoved { .. } => "messageRemoved",
+                cc::envelope::AccountChange::BlockChanged { .. } => "blockChanged",
+                cc::envelope::AccountChange::ContactAdded { .. } => "contactAdded",
+                cc::envelope::AccountChange::ContactChanged(_) => "contactChanged",
+                cc::envelope::AccountChange::ContactRemoved { .. } => "contactRemoved",
+                cc::envelope::AccountChange::GroupDecision { .. } => "groupDecision",
+                cc::envelope::AccountChange::Settings(_) => "settings",
+            }
+            .to_string(),
+        },
     }
 }
 
@@ -502,9 +534,9 @@ pub fn attachment_max_bytes() -> u64 {
 #[derive(uniffi::Object)]
 pub struct PizziniMessenger {
     runtime: Mutex<Option<tokio::runtime::Runtime>>,
-    handle: tokio::runtime::Handle,
+    pub(crate) handle: tokio::runtime::Handle,
     client: Arc<Client>,
-    messenger: Messenger,
+    pub(crate) messenger: Messenger,
     pump: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -702,11 +734,14 @@ impl PizziniMessenger {
 
     /// Send the ACK of a message an earlier run stored but did not acknowledge (the app keeps such a list). Same ACK as
     /// `confirm_received`, addressed by sender and message id instead of by a receipt that died with the process. True when a
-    /// relay took it.
-    pub async fn send_ack(&self, peer: Vec<u8>, message_id: Vec<u8>) -> Result<bool, PizziniError> {
+    /// relay took it. `device` is the sender's device from the `Received` event (1 for a sender without linked devices).
+    pub async fn send_ack(&self, peer: Vec<u8>, device: u8, message_id: Vec<u8>) -> Result<bool, PizziniError> {
         let id = self::message_id(&message_id)?;
+        if device == 0 {
+            return Err(PizziniError::InvalidArgument { reason: "device 0".into() });
+        }
         let m = self.messenger.clone();
-        self.handle.spawn(async move { m.send_ack(&peer, &id).await }).await.map_err(|_| PizziniError::Internal)
+        self.handle.spawn(async move { m.send_ack(&peer, device, &id).await }).await.map_err(|_| PizziniError::Internal)
     }
 
     /// The host persisted the message of `receipt`: send its ACK now.

@@ -33,6 +33,24 @@ icu_normalizer = { version = "=2.4.0", default-features = false, features = ["co
 # as crypto-core (already in the build); the tests also use it for a real XEd25519 identity.
 libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.7", features = ["mlkem1024"] }
 
+# Backup and transfer (stage 4, docs/PROTOCOL.md 21). All five are already in Cargo.lock and pinned exactly. Owners (crates.io,
+# checked 2026-12-03): argon2, hkdf, hmac and chacha20poly1305 belong to `newpavlov` and the RustCrypto teams (repositories
+# RustCrypto/password-hashes, KDFs, MACs, AEADs); x25519-dalek to `isislovecruft` and the dalek-cryptography x25519 maintainers
+# (repository dalek-cryptography/curve25519-dalek). chacha20poly1305 is already a direct dependency of the relay, hkdf and argon2
+# of crypto-core, x25519-dalek comes with libsignal. The Noise NKpsk0 handshake of the transfer is written on these primitives,
+# like the Swift code that is its specification (TransferChannel.swift, CryptoKit).
+argon2 = { version = "=0.5.3", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
+hkdf = "=0.12.4"
+hmac = "=0.12.1"
+x25519-dalek = { version = "=3.0.0", default-features = false }
+# Wipe key material (set key, recovery key, Noise state) when it is dropped.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+# Linked devices (stage 4, `devices`): the signed device list parser and verifier, shared with crypto-core and the relay
+# (this workspace's own crate, no new external dependency).
+pizzini-device-list = { path = "../device-list" }
+
 [features]
 default = []
 # Dial relays through the in-process Arti client of crypto-core (onion only).
@@ -48,6 +66,8 @@ pizzini-client-core = { path = ".", features = ["loopback-transport"] }
 # Per-test relay state directories.
 tempfile = "3"
 pizzini-storage = { path = "../storage-core" }
+# The backup tests read tables of a store through its connection. The pin storage-core uses.
+rusqlite = { version = "=0.40.2", default-features = false }
 # Golden vectors are JSON files.
 serde_json = "1"
 pizzini-device-list = { path = "../device-list" }

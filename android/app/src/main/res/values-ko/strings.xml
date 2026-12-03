@@ -239,5 +239,6 @@
     <string name="you_re_added_as_admin_443686">"나는 자동으로 관리자가 돼요. 멤버는 그룹당 최대 %1$d명이에요."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"내가 QR로 페어링한 관리자가 나를 이 그룹에 추가했어요. 참여하면 이 기기에서 발신자 키 체인이 만들어지고, 다른 멤버가 내 메시지를 해독할 수 있도록 멤버들에게 전달돼요."</string>
     <string name="your_clipboard_is_empty_7939cd">"클립보드가 비어 있어요."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"메시지는 당분간 예전 방식으로 보관돼요. 사라진 것은 없어요. 새 저장소로 옮기는 작업은 다음에 앱을 시작할 때 다시 시도해요."</string>
     <string name="your_qr_code_38dfcd">"내 QR 코드"</string>
 </resources>
