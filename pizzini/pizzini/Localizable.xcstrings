@@ -7354,6 +7354,144 @@
             "state" : "translated",
             "value" : "A new secure session from this contact is on hold. Their new messages wait until you decide."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová zabezpečená relace od tohoto kontaktu čeká na rozhodnutí. Nové zprávy od kontaktu počkají, než se rozhodnete."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ny sikker session fra denne kontakt afventer. Kontaktens nye beskeder venter, til du har besluttet dig."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue sichere Sitzung dieses Kontakts wartet. Die neuen Nachrichten bleiben zurückgehalten, bis du dich entscheidest."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Μια νέα ασφαλής συνεδρία από αυτή την επαφή είναι σε αναμονή. Τα νέα μηνύματα της επαφής περιμένουν μέχρι να αποφασίσετε."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nueva sesión segura de este contacto está en espera. Los mensajes nuevos del contacto esperan hasta que decidas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän yhteystiedon uusi suojattu istunto on odotustilassa. Yhteystiedon uudet viestit odottavat, kunnes päätät."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une nouvelle session sécurisée de ce contact est en attente. Ses nouveaux messages patientent jusqu’à votre décision."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova sigurna sesija ovog kontakta je na čekanju. Nove poruke kontakta čekaju dok se ne odlučite."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ettől a névjegytől új biztonságos munkamenet vár döntésre. A névjegy új üzenetei addig várakoznak, amíg Ön nem dönt."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nuova sessione sicura di questo contatto è in attesa. I nuovi messaggi del contatto aspettano finché non decidi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先からの新しい安全なセッションは保留中です。決定するまで、新しいメッセージは待機します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처의 새 보안 세션이 보류 중이에요. 결정할 때까지 새 메시지는 대기해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ny sikker økt fra denne kontakten venter. Kontaktens nye meldinger holdes tilbake til du bestemmer deg."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een nieuwe beveiligde sessie van dit contact staat in de wacht. De nieuwe berichten wachten tot jij beslist."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowa bezpieczna sesja od tego kontaktu czeka na decyzję. Nowe wiadomości od kontaktu są wstrzymane, dopóki nie zdecydujesz."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma nova sessão segura deste contacto está em espera. As novas mensagens do contacto aguardam até decidir."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O sesiune securizată nouă de la acest contact este în așteptare. Mesajele noi ale contactului așteaptă până când decideți."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová zabezpečená relácia od tohto kontaktu čaká na rozhodnutie. Nové správy od kontaktu počkajú, kým sa nerozhodnete."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova varna seja tega stika čaka na odločitev. Nova sporočila stika počakajo, dokler se ne odločite."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ny säker session från den här kontakten är pausad. Kontaktens nya meddelanden väntar tills du bestämmer dig."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişiden gelen yeni bir güvenli oturum beklemede. Kişinin yeni mesajları siz karar verene kadar bekler."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новий безпечний сеанс від цього контакту очікує на рішення. Нові повідомлення контакту чекатимуть, доки ви не вирішите."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個聯絡人的新安全工作階段正在保留中。在你決定之前，對方的新訊息會先等候。"
+          }
         }
       }
     },
@@ -7659,6 +7797,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Accept new session"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přijmout novou relaci"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceptér ny session"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Sitzung annehmen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αποδοχή νέας συνεδρίας"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceptar nueva sesión"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyväksy uusi istunto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accepter la nouvelle session"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prihvati novu sesiju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Új munkamenet elfogadása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accetta nuova sessione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいセッションを承諾"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 세션 수락"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Godta ny økt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe sessie accepteren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaakceptuj nową sesję"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceitar nova sessão"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceptă sesiunea nouă"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prijať novú reláciu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprejmi novo sejo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceptera ny session"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni oturumu kabul et"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прийняти новий сеанс"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接受新的工作階段"
           }
         }
       }
@@ -48822,6 +49098,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ignore"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorovat"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorér"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Παράβλεψη"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorar"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohita"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorer"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zanemari"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mellőzés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無視"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무시"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negeren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zignoruj"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignoră"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorovať"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prezri"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorera"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yoksay"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ігнорувати"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忽略"
           }
         }
       }
@@ -106145,6 +106559,144 @@
             "state" : "translated",
             "value" : "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt zahájil novou zabezpečenou relaci. Nové zprávy od kontaktu jsou pozdrženy a vaše stávající relace zůstává zachována. Ověřte si s kontaktem bezpečnostní číslo a poté novou relaci přijměte, nebo ignorujte."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakt har startet en ny sikker session. Kontaktens nye beskeder er sat på hold, og din nuværende session bliver, som den er. Tjek sikkerhedsnummeret sammen med kontakten, og acceptér eller ignorér derefter den nye session."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Kontakt hat eine neue sichere Sitzung gestartet. Die neuen Nachrichten werden zurückgehalten, deine bisherige Sitzung bleibt bestehen. Prüfe die Sicherheitsnummer mit dem Kontakt und nimm die neue Sitzung dann an oder ignoriere sie."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτή η επαφή ξεκίνησε μια νέα ασφαλή συνεδρία. Τα νέα μηνύματα κρατούνται σε αναμονή και η τρέχουσα συνεδρία σας παραμένει ως έχει. Ελέγξτε τον αριθμό ασφαλείας με την επαφή και έπειτα αποδεχτείτε ή παραβλέψτε τη νέα συνεδρία."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto ha iniciado una nueva sesión segura. Sus mensajes nuevos están en espera y tu sesión actual se mantiene. Comprueba el número de seguridad con el contacto y después acepta o ignora la nueva sesión."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä yhteystieto aloitti uuden suojatun istunnon. Uudet viestit ovat odotustilassa, ja nykyinen istuntosi pysyy ennallaan. Tarkista turvanumero yhteystiedon kanssa ja hyväksy tai ohita sitten uusi istunto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce contact a démarré une nouvelle session sécurisée. Ses nouveaux messages sont mis en attente et votre session actuelle reste en place. Vérifiez le numéro de sécurité avec cette personne, puis acceptez ou ignorez la nouvelle session."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj kontakt je pokrenuo novu sigurnu sesiju. Nove poruke kontakta zadržane su, a vaša trenutačna sesija ostaje na snazi. Provjerite sigurnosni broj s kontaktom, a zatim prihvatite ili zanemarite novu sesiju."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a névjegy új biztonságos munkamenetet indított. Az új üzenetek visszatartva várnak, a jelenlegi munkamenet pedig érvényben marad. Ellenőrizze a biztonsági számot a névjeggyel, majd fogadja el vagy mellőzze az új munkamenetet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo contatto ha avviato una nuova sessione sicura. I nuovi messaggi sono in attesa e la tua sessione attuale resta valida. Controlla il numero di sicurezza con il contatto, poi accetta o ignora la nuova sessione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先が新しい安全なセッションを開始しました。新しいメッセージは保留され、現在のセッションはそのまま維持されます。連絡先の相手と安全番号を確認してから、新しいセッションを承諾するか無視してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처가 새 보안 세션을 시작했어요. 새 메시지는 보류되고, 현재 세션은 그대로 유지돼요. 연락처 상대와 함께 안전 번호를 확인한 다음, 새 세션을 수락하거나 무시하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakten har startet en ny sikker økt. De nye meldingene holdes tilbake, og den nåværende økten din beholdes. Sjekk sikkerhetsnummeret sammen med kontakten, og godta eller ignorer deretter den nye økten."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit contact heeft een nieuwe beveiligde sessie gestart. De nieuwe berichten worden vastgehouden en je huidige sessie blijft behouden. Controleer het veiligheidsnummer samen met het contact en accepteer of negeer daarna de nieuwe sessie."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten kontakt rozpoczął nową bezpieczną sesję. Nowe wiadomości są wstrzymane, a twoja obecna sesja pozostaje bez zmian. Sprawdź numer bezpieczeństwa z kontaktem, a potem zaakceptuj lub zignoruj nową sesję."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto iniciou uma nova sessão segura. As novas mensagens estão em espera e a sua sessão atual mantém-se. Verifique o número de segurança com o contacto e, depois, aceite ou ignore a nova sessão."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest contact a început o sesiune securizată nouă. Mesajele noi sunt reținute, iar sesiunea dumneavoastră actuală rămâne neschimbată. Verificați numărul de siguranță cu contactul, apoi acceptați sau ignorați sesiunea nouă."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt začal novú zabezpečenú reláciu. Nové správy sú pozdržané a vaša súčasná relácia zostáva zachovaná. Overte si bezpečnostné číslo s kontaktom a potom novú reláciu prijmite alebo ignorujte."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta stik je začel novo varno sejo. Nova sporočila so zadržana, vaša trenutna seja pa ostaja v veljavi. Preverite varnostno številko s stikom, nato novo sejo sprejmite ali prezrite."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här kontakten har startat en ny säker session. De nya meddelandena hålls tillbaka och din nuvarande session ligger kvar. Kontrollera säkerhetsnumret med kontakten och acceptera eller ignorera sedan den nya sessionen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişi yeni bir güvenli oturum başlattı. Yeni mesajlar beklemeye alındı ve mevcut oturumunuz olduğu gibi kalıyor. Güvenlik numarasını kişiyle kontrol edin, ardından yeni oturumu kabul edin veya yoksayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей контакт розпочав новий безпечний сеанс. Нові повідомлення утримуються, а ваш поточний сеанс залишається без змін. Звірте номер безпеки з контактом, а потім прийміть або проігноруйте новий сеанс."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個聯絡人開始了新的安全工作階段。對方的新訊息已暫時保留，你目前的工作階段維持不變。請先與對方確認安全碼，再接受或忽略新的工作階段。"
+          }
         }
       }
     },
@@ -121964,6 +122516,144 @@
             "state" : "translated",
             "value" : "You accepted the new secure session with this contact."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová zabezpečená relace s tímto kontaktem byla přijata."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har accepteret den nye sikre session med denne kontakt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast die neue sichere Sitzung mit diesem Kontakt angenommen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αποδεχτήκατε τη νέα ασφαλή συνεδρία με αυτή την επαφή."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has aceptado la nueva sesión segura con este contacto."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyväksyit uuden suojatun istunnon tämän yhteystiedon kanssa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle session sécurisée avec ce contact a été acceptée."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova sigurna sesija s ovim kontaktom je prihvaćena."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elfogadta az új biztonságos munkamenetet ezzel a névjeggyel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai accettato la nuova sessione sicura con questo contatto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先との新しい安全なセッションを承諾しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처와의 새 보안 세션을 수락했어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har godtatt den nye sikre økten med denne kontakten."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt de nieuwe beveiligde sessie met dit contact geaccepteerd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowa bezpieczna sesja z tym kontaktem została zaakceptowana."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceitou a nova sessão segura com este contacto."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ați acceptat sesiunea securizată nouă cu acest contact."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová zabezpečená relácia s týmto kontaktom bola prijatá."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova varna seja s tem stikom je sprejeta."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har accepterat den nya säkra sessionen med den här kontakten."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişiyle yeni güvenli oturumu kabul ettiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новий безпечний сеанс із цим контактом прийнято."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已接受與這個聯絡人的新安全工作階段。"
+          }
         }
       }
     },
@@ -122868,6 +123558,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You ignored the new secure session. The current session stays in place."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová zabezpečená relace byla ignorována. Stávající relace zůstává zachována."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har ignoreret den nye sikre session. Den nuværende session bliver, som den er."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast die neue sichere Sitzung ignoriert. Die bisherige Sitzung bleibt bestehen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Παραβλέψατε τη νέα ασφαλή συνεδρία. Η τρέχουσα συνεδρία παραμένει ως έχει."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has ignorado la nueva sesión segura. La sesión actual se mantiene."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohitit uuden suojatun istunnon. Nykyinen istunto pysyy ennallaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nouvelle session sécurisée a été ignorée. La session actuelle reste en place."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova sigurna sesija je zanemarena. Trenutačna sesija ostaje na snazi."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mellőzte az új biztonságos munkamenetet. A jelenlegi munkamenet érvényben marad."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai ignorato la nuova sessione sicura. La sessione attuale resta valida."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しい安全なセッションを無視しました。現在のセッションはそのまま維持されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 보안 세션을 무시했어요. 현재 세션은 그대로 유지돼요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har ignorert den nye sikre økten. Den nåværende økten beholdes."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt de nieuwe beveiligde sessie genegeerd. De huidige sessie blijft behouden."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nowa bezpieczna sesja została zignorowana. Obecna sesja pozostaje bez zmian."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignorou a nova sessão segura. A sessão atual mantém-se."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ați ignorat sesiunea securizată nouă. Sesiunea actuală rămâne neschimbată."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nová zabezpečená relácia bola ignorovaná. Súčasná relácia zostáva zachovaná."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova varna seja je prezrta. Trenutna seja ostaja v veljavi."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har ignorerat den nya säkra sessionen. Den nuvarande sessionen ligger kvar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni güvenli oturumu yoksaydınız. Mevcut oturum olduğu gibi kalıyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новий безпечний сеанс проігноровано. Поточний сеанс залишається без змін."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已忽略新的安全工作階段。目前的工作階段維持不變。"
           }
         }
       }

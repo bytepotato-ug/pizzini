@@ -914,5 +914,11 @@
  "waiting for keys to exchange": "väntar på nyckelutbyte",
  "you": "dig",
  "you: %@": "du: %@",
- "yourself": "dig själv"
+ "yourself": "dig själv",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "En ny säker session från den här kontakten är pausad. Kontaktens nya meddelanden väntar tills du bestämmer dig.",
+ "Accept new session": "Acceptera ny session",
+ "Ignore": "Ignorera",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Den här kontakten har startat en ny säker session. De nya meddelandena hålls tillbaka och din nuvarande session ligger kvar. Kontrollera säkerhetsnumret med kontakten och acceptera eller ignorera sedan den nya sessionen.",
+ "You accepted the new secure session with this contact.": "Du har accepterat den nya säkra sessionen med den här kontakten.",
+ "You ignored the new secure session. The current session stays in place.": "Du har ignorerat den nya säkra sessionen. Den nuvarande sessionen ligger kvar."
 }

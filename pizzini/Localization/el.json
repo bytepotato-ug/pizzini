@@ -911,5 +911,11 @@
  "waiting for keys to exchange": "αναμονή για ανταλλαγή κλειδιών",
  "you": "εσάς",
  "you: %@": "εσείς: %@",
- "yourself": "εσάς"
+ "yourself": "εσάς",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Μια νέα ασφαλής συνεδρία από αυτή την επαφή είναι σε αναμονή. Τα νέα μηνύματα της επαφής περιμένουν μέχρι να αποφασίσετε.",
+ "Accept new session": "Αποδοχή νέας συνεδρίας",
+ "Ignore": "Παράβλεψη",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Αυτή η επαφή ξεκίνησε μια νέα ασφαλή συνεδρία. Τα νέα μηνύματα κρατούνται σε αναμονή και η τρέχουσα συνεδρία σας παραμένει ως έχει. Ελέγξτε τον αριθμό ασφαλείας με την επαφή και έπειτα αποδεχτείτε ή παραβλέψτε τη νέα συνεδρία.",
+ "You accepted the new secure session with this contact.": "Αποδεχτήκατε τη νέα ασφαλή συνεδρία με αυτή την επαφή.",
+ "You ignored the new secure session. The current session stays in place.": "Παραβλέψατε τη νέα ασφαλή συνεδρία. Η τρέχουσα συνεδρία παραμένει ως έχει."
 }

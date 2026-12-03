@@ -932,5 +932,11 @@
  "waiting for keys to exchange": "čeká se na výměnu klíčů",
  "you": "vy",
  "you: %@": "vy: %@",
- "yourself": "sebe"
+ "yourself": "sebe",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Nová zabezpečená relace od tohoto kontaktu čeká na rozhodnutí. Nové zprávy od kontaktu počkají, než se rozhodnete.",
+ "Accept new session": "Přijmout novou relaci",
+ "Ignore": "Ignorovat",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Tento kontakt zahájil novou zabezpečenou relaci. Nové zprávy od kontaktu jsou pozdrženy a vaše stávající relace zůstává zachována. Ověřte si s kontaktem bezpečnostní číslo a poté novou relaci přijměte, nebo ignorujte.",
+ "You accepted the new secure session with this contact.": "Nová zabezpečená relace s tímto kontaktem byla přijata.",
+ "You ignored the new secure session. The current session stays in place.": "Nová zabezpečená relace byla ignorována. Stávající relace zůstává zachována."
 }

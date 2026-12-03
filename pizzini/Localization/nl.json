@@ -911,5 +911,11 @@
  "waiting for keys to exchange": "wacht op sleuteluitwisseling",
  "you": "jou",
  "you: %@": "jij: %@",
- "yourself": "jezelf"
+ "yourself": "jezelf",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Een nieuwe beveiligde sessie van dit contact staat in de wacht. De nieuwe berichten wachten tot jij beslist.",
+ "Accept new session": "Nieuwe sessie accepteren",
+ "Ignore": "Negeren",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Dit contact heeft een nieuwe beveiligde sessie gestart. De nieuwe berichten worden vastgehouden en je huidige sessie blijft behouden. Controleer het veiligheidsnummer samen met het contact en accepteer of negeer daarna de nieuwe sessie.",
+ "You accepted the new secure session with this contact.": "Je hebt de nieuwe beveiligde sessie met dit contact geaccepteerd.",
+ "You ignored the new secure session. The current session stays in place.": "Je hebt de nieuwe beveiligde sessie genegeerd. De huidige sessie blijft behouden."
 }

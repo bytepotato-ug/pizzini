@@ -927,5 +927,11 @@
  "waiting for keys to exchange": "очікування обміну ключами",
  "you": "вами",
  "you: %@": "ви: %@",
- "yourself": "вас"
+ "yourself": "вас",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Новий безпечний сеанс від цього контакту очікує на рішення. Нові повідомлення контакту чекатимуть, доки ви не вирішите.",
+ "Accept new session": "Прийняти новий сеанс",
+ "Ignore": "Ігнорувати",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Цей контакт розпочав новий безпечний сеанс. Нові повідомлення утримуються, а ваш поточний сеанс залишається без змін. Звірте номер безпеки з контактом, а потім прийміть або проігноруйте новий сеанс.",
+ "You accepted the new secure session with this contact.": "Новий безпечний сеанс із цим контактом прийнято.",
+ "You ignored the new secure session. The current session stays in place.": "Новий безпечний сеанс проігноровано. Поточний сеанс залишається без змін."
 }

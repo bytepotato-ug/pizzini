@@ -919,5 +919,11 @@
  "waiting for keys to exchange": "čeka se razmjena ključeva",
  "you": "vi",
  "you: %@": "vi: %@",
- "yourself": "sebe"
+ "yourself": "sebe",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Nova sigurna sesija ovog kontakta je na čekanju. Nove poruke kontakta čekaju dok se ne odlučite.",
+ "Accept new session": "Prihvati novu sesiju",
+ "Ignore": "Zanemari",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ovaj kontakt je pokrenuo novu sigurnu sesiju. Nove poruke kontakta zadržane su, a vaša trenutačna sesija ostaje na snazi. Provjerite sigurnosni broj s kontaktom, a zatim prihvatite ili zanemarite novu sesiju.",
+ "You accepted the new secure session with this contact.": "Nova sigurna sesija s ovim kontaktom je prihvaćena.",
+ "You ignored the new secure session. The current session stays in place.": "Nova sigurna sesija je zanemarena. Trenutačna sesija ostaje na snazi."
 }

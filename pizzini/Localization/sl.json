@@ -927,5 +927,11 @@
  "waiting for keys to exchange": "čaka na izmenjavo ključev",
  "you": "vi",
  "you: %@": "vi: %@",
- "yourself": "vas"
+ "yourself": "vas",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Nova varna seja tega stika čaka na odločitev. Nova sporočila stika počakajo, dokler se ne odločite.",
+ "Accept new session": "Sprejmi novo sejo",
+ "Ignore": "Prezri",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ta stik je začel novo varno sejo. Nova sporočila so zadržana, vaša trenutna seja pa ostaja v veljavi. Preverite varnostno številko s stikom, nato novo sejo sprejmite ali prezrite.",
+ "You accepted the new secure session with this contact.": "Nova varna seja s tem stikom je sprejeta.",
+ "You ignored the new secure session. The current session stays in place.": "Nova varna seja je prezrta. Trenutna seja ostaja v veljavi."
 }

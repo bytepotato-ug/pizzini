@@ -911,5 +911,11 @@
  "waiting for keys to exchange": "en attente de l’échange des clés",
  "you": "vous",
  "you: %@": "vous : %@",
- "yourself": "vous-même"
+ "yourself": "vous-même",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Une nouvelle session sécurisée de ce contact est en attente. Ses nouveaux messages patientent jusqu’à votre décision.",
+ "Accept new session": "Accepter la nouvelle session",
+ "Ignore": "Ignorer",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ce contact a démarré une nouvelle session sécurisée. Ses nouveaux messages sont mis en attente et votre session actuelle reste en place. Vérifiez le numéro de sécurité avec cette personne, puis acceptez ou ignorez la nouvelle session.",
+ "You accepted the new secure session with this contact.": "La nouvelle session sécurisée avec ce contact a été acceptée.",
+ "You ignored the new secure session. The current session stays in place.": "La nouvelle session sécurisée a été ignorée. La session actuelle reste en place."
 }

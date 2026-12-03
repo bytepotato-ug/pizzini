@@ -908,5 +908,11 @@
  "waiting for keys to exchange": "anahtar değişimi bekleniyor",
  "you": "siz",
  "you: %@": "siz: %@",
- "yourself": "siz"
+ "yourself": "siz",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Bu kişiden gelen yeni bir güvenli oturum beklemede. Kişinin yeni mesajları siz karar verene kadar bekler.",
+ "Accept new session": "Yeni oturumu kabul et",
+ "Ignore": "Yoksay",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Bu kişi yeni bir güvenli oturum başlattı. Yeni mesajlar beklemeye alındı ve mevcut oturumunuz olduğu gibi kalıyor. Güvenlik numarasını kişiyle kontrol edin, ardından yeni oturumu kabul edin veya yoksayın.",
+ "You accepted the new secure session with this contact.": "Bu kişiyle yeni güvenli oturumu kabul ettiniz.",
+ "You ignored the new secure session. The current session stays in place.": "Yeni güvenli oturumu yoksaydınız. Mevcut oturum olduğu gibi kalıyor."
 }

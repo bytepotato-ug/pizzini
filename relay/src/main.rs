@@ -702,20 +702,27 @@ type ChainValidators = Arc<Mutex<chain_validator_store::ChainValidatorStore>>;
 /// HELLO (not every SEND), so the table stays in-memory and cheap.
 /// F-203.
 type HelloReplayKey = (PeerId, [u8; HELLO_NONCE_LEN]);
-type HelloReplays = Arc<Mutex<HashMap<HelloReplayKey, Instant>>>;
+type HelloReplays = Arc<Mutex<HelloReplaySet>>;
 /// HELLO replay-set GC cadence. The HELLO replay window is bounded
 /// by `HELLO_TIMESTAMP_TOLERANCE`, so a 15-minute tick comfortably
 /// covers anything inside the acceptance window.
 const HELLO_REPLAY_GC_INTERVAL: Duration = Duration::from_secs(15 * 60);
-/// PZ-M7: hard cardinality cap on the HELLO replay set. The GC only
-/// runs every `HELLO_REPLAY_GC_INTERVAL` (15 min) while entries become
-/// useless after `HELLO_REPLAY_WINDOW` (2 min), so between ticks the set
-/// can accumulate up to ~15 minutes of distinct HELLOs. At the cap we
-/// accept the HELLO but stop *recording* new nonces — the ±
-/// `HELLO_MAX_CLOCK_SKEW_SECS` timestamp window is the primary replay
-/// bound regardless, and refusing-new (rather than evicting) avoids
-/// purging a still-protective recent nonce under a flood.
+/// PZ-M7: hard cardinality cap on the HELLO replay set. Expired entries
+/// are dropped on every insert (amortized O(1), see `HelloReplaySet`); if
+/// the set is still full of live entries the OLDEST live entry is evicted
+/// and the new nonce recorded. Availability wins: an honest fresh HELLO is
+/// never refused because of the cap, and every accepted HELLO is recorded.
+/// Trade-off (docs/PROTOCOL.md 7.4 step 5): under a flood of more than
+/// `MAX_HELLO_REPLAYS` HELLOs per `HELLO_REPLAY_WINDOW`, the oldest recorded
+/// nonces lose replay protection for the rest of their window. That only
+/// matters against someone who can capture a HELLO, which travels end to end
+/// inside the onion service, i.e. the relay operator itself.
 const MAX_HELLO_REPLAYS: usize = 200_000;
+/// Live replay entries one peer id may hold. A legitimate client reconnects a
+/// few times a minute at most, so 16 per 2 minutes is generous; past it the
+/// peer's own oldest entry is evicted, so one identity can only displace
+/// itself and a flood that wants to reach the global cap needs many identities.
+const MAX_HELLO_REPLAYS_PER_PEER: usize = 16;
 
 /// PZ-M7: admission rule shared by the two age-only anti-abuse tables
 /// (`verify_keys`, `hello_replays`). A key already present is always
@@ -824,14 +831,80 @@ const CHAIN_SEED_RATE_GC_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// connections.
 const CHAIN_SEED_RATE_MAX_ENTRIES: usize = 16_384;
 
-/// Per-(recipient, hour) cap on accepted `BUNDLE_REQUEST` frames.
-/// Hashcash + the (recipient, hour) hashcash bucket already gate
-/// the *cost* of forging one valid proof; this cap bounds how many
-/// *valid* proofs a Sybil swarm can use to harass one recipient in
-/// one hour. A legitimate "first contact" against the same peer is
-/// rare — 8/hour is generous enough that no real user hits it and
-/// tight enough that a swarm cannot drown a target's bundle channel.
-const BUNDLE_REQ_PER_RECIPIENT_PER_HOUR: u32 = 8;
+/// Per-(recipient device, hour) cap on `BUNDLE_REQUEST` frames that passed
+/// the per-requester cap below. Hashcash bounds the *cost* of a proof; this
+/// bounds the total load on one device's first-contact channel.
+///
+/// It used to be 8 and the only limit, so one requester paying 8 proofs
+/// (the proof depends on `to_id` and hour only, not on the requester) could
+/// use up the whole budget and block first contact, session refresh and
+/// linked-device setup of that device for everybody. Now a single requester
+/// can consume at most `BUNDLE_REQ_PER_REQUESTER_PER_HOUR` of it, so
+/// exhausting it takes at least `ceil(64 / 12) = 6` distinct requester
+/// identities, each of which is also limited. 64 is eight times the old
+/// value: a popular device that gains a few dozen new contacts and linked
+/// devices in one hour (each contact device sends one request plus, for a
+/// peer without a session, a "back" request that arrives as a request from
+/// the other side) still fits, while the load a swarm can force on one
+/// device stays small (a request is only forwarded if that device is
+/// online, never queued).
+const BUNDLE_REQ_PER_RECIPIENT_PER_HOUR: u32 = 64;
+/// Per-(requester account, recipient device, hour) cap. The requester
+/// identity is authenticated: the relay drops any request whose `from_id`
+/// and `from_device` differ from the HELLO of the connection, and the HELLO
+/// carries an identity-key signature, so it cannot be spoofed by another
+/// caller. Legitimate peak: an account with 5 devices sets up channels to one
+/// device of another account, each of its devices sends one request (5), a
+/// restore or linking burst adds one session-refresh request per device
+/// (5 more) and a couple of retries; 12 covers that with margin, while one
+/// requester (or one malicious account) can no longer spend more than 12 of
+/// the recipient's 64. Counted per account (`from_id`), not per sending
+/// device, so an attacker cannot multiply the cap by announcing 5 devices.
+const BUNDLE_REQ_PER_REQUESTER_PER_HOUR: u32 = 12;
+
+/// Why a `BUNDLE_REQUEST` was refused by the rate limits.
+#[derive(Debug, PartialEq, Eq)]
+enum BundleReqRefusal {
+    /// This requester already used its share for this recipient device.
+    Requester,
+    /// The recipient device is at its total cap (or the counter could not
+    /// be written, which fails closed).
+    Recipient,
+}
+
+/// Apply both `BUNDLE_REQUEST` limits for one frame. The requester cap is
+/// checked first and a request it refuses does NOT count toward the
+/// recipient total, so a requester that is over its own cap cannot use the
+/// attempts to drain the shared budget.
+fn bundle_req_admit(
+    store: &mut BundleReqRateStore,
+    from_id: &[u8],
+    to_id: &[u8],
+    to_device: u8,
+    bucket: u64,
+) -> Result<(), BundleReqRefusal> {
+    // Length-prefixed so the requester key is injective.
+    let mut rkey = Vec::with_capacity(from_id.len() + to_id.len() + 3);
+    rkey.push(from_id.len().min(255) as u8);
+    rkey.extend_from_slice(from_id);
+    rkey.extend_from_slice(&devices::store_key(to_id, to_device));
+    if let Some(n) = store.increment_requester(rkey, bucket) {
+        if n > BUNDLE_REQ_PER_REQUESTER_PER_HOUR {
+            return Err(BundleReqRefusal::Requester);
+        }
+    }
+    match store.increment(devices::store_key(to_id, to_device), bucket) {
+        Ok(count) if count <= BUNDLE_REQ_PER_RECIPIENT_PER_HOUR => Ok(()),
+        Ok(_) => Err(BundleReqRefusal::Recipient),
+        Err(e) => {
+            // Persisting failed: fail closed for this request, but do not
+            // drop the connection over an I/O hiccup. The in-memory count
+            // was still bumped.
+            eprintln!("[pizzini-relay] warn: bundle-req rate persist failed: {e}");
+            Err(BundleReqRefusal::Recipient)
+        }
+    }
+}
 /// Rate-limit table for accepted `BUNDLE_REQUEST` frames. Keyed by
 /// `(recipient_peer_id, hour_bucket)`; value is the running count
 /// for that bucket. Persisted (encrypted-at-rest, atomic write on
@@ -1054,7 +1127,7 @@ async fn main() -> std::io::Result<()> {
     );
     let pending: Pending = Arc::new(Mutex::new(pending_store_inst));
     let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
-    let hello_replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+    let hello_replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
     // SEND dedupe across client reconnects. In-memory only; a
     // process bounce wipes the table, which is fine — a SEND that
     // arrives after a relay restart is treated as fresh and
@@ -2013,31 +2086,23 @@ async fn read_loop(
                 // way (a flood that fails the cap still shows up in GC
                 // logs / operator monitoring).
                 let bucket = current_hour_bucket();
-                let over_cap = {
+                let refusal = {
                     let mut store = bundle_req_rate.lock().await;
-                    match store.increment(devices::store_key(&parsed.to_id, parsed.to_device), bucket) {
-                        Ok(count) => count > BUNDLE_REQ_PER_RECIPIENT_PER_HOUR,
-                        Err(e) => {
-                            // The persistent counter could not be
-                            // written. Fail closed — reject this
-                            // bundle request rather than forwarding
-                            // it on an unverified-cap path. The
-                            // in-memory count was still bumped, so
-                            // subsequent requests in this process
-                            // are still bounded; only the persist
-                            // failed. Don't drop the connection over
-                            // an I/O hiccup.
-                            eprintln!("[pizzini-relay] warn: bundle-req rate persist failed: {e}");
-                            true
-                        }
-                    }
+                    bundle_req_admit(
+                        &mut store,
+                        &parsed.from_id,
+                        &parsed.to_id,
+                        parsed.to_device,
+                        bucket,
+                    )
+                    .err()
                 };
-                if over_cap {
+                if let Some(why) = refusal {
                     dev_peer_elog!(
-                        "rejecting bundle request {} → {}: per-recipient/hour cap ({}) exceeded",
+                        "rejecting bundle request {} → {}: {:?} hourly cap exceeded",
                         short_hex(&parsed.from_id),
                         short_hex(&parsed.to_id),
-                        BUNDLE_REQ_PER_RECIPIENT_PER_HOUR,
+                        why,
                     );
                     continue;
                 }
@@ -2245,7 +2310,7 @@ async fn read_loop(
                         frame,
                         MAX_PENDING_TTL.as_secs() as u32,
                         pending,
-                        PendingClass::Seed,
+                        PendingClass::Seed(&parsed.from_id),
                     )
                     .await;
                     // Close the reconnect-drain race (see SEND path): if
@@ -2284,9 +2349,10 @@ async fn read_loop(
 /// (`Seed`) are bounded below it so they can't exhaust the slots
 /// authorised offline recipients depend on (F-RP-03).
 #[derive(Clone, Copy)]
-enum PendingClass {
+enum PendingClass<'a> {
     Authorized,
-    Seed,
+    /// Untokened seed frame, with the sending account's peer id.
+    Seed(&'a [u8]),
 }
 
 async fn enqueue_pending(
@@ -2294,7 +2360,7 @@ async fn enqueue_pending(
     frame: Vec<u8>,
     ttl_seconds: u32,
     pending: &Pending,
-    class: PendingClass,
+    class: PendingClass<'_>,
 ) {
     // Per-peer cap + arrival-order eviction live in `PendingStore`.
     // `enqueue` also atomically persists the new queue state, so a
@@ -2308,7 +2374,7 @@ async fn enqueue_pending(
     let mut store = pending.lock().await;
     let outcome = match class {
         PendingClass::Authorized => store.enqueue(recipient.to_vec(), entry),
-        PendingClass::Seed => store.enqueue_seed(recipient.to_vec(), entry),
+        PendingClass::Seed(sender) => store.enqueue_seed(recipient.to_vec(), entry, sender),
     };
     match outcome {
         Ok(pending_store::EnqueueOutcome::Stored) => {}
@@ -3121,17 +3187,119 @@ async fn verify_hello_possession_proof(
     // (peer_id, nonce) replay check, AFTER signature verify so a
     // failing signature doesn't burn a nonce slot.
     let mut set = hello_replays.lock().await;
-    let key = (h.peer_id.clone(), h.nonce);
-    if set.contains_key(&key) {
-        return Err("HELLO replay (peer_id, nonce) already seen".into());
+    set.record(
+        (h.peer_id.clone(), h.nonce),
+        Instant::now(),
+        MAX_HELLO_REPLAYS,
+        MAX_HELLO_REPLAYS_PER_PEER,
+        HELLO_REPLAY_WINDOW,
+    )
+}
+
+/// HELLO replay set. `map` answers "seen?", `order` is the insertion order
+/// (sequence number, time, key) used to expire and evict from the front, and
+/// `per_peer` bounds one identity's live entries. Evicting from `map` or
+/// `per_peer` leaves a stale item in `order`; it is recognised by its
+/// sequence number and skipped when it reaches the front, and `order` is
+/// compacted when stale items outnumber live ones, so every operation is
+/// amortized O(1) and memory stays bounded.
+#[derive(Default)]
+struct HelloReplaySet {
+    map: HashMap<HelloReplayKey, (Instant, u64)>,
+    order: std::collections::VecDeque<(u64, Instant, HelloReplayKey)>,
+    per_peer: HashMap<PeerId, std::collections::VecDeque<[u8; HELLO_NONCE_LEN]>>,
+    next_seq: u64,
+}
+
+impl HelloReplaySet {
+    fn len(&self) -> usize {
+        self.map.len()
     }
-    // PZ-M7: at capacity, accept this (non-replayed) HELLO but stop
-    // recording new nonces — the timestamp-skew window already bounds
-    // replays, and refusing-new avoids evicting a still-recent nonce.
-    if admits_new_soft_state(false, set.len(), MAX_HELLO_REPLAYS) {
-        set.insert(key, Instant::now());
+
+    #[cfg(test)]
+    fn contains(&self, key: &HelloReplayKey) -> bool {
+        self.map.contains_key(key)
     }
-    Ok(())
+
+    fn remove_live(&mut self, key: &HelloReplayKey) {
+        if self.map.remove(key).is_some() {
+            if let Some(q) = self.per_peer.get_mut(&key.0) {
+                q.retain(|n| n != &key.1);
+                if q.is_empty() {
+                    self.per_peer.remove(&key.0);
+                }
+            }
+        }
+    }
+
+    /// Drop entries recorded at or before `cutoff` (they can no longer be
+    /// replayed: the timestamp check rejects their HELLO). Returns the count.
+    fn purge(&mut self, cutoff: Instant) -> usize {
+        let before = self.map.len();
+        while let Some((seq, t, key)) = self.order.front() {
+            let live = self.map.get(key).is_some_and(|(_, s)| s == seq);
+            if live && *t > cutoff {
+                break;
+            }
+            let key = key.clone();
+            self.order.pop_front();
+            if live {
+                self.remove_live(&key);
+            }
+        }
+        before - self.map.len()
+    }
+
+    /// Evict the oldest live entry, skipping stale order items.
+    fn evict_oldest(&mut self) {
+        while let Some((seq, _, key)) = self.order.pop_front() {
+            if self.map.get(&key).is_some_and(|(_, s)| *s == seq) {
+                self.remove_live(&key);
+                return;
+            }
+        }
+    }
+
+    /// Record `key`, or `Err` if it is a replay. Never refuses a fresh HELLO
+    /// because of a cap: expired entries go first, then this peer's own oldest
+    /// entry (per-peer bound), then the globally oldest (global bound).
+    fn record(
+        &mut self,
+        key: HelloReplayKey,
+        now: Instant,
+        cap: usize,
+        per_peer_cap: usize,
+        window: Duration,
+    ) -> Result<(), String> {
+        if self.map.contains_key(&key) {
+            return Err("HELLO replay (peer_id, nonce) already seen".into());
+        }
+        if let Some(cutoff) = now.checked_sub(window) {
+            self.purge(cutoff);
+        }
+        if let Some(q) = self.per_peer.get(&key.0) {
+            if q.len() >= per_peer_cap {
+                if let Some(oldest) = q.front().copied() {
+                    let k = (key.0.clone(), oldest);
+                    self.remove_live(&k);
+                }
+            }
+        }
+        while self.map.len() >= cap.max(1) {
+            self.evict_oldest();
+        }
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.per_peer.entry(key.0.clone()).or_default().push_back(key.1);
+        self.map.insert(key.clone(), (now, seq));
+        self.order.push_back((seq, now, key));
+        if self.order.len() > 2 * self.map.len() + 1024 {
+            let map = &self.map;
+            self.order
+                .retain(|(seq, _, k)| map.get(k).is_some_and(|(_, s)| s == seq));
+        }
+        Ok(())
+    }
 }
 
 /// Check the SEND dedupe table for `(sender, blake3(sealed_ciphertext))`.
@@ -3263,11 +3431,9 @@ fn spawn_hello_replay_gc(hello_replays: HelloReplays) {
             tick.tick().await;
             let cutoff = instant_cutoff(HELLO_REPLAY_WINDOW);
             let mut set = hello_replays.lock().await;
-            let before = set.len();
-            set.retain(|_, t| *t > cutoff);
-            let after = set.len();
-            if before != after {
-                println!("hello-replay GC: pruned {} → {after}", before - after);
+            let pruned = set.purge(cutoff);
+            if pruned > 0 {
+                println!("hello-replay GC: pruned {pruned} → {}", set.len());
             }
         }
     });
@@ -3920,7 +4086,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         for ts in [
             0x8000_0000_0000_0000u64,            // (ts as i64) - now underflows i64
             (i64::MIN as u64).wrapping_add(now),  // old delta == i64::MIN => abs() overflows
@@ -4291,7 +4457,7 @@ mod tests {
         let vk = vec![7u8; VERIFY_KEY_LEN];
         let nonce = [0xAAu8; HELLO_NONCE_LEN];
         let h = signed_hello(&peer_id, &vk, &kp, 0, nonce);
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         // First HELLO: accepted.
         verify_hello_possession_proof(&h, &replays).await.unwrap();
         // Re-submit same bytes: replay-set hit.
@@ -4308,7 +4474,7 @@ mod tests {
         let vk = vec![7u8; VERIFY_KEY_LEN];
         // Sign 5 minutes in the past — well outside the 60s window.
         let h = signed_hello(&peer_id, &vk, &kp, -300, [0xBBu8; HELLO_NONCE_LEN]);
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let err = verify_hello_possession_proof(&h, &replays).await.unwrap_err();
         assert!(
             err.contains("timestamp"),
@@ -4327,7 +4493,7 @@ mod tests {
         let vk = vec![7u8; VERIFY_KEY_LEN];
         // Sign with the ATTACKER's key but claim VICTIM's peer_id.
         let h = signed_hello(&victim_pid, &vk, &attacker_kp, 0, [0xCCu8; HELLO_NONCE_LEN]);
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let err = verify_hello_possession_proof(&h, &replays).await.unwrap_err();
         assert!(err.contains("signature"), "expected sig error, got: {err}");
     }
@@ -4347,7 +4513,7 @@ mod tests {
         let (_, other_kp) = fresh_identity();
         let vk = vec![7u8; VERIFY_KEY_LEN];
         let h = signed_hello(&victim_pid, &vk, &other_kp, 0, [0xDDu8; HELLO_NONCE_LEN]);
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let err = verify_hello_possession_proof(&h, &replays).await.unwrap_err();
         assert!(err.contains("signature"), "expected sig error, got: {err}");
     }
@@ -4373,7 +4539,7 @@ mod tests {
             list: Vec::new(),
             device_signature: Vec::new(),
         };
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let err = verify_hello_possession_proof(&h, &replays).await.unwrap_err();
         assert!(
             err.contains("peer_id") || err.contains("IdentityKey"),
@@ -4404,7 +4570,7 @@ mod tests {
             list: Vec::new(),
             device_signature: Vec::new(),
         };
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         // We don't strictly require the prefix to be rejected; either
         // peer_id-decode-fail or signature-fail is acceptable. What we
         // require is no panic.
@@ -4419,7 +4585,7 @@ mod tests {
         let (peer_id, kp) = fresh_identity();
         let vk = vec![7u8; VERIFY_KEY_LEN];
         let h = signed_hello(&peer_id, &vk, &kp, 1000, [0xF0u8; HELLO_NONCE_LEN]);
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let err = verify_hello_possession_proof(&h, &replays).await.unwrap_err();
         assert!(err.contains("timestamp"), "expected ts error, got: {err}");
     }
@@ -4431,7 +4597,7 @@ mod tests {
         let (peer_id, kp) = fresh_identity();
         let vk = vec![7u8; VERIFY_KEY_LEN];
         let h = signed_hello(&peer_id, &vk, &kp, 0, [0x10u8; HELLO_NONCE_LEN]);
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         verify_hello_possession_proof(&h, &replays).await.unwrap();
     }
 
@@ -4513,6 +4679,105 @@ mod tests {
             table.contains_key(&fresh_pid),
             "fresh entry must survive GC"
         );
+    }
+
+    /// Attack on the old design: one requester spent the recipient's whole
+    /// hourly budget and blocked everybody. Now it only blocks itself.
+    #[test]
+    fn one_requester_cannot_exhaust_recipient_bundle_budget() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let bucket = 2_000_000u64;
+        let mut st = BundleReqRateStore::load_or_create(tmp.path(), bucket).unwrap();
+        let victim = [0x42u8; 33];
+        let attacker = [0xA1u8; 33];
+        let honest = [0xB2u8; 33];
+        let mut admitted = 0;
+        for _ in 0..500 {
+            if bundle_req_admit(&mut st, &attacker, &victim, 1, bucket).is_ok() {
+                admitted += 1;
+            }
+        }
+        assert_eq!(admitted, BUNDLE_REQ_PER_REQUESTER_PER_HOUR);
+        assert_eq!(
+            bundle_req_admit(&mut st, &attacker, &victim, 1, bucket),
+            Err(BundleReqRefusal::Requester)
+        );
+        // The refused attempts did not drain the shared budget.
+        assert!(bundle_req_admit(&mut st, &honest, &victim, 1, bucket).is_ok());
+        // Another device of the victim is untouched.
+        assert!(bundle_req_admit(&mut st, &attacker, &victim, 2, bucket).is_ok());
+        // Next hour starts fresh.
+        assert!(bundle_req_admit(&mut st, &attacker, &victim, 1, bucket + 1).is_ok());
+    }
+
+    /// Legitimate burst: 5 devices of one account, two requests each
+    /// (first contact plus session refresh) towards the same device, and
+    /// the recipient total still holds for many different requesters.
+    #[test]
+    fn bundle_req_limits_allow_five_device_burst_and_bound_total() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let bucket = 3_000_000u64;
+        let mut st = BundleReqRateStore::load_or_create(tmp.path(), bucket).unwrap();
+        let victim = [0x42u8; 33];
+        let friend = [0xC3u8; 33];
+        for _ in 0..10 {
+            assert!(bundle_req_admit(&mut st, &friend, &victim, 3, bucket).is_ok());
+        }
+        // Distinct requesters share the recipient cap; it still bounds the total.
+        let mut ok = 10u32;
+        for i in 0..200u8 {
+            let r = [i; 33];
+            if bundle_req_admit(&mut st, &r, &victim, 3, bucket).is_ok() {
+                ok += 1;
+            }
+        }
+        assert_eq!(ok, BUNDLE_REQ_PER_RECIPIENT_PER_HOUR);
+        assert_eq!(
+            bundle_req_admit(&mut st, &[0xEEu8; 33], &victim, 3, bucket),
+            Err(BundleReqRefusal::Recipient)
+        );
+    }
+
+    /// A full replay set never refuses an honest fresh HELLO: it records it
+    /// and evicts the oldest live entry. A replay of the new one is refused.
+    #[test]
+    fn full_hello_replay_set_accepts_and_records_new_hello_evicting_oldest() {
+        let now = Instant::now();
+        let win = Duration::from_secs(120);
+        let mut set = HelloReplaySet::default();
+        let key = |i: u8| (vec![i; 33], [i; HELLO_NONCE_LEN]);
+        for i in 0..3u8 {
+            set.record(key(i), now + Duration::from_millis(i as u64), 3, 16, win).unwrap();
+        }
+        let t = now + Duration::from_secs(5);
+        set.record(key(9), t, 3, 16, win).unwrap();
+        assert_eq!(set.len(), 3, "memory stays bounded");
+        assert!(!set.contains(&key(0)), "oldest evicted");
+        assert!(set.contains(&key(1)) && set.contains(&key(2)));
+        // The new HELLO was recorded: an immediate replay is refused.
+        let err = set.record(key(9), t, 3, 16, win).unwrap_err();
+        assert!(err.contains("replay"), "{err}");
+        // Expired entries are dropped on insert.
+        let later = now + win + Duration::from_secs(10);
+        set.record(key(7), later, 3, 16, win).unwrap();
+        assert_eq!(set.len(), 1);
+        assert!(set.order.len() <= 1 + 1024 * 2);
+    }
+
+    /// One identity flooding HELLOs only displaces its own entries.
+    #[test]
+    fn one_peer_flooding_hello_cannot_evict_other_peers() {
+        let now = Instant::now();
+        let win = Duration::from_secs(120);
+        let mut set = HelloReplaySet::default();
+        let honest = (vec![1u8; 33], [1u8; HELLO_NONCE_LEN]);
+        set.record(honest.clone(), now, 100, 4, win).unwrap();
+        for i in 0..50u8 {
+            set.record((vec![2u8; 33], [i; HELLO_NONCE_LEN]), now, 100, 4, win).unwrap();
+        }
+        assert!(set.contains(&honest));
+        assert_eq!(set.len(), 1 + 4);
+        assert_eq!(set.per_peer.get(&vec![2u8; 33]).unwrap().len(), 4);
     }
 
     /// Audit H2b: per-(recipient, hour) BUNDLE_REQUEST cap. The
@@ -5230,7 +5495,7 @@ mod tests {
     async fn v4_hello_possession_proof_accepts_honest_and_rejects_forgeries() {
         let (peer_id, kp) = fresh_identity();
         let vk = vec![7u8; VERIFY_KEY_LEN];
-        let replays: HelloReplays = Arc::new(Mutex::new(HashMap::new()));
+        let replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
 
         // Honest.
         let honest = signed_hello_v4(&peer_id, &vk, &kp, 0, [0x31; HELLO_NONCE_LEN], 3, HELLO_SIGNING_TAG_V4, 3);

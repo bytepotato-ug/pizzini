@@ -901,5 +901,11 @@
  "waiting for keys to exchange": "等待交換金鑰",
  "you": "你",
  "you: %@": "你：%@",
- "yourself": "你自己"
+ "yourself": "你自己",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "這個聯絡人的新安全工作階段正在保留中。在你決定之前，對方的新訊息會先等候。",
+ "Accept new session": "接受新的工作階段",
+ "Ignore": "忽略",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "這個聯絡人開始了新的安全工作階段。對方的新訊息已暫時保留，你目前的工作階段維持不變。請先與對方確認安全碼，再接受或忽略新的工作階段。",
+ "You accepted the new secure session with this contact.": "你已接受與這個聯絡人的新安全工作階段。",
+ "You ignored the new secure session. The current session stays in place.": "你已忽略新的安全工作階段。目前的工作階段維持不變。"
 }

@@ -908,5 +908,11 @@
  "waiting for keys to exchange": "várakozás a kulcscserére",
  "you": "Ön",
  "you: %@": "Ön: %@",
- "yourself": "Ön"
+ "yourself": "Ön",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Ettől a névjegytől új biztonságos munkamenet vár döntésre. A névjegy új üzenetei addig várakoznak, amíg Ön nem dönt.",
+ "Accept new session": "Új munkamenet elfogadása",
+ "Ignore": "Mellőzés",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ez a névjegy új biztonságos munkamenetet indított. Az új üzenetek visszatartva várnak, a jelenlegi munkamenet pedig érvényben marad. Ellenőrizze a biztonsági számot a névjeggyel, majd fogadja el vagy mellőzze az új munkamenetet.",
+ "You accepted the new secure session with this contact.": "Elfogadta az új biztonságos munkamenetet ezzel a névjeggyel.",
+ "You ignored the new secure session. The current session stays in place.": "Mellőzte az új biztonságos munkamenetet. A jelenlegi munkamenet érvényben marad."
 }

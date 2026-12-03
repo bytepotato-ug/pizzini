@@ -901,5 +901,11 @@
  "waiting for keys to exchange": "키 교환을 기다리는 중",
  "you": "나",
  "you: %@": "나: %@",
- "yourself": "나"
+ "yourself": "나",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "이 연락처의 새 보안 세션이 보류 중이에요. 결정할 때까지 새 메시지는 대기해요.",
+ "Accept new session": "새 세션 수락",
+ "Ignore": "무시",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "이 연락처가 새 보안 세션을 시작했어요. 새 메시지는 보류되고, 현재 세션은 그대로 유지돼요. 연락처 상대와 함께 안전 번호를 확인한 다음, 새 세션을 수락하거나 무시하세요.",
+ "You accepted the new secure session with this contact.": "이 연락처와의 새 보안 세션을 수락했어요.",
+ "You ignored the new secure session. The current session stays in place.": "새 보안 세션을 무시했어요. 현재 세션은 그대로 유지돼요."
 }

@@ -908,5 +908,11 @@
  "waiting for keys to exchange": "odottaa avaintenvaihtoa",
  "you": "sinä",
  "you: %@": "sinä: %@",
- "yourself": "sinä itse"
+ "yourself": "sinä itse",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Tämän yhteystiedon uusi suojattu istunto on odotustilassa. Yhteystiedon uudet viestit odottavat, kunnes päätät.",
+ "Accept new session": "Hyväksy uusi istunto",
+ "Ignore": "Ohita",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Tämä yhteystieto aloitti uuden suojatun istunnon. Uudet viestit ovat odotustilassa, ja nykyinen istuntosi pysyy ennallaan. Tarkista turvanumero yhteystiedon kanssa ja hyväksy tai ohita sitten uusi istunto.",
+ "You accepted the new secure session with this contact.": "Hyväksyit uuden suojatun istunnon tämän yhteystiedon kanssa.",
+ "You ignored the new secure session. The current session stays in place.": "Ohitit uuden suojatun istunnon. Nykyinen istunto pysyy ennallaan."
 }

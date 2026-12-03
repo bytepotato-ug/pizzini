@@ -927,5 +927,11 @@
  "waiting for keys to exchange": "čaká sa na výmenu kľúčov",
  "you": "vy",
  "you: %@": "vy: %@",
- "yourself": "vás"
+ "yourself": "vás",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Nová zabezpečená relácia od tohto kontaktu čaká na rozhodnutie. Nové správy od kontaktu počkajú, kým sa nerozhodnete.",
+ "Accept new session": "Prijať novú reláciu",
+ "Ignore": "Ignorovať",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Tento kontakt začal novú zabezpečenú reláciu. Nové správy sú pozdržané a vaša súčasná relácia zostáva zachovaná. Overte si bezpečnostné číslo s kontaktom a potom novú reláciu prijmite alebo ignorujte.",
+ "You accepted the new secure session with this contact.": "Nová zabezpečená relácia s týmto kontaktom bola prijatá.",
+ "You ignored the new secure session. The current session stays in place.": "Nová zabezpečená relácia bola ignorovaná. Súčasná relácia zostáva zachovaná."
 }

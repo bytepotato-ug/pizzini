@@ -919,5 +919,11 @@
  "waiting for keys to exchange": "se așteaptă schimbul de chei",
  "you": "dvs.",
  "you: %@": "Dvs.: %@",
- "yourself": "dumneavoastră"
+ "yourself": "dumneavoastră",
+ "A new secure session from this contact is on hold. Their new messages wait until you decide.": "O sesiune securizată nouă de la acest contact este în așteptare. Mesajele noi ale contactului așteaptă până când decideți.",
+ "Accept new session": "Acceptă sesiunea nouă",
+ "Ignore": "Ignoră",
+ "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Acest contact a început o sesiune securizată nouă. Mesajele noi sunt reținute, iar sesiunea dumneavoastră actuală rămâne neschimbată. Verificați numărul de siguranță cu contactul, apoi acceptați sau ignorați sesiunea nouă.",
+ "You accepted the new secure session with this contact.": "Ați acceptat sesiunea securizată nouă cu acest contact.",
+ "You ignored the new secure session. The current session stays in place.": "Ați ignorat sesiunea securizată nouă. Sesiunea actuală rămâne neschimbată."
 }
