@@ -132,7 +132,7 @@ class PizziniGroupsTest {
                 }
             }
         }.apply { isDaemon = true }.start()
-        return Peer(store, m, events)
+        return Peer(store, m, events).also { peers += it }
     }
 
     private fun card(p: Peer): String = contactCardEncode(p.id, p.store.ownListFingerprint() ?: ByteArray(0), false)
@@ -140,10 +140,21 @@ class PizziniGroupsTest {
     private fun until(seconds: Long, what: String, cond: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
         while (!cond()) {
-            assertTrue("timed out: $what", System.nanoTime() < deadline)
+            // On a timeout, say what each peer's core reported last: the CI runner is slower than a Mac and a
+            // wait that never ends there is otherwise a bare "timed out" (2026-12-03, reaction in
+            // oneToOneActionsAndAttachments). Event texts carry ids and kinds, no message content beyond the
+            // test strings.
+            if (System.nanoTime() >= deadline) {
+                val dump = peers.mapIndexed { i, p ->
+                    "peer $i: " + p.events.all.takeLast(15).joinToString(" | ") { it.toString().take(200) }
+                }.joinToString("\n")
+                throw AssertionError("timed out: $what\n$dump")
+            }
             Thread.sleep(25)
         }
     }
+
+    private val peers = CopyOnWriteArrayList<Peer>()
 
     private fun pair(a: Peer, b: Peer) {
         runBlocking {
