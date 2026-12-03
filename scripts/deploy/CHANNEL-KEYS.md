@@ -12,10 +12,21 @@ pins, and its fingerprint belongs in the transparency log entry of the relay bui
 
 1. **Deploy the new relay binary** (a signed transparency log entry first, then `scripts/deploy/update-single-host.sh`). It serves
    the plain protocol exactly as before until it has a key, so this step changes nothing for anyone.
-2. **Install the new unit file** (`pizzini-relay@.service` carries `ImportCredential=pizzini-channel-%i-*`; needs systemd 254 or
-   newer, check `systemctl --version` on the host first) and `systemctl daemon-reload`. Without `ImportCredential=` support, set
-   `PIZZINI_RELAY_CHANNEL_KEYS=/etc/pizzini-relay/<instance>-channel` in the instance env file and put the key file (0400, owned by
-   the service user) there instead.
+2. **Choose where the relay finds its key.** Two ways exist; the first rollout (2026-12-03) ran on the second, which is what is live
+   on affiliate-3 today:
+   - **Environment fallback (live now).** In `/etc/pizzini-relay/<instance>.env` set
+     `PIZZINI_RELAY_CHANNEL_KEYS=/etc/pizzini-relay/<instance>-channel`. The directory holds the key file
+     `pizzini-channel-<key id>.key`, mode **0400**, owned by the service user (`pizzini-relay`); the relay refuses a file with any group
+     or world bit in a directory named this way. It works on any systemd version.
+   - **systemd credential (next release).** `pizzini-relay@.service` carries `ImportCredential=pizzini-channel-%i-*` (needs systemd 254 or
+     newer, check `systemctl --version`). systemd hands the key to the service in `$CREDENTIALS_DIRECTORY` with mode **0440** (root
+     and the service group; a private per service mount). From the release that follows relay 6e10234 the relay accepts exactly that
+     in the credentials directory systemd gave it (group read yes, world bits and write bits never); the strict 0400 rule stays for a
+     directory named with `PIZZINI_RELAY_CHANNEL_KEYS`. Relay 6e10234 itself refuses 0440 ("must not be readable by group or others"),
+     which is why the hosts use the environment fallback. **Migrating:** deploy the new relay binary, make sure no
+     `PIZZINI_RELAY_CHANNEL_KEYS` line is left in the env file (it wins over the credential), install the key as a credential with
+     `relay-channel-keygen.sh --credstore <instance>` copying the existing key (or make a new key and rotate, see below), then
+     `systemctl daemon-reload && systemctl restart pizzini-relay@<instance>` and check the startup lines for the same fingerprint.
 3. **Make the keys ON the host**, one per instance, then restart that instance:
 
    ```bash
@@ -25,9 +36,11 @@ pins, and its fingerprint belongs in the transparency log entry of the relay bui
    journalctl -u pizzini-relay@de -n 20 | grep "post-quantum channel"   # key id and fingerprint
    ```
 
-   The script prints the `pinned key` (public) and the `fingerprint`. Copy ONLY those two lines off the host. The private key stays in
-   `/etc/credstore/` (root, 0400) and is imported into the service as a credential. `relay-channel-keygen.sh --list de` prints the
-   public halves again.
+   The script (by default it installs for the environment fallback: `/etc/pizzini-relay/<instance>-channel/`, 0400, owned by
+   `pizzini-relay`, and adds the env line when it is missing) prints the `pinned key` (public) and the `fingerprint`. Copy ONLY those
+   two lines off the host. The private key never leaves the host. With `--credstore` the script installs the key as a systemd credential
+   instead (`/etc/credstore/`, root, 0400, imported by the unit; only for a relay that has the 0440 rule above).
+   `relay-channel-keygen.sh --list de` prints the public halves of both locations again.
 4. **Put the public keys into a release:** `RelayChannelKeys.bundledHex` in `swift/Sources/PizziniCryptoCore/RelayRegistry.swift`
    and `BUNDLED_PQ_KEYS` in `client-core/src/fleet.rs`, host (onion) to key list, newest first. Both lists carry the same keys. The
    tests `bundledKeysAreValid` (Swift) and `bundled_keys_are_valid` (Rust) check that every blob validates. Put the fingerprints into
