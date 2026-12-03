@@ -323,6 +323,36 @@ pub fn decode_group_plaintext_stamped(p: &[u8]) -> Result<(MessageAction, u64), 
     decode_action_stamped(kind, &p[2..])
 }
 
+/// The inner plaintext a `sentTranscript` carries for a group message or action: `kind || body` of the 1:1 form (PROTOCOL 11.7),
+/// made from the plaintext that was sender key encrypted for the group (`MessageActionCodec.transcriptInner(groupKind:groupPlaintext:)`):
+/// a `groupChat` plaintext is the text itself (`0x01`), a `groupAction` plaintext is `tag_version || action || body`. Anything
+/// else (and a plaintext with another tag version or action) has no transcript.
+pub fn group_transcript_inner(group_kind: InnerKind, group_plaintext: &[u8]) -> Option<Vec<u8>> {
+    match group_kind {
+        InnerKind::GroupChat => {
+            let mut out = vec![InnerKind::Chat.byte()];
+            out.extend_from_slice(group_plaintext);
+            Some(out)
+        }
+        InnerKind::GroupAction => {
+            if group_plaintext.len() < 2 || group_plaintext[0] != GROUP_TAG_VERSION {
+                return None;
+            }
+            let kind = match group_plaintext[1] {
+                1 => 0x0D,
+                2 => 0x0E,
+                3 => 0x0F,
+                4 => 0x10,
+                _ => return None,
+            };
+            let mut out = vec![kind];
+            out.extend_from_slice(&group_plaintext[2..]);
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 /// `SHA-256("pizzini.group-ref.v1" || group_id || sender_identity || SenderKeyMessage)[..16]` (:245-252).
 pub fn group_reference_id(group_id: &[u8], sender_identity: &[u8], sender_key_message: &[u8]) -> [u8; ID_LEN] {
     use sha2::{Digest, Sha256};

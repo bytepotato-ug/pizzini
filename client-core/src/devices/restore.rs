@@ -61,7 +61,11 @@ pub struct AfterImport {
     pub wait_for_own_list: bool,
     /// Start the half linked timer.
     pub link_pending: bool,
-    /// Forget the group chains of the restored store and make new ones (every restored chain is stale).
+    /// Forget the own group chain of every group and make a new one (PROTOCOL 21.4). True for a restored backup (its chain is
+    /// older than the members' copies of it: reusing it would reuse keys they consumed) and for a provisioning snapshot (the
+    /// main device's chain is not ours). FALSE for a device transfer: the old phone goes offline before the snapshot is read,
+    /// is not brought back online unless the transfer failed before END, and erases itself after CONFIRMED, so the chain the
+    /// snapshot holds is the last one anybody used and only the new phone continues it.
     pub invalidate_group_chains: bool,
     /// Ask for the list at once (`ensure_own_device_list`).
     pub ensure_own_list: bool,
@@ -71,7 +75,7 @@ pub fn after_import(kind: ImportKind) -> AfterImport {
     AfterImport {
         wait_for_own_list: kind == ImportKind::Backup,
         link_pending: kind == ImportKind::LinkedDevice,
-        invalidate_group_chains: true,
+        invalidate_group_chains: kind != ImportKind::Transfer,
         ensure_own_list: kind != ImportKind::LinkedDevice,
     }
 }
@@ -105,5 +109,9 @@ mod tests {
         assert!(!after_import(ImportKind::Transfer).wait_for_own_list);
         let l = after_import(ImportKind::LinkedDevice);
         assert!(l.link_pending && !l.ensure_own_list);
+        // The group chains: a backup and a provisioning invalidate them, a transfer continues them (PROTOCOL 21.4).
+        assert!(after_import(ImportKind::Backup).invalidate_group_chains);
+        assert!(after_import(ImportKind::LinkedDevice).invalidate_group_chains);
+        assert!(!after_import(ImportKind::Transfer).invalidate_group_chains);
     }
 }

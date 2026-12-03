@@ -302,4 +302,40 @@ struct TransferChannelTests {
         }
         #expect(try await run() == run())
     }
+
+    /// The Rust handshake refuses an X25519 result of all zeros (a low order point: the key agreement then carries no secret).
+    /// CryptoKit does the same by itself: its key agreement throws for every low order point, so a peer that sends one never
+    /// gets as far as a shared key, and no check of our own is needed (PROTOCOL 21.3). This test holds the behavior in place:
+    /// if a CryptoKit ever returned an all zero secret here, the handshake would have to refuse it explicitly.
+    @Test("a low order point as a public key is refused by the handshake (no all zero shared secret)")
+    func lowOrderPointsAreRefused() throws {
+        func le(_ hex: String) -> Data {
+            var d = Data()
+            var i = hex.startIndex
+            while i < hex.endIndex { let j = hex.index(i, offsetBy: 2); d.append(UInt8(hex[i..<j], radix: 16)!); i = j }
+            return d
+        }
+        let points: [(String, Data)] = [
+            ("zero", Data(count: 32)),
+            ("one", le("0100000000000000000000000000000000000000000000000000000000000000")),
+            ("order8_a", le("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800")),
+            ("order8_b", le("5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157")),
+            ("p_minus_1", le("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")),
+            ("p", le("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")),
+            ("p_plus_1", le("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")),
+        ]
+        let code = Data(repeating: 0x44, count: 32)
+        let prologue = NoiseNKpsk0.prologue(serviceName: "pz-lowest", code: code)
+        for (name, raw) in points {
+            // The old phone scans a QR code whose "static key" is a low order point: `es` would be all zeros.
+            #expect(throws: (any Error).self, "initiator, \(name)") {
+                _ = try NoiseNKpsk0.initiatorStart(responderStatic: raw, code: code, prologue: prologue)
+            }
+            // The new phone gets a first message whose ephemeral key is a low order point: `es` would be all zeros.
+            let message = raw + Data(repeating: 0xAB, count: 17)
+            #expect(throws: (any Error).self, "responder, \(name)") {
+                _ = try NoiseNKpsk0.responderAccept(message: message, staticKey: Curve25519.KeyAgreement.PrivateKey(), code: code, prologue: prologue)
+            }
+        }
+    }
 }

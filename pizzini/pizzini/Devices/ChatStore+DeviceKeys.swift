@@ -46,6 +46,36 @@ nonisolated enum RestorePublishRules {
     }
 }
 
+/// What an imported snapshot changes about the own group sender-key chains and the device list work that follows
+/// (`ChatStore.adoptImportedSnapshot`, PROTOCOL 21.4). A pure function of the kind, so the Rust client core replays it.
+///
+/// The own chain of every group is forgotten (and a new one made) for a restored backup, whose chain is older than the
+/// members' copies of it, and for a provisioning snapshot, whose chain is the main device's. A device TRANSFER keeps it:
+/// the old phone goes offline before the snapshot is read (21.3 rule 1), comes back online only if the transfer failed
+/// before END, and erases itself after CONFIRMED, so the chain in the snapshot is the last one anybody used and only the
+/// new phone continues it. Two devices of one account never share a chain.
+nonisolated enum PostImportRules {
+    struct Plan: Equatable {
+        /// The restored primary waits for the newest own list before it publishes.
+        var waitForOwnList: Bool
+        /// The half linked timer starts.
+        var linkPending: Bool
+        /// Every group forgets its own chain id.
+        var invalidateGroupChains: Bool
+        /// The primary asks for its own list at once.
+        var ensureOwnList: Bool
+    }
+
+    static func plan(for kind: SnapshotKind) -> Plan {
+        Plan(
+            waitForOwnList: kind == .backup,
+            linkPending: kind == .linkedDevice,
+            invalidateGroupChains: kind != .transfer,
+            ensureOwnList: kind != .linkedDevice,
+        )
+    }
+}
+
 /// How long we keep asking a device of a contact to open a channel.
 nonisolated enum DeviceChannelPolicy {
     static let giveUpAfter: TimeInterval = 7 * 86_400

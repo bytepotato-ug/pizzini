@@ -128,7 +128,12 @@ impl Messenger {
             skipped_total += skipped.len();
             let ids: Vec<MessageId> = legs.iter().map(|l| l.id).collect();
             self.persist_or_fail(&ids)?;
-            self.ship_legs_jittered(legs);
+            // Our other devices get the chunk in the clear (inside their own sealed channel); nothing is kept for a device
+            // that cannot be reached, a catch up of up to 1024 chunks would not fit the backlog (:1071).
+            let mut transcript = vec![InnerKind::FileChunk.byte()];
+            transcript.extend_from_slice(&plaintext);
+            self.send_transcripts(id, rand_bytes(), self.now(), &transcript, false).await;
+            self.ship_legs_jittered(legs, inner, true);
         }
         if skipped_total > 0 {
             self.diag(format!("group attachment: {skipped_total} chunk legs skipped (no chain or no contact)"));

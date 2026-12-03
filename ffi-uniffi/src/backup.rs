@@ -32,6 +32,8 @@ use pizzini_client_core::backup::transfer::flows::{
     NewPhase, NewPhoneFlow, NewPhonePlatform, OldPhase, OldPhoneFlow, OldPhonePlatform, TransferFailure, TransferTiming,
 };
 use pizzini_client_core::backup::transfer::{BoxFut, TransferQrPayload, Transport};
+use pizzini_client_core::devices::linking::{LinkPhase, LinkPlatform, LinkProvisioning, LinkSendFlow};
+use pizzini_client_core::messenger::PreparedLinking;
 
 use crate::messaging::PizziniMessenger;
 use crate::storage::PizziniStorage;
@@ -1063,5 +1065,247 @@ impl PizziniNewPhoneTransfer {
     /// "Erase this copy and start over."
     pub fn erase_this_phone(&self) {
         self.flow.erase_this_phone();
+    }
+}
+
+// ───── Linking a device: the main device (PROTOCOL 21.5) ───────────────
+
+/// Where the main device is while it links a new device.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum LinkPhaseRecord {
+    Idle,
+    Connecting,
+    /// Show the six digits and ask whether they match the new device's.
+    Checking { number: String },
+    Sending { progress: f64 },
+    /// Everything was sent; the new device imports and confirms.
+    WaitingForNewDevice,
+    /// The new device confirmed and the list that names it is published.
+    Finished,
+    Failed { failure: TransferFailureRecord },
+}
+
+impl From<&LinkPhase> for LinkPhaseRecord {
+    fn from(p: &LinkPhase) -> Self {
+        match p {
+            LinkPhase::Idle => Self::Idle,
+            LinkPhase::Connecting => Self::Connecting,
+            LinkPhase::Checking { number } => Self::Checking { number: number.clone() },
+            LinkPhase::Sending { progress } => Self::Sending { progress: *progress },
+            LinkPhase::WaitingForNewDevice => Self::WaitingForNewDevice,
+            LinkPhase::Finished => Self::Finished,
+            LinkPhase::Failed(f) => Self::Failed { failure: (*f).into() },
+        }
+    }
+}
+
+/// What the platform does for the main device while it links (the main device stays online and keeps the identity).
+#[uniffi::export(with_foreign)]
+pub trait LinkHost: Send + Sync {
+    /// Find the new device's service by name (NSD or Bonjour, local network only) and connect. May block.
+    fn connect(&self, service_name: String, timeout_ms: u64) -> Result<Arc<dyn TransferTransport>, HostError>;
+    fn on_phase(&self, phase: LinkPhaseRecord) -> Result<(), HostError>;
+}
+
+struct LinkAdapter {
+    host: Arc<dyn LinkHost>,
+    messenger: Arc<PizziniMessenger>,
+    storage: Arc<PizziniStorage>,
+    files: Arc<dyn AttachmentSource>,
+}
+
+impl LinkPlatform for LinkAdapter {
+    fn connect<'a>(&'a self, service_name: &'a str, timeout: Duration) -> BoxFut<'a, Result<Arc<dyn Transport>, TransferError>> {
+        let host = self.host.clone();
+        let name = service_name.to_string();
+        Box::pin(async move {
+            match tokio::task::spawn_blocking(move || host.connect(name, timeout.as_millis() as u64)).await {
+                Ok(Ok(t)) => Ok(Arc::new(ForeignTransport(t)) as Arc<dyn Transport>),
+                _ => Err(TransferError::TimedOut),
+            }
+        })
+    }
+    fn prepare(&self, name: &str, device_public: &[u8]) -> Option<PreparedLinking> {
+        self.messenger.messenger.prepare_linking(name, device_public)
+    }
+    fn plan(&self, provisioning: &LinkProvisioning) -> Result<(SnapshotPlan, Arc<dyn AttachmentSource>), SnapshotError> {
+        let plan = self.storage.store.export_snapshot_plan(&*self.files, SnapshotKind::LinkedDevice, now_ms(), Some(provisioning))?;
+        Ok((plan, self.files.clone()))
+    }
+    fn complete<'a>(&'a self, prepared: &'a PreparedLinking) -> BoxFut<'a, bool> {
+        let m = self.messenger.messenger.clone();
+        let p = prepared.clone();
+        let handle = self.messenger.handle.clone();
+        Box::pin(async move { handle.spawn(async move { m.complete_linking(&p).await }).await.unwrap_or(false) })
+    }
+    fn own_identity(&self) -> Vec<u8> {
+        self.messenger.messenger.own_identity()
+    }
+    fn phase_changed(&self, phase: &LinkPhase) {
+        let _ = self.host.on_phase(phase.into());
+    }
+}
+
+/// The main device's side of linking a new device: the same encrypted local network channel and check number as a transfer, but this
+/// device stays online and nothing is erased. The new device's side is `PizziniNewPhoneTransfer` with kind `LinkedDevice` and its own
+/// key (`new_device_key_pair`) in the QR code. After the new device confirmed, `phase()` is `Finished` and the list that names it is
+/// published.
+#[derive(uniffi::Object)]
+pub struct PizziniLinkSend {
+    flow: LinkSendFlow,
+}
+
+#[uniffi::export]
+impl PizziniLinkSend {
+    #[uniffi::constructor]
+    pub fn new(
+        host: Arc<dyn LinkHost>,
+        messenger: Arc<PizziniMessenger>,
+        storage: Arc<PizziniStorage>,
+        attachments_dir: String,
+        timing: TransferTimingRecord,
+    ) -> Arc<Self> {
+        let adapter = Arc::new(LinkAdapter { host, messenger, storage, files: Arc::new(FsAttachmentSource::new(attachments_dir)) });
+        Arc::new(Self { flow: LinkSendFlow::new(adapter, timing.into()) })
+    }
+
+    /// The text of the scanned QR code (version 2, with the new device's key). `name` is what the list of devices shows,
+    /// `history_days` the text history to copy (none when absent). Returns at once; the flow runs on its own task.
+    pub fn start(&self, qr_text: String, name: String, history_days: Option<u32>) -> Result<(), PizziniBackupError> {
+        let payload = TransferQrPayload::parse(&qr_text).map_err(|_| invalid("not a link code"))?;
+        if payload.device_public.is_none() {
+            return Err(invalid("this is the code of a transfer, not of a device to be linked"));
+        }
+        let _guard = runtime().enter();
+        self.flow.start(payload, name, history_days);
+        Ok(())
+    }
+
+    pub fn phase(&self) -> LinkPhaseRecord {
+        (&self.flow.phase()).into()
+    }
+    pub fn confirm_check_number(&self) {
+        self.flow.confirm_check_number();
+    }
+    pub fn reject_check_number(&self) {
+        self.flow.reject_check_number();
+    }
+    pub fn cancel(&self) {
+        self.flow.cancel();
+    }
+}
+
+// ───── A backup as a stream (the Storage Access Framework) ─────────────
+
+/// Where a backup goes when the platform gives no file path: a stream of the Storage Access Framework, a document provider, a pipe.
+/// The bytes arrive in order (header, then the records), `finish` once at the end. A failure aborts the backup; the platform deletes
+/// the document it created (there is no rename on a stream).
+#[uniffi::export(with_foreign)]
+pub trait BackupSink: Send + Sync {
+    fn write(&self, data: Vec<u8>) -> Result<(), HostError>;
+    /// Everything was written: flush and make it durable.
+    fn finish(&self) -> Result<(), HostError>;
+}
+
+/// Where a backup comes from when there is no file path: random access, because the reader reads the header first and then the
+/// records in order.
+#[uniffi::export(with_foreign)]
+pub trait BackupSource: Send + Sync {
+    /// The size of the whole file.
+    fn length(&self) -> Result<u64, HostError>;
+    /// Exactly `count` bytes from `offset`, or `Closed`.
+    fn read_at(&self, offset: u64, count: u32) -> Result<Vec<u8>, HostError>;
+}
+
+struct CountingSink {
+    sink: Arc<dyn BackupSink>,
+    written: u64,
+}
+
+impl std::io::Write for CountingSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.sink.write(buf.to_vec()).map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the backup sink refused a write"))?;
+        self.written += buf.len() as u64;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Write a backup of `storage` to `sink` as a stream, with no file of ours in between: the same bytes as `backup_write`.
+#[uniffi::export]
+pub fn backup_write_to_sink(
+    storage: Arc<PizziniStorage>,
+    attachments_dir: String,
+    sink: Arc<dyn BackupSink>,
+    set_key: Vec<u8>,
+    set_salt: Vec<u8>,
+    params: BackupParamsRecord,
+    now_ms: u64,
+) -> Result<BackupInfoRecord, PizziniBackupError> {
+    let set_key = SetKey::from_bytes(set_key.try_into().map_err(|_| invalid("the set key is 32 bytes"))?);
+    let salt: [u8; 32] = set_salt.try_into().map_err(|_| invalid("the set salt is 32 bytes"))?;
+    let files: Arc<dyn AttachmentSource> = Arc::new(FsAttachmentSource::new(attachments_dir));
+    let plan = storage.store.export_snapshot_plan(&*files, SnapshotKind::Backup, now_ms, None)?;
+    let mut writer = BackupFileWriter::new(CountingSink { sink: sink.clone(), written: 0 }, &set_key, salt, params.into(), plan.total_length(), now_ms, None)?;
+    let mut producer = plan.producer(files);
+    while let Some(chunk) = producer.next_chunk()? {
+        writer.write_chunk(&chunk)?;
+    }
+    let out = writer.finish()?;
+    sink.finish().map_err(|_| PizziniBackupError::Io { reason: "finish".into() })?;
+    Ok(BackupInfoRecord {
+        path: String::new(),
+        file_length: out.written,
+        plaintext_length: plan.total_length(),
+        chunk_count: plan.chunk_count(),
+        created_at_ms: now_ms,
+        snapshot_hash: producer.hash().ok_or(PizziniBackupError::Internal)?.to_vec(),
+    })
+}
+
+/// A backup file that lives behind a foreign `BackupSource`: each pass over the file opens a new sequential reader that asks for
+/// blocks of at most 64 KiB, so nothing but one block is in memory.
+struct SourceOpener {
+    source: Arc<dyn BackupSource>,
+}
+
+struct SourceReader {
+    source: Arc<dyn BackupSource>,
+    offset: u64,
+    length: u64,
+}
+
+impl std::io::Read for SourceReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.offset >= self.length || buf.is_empty() {
+            return Ok(0);
+        }
+        let want = (self.length - self.offset).min(buf.len() as u64).min(64 * 1024) as u32;
+        let bytes = self.source.read_at(self.offset, want).map_err(|_| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the backup source failed"))?;
+        if bytes.is_empty() || bytes.len() > want as usize {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the backup source returned a wrong length"));
+        }
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        self.offset += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+}
+
+impl bfile::ReadOpener for SourceOpener {
+    fn open(&self) -> std::io::Result<Box<dyn std::io::Read + Send>> {
+        let length = self.source.length().map_err(|_| std::io::Error::new(std::io::ErrorKind::NotFound, "the backup source has no length"))?;
+        Ok(Box::new(SourceReader { source: self.source.clone(), offset: 0, length }))
+    }
+}
+
+#[uniffi::export]
+impl PizziniBackupReader {
+    /// Open a backup that is read through `source` (a Storage Access Framework stream) instead of a path. Everything else works as
+    /// for `open`: header, unlock, verify, restore.
+    #[uniffi::constructor]
+    pub fn open_source(source: Arc<dyn BackupSource>) -> Result<Arc<Self>, PizziniBackupError> {
+        Ok(Arc::new(Self { reader: Mutex::new(BackupFileReader::new(Arc::new(SourceOpener { source }))?) }))
     }
 }

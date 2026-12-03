@@ -153,6 +153,11 @@ impl Messenger {
         self.0.store.lock().ok().map(|mut s| f(&mut s))
     }
 
+    /// The account identity (33 bytes), the same on every device.
+    pub fn own_identity(&self) -> Vec<u8> {
+        self.0.own.clone()
+    }
+
     /// This install's device id (1 is the primary).
     pub fn local_device(&self) -> u8 {
         self.with_store(|s| s.local_device()).unwrap_or(1)
@@ -349,17 +354,26 @@ impl Messenger {
             if st.dev.bundle_requested_at.get(&key).is_some_and(|t| now - t < channel_policy::BUNDLE_REQUEST_INTERVAL) {
                 return;
             }
+            // Claimed BEFORE the send: the pump (a list arrived) and the tick (maintenance) run concurrently, and both used to
+            // pass the check above while the first request was still on its way. Every duplicate counts against the relay's
+            // cap of 8 bundle requests per recipient device and hour, which a group of five devices reaches with the doubled
+            // requests alone. A request no relay took gives the claim back.
+            st.dev.bundle_requested_at.insert(key.clone(), now);
         }
-        match self.0.client.fanout_request_bundle(identity, device).await {
+        let taken = match self.0.client.fanout_request_bundle(identity, device).await {
             Ok(r) => {
                 self.diag(format!("device BUNDLE_REQUEST to {}/{}: {:?}", short(identity), device, r.verdict));
                 // Only a request a relay took counts as asked: a connection that cannot address the device yet (version 3)
                 // is asked again at the next tick.
-                if r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack) {
-                    self.st().dev.bundle_requested_at.insert((identity.to_vec(), device), now);
-                }
+                r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack)
             }
-            Err(e) => self.diag(format!("device BUNDLE_REQUEST not sent: {e:?}")),
+            Err(e) => {
+                self.diag(format!("device BUNDLE_REQUEST not sent: {e:?}"));
+                false
+            }
+        };
+        if !taken {
+            self.st().dev.bundle_requested_at.remove(&key);
         }
     }
 
@@ -389,7 +403,9 @@ impl Messenger {
     /// A device addressed BUNDLE_REQUEST (version 4: a device other than 1 asks, or one of our own devices). Serve our bundle
     /// and our chain, and ask for theirs if we have no session yet. The asker must be a device of the list we hold for it.
     pub(crate) async fn handle_device_bundle_request(&self, from: &[u8], device: u8) {
+        self.diag(format!("device BUNDLE_REQUEST received from {}/{}", short(from), device));
         if !self.is_sibling_or_listed(from, device) {
+            self.diag(format!("device BUNDLE_REQUEST from {}/{} ignored: not a listed device here (yet)", short(from), device));
             return;
         }
         let now = self.now();
@@ -400,7 +416,10 @@ impl Messenger {
         }
         let bundle = match self.with_store(|s| s.publish_bundle_for(&peer_ref(from, device))) {
             Some(Ok(b)) => b,
-            _ => return,
+            _ => {
+                self.diag("device BUNDLE_REQUEST: could not make a bundle");
+                return;
+            }
         };
         if !self.persist() {
             self.diag("device BUNDLE_RESPONSE ABORTED: could not save the new pre-keys");
@@ -419,7 +438,9 @@ impl Messenger {
 
     /// A device addressed BUNDLE_RESPONSE: start the session with that device (`handleDeviceBundle`).
     pub(crate) async fn handle_device_bundle(&self, from: &[u8], device: u8, bundle: &[u8]) {
+        self.diag(format!("device BUNDLE_RESPONSE received from {}/{}", short(from), device));
         if !self.is_sibling_or_listed(from, device) {
+            self.diag(format!("device BUNDLE_RESPONSE from {}/{} ignored: not a listed device here (yet)", short(from), device));
             return;
         }
         // The bundle must be the bundle OF the device that sent it.
@@ -699,6 +720,12 @@ impl Messenger {
             st.dev.dir.drop_channel(owner, *d);
             st.dev.dir.clear_backlog(owner, *d);
             st.dev.bundle_requested_at.remove(&(owner.to_vec(), *d));
+            // The device's sender key chain in every group goes with it (13.9).
+            if let Some(p) = groups::pid(owner) {
+                for g in st.groups.iter_mut().filter(|g| g.device_distribution_ids.get(&p).is_some_and(|m| m.contains_key(d))) {
+                    g.forget_device_chain(&p, *d);
+                }
+            }
         }
         let _ = self.persist();
         for d in &tr.added {

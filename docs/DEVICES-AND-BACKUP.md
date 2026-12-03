@@ -423,7 +423,7 @@ Where the implementation differs from, or adds to, the design text above:
    snapshot, forgets the main device's chains and makes its own when it first sends. The membership
    operations other members send reach every device of ours through their fan-out, as before.
    Limits: two devices signing at the same epoch fork the operation chain (as two admins would); an
-   operation or decision that arrives before the group does is dropped.
+   operation or decision that arrives before the group does is dropped. A device transfer keeps the own chains of every group, a restored backup forgets them (PROTOCOL 21.4).
 8. **A device that is removed erases itself only when it receives the new list** (cryptographic
    erasure, `duressWipe`). A lost device that never connects keeps its data and a copy of the
    identity key until then. Contacts stop encrypting to it as soon as they hold the new

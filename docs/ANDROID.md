@@ -646,22 +646,29 @@ columns of `contacts` only; `device_peers` has them too, and `device_backlog` is
 its chain or asks contacts in the usual way; the snapshot clears the outbound chain, so a restored phone cannot send until the contact answers with a bundle
 (6 hour cooldown, 8.5) (fixed, measured in `backup_e2e`). DEVICES-AND-BACKUP implementation note 13 said 10 minutes for held frames, code and PROTOCOL 7.13 say 60
 (fixed). 7.13: a contact's device 1 gets no per-device bundle request, and only a request a relay took counts for the 10 minute limit (added); restoring drops the
-contacts' device lists too (added). Open for review, not a Swift bug: the Rust transfer flag `invalidate_group_chains` is set for a transfer, Swift sets it only for
-backup and linked device imports.
+contacts' device lists too (added). The Rust transfer flag `invalidate_group_chains` was set for a transfer, Swift sets it only for backup and linked device imports: decided on 2026-12-03, Rust follows Swift (see the follow up below, PROTOCOL 21.4).
 
-**Not done (stage 4 is not complete).**
+**Stage 4 follow up (2026-12-03): group traffic of linked devices, decisions, UniFFI.**
 
-* Per device group sender key chains (PROTOCOL 13.9): the messenger does not use `ChatGroup.device_distribution_ids`. Group SKDM and group legs go only to device 1
-  of each member, a group message from a contact's second device cannot be decrypted, and group transcripts, group read sync, group decisions and mirrored own group
-  operations are not sent. Linked devices therefore work for 1:1 chats only until this is done.
-* An end to end test of the v3 only relay fallback (the real relay answers both versions; a fake relay is needed). The rule is covered by a unit test and the
-  Swift vectors only.
-* `LinkSendFlow` is not exposed through UniFFI (it needs a foreign platform trait like the transfer one); the FFI has `prepare_linking` and `complete_linking`.
+*Per device group chains (PROTOCOL 13.9), `messenger/groups.rs`, `siblings.rs`.* Every device has its own chain per group. Group housekeeping (operation, SKDM, bootstrap) goes to device 1 of each member and as companions to every other listed device (backlog when the channel is not ready); group legs likewise (file chunks best effort, no backlog); a received SKDM and group message use the envelope's verified device (`peer_ref(sender, device)`), so a chain of device 2 never replaces device 1's, and the device was proven by the member's signed list before the frame got here; an SKDM from a device other than 1 is answered with our chain for that device once; a removed device's chains are forgotten with the list change. Our own signed operations are mirrored to our other devices (`GroupOp` inner kind from a sibling, a mirrored `Create` is adopted: joined at once, own chain made and sent), group messages and actions and file chunks reach siblings as transcripts (`envelope::group_transcript_inner`, Swift `transcriptInner`), `mark_group_read` sends a read sync, accept, decline and leave are `accountSync` `0x07` and applied on the sibling with the same functions (guards unchanged: a decision for a group that is not an invitation here is ignored). A device other than 1 rotates unsigned. A send on a device that has no chain of its own (after a restore, a provisioning or a mirrored accept) makes one first when a member is reachable (`renew_group_chain_after_restore`; iOS holds the message in the database instead). The SKDM is NOT sent to our own other devices: they read our messages as transcripts and need no chain of ours (PROTOCOL 13.9; the task text and `DeviceFanout.groupDistributionTargets`, which Swift never calls, say otherwise).
+
+*Decision: own group chains after a transfer.* Kept, as in Swift (PROTOCOL 21.4 gives the reason); the Rust core invalidated them for a transfer too, which was the only difference. `PostImportRules` (Swift) and `devices::restore::after_import` (Rust) agree through the `post_import` vectors.
+
+*Golden vectors.* `post_import` (3) and `group_transcript_inner` (26) in `client_devices.json`, replayed by `devices_vectors.rs` (compare mode). The group model vectors already covered every device case (`client_groups.json`).
+
+*Relay limit found by the end to end test.* The relay accepts 8 `BUNDLE_REQUEST` per recipient device and hour (relay constant). Five devices that all need channels to each other used to exceed it with duplicate requests: `ensure_device_channel` was entered by the pump (a list arrived) and by the tick at once, and both passed the 10 minute check before either recorded the request. The request is now claimed before the send (and given back when no relay took it). Left: a device that must open channels to many devices sends about two requests per other device (request plus the "back" request); an account whose contacts bring more than about 8 devices within an hour will see requests dropped (retried after 10 minutes).
+
+*UniFFI.* `PizziniLinkSend` (+ `LinkHost`, `LinkPhaseRecord`) is the main device's linking flow over the transfer transport; the receiving side is `PizziniNewPhoneTransfer` with `LINKED_DEVICE`. `BackupSink` / `BackupSource` with `backup_write_to_sink` and `PizziniBackupReader.open_source` read and write a backup as a stream (the file is never written by us; blocks of at most 64 KiB), so the Storage Access Framework needs no temporary plaintext file. Kotlin: `LinkAndStreamTest`.
+
+*X25519.* CryptoKit rejects every low order point itself (corecrypto error -7), so Swift needs no check of its own; `TransferChannelTests.lowOrderPointsAreRefused` holds it in place on the iOS runtime.
+
+**Still not done.**
+
+* An end to end test of the v3 only relay fallback (the real relay answers both versions; a fake relay is needed). The rule is covered by a unit test and the Swift vectors only.
 * The Kotlin restore test cannot complete the session refresh (the 6 hour cooldown); the Rust e2e covers it.
-* A backup through Android's file picker needs a copy to and from a path; there is no stream callback yet.
 * The new phone keeps its QR private key in memory until the flow is dropped.
-* Rust rejects an all zero X25519 result in the handshake; whether CryptoKit does too was not checked.
-* The Swift golden vector tests take about 70 seconds each; under heavy load several e2e suites in parallel were slow and `backup_e2e` failed once by timeout (passed alone).
+* The Swift golden vector tests take about 70 seconds each; under heavy load several e2e suites in parallel were slow.
+* Two devices of one account that sign a group operation at the same epoch fork the operation chain (PROTOCOL 13.9 limit).
 
 ## 4. Android security mapping
 

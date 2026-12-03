@@ -369,6 +369,41 @@ struct DeviceGoldenVectorTests {
         }
     }
 
+    // MARK: group traffic of linked devices (PROTOCOL 13.9, 21.4)
+
+    /// What an imported snapshot does to the own group chains and the device list work, by kind. The decision that a transfer
+    /// keeps its chains and a restore and a provisioning do not is the one the Rust client core takes from Swift.
+    private static func postImport(_ v: inout [Obj]) {
+        for (name, kind) in [("transfer", SnapshotKind.transfer), ("backup", .backup), ("linked_device", .linkedDevice)] {
+            let p = PostImportRules.plan(for: kind)
+            v.append(vec("post_import_\(name)", "post_import", ["kind": Int(kind.rawValue)], [
+                "wait_for_own_list": p.waitForOwnList, "link_pending": p.linkPending, "invalidate_group_chains": p.invalidateGroupChains, "ensure_own_list": p.ensureOwnList,
+            ]))
+        }
+    }
+
+    /// The inner plaintext a sibling gets as a `sentTranscript` for a group message or action (`transcriptInner`): which
+    /// group kinds and which action tags have one, and what it is.
+    private static func groupTranscripts(_ v: inout [Obj]) {
+        let text = Data("hello group".utf8)
+        let body = seq(7, 40)
+        var cases: [(String, UInt8, Data)] = [
+            ("chat_text", 0x06, text), ("chat_empty", 0x06, Data()), ("chat_binary", 0x06, Data([0xFF, 0x00, 0xC3])),
+            ("file_chunk_kind", 0x0A, body), ("chat_kind_not_group", 0x01, text), ("bootstrap_kind", 0x09, body), ("skdm_kind", 0x07, body), ("group_op_kind", 0x08, body),
+            ("action_empty", 0x11, Data()), ("action_one_byte", 0x11, Data([1])),
+            ("action_tag_only_version_2", 0x11, Data([2, 1]) + body), ("action_tag_version_0", 0x11, Data([0, 1]) + body),
+        ]
+        for tag in 0...6 {
+            cases.append(("action_\(tag)_with_body", 0x11, Data([1, UInt8(tag)]) + body))
+            cases.append(("action_\(tag)_empty_body", 0x11, Data([1, UInt8(tag)])))
+        }
+        for (name, kindByte, plaintext) in cases {
+            guard let kind = RelayClient.InnerEnvelopeKind(rawValue: kindByte) else { continue }
+            let r = MessageActionCodec.transcriptInner(groupKind: kind, groupPlaintext: plaintext)
+            v.append(vec("group_transcript_\(name)", "group_transcript_inner", ["kind": Int(kindByte), "plaintext": hex(plaintext)], r.map { hex($0) } as Any?))
+        }
+    }
+
     // MARK: the whole set
 
     private static func build() throws -> [Obj] {
@@ -381,6 +416,8 @@ struct DeviceGoldenVectorTests {
         gatedBuffer(&v)
         relayWire(&v)
         accountSync(&v)
+        postImport(&v)
+        groupTranscripts(&v)
         return v
     }
 

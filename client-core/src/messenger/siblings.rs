@@ -45,6 +45,12 @@ impl Messenger {
                     self.handle_account_sync(a).await;
                 }
             }
+            // A group operation another device of our own account made (`handleSiblingGroupEnvelope`).
+            Inner::GroupOp(bytes) => {
+                if siblings_ok() {
+                    self.handle_group_op(&own, &bytes).await;
+                }
+            }
             Inner::ChainSeedDelivery(chain) => self.install_device_chain(&own, device, chain).await,
             other => self.diag(format!("ignored kind {:?} from a sibling device", inner_name(&other))),
         }
@@ -287,13 +293,28 @@ impl Messenger {
                 }
                 self.remove_contact_locally(identity);
             }
-            AccountChange::GroupDecision { .. } | AccountChange::Settings(_) => {
-                if let AccountChange::Settings(pairs) = &sync_msg.change {
-                    // Setting 1: send read receipts by default.
-                    for (k, v) in pairs {
-                        if *k == 1 {
-                            self.set_default_read_receipts(*v == 1);
-                        }
+            AccountChange::GroupDecision { group_id, decision } => {
+                // The decision made on the other device, applied by the same function the user's tap calls, without telling
+                // the siblings again. Each of them guards itself: accept and decline only act on an invitation here, so a
+                // decision that arrives before the invitation does is ignored (PROTOCOL 13.9).
+                match *decision {
+                    groups::GROUP_ACCEPTED => {
+                        let _ = self.accept_group_invitation_with(group_id, false).await;
+                    }
+                    groups::GROUP_DECLINED => {
+                        let _ = self.decline_group_invitation(group_id);
+                    }
+                    groups::GROUP_LEFT => {
+                        let _ = self.leave_group_with(group_id, false).await;
+                    }
+                    _ => {}
+                }
+            }
+            AccountChange::Settings(pairs) => {
+                // Setting 1: send read receipts by default.
+                for (k, v) in pairs {
+                    if *k == 1 {
+                        self.set_default_read_receipts(*v == 1);
                     }
                 }
             }
