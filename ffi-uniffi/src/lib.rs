@@ -40,6 +40,7 @@ pub use client::*;
 pub use messaging::*;
 mod messaging;
 mod persist;
+mod storage;
 mod store;
 
 uniffi::setup_scaffolding!();
@@ -72,6 +73,13 @@ pub enum PizziniError {
     ListKeyMismatch,
     /// A device list whose counter is further in the future than allowed.
     ListFuture,
+    /// The database key does not open the file (or it is not a database, or its first page is damaged).
+    StorageWrongKey,
+    /// The database opened, but a page or the structure is damaged.
+    StorageCorrupt,
+    /// The database was written by a newer build (`on_disk` is its schema version, `code` this build's). Nothing was
+    /// changed; the user must install the current version.
+    StorageNewer { on_disk: i32, code: i32 },
     /// Anything else, including a poisoned lock.
     Internal,
 }
@@ -88,6 +96,9 @@ impl fmt::Display for PizziniError {
             Self::ListStale => f.write_str("device list is stale"),
             Self::ListKeyMismatch => f.write_str("device list key mismatch"),
             Self::ListFuture => f.write_str("device list counter too far ahead"),
+            Self::StorageWrongKey => f.write_str("the database key does not open this file"),
+            Self::StorageCorrupt => f.write_str("the database is damaged"),
+            Self::StorageNewer { on_disk, code } => write!(f, "the database is newer than this build ({on_disk} > {code})"),
             Self::Internal => f.write_str("internal error"),
         }
     }

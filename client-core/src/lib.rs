@@ -23,6 +23,7 @@ pub mod ledger;
 pub mod messenger;
 pub mod outbox;
 pub mod refresh;
+pub mod state;
 pub mod token;
 pub mod wire;
 

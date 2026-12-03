@@ -44,12 +44,19 @@ pub enum RowKind {
     System,
 }
 
-/// The two fields of `AttachmentInfo` (Models.swift:28) the rules need: the id, and the host's path of the stored bytes
-/// (opaque here), so a host can erase the file.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `AttachmentInfo` (Models.swift:28). The rules need the id, and the host's path of the stored bytes (opaque here), so
+/// a host can erase the file. The rest is what the iOS schema keeps next to it (`messages.attachment_*`), so a store
+/// that shares the file with the iOS app loses nothing: empty or zero when unknown.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Attachment {
     pub attachment_id: Vec<u8>,
     pub sandbox_path: Option<String>,
+    pub filename: String,
+    pub byte_size: u64,
+    pub mime: String,
+    /// `AttachmentTier` raw value ("textFamily", "archive", ...), empty when unknown.
+    pub tier: String,
+    pub is_inbound: bool,
 }
 
 /// One stored reaction (:286). An empty `emoji` is the removal marker of rule 6a.

@@ -31,6 +31,7 @@ use crate::attachment::{MemoryChunkStore, Reassembler};
 use crate::client::{Client, Event, HelloSigner, LinkState};
 use crate::group::ChatGroup;
 use crate::ledger::Ledger;
+use crate::state::{Logs, StateSink, StateView, Tracked};
 use crate::envelope::{decode_inner, Inner, InnerKind, Rejection};
 use crate::fleet::{RelayOutcome, SendVerdict};
 use crate::outbox::{AckVerdict, MessageId, Outbox, OutboxEntry, Status};
@@ -277,10 +278,10 @@ struct State {
     receipts: HashMap<u64, Receipt>,
     next_receipt: u64,
     /// Groups of this device (ChatStore `state.groups`). The host persists them through `groups()` / `import_group`.
-    groups: Vec<ChatGroup>,
+    groups: Tracked<Vec<ChatGroup>>,
     /// The message log per conversation: the 1:1 chat with a contact (key: 33 byte identity) or a group (16 byte id).
-    logs: HashMap<Vec<u8>, ChatLog>,
-    ledger: Ledger,
+    logs: Logs,
+    ledger: Tracked<Ledger>,
     tracker: ActionTracker,
     /// One reassembler for 1:1 chunks and one for group chunks, as in Swift (ChatStore.swift:467-470).
     reassembler: Reassembler<MemoryChunkStore>,
@@ -297,6 +298,8 @@ struct Inner_ {
     client: Arc<Client>,
     store: Arc<Mutex<DeviceStore>>,
     persister: Arc<dyn Persister>,
+    /// A storage layer (stage 3). With a sink, the ratchet snapshot and the messenger state are committed together.
+    sink: Mutex<Option<Arc<dyn StateSink>>>,
     cfg: MessengerConfig,
     own: Vec<u8>,
     state: Mutex<State>,
@@ -337,6 +340,7 @@ impl Messenger {
             client,
             store,
             persister,
+            sink: Mutex::new(None),
             cfg,
             own,
             state: Mutex::new(State {
@@ -349,9 +353,9 @@ impl Messenger {
                 decoy_recent: Vec::new(),
                 receipts: HashMap::new(),
                 next_receipt: 1,
-                groups: Vec::new(),
-                logs: HashMap::new(),
-                ledger: Ledger::new(),
+                groups: Tracked::default(),
+                logs: Logs::default(),
+                ledger: Tracked::default(),
                 tracker: ActionTracker::new(),
                 reassembler: Reassembler::default(),
                 group_reassembler: Reassembler::default(),
@@ -411,10 +415,84 @@ impl Messenger {
             Ok(mut s) => s.serialize(),
             Err(_) => return false,
         };
-        match snap {
-            Ok(b) => self.0.persister.persist(&b),
-            Err(_) => false,
+        let snap = match snap {
+            Ok(b) => b,
+            Err(_) => return false,
+        };
+        match self.sink() {
+            // One transaction for the ratchet and every other change made so far.
+            Some(sink) => self.commit_to(&sink, Some(&snap)),
+            None => self.0.persister.persist(&snap),
         }
+    }
+
+    fn sink(&self) -> Option<Arc<dyn StateSink>> {
+        self.0.sink.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Hand the changes to the sink; if it fails, everything taken is unsaved again.
+    fn commit_to(&self, sink: &Arc<dyn StateSink>, snapshot: Option<&[u8]>) -> bool {
+        let view = self.take_view();
+        let ok = sink.commit(snapshot, &view);
+        if !ok {
+            self.requeue_view(&view);
+        }
+        ok
+    }
+
+    /// Attach a storage layer. From now on the ratchet snapshot goes to the sink (not to the `Persister`) together with
+    /// the state, and [`Messenger::flush_state`] saves what changed without a ratchet.
+    pub fn set_sink(&self, sink: Arc<dyn StateSink>) {
+        *self.0.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
+    /// Save every change made since the last commit (no ratchet snapshot). `true` also when there is no sink.
+    pub fn flush_state(&self) -> bool {
+        match self.sink() {
+            Some(sink) => self.commit_to(&sink, None),
+            None => true,
+        }
+    }
+
+    fn take_view(&self) -> StateView {
+        let mut st = self.st();
+        let mut contacts: Vec<Contact> = st.contacts.values().cloned().collect();
+        contacts.sort_by(|a, b| a.identity.cmp(&b.identity));
+        let groups = st.groups.take_dirty().then(|| st.groups.to_vec());
+        let ledger = st.ledger.take_dirty().then(|| (*st.ledger).clone());
+        StateView {
+            contacts,
+            outbox: st.outbox.entries().cloned().collect(),
+            refresh_log: st.refresher.export_log(),
+            groups,
+            logs: st.logs.take_changes(),
+            ledger,
+        }
+    }
+
+    fn requeue_view(&self, view: &StateView) {
+        let mut st = self.st();
+        if view.groups.is_some() {
+            st.groups.mark_dirty();
+        }
+        if view.ledger.is_some() {
+            st.ledger.mark_dirty();
+        }
+        st.logs.requeue(&view.logs);
+    }
+
+    /// Load what a store kept (after a start): the outbox entries and the refresh log. Contacts, groups, rows and the
+    /// ledger come back through `import_contact`, `import_group`, `import_rows` and `import_ledger`. Nothing is sent and
+    /// nothing counts as a change to save.
+    pub fn import_outbox(&self, entries: Vec<OutboxEntry>) {
+        let mut st = self.st();
+        for e in entries {
+            st.outbox.insert(e);
+        }
+    }
+
+    pub fn import_refresh_log(&self, log: Vec<(Vec<u8>, crate::refresh::LogKind, f64)>) {
+        self.st().refresher.import_log(log);
     }
 
     fn seal(&self, peer: &[u8], id: &MessageId, plaintext: &[u8]) -> Result<Vec<u8>, String> {
@@ -616,8 +694,26 @@ impl Messenger {
         Ok(SendOutcome::Sent { message_id: id, relayed })
     }
 
+    /// A row id: 16 bytes, the first eight a strictly increasing microsecond counter (big endian), the rest random. The iOS
+    /// schema reads a chat back ordered by `timestamp, id` (`SQLiteStorage.loadMessagesWhere`), and two rows of the same
+    /// millisecond must come back in the order they were made: the counter makes the id order the creation order. The wall
+    /// clock is the real one on purpose, a test clock with whole seconds does not matter here.
     pub(crate) fn new_row_id(&self) -> String {
-        rand_bytes::<12>().iter().map(|b| format!("{b:02x}")).collect()
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0);
+        let mut prev = LAST.load(Ordering::Relaxed);
+        let micros = loop {
+            let next = wall.max(prev + 1);
+            match LAST.compare_exchange_weak(prev, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break next,
+                Err(p) => prev = p,
+            }
+        };
+        let mut id = [0u8; 16];
+        id[..8].copy_from_slice(&micros.to_be_bytes());
+        id[8..].copy_from_slice(&rand_bytes::<8>());
+        id.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// The gates every 1:1 send shares (ChatStore.swift:2423-2442).

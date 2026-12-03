@@ -206,7 +206,7 @@ pub fn decode_rows(b: &[u8]) -> Result<Vec<Row>, Corrupt> {
         let attachment = if r.bool()? {
             let attachment_id = r.bytes()?;
             let sandbox_path = if r.bool()? { Some(r.str()?) } else { None };
-            Some(Attachment { attachment_id, sandbox_path })
+            Some(Attachment { attachment_id, sandbox_path, ..Attachment::default() })
         } else {
             None
         };
@@ -454,7 +454,7 @@ mod tests {
             text: format!("text \u{1F600} {i}"),
             timestamp: 1_700_000_000.5 + f64::from(i),
             message_id: Some(vec![i; 16]),
-            attachment: (i == 3).then(|| Attachment { attachment_id: vec![9; 16], sandbox_path: Some("a/b".into()) }),
+            attachment: (i == 3).then(|| Attachment { attachment_id: vec![9; 16], sandbox_path: Some("a/b".into()), ..Attachment::default() }),
             sender_peer_id: (i == 1).then(|| vec![2; 33]),
             group_message_id: (i == 1).then(|| vec![3; 16]),
             reply_to: (i == 2).then(|| vec![4; 16]),

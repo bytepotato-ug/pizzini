@@ -157,6 +157,9 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
       - name: cargo test -p pizzini-crypto-core --features arti (lockfile frozen)
         run: cargo test -p pizzini-crypto-core --features arti --locked --no-fail-fast
+      - name: Arti and the SQLCipher store in one process (one libsqlite3-sys for the graph)
+        # docs/ANDROID.md 3.6: starts the real Arti client while an encrypted database is open, no network.
+        run: cargo test -p pizzini-storage --features arti-coexistence --locked --no-fail-fast
       - name: Header is identical with and without the feature
         run: |
           cp crypto-core/include/pizzini_crypto_core.h /tmp/with-arti.h

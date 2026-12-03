@@ -1,0 +1,914 @@
+{
+  "tables" : {
+    "blocked_identities" : {
+      "columns" : [
+        "identity_pub",
+        "blocked_at"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0"
+          },
+          1700000030000
+        ],
+        [
+          {
+            "b" : "afb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          1700000031000
+        ]
+      ]
+    },
+    "contacts" : {
+      "columns" : [
+        "id",
+        "identity_pub",
+        "display_name",
+        "session_established",
+        "last_message_at",
+        "last_seen_at",
+        "added_at",
+        "last_chain_served_at",
+        "ttl_seconds",
+        "read_receipts_mode",
+        "peer_verify_key",
+        "last_bundle_served_at",
+        "added_via",
+        "verified_at",
+        "muted_at",
+        "outbound_token_chain"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "000000000000400080000000000000c1"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "t" : "Alice Ünï"
+          },
+          1,
+          1700000100000,
+          1700000101000,
+          1700000001000,
+          1700000050000,
+          604800,
+          {
+            "t" : "always_on"
+          },
+          {
+            "b" : "0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+          },
+          1700000051000,
+          {
+            "t" : "pasted_text"
+          },
+          1700000052000,
+          1700000053000,
+          {
+            "b" : "1f202122232425262728292a2b2c2d2e3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c0000004000000003"
+          }
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000c2"
+          },
+          {
+            "b" : "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00"
+          },
+          {
+            "t" : "Bob 🙂"
+          },
+          0,
+          null,
+          null,
+          1700000002000,
+          null,
+          86400,
+          {
+            "t" : "follow_default"
+          },
+          null,
+          null,
+          {
+            "t" : "qr_scan"
+          },
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    "device_store" : {
+      "columns" : [
+        "id",
+        "blob",
+        "updated_at"
+      ],
+      "rows" : [
+        [
+          1,
+          {
+            "b" : "00ff0001d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f1011121314"
+          },
+          1700000005000
+        ]
+      ]
+    },
+    "group_members" : {
+      "columns" : [
+        "group_id",
+        "peer_id",
+        "display_name",
+        "role",
+        "joined_at_epoch",
+        "status",
+        "added_by",
+        "current_distribution_id"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          {
+            "b" : "d0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0"
+          },
+          {
+            "t" : "Carol"
+          },
+          {
+            "t" : "member"
+          },
+          3,
+          {
+            "t" : "removed"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "b" : "000000000000400080000000000000d3"
+          }
+        ],
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          {
+            "b" : "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00"
+          },
+          {
+            "t" : "Bob"
+          },
+          {
+            "t" : "member"
+          },
+          2,
+          {
+            "t" : "pendingSKDM"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          null
+        ],
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "t" : "Alice"
+          },
+          {
+            "t" : "admin"
+          },
+          0,
+          {
+            "t" : "active"
+          },
+          null,
+          {
+            "b" : "000000000000400080000000000000d2"
+          }
+        ],
+        [
+          {
+            "b" : "dfe0e1e2e3e4e5e6e7e8e9eaebecedee"
+          },
+          {
+            "b" : "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00"
+          },
+          {
+            "t" : "Bob"
+          },
+          {
+            "t" : "member"
+          },
+          1,
+          {
+            "t" : "active"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          null
+        ],
+        [
+          {
+            "b" : "dfe0e1e2e3e4e5e6e7e8e9eaebecedee"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "t" : "Alice"
+          },
+          {
+            "t" : "admin"
+          },
+          0,
+          {
+            "t" : "active"
+          },
+          null,
+          null
+        ]
+      ]
+    },
+    "group_op_digests" : {
+      "columns" : [
+        "group_id",
+        "epoch",
+        "digest"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          5,
+          {
+            "b" : "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f"
+          }
+        ],
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          6,
+          {
+            "b" : "6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e"
+          }
+        ],
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          7,
+          {
+            "b" : "8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacad"
+          }
+        ],
+        [
+          {
+            "b" : "dfe0e1e2e3e4e5e6e7e8e9eaebecedee"
+          },
+          -1,
+          {
+            "b" : "adaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcc"
+          }
+        ]
+      ]
+    },
+    "group_pending_ops" : {
+      "columns" : [
+        "group_id",
+        "received_at",
+        "op_bytes"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          1700000040000,
+          {
+            "b" : "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5"
+          }
+        ],
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          1700000041000,
+          {
+            "b" : "7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5"
+          }
+        ],
+        [
+          {
+            "b" : "dfe0e1e2e3e4e5e6e7e8e9eaebecedee"
+          },
+          1700000042000,
+          {
+            "b" : "9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5"
+          }
+        ]
+      ]
+    },
+    "groups" : {
+      "columns" : [
+        "id",
+        "display_name",
+        "created_at",
+        "current_epoch",
+        "last_op_digest",
+        "last_seen_at",
+        "last_message_at",
+        "my_current_distribution_id",
+        "sent_since_rotation",
+        "last_rotated_at",
+        "my_skdm_recipients",
+        "pending_invitation"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          {
+            "t" : "Wochenend 🏔"
+          },
+          1700000010000,
+          7,
+          {
+            "b" : "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          1700000020000,
+          1700000021000,
+          {
+            "b" : "000000000000400080000000000000d1"
+          },
+          5,
+          1700000011000,
+          {
+            "b" : "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0bfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
+          },
+          0
+        ],
+        [
+          {
+            "b" : "dfe0e1e2e3e4e5e6e7e8e9eaebecedee"
+          },
+          {
+            "t" : "Leer"
+          },
+          1700000012000,
+          -1,
+          {
+            "b" : ""
+          },
+          null,
+          null,
+          null,
+          0,
+          1700000012000,
+          {
+            "b" : ""
+          },
+          1
+        ]
+      ]
+    },
+    "message_reactions" : {
+      "columns" : [
+        "message_id",
+        "reactor",
+        "emoji",
+        "reacted_at"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "000000000000400080000000000000a1"
+          },
+          {
+            "b" : ""
+          },
+          {
+            "t" : "👍"
+          },
+          1700000120000
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000a1"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "t" : "❤️"
+          },
+          1700000121000
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000b2"
+          },
+          {
+            "b" : "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00"
+          },
+          {
+            "t" : ""
+          },
+          1700000122000
+        ]
+      ]
+    },
+    "messages" : {
+      "columns" : [
+        "id",
+        "contact_id",
+        "group_id",
+        "side",
+        "text",
+        "kind",
+        "bytes",
+        "timestamp",
+        "message_id",
+        "read_at",
+        "sender_peer_id",
+        "group_message_id",
+        "attachment_id",
+        "attachment_filename",
+        "attachment_byte_size",
+        "attachment_mime",
+        "attachment_tier",
+        "attachment_sandbox_path",
+        "attachment_is_inbound",
+        "reply_to",
+        "edited_at",
+        "deleted_at",
+        "ref_id"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "000000000000400080000000000000a1"
+          },
+          {
+            "b" : "000000000000400080000000000000c1"
+          },
+          null,
+          {
+            "t" : "me"
+          },
+          {
+            "t" : "hello äöü"
+          },
+          {
+            "t" : "whisper"
+          },
+          12,
+          1700000100000,
+          {
+            "b" : "808182838485868788898a8b8c8d8e8f"
+          },
+          1700000105000,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000a2"
+          },
+          {
+            "b" : "000000000000400080000000000000c1"
+          },
+          null,
+          {
+            "t" : "peer"
+          },
+          {
+            "t" : ""
+          },
+          {
+            "t" : "attachment"
+          },
+          0,
+          1700000101000,
+          null,
+          null,
+          null,
+          null,
+          {
+            "b" : "9fa0a1a2a3a4a5a6a7a8a9aaabacadae"
+          },
+          {
+            "t" : "photo.jpg"
+          },
+          123456,
+          {
+            "t" : "image/jpeg"
+          },
+          {
+            "t" : "mediaStripAndWarn"
+          },
+          {
+            "t" : "att/photo.jpg"
+          },
+          1,
+          null,
+          null,
+          1700000111000,
+          null
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000a3"
+          },
+          {
+            "b" : "000000000000400080000000000000c1"
+          },
+          null,
+          {
+            "t" : "me"
+          },
+          {
+            "t" : "second"
+          },
+          {
+            "t" : "preKey"
+          },
+          6,
+          1700000101000,
+          {
+            "b" : "bebfc0c1c2c3c4c5c6c7c8c9cacbcccd"
+          },
+          null,
+          null,
+          null,
+          {
+            "b" : "dddedfe0e1e2e3e4e5e6e7e8e9eaebec"
+          },
+          {
+            "t" : "notes.txt"
+          },
+          0,
+          {
+            "t" : "text/plain"
+          },
+          {
+            "t" : "textFamily"
+          },
+          null,
+          0,
+          {
+            "b" : "808182838485868788898a8b8c8d8e8f"
+          },
+          1700000110000,
+          null,
+          {
+            "b" : "404142434445464748494a4b4c4d4e4f"
+          }
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000a4"
+          },
+          {
+            "b" : "000000000000400080000000000000c2"
+          },
+          null,
+          {
+            "t" : "peer"
+          },
+          {
+            "t" : "joined"
+          },
+          {
+            "t" : "system"
+          },
+          0,
+          1700000102000,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000b1"
+          },
+          null,
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          {
+            "t" : "peer"
+          },
+          {
+            "t" : "group hi"
+          },
+          {
+            "t" : "whisper"
+          },
+          8,
+          1700000103000,
+          null,
+          null,
+          {
+            "b" : "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00"
+          },
+          {
+            "b" : "fcfdfeff000102030405060708090a0b"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000b2"
+          },
+          null,
+          {
+            "b" : "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+          },
+          {
+            "t" : "me"
+          },
+          {
+            "t" : "group reply"
+          },
+          {
+            "t" : "whisper"
+          },
+          11,
+          1700000104000,
+          {
+            "b" : "1b1c1d1e1f202122232425262728292a"
+          },
+          1700000106000,
+          null,
+          {
+            "b" : "3a3b3c3d3e3f40414243444546474849"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          {
+            "b" : "5f606162636465666768696a6b6c6d6e"
+          }
+        ],
+        [
+          {
+            "b" : "000000000000400080000000000000b3"
+          },
+          null,
+          {
+            "b" : "dfe0e1e2e3e4e5e6e7e8e9eaebecedee"
+          },
+          {
+            "t" : "peer"
+          },
+          {
+            "t" : "empty group"
+          },
+          {
+            "t" : "system"
+          },
+          0,
+          1700000104000,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    "meta" : {
+      "columns" : [
+        "key",
+        "value"
+      ],
+      "rows" : [
+        [
+          {
+            "t" : "fixture_blob"
+          },
+          {
+            "b" : "1f202122"
+          }
+        ],
+        [
+          {
+            "t" : "fixture_name"
+          },
+          {
+            "b" : "70697a7a696e692d696f732d66697874757265"
+          }
+        ]
+      ]
+    },
+    "outbox" : {
+      "columns" : [
+        "message_id",
+        "recipient_peer_id",
+        "sealed_ciphertext",
+        "token",
+        "ttl",
+        "sent_at",
+        "retries",
+        "delivered_at",
+        "failed_at",
+        "relayed_at",
+        "attachment_id",
+        "chunk_index",
+        "chunk_count",
+        "group_message_id",
+        "read_at"
+      ],
+      "rows" : [
+        [
+          {
+            "b" : "1b1c1d1e1f202122232425262728292a"
+          },
+          {
+            "b" : "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00"
+          },
+          {
+            "b" : "cdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebeced"
+          },
+          {
+            "b" : "ecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+          },
+          7200,
+          1700000104000,
+          1,
+          null,
+          null,
+          1700000105000,
+          null,
+          null,
+          null,
+          {
+            "b" : "3a3b3c3d3e3f40414243444546474849"
+          },
+          null
+        ],
+        [
+          {
+            "b" : "808182838485868788898a8b8c8d8e8f"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "b" : "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3"
+          },
+          {
+            "b" : "8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2"
+          },
+          86400,
+          1700000100000,
+          2,
+          1700000102000,
+          1700000103000,
+          1700000101000,
+          {
+            "b" : "9fa0a1a2a3a4a5a6a7a8a9aaabacadae"
+          },
+          1,
+          4,
+          {
+            "b" : "3a3b3c3d3e3f40414243444546474849"
+          },
+          1700000104000
+        ],
+        [
+          {
+            "b" : "bebfc0c1c2c3c4c5c6c7c8c9cacbcccd"
+          },
+          {
+            "b" : "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f10"
+          },
+          {
+            "b" : "aeafb0b1b2b3b4b5b6b7"
+          },
+          {
+            "b" : ""
+          },
+          3600,
+          1700000101000,
+          0,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    "settings" : {
+      "columns" : [
+        "id",
+        "relay_host",
+        "onboarding_completed",
+        "biometric_lock_enabled",
+        "auto_lock_timeout",
+        "quicklook_preview_enabled",
+        "panic_mode_enabled",
+        "qr_block_effective",
+        "qr_block_tested_os_version",
+        "contacts_before_groups",
+        "in_app_haptics_enabled",
+        "default_read_receipts_enabled",
+        "notifications_muted"
+      ],
+      "rows" : [
+        [
+          1,
+          {
+            "t" : "relay.example.invalid"
+          },
+          1,
+          1,
+          {
+            "t" : "fiveMinutes"
+          },
+          2,
+          0,
+          1,
+          {
+            "t" : "26.0.1"
+          },
+          1,
+          1,
+          1,
+          0
+        ]
+      ]
+    }
+  },
+  "user_version" : 2
+}

@@ -253,7 +253,7 @@ security critical rules to audit.
    solve the way iOS did (see the comment in the root `Cargo.toml`): Arti's own
    SQLite must not collide with SQLCipher in the same library. In Rust the cleanest
    fix is to make `libsqlite3-sys` resolve to a single SQLCipher build for the
-   whole dependency graph. To be verified when stage 3 starts.
+   whole dependency graph. Verified and implemented in stage 3, see 3.6.
 2. Panics (decided and measured 2026-12-02). The Android library is built with
    `panic = "unwind"` (profiles `android-dev` and `android-release`, used by
    `android/build-rust.sh`); iOS and the relay stay on `abort`. Measurements:
@@ -440,6 +440,168 @@ operation (the broadcast goes to the members that remain, as in Swift), so she i
 and invitations travel on the token chain of each contact without a retry, so a host should wait for the chains before it
 creates or changes a group (a group created right after pairing lost its invitation in a test).
 
+### 3.6 Stage 3 progress (2026-12-03): the SQLCipher store in Rust
+
+**Done (iOS not migrated, Android app not switched):** crate `storage-core/` (package `pizzini-storage`), its own crate and not
+a module of `pizzini-client-core`: the client core stays pure logic with no SQLite in its graph (the relay and every crate that
+only needs the protocol do not link it), and the dependency runs one way: storage depends on the core's types and on the
+`StateSink` trait the core defines (`client-core/src/state.rs`). The core only knows "commit this state together with the ratchet".
+
+| Module | What it holds |
+|---|---|
+| `db` | one connection opened exactly like `Database.swift`: raw key through `sqlite3_key_v2` as `x'<64 hex>'`, never as a passphrase, the six opening pragmas in the same order, a smoke read that rejects a wrong key at once, `rekey`, `cipher_integrity_check` |
+| `schema` and `migrations/*.sql` | `Schema.swift` ported: versions 1 to 6, one transaction, `user_version`, refusal of a newer database. The SQL files are the Swift text with Swift's own indentation rule applied, so `sqlite_master` is identical; a test compares them with `Schema.swift` whenever it is next to the crate |
+| `repo` | every table the core uses, read and written like `SQLiteStorage.swift`: contacts and block list, messages and reactions, groups with members, device chains, pending ops and digests, outbox, action ledger, session refresh log, device store, meta |
+| `store` | `Store`: the open database, a shadow of what was written (16 byte fingerprints), `StateSink`. One commit is one transaction |
+| `shim` | the four crypto primitives behind the CommonCrypto stand-in (below), only on targets without CommonCrypto |
+
+**SQLCipher parameters.** Read from a database the iOS test code wrote (`storage-core/tests/fixtures/ios/cipher.json`, produced by
+`StorageFixtureTests.swift` through the real `Database`, `Migrator` and `SQLiteStorage` on the simulator) and compared in
+`cipher_parameters_equal_what_the_ios_connection_reported`: SQLCipher 4.6.1 community, SQLite 3.46.1, provider CommonCrypto,
+page size 4096, AES-256-CBC, HMAC-SHA512 per page (`cipher_hmac_pgno` le, salt mask 0x3a), KDF PBKDF2-HMAC-SHA512 with 256000
+iterations (not applied to the key: the key is raw, only the per page HMAC key is derived from it with the 16 byte file salt),
+plaintext header size 0 (the whole file is ciphertext from byte 0, the first 16 bytes are the salt), `journal_mode` WAL,
+`synchronous` FULL, `foreign_keys` ON, `secure_delete` ON, `busy_timeout` 5000, `cipher_memory_security` ON. Everything is the
+SQLCipher 4 default; iOS sets none of the cipher parameters.
+
+**The key.** The host passes the 32 byte database key (on iOS the Argon2id output of the Secure Enclave wrapped seed, `DBKey.swift`,
+unchanged). Rust never touches Keystore or Keychain. The hex form of the key lives in a buffer that is wiped on drop, and the UniFFI
+entry points wipe the copy they were given.
+
+**Same file both ways, measured.** `storage-core/tests/ios_fixtures.rs` opens the databases of every historic schema version
+(`v1.db` to `v6.db`, each populated in every table, written by Swift) and compares every table with the Swift dump
+(`vN.dump.json`, neutral JSON of all rows). A fresh Rust database has the same `sqlite_master` text as the iOS one. The other
+way round: `tests/store.rs` (ignored test `write_rust_fixture_for_swift`) writes `tests/fixtures/rust/rust_v6.db` from a
+`StateView`, and `StorageFixtureTests.readsRustDatabase` opens it with `SQLiteStorage._bootstrapForTesting`, requires the same
+dump and runs every loader (`loadContacts`, `loadGroups`, `loadOutbox`, `loadActionLedger`, `loadSettings`, held messages, refresh
+log). Regenerating the Swift fixtures changes only the random file salts.
+
+**Migration coverage.** Each single step (1 to 2, 2 to 3, 3 to 4, 4 to 5, 5 to 6) runs on the database Swift wrote for that version
+and must give exactly the tables and columns of the next Swift fixture. Each of v1 to v5 migrates forward to v6 with every old row
+unchanged, new columns NULL and new tables empty. v1 migrated by Rust equals v1 migrated by the Swift `Migrator` (dump of the
+file, `v1_migrated_to_v6.dump.json`). A failing step rolls back the whole run and leaves the version. A database with a higher
+version is refused and left untouched (`NewerThanCode`, the rule of `SchemaCompatibility.refuseNewerData`).
+
+**What is persisted and how.** `Messenger::set_sink(Arc<dyn StateSink>)`; from then on:
+
+* `persist()` (before a ciphertext leaves, before an event that carries a message) commits the libsignal snapshot together with
+  every other change in ONE transaction. The outbox entry that holds the sealed bytes is inserted before that commit and is part of
+  it. Test `the_ratchet_and_the_outbox_entry_of_a_send_are_one_commit` records that the first commit holding the message id holds
+  the snapshot; `nothing_leaves_when_the_commit_fails` shows that a refusing store means nothing reaches the wire.
+* Contacts (with the 88 byte token chain), the outbox and the refresh log are handed out whole on every commit and written only
+  when their fingerprint changed. Conversation logs, groups and the ledger are handed out only when they changed since the last
+  successful commit (`Logs` and `Tracked` in `client-core/src/state.rs`); a failed commit marks them changed again.
+* `Messenger::flush_state()` commits without a ratchet. The FFI pump calls it before every event it forwards, and `confirm_received`
+  calls it before the ACK, so a message and its row are durable before the ACK leaves.
+* Ownership of columns: the Rust core never overwrites a column it does not know (`contacts.verified_at`, `muted_at`,
+  `last_seen_at`, `added_via`, `groups.last_seen_at`, the iOS only tables `settings`, the device tables). A new contact gets
+  `added_via = 'unknown'`; `contacts.last_message_at` and `groups.last_message_at` follow the newest row.
+* Row ids: a core row id is now 16 bytes (32 hex digits), and the BLOB of `messages.id` is those bytes, like a Swift `UUID`. The
+  first eight bytes are a strictly increasing microsecond counter, the rest random: iOS reads a chat back ordered by `timestamp, id`,
+  so two rows of one millisecond come back in the order they were made (found by the restart test, which failed once with a
+  one second test clock and random ids). A 24 digit id of the interim persistence is stored with four zero bytes added.
+* `Row.attachment` gained the fields the schema keeps (`filename`, `byte_size`, `mime`, `tier`, `is_inbound`).
+* Not persisted yet: the texts queued behind a chain refresh (`pending_sends`, memory only as before; the iOS table `held_messages`
+  is the place), the app settings row (`default_read_receipts`), the `bytes` column of rows (written as 0).
+
+**UniFFI** (`ffi-uniffi/src/storage.rs`, `messaging.rs`): `PizziniStorage` (`open`, `schema_version`, `rekey`, `integrity_ok`,
+`load_device_store`, `save_device_store`, `meta_get`, `meta_put`, `import_legacy`), `PizziniMessenger.with_storage(store, storage,
+options, listener)` and `flush()`. New `PizziniError` cases `StorageWrongKey`, `StorageCorrupt` and `StorageNewer { on_disk, code }`.
+The interim calls (`StatePersister`, `export_rows`, `import_rows`, `export_group`, `export_ledger`, `contact_states`) stay for one
+release.
+
+**One time migration of the Android sealed files.** `import_legacy(LegacyState)` takes the snapshot, `contact_states`, the `export_rows`
+blobs, the `export_group` blobs and the `export_ledger` blob, decodes them with the `persist.rs` codecs and writes them in one
+transaction together with a `meta` marker. A second call writes nothing; a damaged blob changes nothing and sets no marker. Tested in
+Rust with blobs from the current codecs (`storage::tests` in `ffi-uniffi`) and in Kotlin with a messenger that ran the old way
+(`PizziniStorageTest.theInterimPersistenceMovesIntoTheDatabaseOnce`: old messenger, `export_*`, import, a messenger on the database
+talks to the peer with the same session and chain). The app deletes its sealed files after the first success.
+
+**The Arti and SQLCipher conflict: decision and measurements.**
+
+| Option | Result |
+|---|---|
+| Arti without its SQLite store | Not available: `tor-dirmgr` 0.48.0 depends on `rusqlite` unconditionally and `SqliteStore` is its only store (no file or memory alternative in the crate) |
+| Two SQLite builds, one of them symbol prefixed | Not built: `rusqlite`'s extern declarations carry fixed names, so a prefixed copy needs rewritten objects or a forked `rusqlite`; the plain two copy case was measured on macOS on 2026-12-02 (hundreds of duplicate symbols) |
+| **One `libsqlite3-sys` for the whole graph, built from the SQLCipher amalgamation iOS already vendors** | **chosen** |
+
+`third_party/libsqlite3-sys/` is a copy of `libsqlite3-sys` 0.38.2 (the version the `rusqlite` 0.40.2 of Arti resolves) with another
+`build.rs`, selected by `[patch.crates-io]`. Its README lists the differences from upstream: `build.rs`, `Cargo.toml`, one removed
+`extern crate` line in `lib.rs`, the 20 MB of bundled sources removed. Apple targets without the codec link `-lsqlite3` exactly as
+before (iOS and macOS link the amalgamation from Swift). Every other target compiles
+`swift/Sources/PizziniSQLCipher/pizzini_sqlcipher.c` itself: with the codec (`SQLITE_HAS_CODEC`) for `pizzini-storage`, as plain
+SQLite for a graph without it (Arti alone, as in the Linux CI job), with the same defines as `Package.swift`. The vendored source
+and its sha256 pin are not touched. `crypto-core` no longer enables Arti's `static-sqlite` on any target.
+
+The amalgamation has providers for CommonCrypto, OpenSSL, libtomcrypt and NSS. Android has none of them, and OpenSSL would add a
+large C dependency to a reproducible build. So the unmodified CommonCrypto provider code is compiled, and the dozen CommonCrypto
+calls it makes (HMAC, PBKDF2, AES-256-CBC without padding, random) are answered by `shim/pizzini_cc_shim.c`, which calls four function
+pointers that `pizzini-storage` fills with `ring` (HMAC, PBKDF2, random) and RustCrypto `aes` and `cbc`. No cryptography is written
+in this change; the primitives have known answer tests (RFC 6070, RFC 4231 and 2202, NIST SP 800-38A F.2.5). Android therefore runs
+the same provider logic as iOS and, by the fixture tests, reads and writes the same file. `cargo test -p pizzini-storage --features
+cc-shim` runs the whole fixture suite on the macOS host through this path.
+
+Proof, run on 2026-12-03:
+
+* `android/build-rust.sh --arti` builds `libpizzini_ffi.so` for `aarch64-linux-android` and `x86_64-linux-android` (NDK 29.0.14206865,
+  API 29) with Arti and SQLCipher in the one library; `llvm-nm` shows `sqlite3_open_v2` and `sqlite3_key_v2` defined once in each
+  library and the strings of `tor_dirmgr` are present. Debug profile sizes 362,131,160 (arm64-v8a) and 361,502,176 (x86_64) bytes with
+  debug info; a release size was not measured.
+* `cargo build -p pizzini-crypto-core --features arti --target aarch64-linux-android` (Arti with the plain, codec free amalgamation,
+  what the Linux CI job builds) links.
+* Host test `storage-core/tests/arti_coexistence.rs` (`--features arti-coexistence`, also in the `arti-tests` CI job): the encrypted
+  database is open, the real Arti client starts in the same process and creates its directory cache, which is a plain SQLite file
+  that the same SQLite reads without a key, and the encrypted database keeps working and verifies. The ignored live test bootstraps
+  against the Tor network with the database in use: ready after 4.9 s with 24 encrypted writes meanwhile.
+* `cargo test -p pizzini-crypto-core --features arti --test tor_arti` still passes on macOS (the Apple path is unchanged);
+  `cargo tree -p pizzini-relay` contains no `sqlite` or `storage` crate, so the relay binary and its reproducible build are not
+  affected.
+
+**Tests (2026-12-03):** `cargo test --workspace --locked` 430 passed, 0 failed, three runs in a row (storage: `ios_fixtures` 11,
+`store` 9 and 1 ignored writer, `android_path` 1, `arti_coexistence` 1 and 1 ignored live test; in `pizzini-ffi` 4 storage unit
+tests; in `pizzini-client-core` the new `storage_e2e` 3, which ran 10 times in a row, 10 of 10 green). With `--features cc-shim` the
+Mac host runs the whole storage suite through the Android crypto path plus 4 known answer tests of the primitives, all green. Kotlin:
+43 passed and 1 skipped (the skip is the old Tor transport check without Arti), 6 of them new (`PizziniStorageTest`, 5 runs in a row,
+5 of 5 green); Swift: 867 tests in 137 suites passed (864 before, 3 new in `StorageFixtureTests`), and the XCFramework builds with
+`scripts/build-xcframework.sh`. `cargo audit --deny warnings` with the CI ignore list is clean.
+
+**Supply chain.** New direct dependencies of `pizzini-storage`, all pinned with `=` (or locked) and all already in `Cargo.lock`:
+`rusqlite` 0.40.2 (crates.io owners `thomcc` and `gwenn`, repository `rusqlite/rusqlite`), `libsqlite3-sys` 0.38.2 (same owners and
+repository; here the patched copy), `ring` 0.17.14 (owner `briansmith`, repository `briansmith/ring`), `aes` 0.9.4 and `cbc` 0.2.1 (owners
+`newpavlov` and the team `github:rustcrypto:block-ciphers`, repositories `RustCrypto/block-ciphers` and `RustCrypto/block-modes`), and `cc` 1.12.0
+as the build dependency of the patched crate (owner `rust-lang-owner`, repository `rust-lang/cc-rs`). Newer upstream versions exist
+(`rusqlite` 0.43.0, `libsqlite3-sys` 0.40.0); the pins follow what Arti 0.48.0 accepts (`rusqlite` below 0.41). `cargo audit
+--deny warnings` with the CI ignore list is clean. `gradle/verification-metadata.xml` is unchanged (no new Gradle dependency).
+
+**How iOS switches later without migrating user data.** The file, the key derivation (`DBKey.swift`: Argon2id from the Secure
+Enclave wrapped seed), the pragmas and the schema are the same, so no user data moves:
+
+1. Link `pizzini-storage` into the iOS library with `--features external-sqlcipher` (`libsqlite3-sys/pizzini-external`): Rust compiles
+   no SQLite and uses the `sqlite3_*` symbols of the Swift target `PizziniSQLCipher`, which stays the one copy (on Apple the real
+   CommonCrypto is used, no shim). Swift derives the 32 byte key as today and passes it to `Store::open`.
+2. While both exist, Swift and Rust may open the same file (two connections in WAL with the same `busy_timeout`); every table has
+   exactly one writer. The column ownership rule above is what makes a shared `contacts` or `groups` row safe.
+3. Move table groups when the logic that owns them moves (the iOS migration of stages 1 and 2): contacts, outbox and refresh log with
+   the messenger first; messages, reactions, groups and the ledger with the group and action logic; `settings`, `meta` and the device
+   tables last (they have no Rust owner yet).
+4. A new schema version is appended in `migrations/` and in `Schema.swift` in the same change until the Swift copy is gone;
+   `migrations_match_the_swift_source` fails when the Swift file moves on. The weekly key rotation (`DBKey.rotateKeyMaterial`) keeps
+   its Swift flow and calls `Store::rekey` instead of `Database.rekey` once Rust owns the connection.
+5. What iOS has to know when it reads a file Rust wrote: row ids are 16 byte UUIDs (as before), contacts created by Rust have
+   `added_via = 'unknown'`, `messages.bytes` is 0, rows with the same millisecond come back ordered by id, `held_messages` and
+   `settings` are not written by Rust.
+
+**Open risks of stage 3.** (a) The CommonCrypto stand-in and the patched `libsqlite3-sys` ran on macOS and were built for Android, but
+have not run on an Android device or emulator, and the Linux CI build of the patched crate (gcc) has not run yet. (b) The amalgamation is
+SQLite 3.46.1 while `rusqlite` 0.40 can use newer functions through `modern_sqlite`; the patch uses the 3.34.1 bindings, so none is
+used, and a `rusqlite` bump needs a look at `third_party/libsqlite3-sys/README.md`. (c) A commit clones every dirty conversation log
+and hashes its rows; a row is written only when its fingerprint changed, but the clone and the hashing are linear in the log: measure
+on a log of tens of thousands of rows before the Android app switches. (d) Rows of the interim persistence (random ids) that share a
+millisecond come back ordered by id, not by arrival; rows made by this core come back in order. (e) Deleting by absence (outbox entries and groups that are in the shadow and no longer in the messenger)
+assumes the host imported the whole state before `set_sink`; `with_storage` does it in that order, other hosts must too. (f) The
+reproducibility of the Android library with the added C code was not re-measured (`CFLAGS` carries the same `-ffile-prefix-map` as
+before).
+
 ## 4. Android security mapping
 
 ### 4.1 Database key wrap: Keystore and StrongBox
@@ -589,12 +751,9 @@ Result so far is in 1.3. What remains:
 
 ### 4.5 SQLCipher
 
-See 3.3 item 1. If the database stays in Kotlin until stage 3, use SQLCipher
-for Android built from a pinned source in the same script style as
-`scripts/build-sqlcipher-amalgamation.sh`, not the prebuilt AAR, so F-Droid and
-the reproducibility check see source. Whichever path is used, the key is the
-raw 32 byte Argon2id output of 4.1 (`PRAGMA key = "x'...'"`), never a passphrase
-string.
+Decided and built in stage 3 (3.6): the database lives in Rust (`pizzini-storage`), compiled from the same pinned SQLCipher
+amalgamation the iOS app vendors, no prebuilt AAR, so F-Droid and the reproducibility check see source. The key is the raw 32 byte
+Argon2id output of 4.1, passed to `sqlite3_key_v2` as `x'<64 hex>'`, never a passphrase string.
 
 ### 4.6 What Rust cannot wipe
 

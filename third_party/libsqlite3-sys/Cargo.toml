@@ -1,0 +1,57 @@
+# Pizzini patch of libsqlite3-sys 0.38.2 (crates.io, rusqlite developers, MIT).
+# See README.md in this folder: what differs from upstream and why.
+[package]
+edition = "2021"
+name = "libsqlite3-sys"
+version = "0.38.2"
+authors = ["The rusqlite developers"]
+build = "build.rs"
+links = "sqlite3"
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "Native bindings to the libsqlite3 library (Pizzini patch: one SQLite/SQLCipher build for the whole dependency graph)"
+readme = "README.md"
+license = "MIT"
+repository = "https://github.com/rusqlite/rusqlite"
+publish = false
+
+[features]
+# Pizzini: compile the vendored SQLCipher amalgamation WITH the codec
+# (SQLITE_HAS_CODEC) instead of plain SQLite. Set by `pizzini-storage` only.
+pizzini-sqlcipher = []
+# Pizzini: use the CommonCrypto stand-in (shim/) even on Apple targets, so a
+# macOS host test exercises exactly the crypto path Android runs.
+pizzini-cc-shim = []
+# Pizzini: do not compile any SQLite here, the host binary provides the
+# sqlite3_* symbols (the iOS app, which links PizziniSQLCipher from Swift).
+pizzini-external = []
+# Every feature name rusqlite and the other upstream dependents may request
+# stays, as a no-op: this crate never bundles anything else than the
+# pinned amalgamation (see build.rs).
+buildtime_bindgen = []
+bundled = []
+bundled-sqlcipher = []
+bundled-sqlcipher-vendored-openssl = []
+bundled-windows = []
+bundled_bindings = []
+column_metadata = []
+default = ["min_sqlite_version_3_34_1"]
+in_gecko = []
+loadable_extension = []
+min_sqlite_version_3_34_1 = []
+preupdate_hook = []
+session = []
+sqlcipher = []
+unlock_notify = []
+wasm32-wasi-vfs = []
+with-asan = []
+
+[lib]
+name = "libsqlite3_sys"
+path = "src/lib.rs"
+
+[build-dependencies.cc]
+version = "1.2.27"

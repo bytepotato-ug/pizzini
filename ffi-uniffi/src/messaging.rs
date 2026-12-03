@@ -223,6 +223,15 @@ pub trait StatePersister: Send + Sync {
     fn save_snapshot(&self, snapshot: Vec<u8>) -> Result<bool, ListenerError>;
 }
 
+/// The persister of a messenger that runs on a store: the store takes the snapshot with the rest of the state, this is never called.
+struct NoPersister;
+
+impl Persister for NoPersister {
+    fn persist(&self, _snapshot: &[u8]) -> bool {
+        false
+    }
+}
+
 struct ForeignPersister(Arc<dyn StatePersister>);
 
 impl Persister for ForeignPersister {
@@ -348,7 +357,7 @@ fn contact_state_record(c: &Contact) -> ContactStateRecord {
     }
 }
 
-fn contact_from_state(s: ContactStateRecord) -> Result<Contact, PizziniError> {
+pub(crate) fn contact_from_state(s: ContactStateRecord) -> Result<Contact, PizziniError> {
     let outbound_chain = if s.outbound_chain.is_empty() {
         None
     } else {
@@ -525,63 +534,44 @@ impl PizziniMessenger {
         persister: Arc<dyn StatePersister>,
         listener: Arc<dyn MessengerListener>,
     ) -> Result<Arc<Self>, PizziniError> {
-        let (peer_id, verify_key) = {
-            let g = store.lock()?;
-            (g.identity_public_bytes(), g.delivery_token_verify_key_bytes()?)
-        };
-        let relays: Vec<cc::fleet::RelayDescriptor> = if options.relays.is_empty() {
-            cc::trusted_relays()
-        } else {
-            options.relays.iter().map(|r: &RelayDescriptorRecord| cc::fleet::RelayDescriptor::new(&r.label, &r.host, r.port)).collect()
-        };
-        let t = &options.timing;
-        let timing = Timing {
-            cover_interval: Duration::from_millis(t.cover_interval_ms),
-            dial_budget: Duration::from_millis(t.dial_budget_ms),
-            dial_retries: t.dial_retries,
-            dial_retry_delay: Duration::from_millis(t.dial_retry_delay_ms),
-            backoff_floor: Duration::from_millis(t.backoff_floor_ms),
-            backoff_ceiling: Duration::from_millis(t.backoff_ceiling_ms),
-            send_timeout: Duration::from_millis(t.send_timeout_ms),
-        };
-        let connector = connector_for(options.transport)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("pizzini-messenger")
-            .enable_all()
-            .build()
-            .map_err(|_| PizziniError::Internal)?;
-        let handle = runtime.handle().clone();
-        let guard = runtime.enter();
-        let signer = Arc::new(StoreSigner::new(store.inner.clone()));
-        let (client, events) = Client::new(ClientConfig {
-            peer_id,
-            verify_key,
-            device_id: options.device_id,
-            hello_version: options.hello_version,
-            signer,
-            relays,
-            connector,
-            timing,
-            event_capacity: ClientConfig::DEFAULT_EVENT_CAPACITY,
-        })
-        .map_err(|e| invalid(&format!("client configuration rejected: {e:?}")))?;
-        let client = Arc::new(client);
-        let (messenger, mut out) = Messenger::start(client.clone(), events, store.inner.clone(), Arc::new(ForeignPersister(persister)), MessengerConfig::default())
-            .map_err(messenger_error)?;
-        let pump = handle.spawn(async move {
-            while let Some(ev) = out.recv().await {
-                let l = listener.clone();
-                let rec = event_record(ev);
-                let _ = tokio::task::spawn_blocking(move || l.on_event(rec)).await;
-            }
-        });
-        drop(guard);
-        Ok(Arc::new(Self { runtime: Mutex::new(Some(runtime)), handle, client, messenger, pump: Mutex::new(Some(pump)) }))
+        Self::build(store, options, Arc::new(ForeignPersister(persister)), listener, None)
+    }
+
+    /// Run the messenger on the SQLCipher database (stage 3) instead of host files. `store` must be the libsignal state
+    /// of the database: `PizziniStore.from_snapshot(storage.load_device_store())`, or a new identity on the first start
+    /// (its snapshot is saved here). Contacts, outbox, conversation rows, groups, the ledger and the refresh log are
+    /// loaded and imported; from then on every ratchet step is committed together with them before a frame leaves, and
+    /// before a received message is announced. The listener needs no persister and no `export_*` calls: `confirm_received`
+    /// itself checks that everything is saved before the ACK leaves.
+    #[uniffi::constructor]
+    pub fn with_storage(
+        store: Arc<PizziniStore>,
+        storage: Arc<crate::storage::PizziniStorage>,
+        options: ClientOptions,
+        listener: Arc<dyn MessengerListener>,
+    ) -> Result<Arc<Self>, PizziniError> {
+        let loaded = storage.store.load_all().map_err(crate::storage::storage_error)?;
+        if loaded.device_store.is_none() {
+            // First start: the identity must be durable before anything can be sent with it.
+            let snap = store.lock()?.serialize().map_err(|_| PizziniError::Protocol)?;
+            storage.store.save_device_store(&snap).map_err(crate::storage::storage_error)?;
+        }
+        let m = Self::build(store, options, Arc::new(NoPersister), listener, Some(storage.store.clone()))?;
+        loaded.apply_to(&m.messenger).map_err(messenger_error)?;
+        // Attach only after everything was imported: the store deletes what the messenger no longer holds.
+        m.messenger.set_sink(storage.store.clone());
+        Ok(m)
     }
 
     pub fn connect(&self) {
         self.client.connect();
+    }
+
+    /// Commit what changed since the last commit to the store (a no-op without one). The messenger does it itself before
+    /// every event and before every ACK; call it after a burst of host calls that change rows (edits, reactions, read
+    /// marks) when the app may be killed right after. `false` when the store refused (disk full).
+    pub fn flush(&self) -> bool {
+        self.messenger.flush_state()
     }
 
     pub fn disconnect(&self) {
@@ -590,6 +580,7 @@ impl PizziniMessenger {
 
     /// Stop all links and the event pump. The object cannot be used afterwards.
     pub fn shutdown(&self) {
+        let _ = self.messenger.flush_state();
         self.client.disconnect();
         if let Ok(mut p) = self.pump.lock() {
             if let Some(h) = p.take() {
@@ -670,6 +661,10 @@ impl PizziniMessenger {
     /// The host persisted the message of `receipt`: send its ACK now.
     pub async fn confirm_received(&self, receipt: u64) -> Result<(), PizziniError> {
         let m = self.messenger.clone();
+        // On a store: the ACK leaves only when everything up to here is durable (PROTOCOL 6.5).
+        if !m.flush_state() {
+            return Err(PizziniError::Internal);
+        }
         self.handle.spawn(async move { m.confirm_received(receipt).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)
     }
 
@@ -942,5 +937,79 @@ fn connector_for(t: ClientTransport) -> Result<Arc<dyn cc::connector::Connector>
         ClientTransport::Loopback => Ok(Arc::new(cc::connector::LoopbackConnector)),
         #[cfg(not(feature = "loopback-transport"))]
         ClientTransport::Loopback => Err(PizziniError::Unsupported),
+    }
+}
+
+impl PizziniMessenger {
+    fn build(
+        store: Arc<PizziniStore>,
+        options: ClientOptions,
+        persister: Arc<dyn Persister>,
+        listener: Arc<dyn MessengerListener>,
+        flush: Option<Arc<pizzini_storage::Store>>,
+    ) -> Result<Arc<Self>, PizziniError> {
+        let (peer_id, verify_key) = {
+            let g = store.lock()?;
+            (g.identity_public_bytes(), g.delivery_token_verify_key_bytes()?)
+        };
+        let relays: Vec<cc::fleet::RelayDescriptor> = if options.relays.is_empty() {
+            cc::trusted_relays()
+        } else {
+            options.relays.iter().map(|r: &RelayDescriptorRecord| cc::fleet::RelayDescriptor::new(&r.label, &r.host, r.port)).collect()
+        };
+        let t = &options.timing;
+        let timing = Timing {
+            cover_interval: Duration::from_millis(t.cover_interval_ms),
+            dial_budget: Duration::from_millis(t.dial_budget_ms),
+            dial_retries: t.dial_retries,
+            dial_retry_delay: Duration::from_millis(t.dial_retry_delay_ms),
+            backoff_floor: Duration::from_millis(t.backoff_floor_ms),
+            backoff_ceiling: Duration::from_millis(t.backoff_ceiling_ms),
+            send_timeout: Duration::from_millis(t.send_timeout_ms),
+        };
+        let connector = connector_for(options.transport)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("pizzini-messenger")
+            .enable_all()
+            .build()
+            .map_err(|_| PizziniError::Internal)?;
+        let handle = runtime.handle().clone();
+        let guard = runtime.enter();
+        let signer = Arc::new(StoreSigner::new(store.inner.clone()));
+        let (client, events) = Client::new(ClientConfig {
+            peer_id,
+            verify_key,
+            device_id: options.device_id,
+            hello_version: options.hello_version,
+            signer,
+            relays,
+            connector,
+            timing,
+            event_capacity: ClientConfig::DEFAULT_EVENT_CAPACITY,
+        })
+        .map_err(|e| invalid(&format!("client configuration rejected: {e:?}")))?;
+        let client = Arc::new(client);
+        let (messenger, mut out) = Messenger::start(client.clone(), events, store.inner.clone(), persister, MessengerConfig::default())
+            .map_err(messenger_error)?;
+        let flusher = messenger.clone();
+        let pump = handle.spawn(async move {
+            while let Some(ev) = out.recv().await {
+                let l = listener.clone();
+                let rec = event_record(ev);
+                let f = flusher.clone();
+                let has_store = flush.is_some();
+                // With a store, whatever changed is committed before the host hears of the event (rows before the ACK).
+                let _ = tokio::task::spawn_blocking(move || {
+                    if has_store {
+                        let _ = f.flush_state();
+                    }
+                    l.on_event(rec)
+                })
+                .await;
+            }
+        });
+        drop(guard);
+        Ok(Arc::new(Self { runtime: Mutex::new(Some(runtime)), handle, client, messenger, pump: Mutex::new(Some(pump)) }))
     }
 }

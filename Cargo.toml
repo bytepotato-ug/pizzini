@@ -1,12 +1,17 @@
 [workspace]
-members = ["crypto-core", "relay", "device-list", "ffi-uniffi", "client-core"]
+members = ["crypto-core", "relay", "device-list", "ffi-uniffi", "client-core", "storage-core"]
 resolver = "2"
 
 # Arti's tor-memquota needs only the total memory from `sysinfo`, and
 # sysinfo 0.38.4 does not build for iOS against libc 0.2.190 or later.
 # See third_party/sysinfo/README.md. Only linked with the `arti` feature.
+#
+# One libsqlite3-sys for the whole graph (docs/ANDROID.md 3.3 point 1, third_party/libsqlite3-sys/README.md):
+# Arti's rusqlite and `pizzini-storage` (SQLCipher) must share a single SQLite build, and it is the amalgamation
+# the iOS app already vendors. Apple targets without `pizzini-storage` link exactly as before.
 [patch.crates-io]
 sysinfo = { path = "third_party/sysinfo" }
+libsqlite3-sys = { path = "third_party/libsqlite3-sys" }
 
 [workspace.package]
 version = "1.0.0"

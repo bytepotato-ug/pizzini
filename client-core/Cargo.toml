@@ -47,6 +47,7 @@ loopback-transport = []
 pizzini-client-core = { path = ".", features = ["loopback-transport"] }
 # Per-test relay state directories.
 tempfile = "3"
+pizzini-storage = { path = "../storage-core" }
 # Golden vectors are JSON files.
 serde_json = "1"
 pizzini-device-list = { path = "../device-list" }

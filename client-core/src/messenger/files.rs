@@ -45,7 +45,7 @@ impl Messenger {
 
     /// `shipPreparedAttachment` (ChatStore.swift:2750): all tokens up front, then chunk by chunk.
     #[allow(clippy::too_many_arguments)]
-    async fn ship_attachment(&self, peer: &[u8], aid: [u8; 16], name: &str, _mime: &str, chunks: &[FileChunkEnvelope], total: u64, caption: String) -> Result<SentFile, MessengerError> {
+    async fn ship_attachment(&self, peer: &[u8], aid: [u8; 16], name: &str, mime: &str, chunks: &[FileChunkEnvelope], total: u64, caption: String) -> Result<SentFile, MessengerError> {
         self.gate_one_to_one(peer)?;
         let remaining = self.contact(peer).and_then(|c| c.outbound_chain).map_or(0, |c| u64::from(c.length) - u64::from(c.next_index - 1));
         if remaining < chunks.len() as u64 {
@@ -69,7 +69,7 @@ impl Messenger {
             let extra = Extra { attachment: Some((aid.to_vec(), i as u32, chunks.len() as u32)), ..Extra::default() };
             self.send_with_token(peer, rand_bytes(), &inner, extra, tok).await?;
         }
-        let row = self.sent_attachment_row(aid, caption, total, None);
+        let row = self.sent_attachment_row(aid, caption, (name, mime, total), None);
         let row_id = row.id.clone();
         self.st().logs.entry(peer.to_vec()).or_default().rows.push(row);
         self.changed();
@@ -77,14 +77,22 @@ impl Messenger {
         Ok(SentFile { attachment_id: aid, row_id, sanitized_filename: name.to_string(), chunks: chunks.len() })
     }
 
-    fn sent_attachment_row(&self, aid: [u8; 16], caption: String, _total: u64, gmid: Option<Vec<u8>>) -> Row {
+    fn sent_attachment_row(&self, aid: [u8; 16], caption: String, (name, mime, total): (&str, &str, u64), gmid: Option<Vec<u8>>) -> Row {
         Row {
             id: self.new_row_id(),
             side: Side::Me,
             kind: RowKind::Attachment,
             text: caption,
             timestamp: self.now(),
-            attachment: Some(RowAttachment { attachment_id: aid.to_vec(), sandbox_path: None }),
+            attachment: Some(RowAttachment {
+                attachment_id: aid.to_vec(),
+                sandbox_path: None,
+                filename: name.to_string(),
+                byte_size: total,
+                mime: mime.to_string(),
+                tier: crate::attachment::tier_for_filename(name).as_str().to_string(),
+                is_inbound: false,
+            }),
             group_message_id: gmid,
             ..Row::default()
         }
@@ -93,7 +101,7 @@ impl Messenger {
     /// `shipPreparedGroupAttachment` (ChatStoreGroups.swift:997): every chunk is encrypted once with the sender key and
     /// goes to every member as its own sealed message; each chunk's chain advance is saved before the next.
     #[allow(clippy::too_many_arguments)]
-    async fn ship_group_attachment(&self, id: &GroupId, aid: [u8; 16], name: &str, _mime: &str, chunks: &[FileChunkEnvelope], total: u64, caption: String) -> Result<SentFile, MessengerError> {
+    async fn ship_group_attachment(&self, id: &GroupId, aid: [u8; 16], name: &str, mime: &str, chunks: &[FileChunkEnvelope], total: u64, caption: String) -> Result<SentFile, MessengerError> {
         let dist = self.group_send_gates(id).await?;
         let gmid: [u8; 16] = rand_bytes();
         let mut skipped_total = 0usize;
@@ -125,7 +133,7 @@ impl Messenger {
         if skipped_total > 0 {
             self.diag(format!("group attachment: {skipped_total} chunk legs skipped (no chain or no contact)"));
         }
-        let row = self.sent_attachment_row(aid, caption, total, Some(gmid.to_vec()));
+        let row = self.sent_attachment_row(aid, caption, (name, mime, total), Some(gmid.to_vec()));
         let row_id = row.id.clone();
         self.st().logs.entry(id.to_vec()).or_default().rows.push(row);
         if let Some(g) = self.st().groups.iter_mut().find(|g| &g.id == id) {
@@ -159,7 +167,15 @@ impl Messenger {
                     side: Side::Peer,
                     kind: RowKind::Attachment,
                     timestamp: now,
-                    attachment: Some(RowAttachment { attachment_id: done.attachment_id.to_vec(), sandbox_path: None }),
+                    attachment: Some(RowAttachment {
+                        attachment_id: done.attachment_id.to_vec(),
+                        sandbox_path: None,
+                        filename: done.sanitized_filename.clone(),
+                        byte_size: done.total_size,
+                        mime: done.mime.clone(),
+                        tier: done.tier.as_str().to_string(),
+                        is_inbound: true,
+                    }),
                     ..Row::default()
                 };
                 let row_id = self.add_received_row(&scope, row);
@@ -215,7 +231,15 @@ impl Messenger {
                     side: Side::Peer,
                     kind: RowKind::Attachment,
                     timestamp: now,
-                    attachment: Some(RowAttachment { attachment_id: done.attachment_id.to_vec(), sandbox_path: None }),
+                    attachment: Some(RowAttachment {
+                        attachment_id: done.attachment_id.to_vec(),
+                        sandbox_path: None,
+                        filename: done.sanitized_filename.clone(),
+                        byte_size: done.total_size,
+                        mime: done.mime.clone(),
+                        tier: done.tier.as_str().to_string(),
+                        is_inbound: true,
+                    }),
                     sender_peer_id: Some(sender.to_vec()),
                     ..Row::default()
                 };

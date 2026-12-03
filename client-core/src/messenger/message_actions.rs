@@ -30,7 +30,7 @@ impl Messenger {
 
     /// Load the rows the host stored (after a restart). Replaces the log of that scope.
     pub fn import_rows(&self, scope: &[u8], rows: Vec<Row>) {
-        self.st().logs.insert(scope.to_vec(), ChatLog { rows });
+        self.st().logs.load(scope.to_vec(), ChatLog { rows });
         self.changed();
     }
 
@@ -40,7 +40,10 @@ impl Messenger {
     }
 
     pub fn import_ledger(&self, ledger: Ledger) {
-        self.st().ledger = ledger;
+        let mut st = self.st();
+        let was = st.ledger.is_dirty();
+        *st.ledger = ledger;
+        st.ledger.set_dirty(was);
     }
 
     pub fn set_default_read_receipts(&self, on: bool) {

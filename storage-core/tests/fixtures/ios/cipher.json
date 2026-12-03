@@ -1,0 +1,73 @@
+{
+  "application_id" : "0",
+  "auto_vacuum" : "0",
+  "busy_timeout" : "5000",
+  "cipher_compatibility" : "",
+  "cipher_default_hmac_algorithm" : "HMAC_SHA512",
+  "cipher_default_hmac_pgno" : "",
+  "cipher_default_hmac_salt_mask" : "",
+  "cipher_default_kdf_algorithm" : "PBKDF2_HMAC_SHA512",
+  "cipher_default_kdf_iter" : "256000",
+  "cipher_default_page_size" : "4096",
+  "cipher_default_plaintext_header_size" : "0",
+  "cipher_default_use_hmac" : "1",
+  "cipher_hmac_algorithm" : "HMAC_SHA512",
+  "cipher_hmac_pgno" : "le",
+  "cipher_hmac_salt_mask" : "3a",
+  "cipher_integrity_check" : "",
+  "cipher_kdf_algorithm" : "PBKDF2_HMAC_SHA512",
+  "cipher_memory_security" : "1",
+  "cipher_page_size" : "4096",
+  "cipher_plaintext_header_size" : "0",
+  "cipher_provider" : "commoncrypto",
+  "cipher_provider_version" : "unknown",
+  "cipher_use_hmac" : "1",
+  "cipher_version" : "4.6.1 community",
+  "encoding" : "UTF-8",
+  "fixtures" : {
+    "v1.db" : {
+      "header16_hex" : "148a2af39e8571bbd73e5e9966fd7823",
+      "size" : 131072
+    },
+    "v2.db" : {
+      "header16_hex" : "fa3b1a7a85466f506f1d458f7ff15072",
+      "size" : 147456
+    },
+    "v3.db" : {
+      "header16_hex" : "081d21be76fc8f00859acb7630d44983",
+      "size" : 163840
+    },
+    "v4.db" : {
+      "header16_hex" : "dab72483fe2bef5cfda4c7a5a1e0f82b",
+      "size" : 172032
+    },
+    "v5.db" : {
+      "header16_hex" : "05d44e1c29f306f3a7a090ffa77be117",
+      "size" : 180224
+    },
+    "v6.db" : {
+      "header16_hex" : "ba8283cf8794b46f0af14540d5ff711c",
+      "size" : 217088
+    }
+  },
+  "foreign_keys" : "1",
+  "journal_mode" : "wal",
+  "kdf_iter" : "256000",
+  "key_form" : "raw 32 bytes, passed to sqlite3_key_v2 as x'<64 hex>' (no PBKDF2 on the key)",
+  "key_hex" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "locking_mode" : "normal",
+  "opening_pragmas_in_order" : [
+    "cipher_memory_security=ON",
+    "foreign_keys=ON",
+    "secure_delete=ON",
+    "journal_mode=WAL",
+    "synchronous=FULL",
+    "busy_timeout=5000"
+  ],
+  "page_size" : "4096",
+  "secure_delete" : "1",
+  "sqlite_version" : "3.46.1",
+  "synchronous" : "2",
+  "user_version" : "6",
+  "wal_autocheckpoint" : "1000"
+}

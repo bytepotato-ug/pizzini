@@ -1,0 +1,49 @@
+[package]
+name = "pizzini-storage"
+description = "Pizzini shared client core, stage 3: the SQLCipher store of the iOS app in Rust. Same file, same schema, same migrations."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# The types the store reads and writes (contacts, outbox entries, rows, groups, ledger) and the sink trait it implements.
+pizzini-client-core = { path = "../client-core" }
+# SQLite access. The version Arti already resolves (exact pin, owners: the rusqlite organisation, repository
+# rusqlite/rusqlite). `libsqlite3-sys` below is the Pizzini patch in third_party/libsqlite3-sys, which compiles the
+# SQLCipher amalgamation the iOS app vendors; `pizzini-sqlcipher` switches the codec on.
+rusqlite = { version = "=0.40.2", default-features = false }
+libsqlite3-sys = { version = "=0.38.2", default-features = false, features = ["pizzini-sqlcipher"] }
+# The crypto behind the CommonCrypto stand-in (third_party/libsqlite3-sys/shim): HMAC, PBKDF2 and random from ring
+# (already in Cargo.lock through rustls and Arti), AES-256-CBC from RustCrypto aes and cbc (already in Cargo.lock
+# through libsignal). Exact pins.
+ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
+aes = "=0.9.4"
+cbc = { version = "=0.2.1", features = ["block-padding"] }
+# Only for tests/arti_coexistence.rs: the in-process Arti client, to prove that Arti's SQLite (the directory cache) and the
+# SQLCipher database share one SQLite build in one process. Off by default, as the `arti` feature is everywhere.
+pizzini-crypto-core = { path = "../crypto-core", optional = true, features = ["arti"] }
+# Scrub the database key and the hex form of it.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+[features]
+default = []
+# Run the Android crypto path (the CommonCrypto stand-in) on Apple hosts as well, so a macOS test exercises exactly
+# what Android runs.
+cc-shim = ["libsqlite3-sys/pizzini-cc-shim"]
+# The host provides the sqlite3_* symbols (an app that links the Swift copy of the amalgamation).
+external-sqlcipher = ["libsqlite3-sys/pizzini-external"]
+# Build the Arti coexistence test (the Tor network is needed only by the `--ignored` live test).
+arti-coexistence = ["dep:pizzini-crypto-core"]
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

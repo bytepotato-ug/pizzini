@@ -19,6 +19,8 @@ pizzini-crypto-core = { path = "../crypto-core" }
 pizzini-device-list = { path = "../device-list" }
 # The shared client core (relay wire codec, relay client, fleet): the stage 1 slice of docs/ANDROID.md 3.2.
 pizzini-client-core = { path = "../client-core" }
+# The SQLCipher store of stage 3 (docs/ANDROID.md): the iOS schema and file format in Rust.
+pizzini-storage = { path = "../storage-core" }
 # The client owns a small runtime of its own, so a foreign caller needs no Rust async runtime.
 # Same tokio the workspace already resolves, only the features this crate adds.
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time", "sync"] }
@@ -56,6 +58,7 @@ loopback-transport = ["pizzini-client-core/loopback-transport"]
 [dev-dependencies]
 # The client tests need the loopback transport; a self dependency enables the feature for tests only.
 pizzini-ffi = { path = ".", features = ["loopback-transport"] }
+tempfile = "3"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

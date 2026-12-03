@@ -77,10 +77,12 @@ impl Messenger {
     /// Load a group the host stored earlier (after a restart or a restore). Nothing is sent.
     pub fn import_group(&self, g: ChatGroup) {
         let mut st = self.st();
+        let was = st.groups.is_dirty();
         match st.groups.iter().position(|x| x.id == g.id) {
             Some(i) => st.groups[i] = g,
             None => st.groups.push(g),
         }
+        st.groups.set_dirty(was);
         drop(st);
         self.changed();
     }

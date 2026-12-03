@@ -64,6 +64,7 @@ fn row_from(o: &Value) -> Row {
         attachment: (!o["att"].is_null()).then(|| Attachment {
             attachment_id: hx(&o["att"]["id"]),
             sandbox_path: o["att"]["path"].as_str().map(str::to_string),
+            ..Attachment::default()
         }),
         sender_peer_id: opt_hex(&o["sender"]),
         group_message_id: opt_hex(&o["gmid"]),
