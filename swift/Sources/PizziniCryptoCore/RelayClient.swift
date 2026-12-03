@@ -87,6 +87,10 @@ public protocol RelayClientDelegate: AnyObject, Sendable {
     /// one single frame. A relay that only speaks version 3 behaves exactly
     /// like this, and so does a refused HELLO of any other kind (7.13.10).
     func relayClient(_ client: RelayClient, helloV4EndedWithoutAnyFrame: Bool)
+    /// The relay refused the HELLO because it remembers a different post-quantum identity for this account (docs/PROTOCOL.md
+    /// 7.14.5a). `reason`: 1 another identity is pinned, 2 a HELLO without one for a pinned account, 3 the relay's table is
+    /// full. `daysUntilLapse`: whole days until the relay forgets the pinned identity if it stops connecting (0 unknown).
+    func relayClient(_ client: RelayClient, pqIdentityRefused reason: UInt8, daysUntilLapse: UInt8)
 }
 
 /// Default no-op so existing delegate implementations don't have
@@ -103,6 +107,7 @@ public extension RelayClientDelegate {
         relayClient(client, didReceiveChainSeedFrom: fromPeer, sealedCiphertext: sealedCiphertext)
     }
     func relayClient(_ client: RelayClient, helloV4EndedWithoutAnyFrame: Bool) {}
+    func relayClient(_ client: RelayClient, pqIdentityRefused reason: UInt8, daysUntilLapse: UInt8) {}
     func relayClient(_ client: RelayClient, didReceiveStatus status: RelayStatus) {}
     func relayClient(
         _ client: RelayClient,
@@ -306,6 +311,13 @@ public final class RelayClient: @unchecked Sendable {
     /// Client → relay "what build are you running?". Empty
     /// payload (just the frame type). Match `FRAME_TYPE_STATUS_REQUEST`
     /// in `relay/src/main.rs`.
+    /// Relay to client only: the refusal notice of docs/PROTOCOL.md 7.14.5a (`u8 reason`, `u8 days`), sent before the relay
+    /// closes a connection whose HELLO its post-quantum pin refused. Match `FRAME_TYPE_REFUSED` in `relay/src/pq_pin_store.rs`.
+    private static let frameTypeRefused: UInt8 = 14
+    /// What `state` says after such a refusal (the host shows its own, calmer text from the delegate call).
+    public static let refusedStateText = "This relay remembers a different post-quantum identity for this account."
+    /// The refusal the current connection ended with, if any: `reason` and whole `days` until the relay's pin lapses.
+    public private(set) var pqRefusal: (reason: UInt8, days: UInt8)?
     private static let frameTypeStatusRequest: UInt8 = 8
     /// Relay → client response carrying crate version, git SHA,
     /// dirty bit, and binary SHA-256. Match
@@ -457,10 +469,44 @@ public final class RelayClient: @unchecked Sendable {
     }
     /// Provider of `DeviceHelloAuth`; without one a version 4 HELLO cannot be sent.
     public var deviceAuth: (@Sendable () -> DeviceHelloAuth?)?
+    /// What a version 5 HELLO needs besides the version 4 material (docs/PROTOCOL.md 7.14.5): the account's `Q_id`
+    /// certificate and a signer with `Q_id`. `sign` receives the whole message (`u16_be(len(tag)) || tag || payload`) and signs
+    /// it verbatim under the context `pizzini.pq.hello.v1`; in the app it is `{ store.pqSignRelayHello($0) }`.
+    public struct PQHelloAuth: Sendable {
+        public let certificate: Data
+        public let sign: @Sendable (Data) -> Data?
+        public init(certificate: Data, sign: @escaping @Sendable (Data) -> Data?) {
+            self.certificate = certificate; self.sign = sign
+        }
+    }
+    /// Provider of `PQHelloAuth`; without one (or without a channel) `helloVersion` 5 means 4.
+    public var pqAuth: (@Sendable () -> PQHelloAuth?)?
+
+    // ─── The post-quantum channel (docs/PROTOCOL.md 7.14) ──────────────
+    /// Pinned channel keys of the relay of the current connection, newest first. NOT empty: every connection to this relay is a
+    /// channel connection or no connection (no plaintext frame is ever written without a session).
+    private var channelKeys: [Data] = []
+    /// Index of the key the NEXT handshake uses; moves on after a failed handshake so a rotation window heals itself.
+    private var channelKeyIndex = 0
+    private var channelHandshake: RelayChannelHandshake?
+    private var channelSession: RelayChannelSession?
+    private var handshakeBuffer = Data()
+    /// Serialises "seal, then enqueue the send" so records leave in the order of their counters.
+    private let sendLock = NSLock()
+    /// True while the current connection runs inside the channel (for tests and diagnostics).
+    public var usesChannel: Bool {
+        sendLock.lock()
+        defer { sendLock.unlock() }
+        return channelSession != nil
+    }
+    /// How long the one round trip handshake may take before the attempt is abandoned (the relay's own HELLO timeout is 30 s).
+    public static let channelHandshakeTimeout: TimeInterval = 30
     /// This install's device id (1 = primary). Announced in a version 4 HELLO.
     public let deviceID: UInt8
     /// HELLO version the NEXT connection will use (3 or 4). The host sets it
-    /// before `connect(to:port:)`; see `RelayWireDecision`.
+    /// before `connect(to:port:)`; see `RelayWireDecision`. On a relay with pinned
+    /// channel keys it is not consulted: the HELLO is 5 with a `Q_id`, else 4
+    /// (docs/PROTOCOL.md 7.14.6). 5 is accepted and means "modern" (4 without channel).
     public var helloVersion: UInt8 = 3
     /// Version of the HELLO of the current connection (the layout of every
     /// addressed frame on it).
@@ -571,6 +617,7 @@ public final class RelayClient: @unchecked Sendable {
 
     public func connect(to host: String, port: UInt16) {
         disconnect()
+        pqRefusal = nil
         lastTargetHost = host
         deliveryTokenNamespace = Self.deliveryTokenNamespace(host: host, port: port)
         state = .connecting
@@ -587,6 +634,8 @@ public final class RelayClient: @unchecked Sendable {
         // OnionHost canonicaliser: anything that isn't a canonical v3 onion
         // is rejected. There is no clearnet/direct-TCP path (F-TOR-01).
         if let canonical = OnionHost.canonical(host) {
+            // The pinned post-quantum channel keys of this relay (none until its operator has deployed them).
+            channelKeys = RelayChannelKeys.keys(forHost: canonical)
             // Arm the single end-to-end dial budget before the
             // multi-phase onion setup begins. Disarmed on the next
             // terminal transition (see `state` didSet) or
@@ -754,12 +803,14 @@ public final class RelayClient: @unchecked Sendable {
     /// the addressed frames against a locally started relay binary. Any host
     /// other than 127.0.0.1 is refused, so even a Debug build keeps the rule
     /// that no relay traffic leaves the device outside Tor (F-TOR-01).
-    public func connectLoopbackForTesting(host: String = "127.0.0.1", port: UInt16) {
+    public func connectLoopbackForTesting(host: String = "127.0.0.1", port: UInt16, channelKeys: [Data] = []) {
         disconnect()
         guard host == "127.0.0.1", let nwPort = NWEndpoint.Port(rawValue: port) else {
             state = .failed("Loopback test seam only connects to 127.0.0.1.")
             return
         }
+        self.channelKeys = channelKeys
+        pqRefusal = nil
         lastTargetHost = host
         deliveryTokenNamespace = Self.deliveryTokenNamespace(host: host, port: port)
         state = .connecting
@@ -769,12 +820,9 @@ public final class RelayClient: @unchecked Sendable {
             guard let self else { return }
             switch s {
             case .ready:
-                guard self.sendHello() else { return }
-                if let token = self.pushToken { self.sendRegisterPush(token: token) }
-                self.state = .connected
-                self.scheduleRead()
+                self.streamReady(trailing: Data())
             case .failed(let err):
-                self.state = .failed("loopback: \(err)")
+                self.state = .failed(self.pqRefusal != nil ? Self.refusedStateText : "loopback: \(err)")
             case .cancelled:
                 self.state = .idle
             default:
@@ -968,16 +1016,8 @@ public final class RelayClient: @unchecked Sendable {
                     // so the proxy shouldn't have any post-reply bytes
                     // yet — but seed the relay buffer defensively).
                     let trailing = buf.dropFirst(consumed)
-                    if !trailing.isEmpty {
-                        self.readBuffer.append(trailing)
-                    }
-                    relayLog.info("socks: REP=0x00 success — sending HELLO")
-                    guard self.sendHello() else { return }
-                    if let token = self.pushToken {
-                        self.sendRegisterPush(token: token)
-                    }
-                    self.state = .connected
-                    self.scheduleRead()
+                    relayLog.info("socks: REP=0x00 success — \(self.channelKeys.isEmpty ? "sending HELLO" : "starting the secure channel", privacy: .public)")
+                    self.streamReady(trailing: Data(trailing))
                 case .incomplete:
                     self.readSocksConnectReply(on: conn, endpoint: endpoint, targetHost: targetHost, targetPort: targetPort, buffer: buf)
                 }
@@ -1011,6 +1051,16 @@ public final class RelayClient: @unchecked Sendable {
         targetHost: String,
         targetPort: UInt16
     ) {
+        // A reset right after a refusal notice is the refusal, not a Tor fault: no SOCKS retry (the pin only lapses with time).
+        if pqRefusal != nil {
+            if let conn = connection {
+                conn.stateUpdateHandler = nil
+                conn.cancel()
+            }
+            connection = nil
+            state = .failed(Self.refusedStateText)
+            return
+        }
         // Cancel the dead SOCKS connection so its stateUpdateHandler
         // doesn't fire `.failed` AGAIN from inside a retry attempt,
         // AND clear the handler first so the in-flight `.cancelled`
@@ -1069,6 +1119,7 @@ public final class RelayClient: @unchecked Sendable {
         }
         connection = nil
         readBuffer.removeAll()
+        tearDownChannel()
         // Invalidate any SOCKS retry still queued via `queue.asyncAfter`.
         // Without this it fires after a disconnect/background and
         // resurrects a Tor dial the host explicitly tore down.
@@ -1259,25 +1310,54 @@ public final class RelayClient: @unchecked Sendable {
         // separated v2 FFI, which prepends `u16_be(tag_len) || tag`
         // to the payload internally. The relay's verify reconstructs
         // the same bytes via `build_hello_signing_payload`.
-        let version: UInt8 = (helloVersion == 4 && RelayWire.deviceRange.contains(deviceID)) ? 4 : 3
+        //
+        // Version 5 (docs/PROTOCOL.md 7.14.5) exists only inside the post-quantum channel and only for an account that has a
+        // `Q_id`. A relay with pinned channel keys speaks version 4 and 5 by construction, so `helloVersion` (a statement about
+        // relays that may predate version 4) is not consulted for it: 5 with a `Q_id`, else 4 (a relay that pinned this
+        // peer's `Q_id` then refuses it, which is the downgrade protection working, not a bug).
+        let inChannel = channelSession != nil
+        let pqAuthNow: PQHelloAuth? = inChannel ? pqAuth?() : nil
+        let version: UInt8
+        if let p = pqAuthNow, p.certificate.count == RelayWire.qCertificateLength, RelayWire.deviceRange.contains(deviceID) {
+            version = 5
+        } else if (helloVersion >= 4 || inChannel) && RelayWire.deviceRange.contains(deviceID) {
+            version = 4
+        } else {
+            version = 3
+        }
         // Version 3 reaches device 1 only; a device other than 1 never speaks it.
-        guard version == 4 || deviceID == 1 else {
+        guard version >= 4 || deviceID == 1 else {
             state = .failed("This relay is too old for linked devices.")
             return false
         }
         var auth: DeviceHelloAuth?
-        if version == 4 {
+        if version >= 4 {
             auth = deviceAuth?()
             guard let a = auth, a.devicePublic.count == 33, a.list.count <= RelayWire.maxDeviceListBytes else {
                 state = .failed("Couldn't sign in to this relay (device key unavailable).")
                 return false
             }
         }
-        let signingPayload = RelayWire.helloSigningPayload(
-            version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
-            timestamp: timestampSecs, nonce: nonce, deviceID: deviceID,
-            devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(),
-        )
+        var qFingerprint = Data()
+        if version == 5 {
+            guard let p = pqAuthNow, let f = RelayWire.certificateFingerprint(p.certificate) else {
+                state = .failed("Couldn't sign in to this relay (post-quantum identity unavailable).")
+                return false
+            }
+            qFingerprint = f
+        }
+        let signingPayload: Data
+        if version == 5, let binding = channelSession?.binding {
+            signingPayload = RelayWire.helloV5SigningPayload(
+                peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey, timestamp: timestampSecs, nonce: nonce, deviceID: deviceID,
+                devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(), binding: binding, fingerprint: qFingerprint)
+        } else {
+            signingPayload = RelayWire.helloSigningPayload(
+                version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
+                timestamp: timestampSecs, nonce: nonce, deviceID: deviceID,
+                devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(),
+            )
+        }
         var deviceSignature = Data()
         if let a = auth {
             guard let ds = a.sign(signingPayload, RelayWire.helloTag(version: version)), ds.count == 64 else {
@@ -1293,24 +1373,143 @@ public final class RelayClient: @unchecked Sendable {
             state = .failed("Couldn't sign in to this relay (identity key unavailable).")
             return false
         }
+        var qSignature = Data()
+        if version == 5, let p = pqAuthNow {
+            let message = RelayWire.taggedMessage(tag: RelayWire.helloTag(version: 5), payload: signingPayload)
+            guard let qs = p.sign(message), qs.count == RelayWire.qSignatureLength else {
+                state = .failed("Couldn't sign in to this relay (post-quantum identity unavailable).")
+                return false
+            }
+            qSignature = qs
+        }
 
-        wireVersion = version
+        // A version 5 connection addresses its frames like version 4.
+        wireVersion = min(version, 4)
         framesSinceHello = 0
         let payload = RelayWire.hello(
             version: version, peerID: myIdentity, verifyKey: myDeliveryTokenVerifyKey,
             timestamp: timestampSecs, nonce: nonce, deviceID: deviceID, signature: signature,
             devicePublic: auth?.devicePublic ?? Data(), list: auth?.list ?? Data(), deviceSignature: deviceSignature,
+            qCertificate: pqAuthNow?.certificate ?? Data(), qSignature: qSignature,
         )
         writeFrame(payload, on: connection)
         return true
     }
 
+    // ─── The post-quantum channel (docs/PROTOCOL.md 7.14) ──────────────
+
+    /// The stream to the relay is up (after the SOCKS reply, or on loopback). Without pinned keys this is the plain protocol
+    /// exactly as before; with keys it is the handshake first and the HELLO only inside the channel.
+    private func streamReady(trailing: Data) {
+        guard connection != nil else { return }
+        tearDownChannel()
+        if channelKeys.isEmpty {
+            if !trailing.isEmpty { readBuffer.append(trailing) }
+            guard sendHello() else { return }
+            if let token = pushToken { sendRegisterPush(token: token) }
+            state = .connected
+            scheduleRead()
+            return
+        }
+        let key = channelKeys[channelKeyIndex % channelKeys.count]
+        guard let hs = RelayChannelHandshake(pinnedKey: key) else {
+            // A pinned key that does not validate is a bug in the app's list, never a reason to speak plainly.
+            state = .failed("Secure channel to this relay failed (the pinned key is invalid).")
+            return
+        }
+        channelHandshake = hs
+        handshakeBuffer = trailing
+        lastFrameSentAt = Date()
+        // msg1 goes out unframed and unsealed: it IS the handshake. No other byte is written before the session exists.
+        connection?.send(content: hs.msg1, completion: .contentProcessed { [weak self] error in
+            if let error {
+                relayLog.error("channel: msg1 send error — \(String(describing: error), privacy: .public)")
+                self?.state = .failed("\(error)")
+            }
+        })
+        let gen = connectGeneration
+        queue.asyncAfter(deadline: .now() + Self.channelHandshakeTimeout) { [weak self] in
+            guard let self, self.connectGeneration == gen, self.channelHandshake != nil else { return }
+            self.failChannel("Secure channel to this relay timed out.")
+        }
+        scheduleRead()
+    }
+
+    /// Bytes from the socket, in the stage the connection is in: handshake reply, channel records, or (no pinned key) frames.
+    private func ingest(_ data: Data) {
+        if let session = channelSession {
+            guard let plain = session.open(data) else {
+                failChannel("This relay sent data that does not authenticate.")
+                return
+            }
+            readBuffer.append(plain)
+            drainFrames()
+            return
+        }
+        if let hs = channelHandshake {
+            handshakeBuffer.append(data)
+            guard handshakeBuffer.count >= RelayChannelHandshake.msg2Length else { return }
+            let msg2 = handshakeBuffer.prefix(RelayChannelHandshake.msg2Length)
+            let rest = Data(handshakeBuffer.dropFirst(RelayChannelHandshake.msg2Length))
+            handshakeBuffer.removeAll()
+            channelHandshake = nil
+            guard let session = hs.finish(msg2: Data(msg2)) else {
+                failChannel("Secure channel to this relay failed: it did not prove the pinned keys.")
+                return
+            }
+            sendLock.lock()
+            channelSession = session
+            sendLock.unlock()
+            relayLog.info("channel: established — sending HELLO inside it")
+            guard sendHello() else { return }
+            if let token = pushToken { sendRegisterPush(token: token) }
+            state = .connected
+            if !rest.isEmpty { ingest(rest) }
+            return
+        }
+        readBuffer.append(data)
+        drainFrames()
+    }
+
+    /// A channel that could not be set up or broke: final for this connection, never retried in the clear. The next attempt
+    /// uses the next pinned key if there is one (a rotation in progress).
+    private func failChannel(_ reason: String) {
+        relayLog.error("channel: \(reason, privacy: .public)")
+        channelKeyIndex += 1
+        if let conn = connection {
+            conn.stateUpdateHandler = nil
+            conn.cancel()
+        }
+        connection = nil
+        tearDownChannel()
+        readBuffer.removeAll()
+        state = .failed(reason)
+    }
+
+    private func tearDownChannel() {
+        sendLock.lock()
+        channelSession?.close()
+        channelSession = nil
+        sendLock.unlock()
+        channelHandshake = nil
+        handshakeBuffer.removeAll()
+    }
+
     private func writeFrame(_ payload: Data, on connection: NWConnection) {
-        let frame = RelayWire.framed(payload)
+        var wire = RelayWire.framed(payload)
         // Every outgoing frame — real or cover — pushes
         // `lastFrameSentAt` forward so the cover timer skips
         // emission for at least `coverInterval` afterwards.
         lastFrameSentAt = Date()
+        // Sealing and enqueueing happen under one lock so the records leave in the order of their counters. With a pinned
+        // key nothing is ever written without a session: a plaintext frame on a relay we hold keys for would be a downgrade.
+        sendLock.lock()
+        defer { sendLock.unlock() }
+        if !channelKeys.isEmpty {
+            guard let session = channelSession, let sealed = session.seal(wire) else { return }
+            wire = sealed
+        }
+        let frame = wire
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
             if let error {
                 let host = self?.lastTargetHost.prefix(12) ?? ""
@@ -1431,14 +1630,25 @@ public final class RelayClient: @unchecked Sendable {
         connection?.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let error {
-                self.state = .failed("\(error)")
+                // A reset right after a refusal notice is the refusal, not a network fault.
+                self.state = .failed(self.pqRefusal != nil ? Self.refusedStateText : "\(error)")
                 return
             }
             if let data, !data.isEmpty {
-                self.readBuffer.append(data)
-                self.drainFrames()
+                self.ingest(data)
             }
             if isComplete {
+                // The relay closed before the handshake finished (it does not hold the key we pinned, or it predates the
+                // channel): a failure, never a reason to speak plainly. The next attempt tries the next pinned key, if any.
+                if self.channelHandshake != nil {
+                    self.failChannel("Secure channel to this relay failed: the relay closed the connection.")
+                    return
+                }
+                // Closed right after a refusal notice: a failure with its own text, so the host retries slowly and explains.
+                if self.pqRefusal != nil {
+                    self.state = .failed(Self.refusedStateText)
+                    return
+                }
                 relayLog.info("receive isComplete=true — peer sent FIN — setting state=.idle on \(self.lastTargetHost.prefix(12), privacy: .public)… (buffer=\(self.readBuffer.count) bytes pending)")
                 self.state = .idle
                 return
@@ -1477,6 +1687,11 @@ public final class RelayClient: @unchecked Sendable {
         let delegate = self.delegate
         let client = self
         switch type {
+        case Self.frameTypeRefused:
+            var c = cursor
+            guard let reason = c.u8(), let days = c.u8() else { return }
+            pqRefusal = (reason, days)
+            DispatchQueue.main.async { delegate?.relayClient(client, pqIdentityRefused: reason, daysUntilLapse: days) }
         case Self.frameTypeSend, Self.frameTypeAck:
             // SEND v2 / ACK: u16 to + u32 ttl + u16 token + sealed.
             // `to` should equal myIdentity (relay routed by it). We

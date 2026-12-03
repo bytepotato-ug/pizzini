@@ -189,3 +189,51 @@ public enum RelayRegistry {
         // RelayDescriptor(label: "Relay Panama",  host: "pizzini6…onion", port: 7777),
     ]
 }
+
+/// The post-quantum channel keys the app pins for each relay (docs/PROTOCOL.md 7.14.1 and 7.14.7).
+///
+/// A pinned key is the public half of a relay's static keys (X25519 and ML-KEM-768), 1,217 bytes, written here as lowercase
+/// hex. They are generated ON the relay host (`pizzini-relay channel-keygen`, scripts/deploy/relay-channel-keygen.sh), copied here
+/// (and into `fleet.rs` `BUNDLED_PQ_KEYS`, the Rust twin) by the release engineer, and their SHA-256 fingerprints are listed in
+/// the transparency log entry of the relay build. Keys are NEVER fetched at run time (the same posture as the relay list).
+///
+/// **The rule that makes the channel a defence and not a hint:** for a host that has at least one key here, `RelayClient` opens
+/// EVERY connection with the channel handshake and gives up if it cannot complete it. It never falls back to the plain
+/// protocol. A host with no key here still connects plainly (the relay has not been given a key yet), which is the state of the
+/// list below until the operator has done the deployment.
+///
+/// **Rotation.** Newest key first. While a rotation is in progress a relay holds both keys and a client with both entries tries
+/// the first, and moves on to the second after a failed handshake. To retire the old key: ship an app that lists only the new
+/// one, wait until the old app versions are out of use, then remove the old key file on the relay. An app that still pins only
+/// the retired key stops connecting to that relay until it is updated (by design: it never falls back).
+public enum RelayChannelKeys {
+    /// `host -> pinned key blobs (hex), newest first`. EMPTY until the relays have keys.
+    public static let bundledHex: [String: [String]] = [:]
+
+    /// The pinned keys of `host` (canonical onion), newest first. A blob that is not exactly 1,217 bytes of valid hex is dropped
+    /// here and caught by `RelayChannelKeysTests.bundledKeysAreValid`.
+    public static func keys(forHost host: String) -> [Data] {
+        let canonical = OnionHost.canonical(host) ?? host.lowercased()
+        return (bundledHex[canonical] ?? []).compactMap(dataFromHex).filter { $0.count == RelayChannelHandshake.pinnedKeyLength }
+    }
+
+    public static func dataFromHex(_ s: String) -> Data? {
+        guard s.utf8.count % 2 == 0 else { return nil }
+        var out = Data()
+        out.reserveCapacity(s.utf8.count / 2)
+        var it = s.utf8.makeIterator()
+        func nibble(_ c: UInt8) -> UInt8? {
+            switch c {
+            case 0x30...0x39: return c - 0x30
+            case 0x61...0x66: return c - 0x61 + 10
+            case 0x41...0x46: return c - 0x41 + 10
+            default: return nil
+            }
+        }
+        while let a = it.next(), let b = it.next() {
+            guard let hi = nibble(a), let lo = nibble(b) else { return nil }
+            out.append(hi << 4 | lo)
+        }
+        return out
+    }
+}

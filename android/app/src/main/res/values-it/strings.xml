@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Limiti noti"</string>
     <string name="leave_group_347539">"Esci dal gruppo"</string>
     <string name="leave_this_group_on_this_device_e10408">"Uscire da questo gruppo su questo dispositivo?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d giorno"</item>
+        <item quantity="other">"%1$d giorni"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d relay online"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d membro"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Altre emoji"</string>
     <string name="name_dcd1d5">"Nome"</string>
     <string name="name_e_g_alice_880ffb">"nome (es. Alice)"</string>
+    <string name="needs_attention_ca25ba">"richiede attenzione"</string>
     <string name="new_group_ce58c1">"Nuovo gruppo…"</string>
     <string name="new_group_df796c">"Nuovo gruppo"</string>
     <string name="new_message_78f597">"Nuovo messaggio"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Questo invito non è più valido: l’admin ti ha rimosso dal gruppo mentre decidevi."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Questa non è una scheda contatto di Pizzini. Le schede iniziano con pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Questo messaggio è stato eliminato"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Questo relay al momento non può accettare un’altra identità post-quantistica. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Questo relay NON è in nessuna voce firmata del registro."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Questo relay corrisponde a una voce firmata nel registro dell’operatore."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Questo relay ricorda un’identità post-quantistica diversa per questo account, per esempio dopo il ripristino di un backup più vecchio. La dimentica da solo se quell’identità non si connette per alcuni giorni. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Questo relay ricorda un’identità post-quantistica diversa per questo account. Può succedere dopo il ripristino di un backup più vecchio o dopo una reinstallazione. Il relay la dimentica da solo se quell’identità non si connette di nuovo. Ci vogliono circa %1$s. Dopo, questo account si connette normalmente. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
     <string name="too_many_messages_queued_while_0960b9">"Troppi messaggi in coda durante la riconnessione. Riprova più tardi."</string>
     <string name="transparency_log_not_configured_c3057f">"Registro di trasparenza non configurato per questa build."</string>
     <string name="trusted_environment_of_this_068e82">"Ambiente affidabile di questo telefono"</string>

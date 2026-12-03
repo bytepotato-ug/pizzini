@@ -14,6 +14,12 @@ path = "src/main.rs"
 
 [dependencies]
 pizzini-device-list = { path = "../device-list" }
+# The post-quantum channel inside the Tor stream (docs/PROTOCOL.md 7.14): one implementation shared with the client core.
+pizzini-relay-channel = { path = "../relay-channel", features = ["tokio-stream"] }
+# HELLO v5 (docs/PROTOCOL.md 7.14.5) is verified with ML-DSA-65 (FIPS 204, Cryspen libcrux), the same crate, exact pin and
+# parameter set as crypto-core (see its Cargo.toml for the owner check; 0.0.12 fixes RUSTSEC-2026-0076, -0077 and -0125).
+# Already in Cargo.lock: no new crate, no new version.
+libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa65"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "signal", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls", "json"] }
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }

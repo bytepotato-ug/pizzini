@@ -62,6 +62,14 @@ pub trait HelloSigner: Send + Sync + 'static {
     fn sign_device(&self, _message: &[u8]) -> Option<Vec<u8>> {
         None
     }
+    /// Version 5 only: the account's `Q_id` certificate (`pq::CERT_LEN`, 5371 bytes), `None` when the account has no `Q_id`.
+    fn pq_certificate(&self) -> Option<Vec<u8>> {
+        None
+    }
+    /// Version 5 only: ML-DSA-65 signature of `Q_id` over `message` under the context `wire::HELLO_PQ_CONTEXT`.
+    fn sign_pq(&self, _message: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// Timers. `Default` is Swift's production values.
@@ -210,6 +218,13 @@ struct LinkInner {
     want: watch::Sender<bool>,
     kick: Notify,
     last_sent: Mutex<Instant>,
+    /// Which of the pinned channel keys (`desc.pq_keys`) the next connection uses: the newest first, the next one after a
+    /// handshake that failed (a relay that already retired the newest key's predecessor or has not got the newest yet).
+    key_index: std::sync::atomic::AtomicUsize,
+    /// Set when the relay sent the refusal notice of PROTOCOL 7.14.5a on the current connection: the account's post-quantum
+    /// identity is not the one the relay remembers. Read once by `run_link`, which then waits much longer than the ordinary
+    /// backoff before the next attempt (hammering changes nothing: the pin lapses with time, not with retries).
+    refused: AtomicBool,
 }
 
 /// One relay. Cheap to clone.
@@ -441,6 +456,8 @@ async fn run_link(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
         if was_connected {
             backoff = timing.backoff_floor;
         }
+        let refused = inner.refused.swap(false, Ordering::Relaxed);
+        let end = if refused { End::Failed(REFUSED_TEXT.to_string()) } else { end };
         match end {
             End::Gone => return,
             End::Stopped => {
@@ -461,8 +478,14 @@ async fn run_link(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
             }
         }
         // Swift: ChatStore.computePerRelayRetryDecision, no attempt cap.
-        let delay = backoff.max(timing.backoff_floor).min(timing.backoff_ceiling);
+        let mut delay = backoff.max(timing.backoff_floor).min(timing.backoff_ceiling);
         backoff = (delay * 2).min(timing.backoff_ceiling);
+        if refused {
+            // Sixty times the ordinary ceiling (one hour with the production 60 s): the refusal only ends when the relay's pin
+            // lapses, which takes days. `Link::reconnect_now` (the kick below) still tries at once.
+            delay = timing.backoff_ceiling * REFUSED_HOLD_FACTOR;
+            backoff = timing.backoff_floor;
+        }
         tokio::select! {
             () = tokio::time::sleep(delay) => {}
             () = inner.kick.notified() => { backoff = timing.backoff_floor; }
@@ -471,14 +494,37 @@ async fn run_link(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
     }
 }
 
+/// What the link state says after a refusal notice (the host shows its own, calmer text from the `Refused` frame).
+pub const REFUSED_TEXT: &str = "This relay remembers a different post-quantum identity for this account.";
+/// A refused link waits this many times the ordinary backoff ceiling before it tries again.
+const REFUSED_HOLD_FACTOR: u32 = 60;
+
 fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (End, bool) {
     let sh = &inner.shared;
-    // Version of the HELLO. Swift: `(helloVersion == 4 && deviceRange.contains(deviceID)) ? 4 : 3`.
-    let version: u8 = if *lock(&sh.hello_version) == 4 && device_in_range(sh.device_id) { 4 } else { 3 };
+    // Version of the HELLO. Swift: `(helloVersion >= 4 && deviceRange.contains(deviceID)) ? ... : 3`. Version 5 needs a channel
+    // (a pinned relay key in the descriptor) and a `Q_id` certificate; without either it is version 4.
+    let configured = *lock(&sh.hello_version);
+    let channel_keys = &inner.desc.pq_keys;
+    // A relay with pinned channel keys speaks version 4 and 5 by construction, so the configured version (a statement about
+    // relays that may predate version 4, PROTOCOL 7.13.10) is not consulted for it: version 5 when the account has a `Q_id`,
+    // else 4. Without pinned keys the configured version decides as before (5 counts as 4 there).
+    let version: u8 = if !channel_keys.is_empty() && device_in_range(sh.device_id) {
+        if sh.signer.pq_certificate().is_some() {
+            5
+        } else {
+            4
+        }
+    } else if configured >= 4 && device_in_range(sh.device_id) {
+        4
+    } else {
+        3
+    };
+    // The layout of the addressed frames: a version 5 connection addresses like version 4.
+    let wire = version.min(4);
     if version == 3 && sh.device_id != 1 {
         // Swift: "This relay is too old for linked devices." (a device other than 1 never speaks version 3).
         return (End::Failed("This relay is too old for linked devices.".into()), false);
@@ -521,8 +567,36 @@ async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (E
         () = wait_unwanted(want) => return (End::Stopped, false),
     };
 
+    // 1b. The post-quantum channel (PROTOCOL 7.14), when the app pins a key for this relay. It is ALWAYS used then: a failure
+    // ends the attempt, the plain protocol is never tried on a relay whose key is pinned (downgrade resistance).
+    let mut binding: Option<[u8; 32]> = None;
+    let stream: BoxStream = if channel_keys.is_empty() {
+        stream
+    } else {
+        let idx = inner.key_index.load(Ordering::Relaxed) % channel_keys.len();
+        let key = &channel_keys[idx];
+        let opened = tokio::select! {
+            r = tokio::time::timeout(CHANNEL_HANDSHAKE_TIMEOUT, pizzini_relay_channel::stream::connect(stream, key)) => r,
+            () = wait_unwanted(want) => return (End::Stopped, false),
+        };
+        match opened {
+            Ok(Ok(ch)) => {
+                binding = Some(ch.binding);
+                Box::new(ch.stream)
+            }
+            Ok(Err(e)) => {
+                inner.key_index.fetch_add(1, Ordering::Relaxed);
+                return (End::Failed(format!("Secure channel to this relay failed: {e}")), false);
+            }
+            Err(_) => {
+                inner.key_index.fetch_add(1, Ordering::Relaxed);
+                return (End::Failed("Secure channel to this relay timed out.".to_string()), false);
+            }
+        }
+    };
+
     // 2. HELLO. Both keys sign the same bytes (PROTOCOL 7.13.2).
-    let hello = match build_hello(sh, version) {
+    let hello = match build_hello(sh, version, binding.as_ref()) {
         Ok(h) => h,
         Err(msg) => return (End::Failed(msg), false),
     };
@@ -539,11 +613,11 @@ async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (E
     let _ = tx.try_send(OutFrame { bytes: hello_frame, done: None });
     let cached = lock(&inner.push_token).clone();
     if let Some(reg) = cached {
-        if let Ok(b) = reg.frame().encode(version).and_then(|p| encode_framed(&p)) {
+        if let Ok(b) = reg.frame().encode(wire).and_then(|p| encode_framed(&p)) {
             let _ = tx.try_send(OutFrame { bytes: b, done: None });
         }
     }
-    *lock(&inner.conn) = Some(ActiveConn { tx: tx.clone(), wire_version: version });
+    *lock(&inner.conn) = Some(ActiveConn { tx: tx.clone(), wire_version: wire });
     if !inner.set_state(LinkState::Connected).await {
         writer.abort();
         *lock(&inner.conn) = None;
@@ -551,7 +625,7 @@ async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (E
     }
 
     // 3. Session.
-    let (end, frames) = session(inner, want, rd, tx.clone(), writer, version).await;
+    let (end, frames) = session(inner, want, rd, tx.clone(), writer, wire).await;
 
     *lock(&inner.conn) = None;
     drop(tx);
@@ -574,12 +648,28 @@ async fn wait_unwanted(want: &mut watch::Receiver<bool>) {
     }
 }
 
-fn build_hello(sh: &Shared, version: u8) -> Result<Hello, String> {
+/// The handshake of the post-quantum channel (one round trip) must finish within this, like the relay's own 30 s for a HELLO.
+const CHANNEL_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// `F = SHA-256("pizzini.pq-id-fp.v1" || certificate body)`, the fingerprint a certificate names (crypto-core `pq`).
+fn certificate_fingerprint(cert: &[u8]) -> Option<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    const BODY_LEN: usize = 1 + 33 + 1952 + 8;
+    if cert.len() != wire::Q_CERT_LEN {
+        return None;
+    }
+    let mut h = Sha256::new();
+    h.update(b"pizzini.pq-id-fp.v1");
+    h.update(&cert[..BODY_LEN]);
+    Some(h.finalize().into())
+}
+
+fn build_hello(sh: &Shared, version: u8, binding: Option<&[u8; 32]>) -> Result<Hello, String> {
     let timestamp = unix_now();
     let mut nonce = vec![0u8; HELLO_NONCE_LEN];
     rand::rng().fill_bytes(&mut nonce);
     let (mut device_pub, mut list) = (Vec::new(), Vec::new());
-    if version == 4 {
+    if version >= 4 {
         // Swift: `a.devicePublic.count == 33, a.list.count <= 400`; the relay's own bound is 381.
         let unavailable = || "Couldn't sign in to this relay (device key unavailable).".to_string();
         device_pub = sh.signer.device_public().ok_or_else(unavailable)?;
@@ -588,10 +678,25 @@ fn build_hello(sh: &Shared, version: u8) -> Result<Hello, String> {
             return Err(unavailable());
         }
     }
-    let message = hello_signing_message(version, &sh.peer_id, &sh.verify_key, timestamp, &nonce, sh.device_id, &device_pub, &list)
-        .map_err(|e| format!("HELLO: {e}"))?;
+    let unavailable_pq = || "Couldn't sign in to this relay (post-quantum identity unavailable).".to_string();
+    let (mut q_cert, mut fingerprint) = (Vec::new(), [0u8; 32]);
+    let message = if version == 5 {
+        q_cert = sh.signer.pq_certificate().ok_or_else(unavailable_pq)?;
+        fingerprint = certificate_fingerprint(&q_cert).ok_or_else(unavailable_pq)?;
+        let binding = binding.ok_or_else(|| "HELLO v5 needs the post-quantum channel.".to_string())?;
+        wire::hello_v5_signing_message(&sh.peer_id, &sh.verify_key, timestamp, &nonce, sh.device_id, &device_pub, &list, binding, &fingerprint)
+            .map_err(|e| format!("HELLO: {e}"))?
+    } else {
+        hello_signing_message(version, &sh.peer_id, &sh.verify_key, timestamp, &nonce, sh.device_id, &device_pub, &list)
+            .map_err(|e| format!("HELLO: {e}"))?
+    };
+    let _ = fingerprint;
+    let mut q_signature = Vec::new();
+    if version == 5 {
+        q_signature = sh.signer.sign_pq(&message).filter(|s| s.len() == wire::Q_SIG_LEN).ok_or_else(unavailable_pq)?;
+    }
     let mut device_signature = Vec::new();
-    if version == 4 {
+    if version >= 4 {
         device_signature = sh
             .signer
             .sign_device(&message)
@@ -609,11 +714,13 @@ fn build_hello(sh: &Shared, version: u8) -> Result<Hello, String> {
         verify_key: sh.verify_key.clone(),
         timestamp,
         nonce,
-        device_id: if version == 4 { sh.device_id } else { 1 },
+        device_id: if version >= 4 { sh.device_id } else { 1 },
         device_pub,
         list,
         signature,
         device_signature,
+        q_cert,
+        q_signature,
     })
 }
 
@@ -678,6 +785,9 @@ async fn session(
                     if p.is_empty() { continue; }
                     frames += 1;
                     if let Some(frame) = parse_incoming(version, &p) {
+                        if matches!(frame, Incoming::Refused { .. }) {
+                            inner.refused.store(true, Ordering::Relaxed);
+                        }
                         let ev = Event::Frame { relay: inner.desc.host.clone(), frame };
                         // Back pressure: wait for room, but stay stoppable.
                         let sent = tokio::select! {
@@ -746,7 +856,7 @@ impl Client {
         if !device_in_range(cfg.device_id) {
             return Err(ConfigError::Device);
         }
-        if cfg.hello_version != 3 && cfg.hello_version != 4 {
+        if cfg.hello_version != 3 && cfg.hello_version != 4 && cfg.hello_version != 5 {
             return Err(ConfigError::HelloVersion);
         }
         if cfg.relays.is_empty() {
@@ -777,6 +887,8 @@ impl Client {
                 want: want_tx,
                 kick: Notify::new(),
                 last_sent: Mutex::new(Instant::now()),
+                key_index: std::sync::atomic::AtomicUsize::new(0),
+                refused: AtomicBool::new(false),
             });
             tasks.push(tokio::spawn(supervise(inner.clone(), want_rx)));
             links.push(Link(inner));
@@ -794,7 +906,7 @@ impl Client {
 
     /// HELLO version of the next connections (3 or 4; anything else is ignored).
     pub fn set_hello_version(&self, version: u8) {
-        if version == 3 || version == 4 {
+        if version == 3 || version == 4 || version == 5 {
             *lock(&self.shared.hello_version) = version;
         }
     }

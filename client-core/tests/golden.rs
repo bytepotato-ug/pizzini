@@ -84,6 +84,8 @@ fn every_swift_vector_replays_byte_for_byte() {
                     list: hx(&i["list"]),
                     signature: hx(&i["signature"]),
                     device_signature: hx(&i["device_signature"]),
+                    q_cert: Vec::new(),
+                    q_signature: Vec::new(),
                 };
                 let enc = Frame::Hello(h.clone()).encode(version).unwrap();
                 assert_eq!(enc, hx(out), "{name}");

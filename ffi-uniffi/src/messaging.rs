@@ -213,6 +213,11 @@ pub enum MessengerEventRecord {
     Diag { line: String },
     /// The relay's self report on one link; compare `binary_sha256` with the transparency log.
     RelayStatus { relay: String, status: crate::client::RelayStatusRecord },
+    /// A relay refused this account because it remembers a different post-quantum identity for it (docs/PROTOCOL.md
+    /// 7.14.5a): `reason` 1 another identity is pinned, 2 a HELLO without one for a pinned account, 3 the relay's table is
+    /// full; `days` until the relay forgets the pinned identity if it stops connecting (0 unknown). Other relays may still
+    /// work; the link tries again after an hour.
+    RelayPqRefused { relay: String, reason: u8, days: u8 },
     /// A row was added to the conversation `scope` (contact identity or group id): read it with `rows`.
     RowAdded { scope: Vec<u8>, row_id: String },
     /// A received message action ran: `outcome` is `applied` or `ignored: <reason>`.
@@ -487,6 +492,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
         MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
         MessengerEvent::RelayStatus { relay, status } => MessengerEventRecord::RelayStatus { relay, status: status.into() },
+        MessengerEvent::RelayPqRefused { relay, reason, days } => MessengerEventRecord::RelayPqRefused { relay, reason, days },
         MessengerEvent::DeviceListChanged { owner, added, removed } => MessengerEventRecord::DeviceListChanged { owner, added, removed },
         MessengerEvent::DeviceRemovedSelf { reason } => MessengerEventRecord::DeviceRemovedSelf {
             reason: match reason {

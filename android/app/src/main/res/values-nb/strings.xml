@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Kjente begrensninger"</string>
     <string name="leave_group_347539">"Forlat gruppen"</string>
     <string name="leave_this_group_on_this_device_e10408">"Forlate denne gruppen på denne enheten?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dag"</item>
+        <item quantity="other">"%1$d dager"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d reléer tilkoblet"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d medlem"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Flere emojier"</string>
     <string name="name_dcd1d5">"Navn"</string>
     <string name="name_e_g_alice_880ffb">"navn (f.eks. Alice)"</string>
+    <string name="needs_attention_ca25ba">"trenger oppmerksomhet"</string>
     <string name="new_group_ce58c1">"Ny gruppe…"</string>
     <string name="new_group_df796c">"Ny gruppe"</string>
     <string name="new_message_78f597">"Ny melding"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Denne invitasjonen er ikke lenger gyldig. Adminen fjernet deg fra gruppen mens du bestemte deg."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Dette er ikke et Pizzini-kontaktkort. Kort begynner med pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Denne meldingen ble slettet"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Dette releet kan ikke ta imot en ny postkvanteidentitet akkurat nå. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Dette reléet finnes IKKE i noen signert loggoppføring."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Dette reléet samsvarer med en signert loggoppføring fra operatøren."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Dette releet husker en annen postkvanteidentitet for denne kontoen, for eksempel etter at en eldre sikkerhetskopi er gjenopprettet. Det glemmer den av seg selv hvis identiteten ikke kobler til på noen dager. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Dette releet husker en annen postkvanteidentitet for denne kontoen. Det kan skje etter at en eldre sikkerhetskopi er gjenopprettet, eller etter en ominstallering. Releet glemmer den av seg selv hvis identiteten ikke kobler til igjen. Det tar omtrent %1$s. Deretter kobler denne kontoen til som vanlig. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."</string>
     <string name="too_many_messages_queued_while_0960b9">"For mange meldinger i kø mens tilkoblingen gjenopprettes. Prøv igjen senere."</string>
     <string name="transparency_log_not_configured_c3057f">"Åpenhetslogg er ikke konfigurert for dette bygget."</string>
     <string name="trusted_environment_of_this_068e82">"Pålitelig miljø på denne telefonen"</string>

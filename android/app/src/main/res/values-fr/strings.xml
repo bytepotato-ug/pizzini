@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Limites connues"</string>
     <string name="leave_group_347539">"Quitter le groupe"</string>
     <string name="leave_this_group_on_this_device_e10408">"Quitter ce groupe sur cet appareil ?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d jour"</item>
+        <item quantity="other">"%1$d jours"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d relais en ligne"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d membre"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Plus d’émojis"</string>
     <string name="name_dcd1d5">"Nom"</string>
     <string name="name_e_g_alice_880ffb">"nom (par ex. Alice)"</string>
+    <string name="needs_attention_ca25ba">"à vérifier"</string>
     <string name="new_group_ce58c1">"Nouveau groupe…"</string>
     <string name="new_group_df796c">"Nouveau groupe"</string>
     <string name="new_message_78f597">"Nouveau message"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Cette invitation n’est plus valable : un admin a retiré votre accès au groupe pendant que vous réfléchissiez."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Ce n’est pas une carte de contact Pizzini. Les cartes commencent par pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Ce message a été supprimé"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Ce relais ne peut pas accepter une autre identité post-quantique pour le moment. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Ce relais ne figure dans AUCUNE entrée signée du journal."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Ce relais correspond à une entrée signée du journal de l’opérateur."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Ce relais garde en mémoire une autre identité post-quantique pour ce compte, par exemple après la restauration d’une sauvegarde plus ancienne. Il l’oublie de lui-même après quelques jours sans connexion de cette identité. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Ce relais garde en mémoire une autre identité post-quantique pour ce compte. Cela peut arriver après la restauration d’une sauvegarde plus ancienne ou après une réinstallation. Le relais l’oublie de lui-même si cette identité ne se reconnecte pas. Cela prend environ %1$s. Ensuite, ce compte se connecte normalement. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."</string>
     <string name="too_many_messages_queued_while_0960b9">"Trop de messages en attente pendant la reconnexion. Réessayez plus tard."</string>
     <string name="transparency_log_not_configured_c3057f">"Journal de transparence non configuré pour cette version."</string>
     <string name="trusted_environment_of_this_068e82">"Environnement de confiance de ce téléphone"</string>

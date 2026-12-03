@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Γνωστά όρια"</string>
     <string name="leave_group_347539">"Αποχώρηση από την ομάδα"</string>
     <string name="leave_this_group_on_this_device_e10408">"Να αποχωρήσετε από την ομάδα σε αυτή τη συσκευή;"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d ημέρα"</item>
+        <item quantity="other">"%1$d ημέρες"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d αναμεταδότες συνδεδεμένοι"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d μέλος"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Περισσότερα emoji"</string>
     <string name="name_dcd1d5">"Όνομα"</string>
     <string name="name_e_g_alice_880ffb">"όνομα (π.χ. Αλίκη)"</string>
+    <string name="needs_attention_ca25ba">"χρειάζεται προσοχή"</string>
     <string name="new_group_ce58c1">"Νέα ομάδα…"</string>
     <string name="new_group_df796c">"Νέα ομάδα"</string>
     <string name="new_message_78f597">"Νέο μήνυμα"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Αυτή η πρόσκληση δεν ισχύει πλέον: ο διαχειριστής σάς αφαίρεσε από την ομάδα ενώ αποφασίζατε."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Αυτή δεν είναι κάρτα επαφής του Pizzini. Οι κάρτες ξεκινούν με pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Αυτό το μήνυμα διαγράφηκε"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Αυτός ο αναμεταδότης δεν μπορεί να δεχτεί προς το παρόν άλλη μετακβαντική ταυτότητα. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Αυτός ο αναμεταδότης ΔΕΝ υπάρχει σε καμία υπογεγραμμένη εγγραφή του αρχείου."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Αυτός ο αναμεταδότης ταιριάζει με υπογεγραμμένη εγγραφή του αρχείου του φορέα."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Αυτός ο αναμεταδότης θυμάται μια διαφορετική μετακβαντική ταυτότητα για αυτόν τον λογαριασμό, για παράδειγμα μετά την επαναφορά ενός παλαιότερου αντιγράφου. Την ξεχνά μόνος του όταν αυτή η ταυτότητα δεν συνδεθεί για μερικές ημέρες. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Αυτός ο αναμεταδότης θυμάται μια διαφορετική μετακβαντική ταυτότητα για αυτόν τον λογαριασμό. Αυτό μπορεί να συμβεί μετά την επαναφορά ενός παλαιότερου αντιγράφου ή μετά από επανεγκατάσταση. Ο αναμεταδότης την ξεχνά μόνος του αν αυτή η ταυτότητα δεν συνδεθεί ξανά. Αυτό διαρκεί περίπου %1$s. Μετά, ο λογαριασμός αυτός συνδέεται κανονικά. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."</string>
     <string name="too_many_messages_queued_while_0960b9">"Πάρα πολλά μηνύματα σε αναμονή κατά την επανασύνδεση. Δοκιμάστε ξανά αργότερα."</string>
     <string name="transparency_log_not_configured_c3057f">"Το αρχείο διαφάνειας δεν έχει ρυθμιστεί σε αυτή την έκδοση."</string>
     <string name="trusted_environment_of_this_068e82">"Αξιόπιστο περιβάλλον αυτού του τηλεφώνου"</string>

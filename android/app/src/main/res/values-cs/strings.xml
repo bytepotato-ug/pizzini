@@ -101,6 +101,12 @@
     <string name="known_limits_021bd1">"Známá omezení"</string>
     <string name="leave_group_347539">"Opustit skupinu"</string>
     <string name="leave_this_group_on_this_device_e10408">"Opustit tuto skupinu na tomto zařízení?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d den"</item>
+        <item quantity="few">"%1$d dny"</item>
+        <item quantity="many">"%1$d dne"</item>
+        <item quantity="other">"%1$d dní"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Online: %1$d/%2$d relayů"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d člen"</item>
@@ -115,6 +121,7 @@
     <string name="more_emoji_28d6ab">"Další emoji"</string>
     <string name="name_dcd1d5">"Jméno"</string>
     <string name="name_e_g_alice_880ffb">"jméno (např. Alice)"</string>
+    <string name="needs_attention_ca25ba">"vyžaduje pozornost"</string>
     <string name="new_group_ce58c1">"Nová skupina…"</string>
     <string name="new_group_df796c">"Nová skupina"</string>
     <string name="new_message_78f597">"Nová zpráva"</string>
@@ -219,8 +226,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Tato pozvánka už není platná: během vašeho rozhodování vás správce ze skupiny odebral."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Toto není kontaktní karta Pizzini. Karty začínají na pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Tato zpráva byla smazána"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Tento relay teď nemůže přijmout další postkvantovou identitu. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Tento relay NENÍ v žádném podepsaném záznamu protokolu."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Tento relay odpovídá podepsanému záznamu v protokolu provozovatele."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Tento relay si pro tento účet pamatuje jinou postkvantovou identitu, například po obnovení starší zálohy. Sám ji zapomene, pokud se tato identita několik dní nepřipojí. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Tento relay si pro tento účet pamatuje jinou postkvantovou identitu. To se může stát po obnovení starší zálohy nebo po přeinstalaci. Pokud se tato identita znovu nepřipojí, relay ji sám zapomene. Přibližná doba: %1$s. Poté se tento účet připojí normálně. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."</string>
     <string name="too_many_messages_queued_while_0960b9">"Při opětovném připojování čeká ve frontě příliš mnoho zpráv. Zkuste to později."</string>
     <string name="transparency_log_not_configured_c3057f">"Protokol transparentnosti není pro toto sestavení nastaven."</string>
     <string name="trusted_environment_of_this_068e82">"Důvěryhodné prostředí tohoto telefonu"</string>

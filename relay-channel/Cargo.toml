@@ -1,0 +1,36 @@
+[package]
+name = "pizzini-relay-channel"
+description = "Pizzini post-quantum channel inside the Tor stream to a relay (hybrid X25519 + ML-KEM-768 handshake, ChaCha20-Poly1305 records). One implementation shared by the relay, the Rust client core and the FFI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# ML-KEM-768 (FIPS 203, Cryspen libcrux, formally verified code). Already in Cargo.lock at this exact version (libsignal's
+# SPQR uses it); pinned exactly, only the `mlkem768` parameter set, no default features (no `rand`: the callers hand in
+# randomness, so the vectors are reproducible).
+libcrux-ml-kem = { version = "=0.0.10", default-features = false, features = ["mlkem768"] }
+# The same pins and owners as client-core's Noise code (client-core/Cargo.toml): x25519-dalek (dalek-cryptography),
+# chacha20poly1305, hkdf and hmac (RustCrypto teams). sha2 is already a direct dependency of the relay and crypto-core.
+x25519-dalek = { version = "=3.0.0", default-features = false }
+chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
+hkdf = "=0.12.4"
+hmac = "=0.12.1"
+sha2 = { version = "0.10", default-features = false }
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+rand = { version = "0.9", default-features = false, features = ["os_rng"] }
+# Optional: the plaintext duplex adapter for tokio streams (relay and client core).
+tokio = { version = "1", default-features = false, features = ["rt", "io-util", "sync", "macros"], optional = true }
+
+[features]
+default = []
+tokio-stream = ["dep:tokio"]
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "io-util", "net", "sync", "macros", "time"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

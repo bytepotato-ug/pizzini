@@ -101,6 +101,11 @@
     <string name="known_limits_021bd1">"Poznata ograničenja"</string>
     <string name="leave_group_347539">"Napusti grupu"</string>
     <string name="leave_this_group_on_this_device_e10408">"Napustiti ovu grupu na ovom uređaju?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dan"</item>
+        <item quantity="few">"%1$d dana"</item>
+        <item quantity="other">"%1$d dana"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Releji na mreži: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d član"</item>
@@ -114,6 +119,7 @@
     <string name="more_emoji_28d6ab">"Više emojija"</string>
     <string name="name_dcd1d5">"Naziv"</string>
     <string name="name_e_g_alice_880ffb">"ime (npr. Ana)"</string>
+    <string name="needs_attention_ca25ba">"zahtijeva pažnju"</string>
     <string name="new_group_ce58c1">"Nova grupa…"</string>
     <string name="new_group_df796c">"Nova grupa"</string>
     <string name="new_message_78f597">"Nova poruka"</string>
@@ -218,8 +224,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Ovaj poziv više ne vrijedi: administrator vas je u međuvremenu uklonio iz grupe."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Ovo nije kontaktna kartica aplikacije Pizzini. Kartice počinju s pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Ova je poruka obrisana"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Ovaj relej trenutačno ne može prihvatiti još jedan postkvantni identitet. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Ovaj relej NIJE ni u jednom potpisanom zapisu dnevnika."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Ovaj relej podudara se s potpisanim zapisom u operaterovu dnevniku."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun, na primjer nakon vraćanja starije sigurnosne kopije. Zaboravlja ga sam ako se taj identitet ne poveže nekoliko dana. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun. To se može dogoditi nakon vraćanja starije sigurnosne kopije ili ponovne instalacije. Relej ga zaboravlja sam ako se taj identitet ponovno ne poveže. Okvirno vrijeme: %1$s. Nakon toga se ovaj račun povezuje normalno. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."</string>
     <string name="too_many_messages_queued_while_0960b9">"Previše poruka čeka na ponovno povezivanje. Pokušajte kasnije."</string>
     <string name="transparency_log_not_configured_c3057f">"Dnevnik transparentnosti nije podešen za ovo izdanje."</string>
     <string name="trusted_environment_of_this_068e82">"Pouzdano okruženje ovog telefona"</string>

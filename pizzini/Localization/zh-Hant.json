@@ -927,5 +927,9 @@
  "An admin resynchronised this group.": "管理員已重新同步此群組。",
  "Couldn't resync members. Try again.": "無法重新同步成員。請再試一次。",
  "Resync members": "重新同步成員",
- "Waiting for your main device to carry this out.": "正在等待你的主要裝置執行。"
+ "Waiting for your main device to carry this out.": "正在等待你的主要裝置執行。",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "這個中繼站目前無法接受另一個後量子身分。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "這個中繼站記得這個帳號的另一個後量子身分，例如在還原較舊的備份之後。如果該身分連續幾天沒有連線，中繼站會自動忘記它。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "這個中繼站記得這個帳號的另一個後量子身分。還原較舊的備份或重新安裝後，可能會發生這種情況。如果該身分沒有再次連線，中繼站會自動忘記它。大約需要 %@。之後這個帳號就會正常連線。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。",
+ "needs attention": "需要留意"
 }

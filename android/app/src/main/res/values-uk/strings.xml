@@ -101,6 +101,12 @@
     <string name="known_limits_021bd1">"Відомі обмеження"</string>
     <string name="leave_group_347539">"Вийти з групи"</string>
     <string name="leave_this_group_on_this_device_e10408">"Вийти з цієї групи на цьому пристрої?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d день"</item>
+        <item quantity="few">"%1$d дні"</item>
+        <item quantity="many">"%1$d днів"</item>
+        <item quantity="other">"%1$d дня"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Ретрансляторів онлайн: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d учасник"</item>
@@ -115,6 +121,7 @@
     <string name="more_emoji_28d6ab">"Більше емодзі"</string>
     <string name="name_dcd1d5">"Ім’я"</string>
     <string name="name_e_g_alice_880ffb">"ім’я (напр., Олена)"</string>
+    <string name="needs_attention_ca25ba">"потребує уваги"</string>
     <string name="new_group_ce58c1">"Нова група…"</string>
     <string name="new_group_df796c">"Нова група"</string>
     <string name="new_message_78f597">"Нове повідомлення"</string>
@@ -219,8 +226,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Це запрошення більше недійсне: вас видалено з групи, поки ви вирішували."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Це не контактна картка Pizzini. Картки починаються з pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Це повідомлення видалено"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Цей ретранслятор зараз не може прийняти ще одну постквантову ідентичність. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Цього ретранслятора НЕМАЄ в жодному підписаному записі журналу."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Цей ретранслятор збігається з підписаним записом журналу оператора."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Цей ретранслятор пам’ятає для цього облікового запису іншу постквантову ідентичність, наприклад після відновлення старішої резервної копії. Він забуває її сам, якщо ця ідентичність не підключається кілька днів. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Цей ретранслятор пам’ятає для цього облікового запису іншу постквантову ідентичність. Таке може статися після відновлення старішої резервної копії або перевстановлення. Ретранслятор забуває її сам, якщо ця ідентичність не підключиться знову. Орієнтовний час: %1$s. Після цього обліковий запис підключається як зазвичай. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину."</string>
     <string name="too_many_messages_queued_while_0960b9">"Забагато повідомлень у черзі під час перепідключення. Спробуйте пізніше."</string>
     <string name="transparency_log_not_configured_c3057f">"Журнал прозорості не налаштовано для цієї збірки."</string>
     <string name="trusted_environment_of_this_068e82">"Довірене середовище цього телефона"</string>

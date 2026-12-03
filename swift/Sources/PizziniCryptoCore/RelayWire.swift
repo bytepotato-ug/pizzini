@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Pure encoders and parsers of the relay frames that differ between protocol
@@ -29,6 +30,11 @@ public enum RelayWire {
     /// are the whole of the domain separation (7.13.2).
     public static let helloTagV3 = Data("pizzini.hello.v3".utf8)
     public static let helloTagV4 = Data("pizzini.hello.v4".utf8)
+    /// HELLO v5 (docs/PROTOCOL.md 7.14.5), valid only inside the post-quantum channel.
+    public static let helloTagV5 = Data("pizzini.hello.v5".utf8)
+    /// Lengths of the version 5 additions: `Q_id` certificate and its ML-DSA-65 signature.
+    public static let qCertificateLength = 5371
+    public static let qSignatureLength = 3309
 
     /// Devices per account; the relay refuses anything outside `1...5`.
     public static let deviceRange: ClosedRange<UInt8> = 1...5
@@ -48,7 +54,7 @@ public enum RelayWire {
         d.append(verifyKey)
         d.append(contentsOf: be(timestamp))
         d.append(nonce)
-        if version == 4 {
+        if version >= 4 {
             d.append(deviceID)
             d.append(devicePublic)
             appendBlob(&d, list)
@@ -56,7 +62,45 @@ public enum RelayWire {
         return d
     }
 
-    public static func helloTag(version: UInt8) -> Data { version == 4 ? helloTagV4 : helloTagV3 }
+    public static func helloTag(version: UInt8) -> Data {
+        switch version {
+        case 5: return helloTagV5
+        case 4: return helloTagV4
+        default: return helloTagV3
+        }
+    }
+
+    /// What the three signatures of a HELLO v5 cover (before the FFI prepends the tag for the two classical ones): the version 4
+    /// payload, then the 32 byte channel binding and the 32 byte fingerprint `F` of the certificate (7.14.5).
+    public static func helloV5SigningPayload(
+        peerID: Data, verifyKey: Data, timestamp: UInt64, nonce: Data, deviceID: UInt8,
+        devicePublic: Data, list: Data, binding: Data, fingerprint: Data,
+    ) -> Data {
+        var d = helloSigningPayload(
+            version: 5, peerID: peerID, verifyKey: verifyKey, timestamp: timestamp, nonce: nonce, deviceID: deviceID,
+            devicePublic: devicePublic, list: list)
+        d.append(binding)
+        d.append(fingerprint)
+        return d
+    }
+
+    /// `u16_be(len(tag)) || tag || payload`: the message the FFI signs for the identity and device keys, and the message `Q_id`
+    /// signs verbatim.
+    public static func taggedMessage(tag: Data, payload: Data) -> Data {
+        var d = Data()
+        d.append(contentsOf: [UInt8(tag.count >> 8), UInt8(tag.count & 0xff)])
+        d.append(tag)
+        d.append(payload)
+        return d
+    }
+
+    /// `F = SHA-256("pizzini.pq-id-fp.v1" || certificate body)`, the fingerprint a certificate names. nil if `certificate` is not
+    /// 5,371 bytes. (Computed with the same hash the Rust side uses; the certificate is NOT parsed or verified here.)
+    public static func certificateFingerprint(_ certificate: Data) -> Data? {
+        guard certificate.count == qCertificateLength else { return nil }
+        let body = certificate.prefix(1 + 33 + 1952 + 8)
+        return sha256(Data("pizzini.pq-id-fp.v1".utf8) + body)
+    }
 
     /// HELLO payload. Version 3: `ver || peer || verify || ts || nonce || sig`.
     /// Version 4 (docs/PROTOCOL.md 7.13.2): `ver || peer || verify || ts || nonce || u8 device_id ||
@@ -64,21 +108,29 @@ public enum RelayWire {
     public static func hello(
         version: UInt8, peerID: Data, verifyKey: Data, timestamp: UInt64, nonce: Data, deviceID: UInt8, signature: Data,
         devicePublic: Data = Data(), list: Data = Data(), deviceSignature: Data = Data(),
+        qCertificate: Data = Data(), qSignature: Data = Data(),
     ) -> Data {
         var d = Data([frameHello, version])
         appendBlob(&d, peerID)
         appendBlob(&d, verifyKey)
         d.append(contentsOf: be(timestamp))
         appendBlob(&d, nonce)
-        if version == 4 {
+        if version >= 4 {
             d.append(deviceID)
             appendBlob(&d, devicePublic)
             appendBlob(&d, list)
         }
         appendBlob(&d, signature)
-        if version == 4 { appendBlob(&d, deviceSignature) }
+        if version >= 4 { appendBlob(&d, deviceSignature) }
+        // Version 5 (docs/PROTOCOL.md 7.14.5): the certificate of `Q_id` and its signature close the HELLO.
+        if version == 5 {
+            appendBlob(&d, qCertificate)
+            appendBlob(&d, qSignature)
+        }
         return d
     }
+
+    private static func sha256(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
 
     // MARK: Addressed frames (SEND, ACK, BUNDLE_*, CHAIN_SEED_DELIVERY)
 

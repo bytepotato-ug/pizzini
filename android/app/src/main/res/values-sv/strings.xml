@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Kända begränsningar"</string>
     <string name="leave_group_347539">"Lämna gruppen"</string>
     <string name="leave_this_group_on_this_device_e10408">"Lämna gruppen på den här enheten?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dag"</item>
+        <item quantity="other">"%1$d dagar"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d reläer online"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d medlem"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Fler emojier"</string>
     <string name="name_dcd1d5">"Namn"</string>
     <string name="name_e_g_alice_880ffb">"namn (t.ex. Alice)"</string>
+    <string name="needs_attention_ca25ba">"behöver uppmärksamhet"</string>
     <string name="new_group_ce58c1">"Ny grupp…"</string>
     <string name="new_group_df796c">"Ny grupp"</string>
     <string name="new_message_78f597">"Nytt meddelande"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Inbjudan är inte längre giltig. Administratören tog bort dig från gruppen medan du bestämde dig."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Det här är inte ett Pizzini-kontaktkort. Kort börjar med pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Det här meddelandet raderades"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Det här reläet kan inte ta emot ytterligare en postkvantidentitet just nu. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Det här reläet finns INTE i någon signerad loggpost."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Det här reläet matchar en signerad loggpost från operatören."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Det här reläet minns en annan postkvantidentitet för det här kontot, till exempel efter att en äldre säkerhetskopia har återställts. Det glömmer den av sig självt om identiteten inte ansluter på några dagar. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Det här reläet minns en annan postkvantidentitet för det här kontot. Det kan hända efter att en äldre säkerhetskopia har återställts eller efter en ominstallation. Reläet glömmer den av sig självt om identiteten inte ansluter igen. Det tar ungefär %1$s. Därefter ansluter det här kontot som vanligt. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."</string>
     <string name="too_many_messages_queued_while_0960b9">"För många meddelanden i kö medan anslutningen återupptas. Försök igen senare."</string>
     <string name="transparency_log_not_configured_c3057f">"Transparensloggen är inte konfigurerad för den här versionen."</string>
     <string name="trusted_environment_of_this_068e82">"Den här telefonens betrodda miljö"</string>

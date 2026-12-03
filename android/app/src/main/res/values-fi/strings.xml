@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Tunnetut rajoitukset"</string>
     <string name="leave_group_347539">"Poistu ryhmästä"</string>
     <string name="leave_this_group_on_this_device_e10408">"Poistutaanko tästä ryhmästä tällä laitteella?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d päivä"</item>
+        <item quantity="other">"%1$d päivää"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d välityspalvelinta verkossa"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d jäsen"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Lisää emojeita"</string>
     <string name="name_dcd1d5">"Nimi"</string>
     <string name="name_e_g_alice_880ffb">"nimi (esim. Aino)"</string>
+    <string name="needs_attention_ca25ba">"vaatii huomiota"</string>
     <string name="new_group_ce58c1">"Uusi ryhmä…"</string>
     <string name="new_group_df796c">"Uusi ryhmä"</string>
     <string name="new_message_78f597">"Uusi viesti"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Tämä kutsu ei ole enää voimassa. Ylläpitäjä poisti sinut ryhmästä, kun harkitsit."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Tämä ei ole Pizzinin yhteystietokortti. Kortit alkavat tekstillä pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Tämä viesti poistettiin"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Tämä välityspalvelin ei voi juuri nyt ottaa vastaan toista postkvantti-identiteettiä. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Tämä välityspalvelin EI ole missään allekirjoitetussa lokimerkinnässä."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Tämä välityspalvelin täsmää allekirjoitettuun ylläpitäjän lokimerkintään."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin, esimerkiksi vanhemman varmuuskopion palauttamisen jälkeen. Se unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä muutamaan päivään. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin. Näin voi käydä vanhemman varmuuskopion palauttamisen tai uudelleenasennuksen jälkeen. Välityspalvelin unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä uudelleen. Siihen menee noin %1$s. Sen jälkeen tämä tili yhdistää normaalisti. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
     <string name="too_many_messages_queued_while_0960b9">"Liian monta viestiä jonossa yhteyden uudelleenmuodostuksen aikana. Yritä myöhemmin uudelleen."</string>
     <string name="transparency_log_not_configured_c3057f">"Läpinäkyvyyslokia ei ole määritetty tälle versiolle."</string>
     <string name="trusted_environment_of_this_068e82">"Tämän puhelimen luotettu ympäristö"</string>

@@ -642,7 +642,8 @@ async fn config_is_validated() {
     assert_eq!(mk(id.id.clone(), vec![1; 32], 1, 4, r.clone()), ConfigError::VerifyKey);
     assert_eq!(mk(id.id.clone(), id.verify_key(), 0, 4, r.clone()), ConfigError::Device);
     assert_eq!(mk(id.id.clone(), id.verify_key(), 6, 4, r.clone()), ConfigError::Device);
-    assert_eq!(mk(id.id.clone(), id.verify_key(), 1, 5, r.clone()), ConfigError::HelloVersion);
+    // 5 is valid since the post-quantum channel (PROTOCOL 7.14.5), 6 is not.
+    assert_eq!(mk(id.id.clone(), id.verify_key(), 1, 6, r.clone()), ConfigError::HelloVersion);
     assert_eq!(mk(id.id.clone(), id.verify_key(), 1, 4, vec![]), ConfigError::NoRelays);
 }
 

@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Known limits"</string>
     <string name="leave_group_347539">"Leave group"</string>
     <string name="leave_this_group_on_this_device_e10408">"Leave this group on this device?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d day"</item>
+        <item quantity="other">"%1$d days"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d relays online"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d member"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"More emoji"</string>
     <string name="name_dcd1d5">"Name"</string>
     <string name="name_e_g_alice_880ffb">"name (e.g. Alice)"</string>
+    <string name="needs_attention_ca25ba">"needs attention"</string>
     <string name="new_group_ce58c1">"New group…"</string>
     <string name="new_group_df796c">"New group"</string>
     <string name="new_message_78f597">"New message"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"This invitation is no longer valid — the admin removed you from the group while you were deciding."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"This is not a Pizzini contact card. Cards start with pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"This message was deleted"</string>
+    <string name="this_relay_can_t_accept_another_271544">"This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"This relay is NOT in any signed log entry."</string>
     <string name="this_relay_matches_a_signed_f89c51">"This relay matches a signed operator log entry."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %1$s if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour."</string>
     <string name="too_many_messages_queued_while_0960b9">"Too many messages queued while reconnecting. Try again later."</string>
     <string name="transparency_log_not_configured_c3057f">"Transparency log not configured for this build."</string>
     <string name="trusted_environment_of_this_068e82">"Trusted environment of this phone"</string>

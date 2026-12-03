@@ -953,5 +953,9 @@
  "An admin resynchronised this group.": "Grupa została ponownie zsynchronizowana przez administratora.",
  "Couldn't resync members. Try again.": "Nie udało się ponownie zsynchronizować członków. Spróbuj ponownie.",
  "Resync members": "Zsynchronizuj członków ponownie",
- "Waiting for your main device to carry this out.": "Oczekiwanie, aż twoje główne urządzenie to wykona."
+ "Waiting for your main device to carry this out.": "Oczekiwanie, aż twoje główne urządzenie to wykona.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Ten przekaźnik nie może teraz przyjąć kolejnej tożsamości postkwantowej. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Ten przekaźnik zapamiętał dla tego konta inną tożsamość postkwantową, na przykład po przywróceniu starszej kopii zapasowej. Sam o niej zapomni, jeśli ta tożsamość nie połączy się przez kilka dni. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ten przekaźnik zapamiętał dla tego konta inną tożsamość postkwantową. Może do tego dojść po przywróceniu starszej kopii zapasowej lub po ponownej instalacji. Przekaźnik sam o niej zapomni, jeśli ta tożsamość nie połączy się ponownie. Orientacyjny czas: %@. Potem to konto łączy się normalnie. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę.",
+ "needs attention": "wymaga uwagi"
 }

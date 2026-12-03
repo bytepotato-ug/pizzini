@@ -38,6 +38,12 @@ pub struct RelayDescriptorRecord {
     /// Canonical onion host (`<56 chars>.onion`); `127.0.0.1` only for the loopback test transport.
     pub host: String,
     pub port: u16,
+    /// The post-quantum channel keys pinned for this relay, newest first: each is the 1217 byte blob of
+    /// `PinnedKey::to_bytes` (docs/PROTOCOL.md 7.14.1). Empty: no channel (the plain protocol). Not empty: every
+    /// connection to this relay is a channel connection or no connection (7.14.6). A blob that does not validate fails
+    /// `PizziniClient::new`, it is never silently dropped.
+    #[uniffi(default = [])]
+    pub pq_keys: Vec<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -126,6 +132,8 @@ pub enum ClientEvent {
     /// A connection that sent a version 4 HELLO ended before the relay sent a single frame
     /// (docs/PROTOCOL.md 7.13.10).
     HelloV4EndedWithoutAnyFrame { relay: String },
+    /// The relay refused the HELLO because it remembers a different post-quantum identity for this account (7.14.5a).
+    PqIdentityRefused { relay: String, reason: u8, days: u8 },
 }
 
 /// What a listener reports when it could not take an event.
@@ -186,7 +194,9 @@ pub struct ClientOptions {
     /// Empty: the bundled fleet (`trusted_relays()`).
     pub relays: Vec<RelayDescriptorRecord>,
     pub device_id: u8,
-    /// HELLO version of the next connections: 3 or 4.
+    /// HELLO version of the next connections for relays WITHOUT pinned channel keys: 3 or 4 (5 counts as 4 there). A relay
+    /// with pinned keys (`RelayDescriptorRecord.pq_keys`) is dialled through the channel and gets version 5 when the account
+    /// has a post-quantum identity, else 4, whatever this says (docs/PROTOCOL.md 7.14.6).
     pub hello_version: u8,
     pub transport: ClientTransport,
     pub timing: ClientTiming,
@@ -196,7 +206,7 @@ pub struct ClientOptions {
 
 impl From<&RelayDescriptor> for RelayDescriptorRecord {
     fn from(d: &RelayDescriptor) -> Self {
-        Self { label: d.label.clone(), host: d.host.clone(), port: d.port }
+        Self { label: d.label.clone(), host: d.host.clone(), port: d.port, pq_keys: d.pq_keys.iter().map(|k| k.to_bytes()).collect() }
     }
 }
 
@@ -277,6 +287,7 @@ fn to_record(ev: Event) -> ClientEvent {
             Incoming::BundleResponse { from, from_device, bundle } => ClientEvent::BundleResponse { relay, from, from_device, bundle },
             Incoming::ChainSeed { from, from_device, sealed } => ClientEvent::ChainSeed { relay, from, from_device, sealed },
             Incoming::Status(s) => ClientEvent::Status { relay, status: s.into() },
+            Incoming::Refused { reason, days } => ClientEvent::PqIdentityRefused { relay, reason, days },
         },
     }
 }
@@ -358,6 +369,13 @@ impl HelloSigner for StoreSigner {
     fn sign_device(&self, message: &[u8]) -> Option<Vec<u8>> {
         self.store.lock().ok()?.device_sign(message).ok()
     }
+    fn pq_certificate(&self) -> Option<Vec<u8>> {
+        let mut g = self.store.lock().ok()?;
+        g.pq_certificate()
+    }
+    fn sign_pq(&self, message: &[u8]) -> Option<Vec<u8>> {
+        self.store.lock().ok()?.pq_sign_relay_hello(message)
+    }
 }
 
 // ───── The object ──────────────────────────────────────────────────────
@@ -418,7 +436,18 @@ impl PizziniClient {
         let relays: Vec<RelayDescriptor> = if options.relays.is_empty() {
             cc::trusted_relays()
         } else {
-            options.relays.iter().map(|r| RelayDescriptor::new(&r.label, &r.host, r.port)).collect()
+            options
+                .relays
+                .iter()
+                .map(|r| {
+                    let keys = r
+                        .pq_keys
+                        .iter()
+                        .map(|k| cc::fleet::PinnedKey::from_bytes(k).map_err(|e| invalid(&format!("relay key of {} rejected: {e}", r.label))))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok(RelayDescriptor::new(&r.label, &r.host, r.port).with_pq_keys(keys))
+                })
+                .collect::<Result<Vec<_>, PizziniError>>()?
         };
         let t = &options.timing;
         let timing = Timing {

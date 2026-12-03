@@ -107,10 +107,13 @@
 mod apns;
 mod bundle_req_rate_store;
 mod chain_validator_store;
+mod channel_keys;
 mod device_auth_store;
 mod devices;
 mod encrypted_file;
 mod pending_store;
+mod pq_pin_store;
+mod pq_verify;
 mod push_token_store;
 mod unified_push;
 #[cfg(test)]
@@ -345,6 +348,12 @@ const HELLO_SIGNING_TAG: &[u8] = b"pizzini.hello.v3";
 /// (different tag), so a captured HELLO cannot be replayed across versions or
 /// re-labelled with another device id.
 const HELLO_SIGNING_TAG_V4: &[u8] = b"pizzini.hello.v4";
+/// HELLO v5 (docs/PROTOCOL.md 7.14.5): the v4 layout plus the post-quantum identity, only inside the channel. Its tag is its
+/// own, and what is signed also contains the channel binding, so it cannot be replayed on another connection.
+const HELLO_SIGNING_TAG_V5: &[u8] = b"pizzini.hello.v5";
+/// ML-DSA context of `Q_id`'s signature over a HELLO v5 (crypto-core `pq::CTX_*` family).
+const HELLO_PQ_CONTEXT: &[u8] = b"pizzini.pq.hello.v1";
+const PROTOCOL_VERSION_V5: u8 = 5;
 /// Maximum clock skew between client and relay accepted on a HELLO.
 /// Keeps the replay set bounded — a fresh HELLO past this window won't
 /// verify, so an attacker can't accumulate replay nonces forever.
@@ -661,6 +670,16 @@ enum PushRegistration {
 }
 /// Pinned device lists and device keys per peer id (HELLO v4 admission).
 type DeviceAuth = Arc<Mutex<device_auth_store::DeviceAuthStore>>;
+/// Pinned `Q_id` fingerprints per peer id (HELLO v5 admission).
+type PqPins = Arc<Mutex<pq_pin_store::PqPinStore>>;
+
+/// What the relay offers on the post-quantum channel (docs/PROTOCOL.md 7.14).
+struct ChannelConfig {
+    /// Static keys; several during a rotation. Empty: the channel is not offered.
+    keys: Vec<pizzini_relay_channel::RelayKeys>,
+    /// Refuse legacy (plain) connections. Off until the operator decides that old apps are cut off.
+    require: bool,
+}
 /// Per-recipient delivery-token verify key. Populated by the
 /// recipient's HELLO and refreshed on every successful
 /// `check_delivery_token` lookup. The value's `Instant` is the last
@@ -972,6 +991,22 @@ macro_rules! dev_peer_elog {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    // Operator commands for the channel keys (docs/PROTOCOL.md 7.14.1); everything else is the server.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        match args.first().map(String::as_str) {
+            Some("channel-keygen") => {
+                let dir = args.get(1).ok_or_else(|| invalid("usage: pizzini-relay channel-keygen <dir>"))?;
+                return channel_keys::keygen(std::path::Path::new(dir));
+            }
+            Some("channel-pub") => {
+                let p = args.get(1).ok_or_else(|| invalid("usage: pizzini-relay channel-pub <dir|file>"))?;
+                return channel_keys::print_pub(std::path::Path::new(p));
+            }
+            Some(other) => return Err(invalid(&format!("unknown command {other:?} (channel-keygen, channel-pub)"))),
+            None => {}
+        }
+    }
     let bind_str = std::env::var("PIZZINI_RELAY_BIND")
         .unwrap_or_else(|_| DEFAULT_BIND.to_string());
     let bind: SocketAddr = bind_str.parse().map_err(|e| {
@@ -1028,6 +1063,35 @@ async fn main() -> std::io::Result<()> {
         FRAME_READ_TIMEOUT.as_secs() / 60,
     );
     println!("  protocol v{PROTOCOL_VERSION} and v{PROTOCOL_VERSION_V4} (linked devices, up to {} per peer) — sealed-sender SEND/ACK, drop on TTL", devices::MAX_DEVICES_PER_PEER);
+    // The post-quantum channel (docs/PROTOCOL.md 7.14). A key directory that was named but is unusable is fatal: the relay
+    // must not come up and silently offer only the plain path while the operator believes the channel is on.
+    let channel = {
+        let keys = match channel_keys::key_dir_from_env()? {
+            Some((dir, explicit)) => channel_keys::load_dir(&dir, explicit).map_err(|e| {
+                eprintln!("[pizzini-relay] FATAL: channel keys: {e}");
+                e
+            })?,
+            None => Vec::new(),
+        };
+        let require = matches!(std::env::var("PIZZINI_RELAY_REQUIRE_CHANNEL").ok().as_deref(), Some("1") | Some("true"));
+        if require && keys.is_empty() {
+            eprintln!("[pizzini-relay] FATAL: PIZZINI_RELAY_REQUIRE_CHANNEL is set but no channel key is loaded");
+            return Err(invalid("PIZZINI_RELAY_REQUIRE_CHANNEL without channel keys"));
+        }
+        if keys.is_empty() {
+            println!("  post-quantum channel: not offered (no key; set PIZZINI_RELAY_CHANNEL_KEYS or a systemd credential)");
+        } else {
+            for k in &keys {
+                println!(
+                    "  post-quantum channel: key id {} fingerprint {}",
+                    pizzini_relay_channel::hex(&k.public().key_id()),
+                    pizzini_relay_channel::hex(&k.public().fingerprint()),
+                );
+            }
+            println!("  post-quantum channel: plain connections {}", if require { "REFUSED" } else { "accepted (old apps)" });
+        }
+        Arc::new(ChannelConfig { keys, require })
+    };
 
     let apns = match ApnsConfig::from_env() {
         Ok(Some(cfg)) => match ApnsClient::new(cfg) {
@@ -1190,6 +1254,14 @@ async fn main() -> std::io::Result<()> {
         device_auth_inst.len(),
     );
     let device_auth: DeviceAuth = Arc::new(Mutex::new(device_auth_inst));
+    // Post-quantum identity pins (HELLO v5).
+    let pq_pins_inst = pq_pin_store::PqPinStore::load_or_create(&state_dir).map_err(|e| {
+        eprintln!("[pizzini-relay] FATAL: could not open pq-pin store at {}: {e}", state_dir.display());
+        e
+    })?;
+    println!("  pq-pin store: {} ({} peers with a pinned post-quantum identity)", state_dir.display(), pq_pins_inst.len());
+    let pq_pins: PqPins = Arc::new(Mutex::new(pq_pins_inst));
+    spawn_pq_pin_maintenance(pq_pins.clone());
 
     spawn_pending_gc(pending.clone());
     spawn_chain_validator_gc(chain_validators.clone());
@@ -1280,6 +1352,8 @@ async fn main() -> std::io::Result<()> {
                 let chain_seed_rate_h = chain_seed_rate.clone();
                 let send_dedupes_h = send_dedupes.clone();
                 let device_auth_h = device_auth.clone();
+                let pq_pins_h = pq_pins.clone();
+                let channel_h = channel.clone();
                 let senders = senders.clone();
                 let push_gate_h = push_gate.clone();
                 let status_snapshot = status_snapshot.clone();
@@ -1301,6 +1375,8 @@ async fn main() -> std::io::Result<()> {
                         chain_seed_rate_h,
                         send_dedupes_h,
                         device_auth_h,
+                        pq_pins_h,
+                        channel_h,
                         senders,
                         push_gate_h,
                         status_snapshot,
@@ -1454,13 +1530,50 @@ async fn handle_connection(
     chain_seed_rate: ChainSeedRate,
     send_dedupes: SendDedupes,
     device_auth: DeviceAuth,
+    pq_pins: PqPins,
+    channel: Arc<ChannelConfig>,
     senders: PushSenders,
     push_gate: Arc<PushGate>,
     status_snapshot: Arc<RelayStatus>,
     peer_addr: SocketAddr,
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
-    let (mut reader, mut writer) = stream.into_split();
+    // The first byte tells the two kinds of client apart (docs/PROTOCOL.md 7.14.2): a legacy stream starts with the high byte
+    // of a frame length of at most 1 MiB, which is 0x00; a channel stream starts with `MAGIC`. It is only peeked: the legacy
+    // reader and the channel handshake both still see it. A client that sends nothing is cut off by the same HELLO timeout.
+    let mut first_byte = [0u8; 1];
+    let peeked = tokio::time::timeout(HELLO_READ_TIMEOUT, stream.peek(&mut first_byte))
+        .await
+        .map_err(|_| invalid("first byte timed out"))??;
+    if peeked == 0 {
+        return Err(invalid("closed before the first byte"));
+    }
+    let mut channel_binding: Option<[u8; 32]> = None;
+    let (mut reader, mut writer): (Box<dyn tokio::io::AsyncRead + Unpin + Send>, Box<dyn tokio::io::AsyncWrite + Unpin + Send>) =
+        if first_byte[0] == pizzini_relay_channel::MAGIC {
+            if channel.keys.is_empty() {
+                return Err(invalid("channel offered by the client but this relay has no channel key"));
+            }
+            // The handshake is bounded by the same timeout as a legacy HELLO.
+            let (ch, _key_id) = tokio::time::timeout(HELLO_READ_TIMEOUT, pizzini_relay_channel::stream::accept(stream, &channel.keys))
+                .await
+                .map_err(|_| invalid("channel handshake timed out"))?
+                .map_err(|e| {
+                    eprintln!("[{peer_addr}] channel handshake refused: {e}");
+                    e
+                })?;
+            channel_binding = Some(ch.binding);
+            let (r, w) = tokio::io::split(ch.stream);
+            (Box::new(r), Box::new(w))
+        } else if first_byte[0] == 0 {
+            if channel.require {
+                return Err(invalid("plain connection refused: this relay requires the post-quantum channel"));
+            }
+            let (r, w) = stream.into_split();
+            (Box::new(r), Box::new(w))
+        } else {
+            return Err(invalid("unknown first byte"));
+        };
 
     // A connection that doesn't send HELLO within `HELLO_READ_TIMEOUT`
     // is either a port scanner or a slow-loris occupying a permit
@@ -1475,7 +1588,7 @@ async fn handle_connection(
     if first.is_empty() || first[0] != FRAME_TYPE_HELLO {
         return Err(invalid("first frame must be HELLO"));
     }
-    let parsed_hello = parse_hello(&first[1..]).map_err(|e| {
+    let (parsed_hello, pq_part) = parse_hello_full(&first[1..]).map_err(|e| {
         // Refuse v1/v2 clients loudly so a stale build can't silently
         // corrupt v3 routing state. Connection is closed by the caller
         // on Err return.
@@ -1487,9 +1600,43 @@ async fn handle_connection(
     // HELLO came from someone who doesn't hold the IdentityKey private
     // half — typically a network attacker squatting another peer's
     // peer_id to drain queued mail or DoS token verification.
-    if let Err(e) = verify_hello_possession_proof(&parsed_hello, &hello_replays).await {
-        eprintln!("[{peer_addr}] HELLO possession proof rejected: {e}");
-        return Err(invalid(&format!("HELLO possession proof failed: {e}")));
+    // A v5 HELLO is only valid inside a channel (it signs the channel binding); it also proves the post-quantum identity.
+    let proven_fingerprint: Option<[u8; 32]> = match (&pq_part, channel_binding) {
+        (Some(pq), Some(binding)) => match verify_hello_v5(&parsed_hello, pq, &binding, &hello_replays).await {
+            Ok(f) => Some(f),
+            Err(e) => {
+                eprintln!("[{peer_addr}] HELLO v5 proof rejected: {e}");
+                return Err(invalid(&format!("HELLO v5 proof failed: {e}")));
+            }
+        },
+        (Some(_), None) => {
+            eprintln!("[{peer_addr}] HELLO v5 outside a channel refused");
+            return Err(invalid("HELLO v5 requires the post-quantum channel"));
+        }
+        (None, _) => {
+            if let Err(e) = verify_hello_possession_proof(&parsed_hello, &hello_replays).await {
+                eprintln!("[{peer_addr}] HELLO possession proof rejected: {e}");
+                return Err(invalid(&format!("HELLO possession proof failed: {e}")));
+            }
+            None
+        }
+    };
+    // A HELLO that the post-quantum pin refuses (v3 or v4 for a pinned peer, v5 with another `F`) is refused HERE, before device admission, so that the
+    // client gets the notice of 7.14.5a (the device-auth refusal is silent). Read only: nothing is committed.
+    {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let pins = pq_pins.lock().await;
+        let early = match &proven_fingerprint {
+            Some(f) => pins.check_v5(&parsed_hello.peer_id, f, now),
+            None => pins.admit_plain(&parsed_hello.peer_id, now),
+        };
+        if let Err(r) = early {
+            eprintln!("[{peer_addr}] HELLO refused by the post-quantum pin: {}", r.text());
+            let days = pins.days_left(&parsed_hello.peer_id, now);
+            drop(pins);
+            send_refusal(&mut writer, r.code(), days).await;
+            return Err(invalid(&format!("HELLO refused: {}", r.text())));
+        }
     }
     // Device authentication (docs/PROTOCOL.md 7.13.2): the identity key is held by
     // every device of the account, so a HELLO proves the account and not the
@@ -1502,9 +1649,30 @@ async fn handle_connection(
             return Err(invalid(&format!("HELLO refused: {why}")));
         }
     };
+    // Post-quantum identity pin (docs/PROTOCOL.md 7.14.5), committed only after every other check passed so that a refused
+    // HELLO cannot plant a pin: a v5 HELLO pins its `F` (or must match it); a v3 or v4 HELLO is refused for a pinned peer.
+    {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let mut pins = pq_pins.lock().await;
+        let verdict = match &proven_fingerprint {
+            Some(f) => pins.admit_v5(&parsed_hello.peer_id, f, now),
+            None => pins.admit_plain(&parsed_hello.peer_id, now),
+        };
+        if let Err(r) = verdict {
+            eprintln!("[{peer_addr}] HELLO refused by the post-quantum pin: {}", r.text());
+            // Tell the client WHY before closing (docs/PROTOCOL.md 7.14.5a), so it can show a calm explanation and back off
+            // instead of looping. Only a peer that proved possession of its identity key (and `Q_id`) ever gets here, and the
+            // notice carries a reason and a coarse number of days, nothing else about the pin.
+            let days = pins.days_left(&parsed_hello.peer_id, now);
+            drop(pins);
+            send_refusal(&mut writer, r.code(), days).await;
+            return Err(invalid(&format!("HELLO refused: {}", r.text())));
+        }
+    }
     let peer_id = parsed_hello.peer_id;
     let verify_key = parsed_hello.verify_key;
-    let version = parsed_hello.version;
+    // The version of the connection is the layout of its addressed frames: a v5 connection addresses like v4.
+    let version = parsed_hello.version.min(PROTOCOL_VERSION_V4);
     let device = parsed_hello.device_id;
     // A newer list that no longer names a device takes its live route and push
     // token away; a connection it already had does not outlive its removal.
@@ -2550,7 +2718,7 @@ async fn check_delivery_token(
 /// device ids a newer list removed.
 async fn admit_hello_devices(h: &ParsedHello, auth: &DeviceAuth) -> Result<Vec<u8>, String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if h.version != PROTOCOL_VERSION_V4 {
+    if h.version < PROTOCOL_VERSION_V4 {
         return auth.lock().await.admit_v3(&h.peer_id).map(|_| Vec::new()).map_err(|r| r.text().to_string());
     }
     // The list is verified with the code the clients use (identity and list signatures),
@@ -2588,6 +2756,37 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
             }
             if let Err(e) = store.flush() {
                 eprintln!("[pizzini-relay] warn: device-auth flush failed: {e}");
+            }
+        }
+    });
+}
+
+/// Flush the post-quantum pin store and age out records unseen for 90 days.
+/// The refusal notice of docs/PROTOCOL.md 7.14.5a: frame 14, `u8 reason`, `u8 days`, then a short pause so that a channel's pump
+/// has sealed and written it before the connection is dropped. Best effort: the close follows either way.
+async fn send_refusal(writer: &mut (impl AsyncWriteExt + Unpin), reason: u8, days: u8) {
+    let _ = write_frame(writer, &[pq_pin_store::FRAME_TYPE_REFUSED, reason, days]).await;
+    let _ = writer.flush().await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+}
+
+fn spawn_pq_pin_maintenance(pins: PqPins) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(STORE_FLUSH_INTERVAL);
+        let mut last_gc = Instant::now();
+        loop {
+            tick.tick().await;
+            let mut store = pins.lock().await;
+            if last_gc.elapsed() >= Duration::from_secs(60 * 60) {
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let n = store.gc(now);
+                if n > 0 {
+                    println!("pq-pin GC: pruned {n} → {}", store.len());
+                }
+                last_gc = Instant::now();
+            }
+            if let Err(e) = store.flush() {
+                eprintln!("[pizzini-relay] warn: pq-pin flush failed: {e}");
             }
         }
     });
@@ -2976,12 +3175,23 @@ struct ParsedSealed {
     sealed_offset: usize,
 }
 
+/// Versions 3 and 4 only (the plain connection).
+#[cfg(test)]
 fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
+    match parse_hello_full(body)? {
+        (h, None) => Ok(h),
+        _ => Err(invalid("HELLO v5 is not a plain HELLO")),
+    }
+}
+
+/// Any version the relay speaks. A v5 HELLO is the v4 layout followed by `u16 cert_len + cert` and `u16 sig_len + sig`
+/// (docs/PROTOCOL.md 7.14.5); it comes back with its post-quantum part.
+fn parse_hello_full(body: &[u8]) -> std::io::Result<(ParsedHello, Option<PqHelloPart>)> {
     let mut c = Cursor::new(body);
     let version = c.u8()?;
-    if version != PROTOCOL_VERSION && version != PROTOCOL_VERSION_V4 {
+    if version != PROTOCOL_VERSION && version != PROTOCOL_VERSION_V4 && version != PROTOCOL_VERSION_V5 {
         return Err(invalid(&format!(
-            "unsupported protocol version {version}; relay speaks {PROTOCOL_VERSION} and {PROTOCOL_VERSION_V4}"
+            "unsupported protocol version {version}; relay speaks {PROTOCOL_VERSION}, {PROTOCOL_VERSION_V4} and {PROTOCOL_VERSION_V5}"
         )));
     }
     let peer_id = c.u16_blob()?.to_vec();
@@ -3005,7 +3215,7 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
     nonce.copy_from_slice(nonce_blob);
     // v4 only: the device id sits between the nonce and the signature and is
     // covered by the signature. A v3 HELLO has no such field and is device 1.
-    let device_id = if version == PROTOCOL_VERSION_V4 {
+    let device_id = if version >= PROTOCOL_VERSION_V4 {
         let d = c.u8()?;
         if !devices::is_valid_device(d) {
             return Err(invalid(&format!(
@@ -3019,7 +3229,7 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
     };
     // v4 only: the device key and the device list sit between the device id and
     // the signatures, so that both signatures cover them.
-    let (device_pub, list) = if version == PROTOCOL_VERSION_V4 {
+    let (device_pub, list) = if version >= PROTOCOL_VERSION_V4 {
         let k = c.u16_blob()?.to_vec();
         if k.len() != VERIFY_KEY_LEN {
             return Err(invalid(&format!("HELLO device key must be {VERIFY_KEY_LEN} bytes, got {}", k.len())));
@@ -3039,7 +3249,7 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
             signature.len()
         )));
     }
-    let device_signature = if version == PROTOCOL_VERSION_V4 {
+    let device_signature = if version >= PROTOCOL_VERSION_V4 {
         let ds = c.u16_blob()?.to_vec();
         if ds.len() != HELLO_SIG_LEN {
             return Err(invalid(&format!(
@@ -3051,21 +3261,38 @@ fn parse_hello(body: &[u8]) -> std::io::Result<ParsedHello> {
     } else {
         Vec::new()
     };
+    // v5 only: the certificate of `Q_id` and its signature, exact sizes.
+    let pq = if version == PROTOCOL_VERSION_V5 {
+        let cert = c.u16_blob()?.to_vec();
+        if cert.len() != pq_verify::CERT_LEN {
+            return Err(invalid("HELLO v5 certificate has the wrong length"));
+        }
+        let signature = c.u16_blob()?.to_vec();
+        if signature.len() != pq_verify::SIG_LEN {
+            return Err(invalid("HELLO v5 post-quantum signature has the wrong length"));
+        }
+        Some(PqHelloPart { cert, signature })
+    } else {
+        None
+    };
     if !c.is_empty() {
         return Err(invalid("trailing bytes after HELLO"));
     }
-    Ok(ParsedHello {
-        version,
-        device_id,
-        peer_id,
-        verify_key,
-        timestamp_secs,
-        nonce,
-        signature,
-        device_pub,
-        list,
-        device_signature,
-    })
+    Ok((
+        ParsedHello {
+            version,
+            device_id,
+            peer_id,
+            verify_key,
+            timestamp_secs,
+            nonce,
+            signature,
+            device_pub,
+            list,
+            device_signature,
+        },
+        pq,
+    ))
 }
 
 /// Build the byte string the iOS client signs and the relay verifies.
@@ -3130,6 +3357,78 @@ async fn verify_hello_possession_proof(
     h: &ParsedHello,
     hello_replays: &HelloReplays,
 ) -> Result<(), String> {
+    if h.version == PROTOCOL_VERSION_V5 {
+        return Err("a v5 HELLO is verified with its channel binding".into());
+    }
+    let payload = if h.version == PROTOCOL_VERSION_V4 {
+        build_hello_signing_payload_v4(
+            &h.peer_id,
+            &h.verify_key,
+            h.timestamp_secs,
+            &h.nonce,
+            h.device_id,
+            &h.device_pub,
+            &h.list,
+        )
+    } else {
+        build_hello_signing_payload(&h.peer_id, &h.verify_key, h.timestamp_secs, &h.nonce)
+    };
+    verify_hello_signed(h, &payload, hello_replays).await
+}
+
+/// The post-quantum part of a HELLO v5 (docs/PROTOCOL.md 7.14.5): the certificate of `Q_id` and its signature.
+struct PqHelloPart {
+    cert: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+/// HELLO v5 signed message: the v4 message under the v5 tag, then the channel binding and the fingerprint `F` of the
+/// certificate. All three signatures (identity, device, `Q_id`) cover exactly these bytes.
+fn build_hello_signing_payload_v5(h: &ParsedHello, binding: &[u8; 32], fingerprint: &[u8; 32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(
+        2 + HELLO_SIGNING_TAG_V5.len() + h.peer_id.len() + h.verify_key.len() + 8 + h.nonce.len() + 1 + h.device_pub.len() + 2 + h.list.len() + 64,
+    );
+    out.extend_from_slice(&(HELLO_SIGNING_TAG_V5.len() as u16).to_be_bytes());
+    out.extend_from_slice(HELLO_SIGNING_TAG_V5);
+    out.extend_from_slice(&h.peer_id);
+    out.extend_from_slice(&h.verify_key);
+    out.extend_from_slice(&h.timestamp_secs.to_be_bytes());
+    out.extend_from_slice(&h.nonce);
+    out.push(h.device_id);
+    out.extend_from_slice(&h.device_pub);
+    out.extend_from_slice(&(h.list.len() as u16).to_be_bytes());
+    out.extend_from_slice(&h.list);
+    out.extend_from_slice(binding);
+    out.extend_from_slice(fingerprint);
+    out
+}
+
+/// Verify a HELLO v5 and return the fingerprint `F` it proved: the certificate speaks for `peer_id` (classical signature and
+/// ML-DSA proof of possession), and the identity key, the device key and `Q_id` all signed this channel's binding. A v5 HELLO
+/// is only ever valid inside a channel.
+async fn verify_hello_v5(
+    h: &ParsedHello,
+    pq: &PqHelloPart,
+    binding: &[u8; 32],
+    hello_replays: &HelloReplays,
+) -> Result<[u8; 32], String> {
+    let identity_pub = libsignal_protocol::IdentityKey::decode(&h.peer_id)
+        .map_err(|e| format!("peer_id is not a valid IdentityKey: {e}"))?;
+    let cert = pq_verify::verify_cert(&pq.cert, &h.peer_id, |input, sig| identity_pub.public_key().verify_signature(input, sig))
+        .ok_or_else(|| "post-quantum certificate does not verify for this peer id".to_string())?;
+    let payload = build_hello_signing_payload_v5(h, binding, &cert.fingerprint);
+    verify_hello_signed(h, &payload, hello_replays).await?;
+    if !pq_verify::verify(&cert.public_key, &payload, HELLO_PQ_CONTEXT, &pq.signature) {
+        return Err("post-quantum signature does not validate against the certificate".into());
+    }
+    Ok(cert.fingerprint)
+}
+
+async fn verify_hello_signed(
+    h: &ParsedHello,
+    payload: &[u8],
+    hello_replays: &HelloReplays,
+) -> Result<(), String> {
     // Clock window. Allow ±skew so a phone whose NTP is briefly off
     // can still HELLO; reject stale captures past that window so a
     // replay must (also) fail the (peer_id, nonce) check.
@@ -3154,22 +3453,9 @@ async fn verify_hello_possession_proof(
     // prefix + 32-byte point). Decode and verify.
     let identity_pub = libsignal_protocol::IdentityKey::decode(&h.peer_id)
         .map_err(|e| format!("peer_id is not a valid IdentityKey: {e}"))?;
-    let payload = if h.version == PROTOCOL_VERSION_V4 {
-        build_hello_signing_payload_v4(
-            &h.peer_id,
-            &h.verify_key,
-            h.timestamp_secs,
-            &h.nonce,
-            h.device_id,
-            &h.device_pub,
-            &h.list,
-        )
-    } else {
-        build_hello_signing_payload(&h.peer_id, &h.verify_key, h.timestamp_secs, &h.nonce)
-    };
     if !identity_pub
         .public_key()
-        .verify_signature(&payload, &h.signature)
+        .verify_signature(payload, &h.signature)
     {
         return Err("signature does not validate against peer_id's IdentityKey".into());
     }
@@ -3177,10 +3463,10 @@ async fn verify_hello_possession_proof(
     // identity key is held by every device of the account (a removed one too), so
     // this second signature, together with the pinned device list, is what tells
     // devices apart (docs/PROTOCOL.md 7.13.2).
-    if h.version == PROTOCOL_VERSION_V4 {
+    if h.version >= PROTOCOL_VERSION_V4 {
         let device_key = libsignal_protocol::PublicKey::deserialize(&h.device_pub)
             .map_err(|e| format!("device key is not a valid public key: {e}"))?;
-        if !device_key.verify_signature(&payload, &h.device_signature) {
+        if !device_key.verify_signature(payload, &h.device_signature) {
             return Err("device signature does not validate against the announced device key".into());
         }
     }

@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Bekannte Grenzen"</string>
     <string name="leave_group_347539">"Gruppe verlassen"</string>
     <string name="leave_this_group_on_this_device_e10408">"Diese Gruppe auf diesem Gerät verlassen?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d Tag"</item>
+        <item quantity="other">"%1$d Tage"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d Relays online"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d Mitglied"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Weitere Emojis"</string>
     <string name="name_dcd1d5">"Name"</string>
     <string name="name_e_g_alice_880ffb">"Name (z. B. Alex)"</string>
+    <string name="needs_attention_ca25ba">"braucht Aufmerksamkeit"</string>
     <string name="new_group_ce58c1">"Neue Gruppe …"</string>
     <string name="new_group_df796c">"Neue Gruppe"</string>
     <string name="new_message_78f597">"Neue Nachricht"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Diese Einladung ist nicht mehr gültig. Die Admin-Person hat dich aus der Gruppe entfernt, während du dich entschieden hast."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Das ist keine Pizzini-Kontaktkarte. Karten beginnen mit pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Diese Nachricht wurde gelöscht"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Dieses Relay kann gerade keine weitere Post-Quanten-Identität annehmen. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Dieses Relay steht in KEINEM signierten Protokolleintrag."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Dieses Relay stimmt mit einem signierten Protokolleintrag der Betreiberstelle überein."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Dieses Relay kennt für dieses Konto eine andere Post-Quanten-Identität, zum Beispiel nach dem Wiederherstellen eines älteren Backups. Es vergisst sie von selbst, wenn sich diese Identität einige Tage lang nicht verbindet. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Dieses Relay kennt für dieses Konto eine andere Post-Quanten-Identität. Das kann nach dem Wiederherstellen eines älteren Backups oder nach einer Neuinstallation passieren. Das Relay vergisst sie von selbst, wenn sich diese Identität nicht erneut verbindet. Das dauert etwa %1$s. Danach verbindet sich dieses Konto wieder normal. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."</string>
     <string name="too_many_messages_queued_while_0960b9">"Zu viele Nachrichten beim erneuten Verbinden in der Warteschlange. Versuche es später erneut."</string>
     <string name="transparency_log_not_configured_c3057f">"Für diesen Build ist kein Transparenzprotokoll konfiguriert."</string>
     <string name="trusted_environment_of_this_068e82">"Vertrauenswürdige Umgebung dieses Telefons"</string>

@@ -118,6 +118,7 @@ the QR-camera + Tor-circuit handshake faithfully.
 - [ ] Sign the new relay binary's SHA-256 with BOTH operator keys (`scripts/sign-transparency-entry.sh operator-key.pem operator-key-slh-dsa.pem`, OpenSSL 3.5 or later), append the line, run `scripts/verify-transparency-log.sh` (must end with `OK`), commit. The app rejects an entry without a valid SLH-DSA signature.
 - [ ] Check that CI attached `SOURCE-MANIFEST.txt` to the GitHub release of the tag (workflow `release-manifest`), then publish the draft release.
 - [ ] Roll out to seed nodes per the operator deployment notes.
+- [ ] Post-quantum channel keys (`scripts/deploy/CHANNEL-KEYS.md`): the relay instances hold a key (made ON the host), the app lists in `RelayRegistry.swift` and `fleet.rs` carry the same public keys, and their fingerprints are in the signed transparency log entry. An app that pins a key the relay does not hold cannot connect: deploy the relay key BEFORE shipping the app.
 - [ ] Tag a fresh QA log post-deploy as a 5-min smoke (paired devices send a message through the live fleet).
 
 ---

@@ -428,7 +428,7 @@ private struct RelayHostScreen: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
-                statusBadge(state)
+                statusBadge(state, refused: store.pqRefusals[descriptor.host] != nil)
                 Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -447,9 +447,15 @@ private struct RelayHostScreen: View {
                     Text(verbatim: String(localized: "Port \(String(descriptor.port))", comment: "Detail line of an expanded relay row in Settings. The placeholder is the network port number, written without digit grouping"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Text(stateDetail(state))
-                        .font(.caption)
-                        .foregroundStyle(stateDetailColor(state))
+                    if let refusal = store.pqRefusals[descriptor.host], case .failed = state {
+                        Text(ChatStore.pqRefusalText(refusal))
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text(stateDetail(state))
+                            .font(.caption)
+                            .foregroundStyle(stateDetailColor(state))
+                    }
                 }
                 .padding(.leading, 34)
                 .padding(.top, 2)
@@ -469,8 +475,9 @@ private struct RelayHostScreen: View {
 
     /// Map a per-relay `RelayClient.State` to a small dot + label.
     @ViewBuilder
-    private func statusBadge(_ state: RelayClient.State?) -> some View {
+    private func statusBadge(_ state: RelayClient.State?, refused: Bool = false) -> some View {
         let (color, label): (Color, String) = {
+            if refused, case .failed = state { return (.orange, ChatStore.pqRefusalBadge) }
             switch state {
             case .connected:                  return (.green, String(localized: "connected", comment: "Short status next to a relay in Settings, Relays"))
             case .connecting:                 return (.orange, String(localized: "connecting…", comment: "Short status next to a relay in Settings, Relays"))

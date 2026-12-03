@@ -101,6 +101,10 @@
     <string name="known_limits_021bd1">"Bekende beperkingen"</string>
     <string name="leave_group_347539">"Groep verlaten"</string>
     <string name="leave_this_group_on_this_device_e10408">"Deze groep op dit apparaat verlaten?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dag"</item>
+        <item quantity="other">"%1$d dagen"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"%1$d/%2$d relays online"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d lid"</item>
@@ -113,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Meer emoji"</string>
     <string name="name_dcd1d5">"Naam"</string>
     <string name="name_e_g_alice_880ffb">"naam (bijv. Anna)"</string>
+    <string name="needs_attention_ca25ba">"aandacht nodig"</string>
     <string name="new_group_ce58c1">"Nieuwe groep…"</string>
     <string name="new_group_df796c">"Nieuwe groep"</string>
     <string name="new_message_78f597">"Nieuw bericht"</string>
@@ -217,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Deze uitnodiging is niet meer geldig. De beheerder heeft je uit de groep verwijderd terwijl je nog aan het beslissen was."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Dit is geen contactkaart van Pizzini. Kaarten beginnen met pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Dit bericht is verwijderd"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Deze relay kan op dit moment geen andere post-quantumidentiteit accepteren. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Deze relay staat in GEEN enkel ondertekend logboekitem."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Deze relay komt overeen met een ondertekend logboekitem van de beheerder."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Deze relay onthoudt voor dit account een andere post-quantumidentiteit, bijvoorbeeld na het terugzetten van een oudere back-up. Hij vergeet die vanzelf als die identiteit enkele dagen geen verbinding maakt. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Deze relay onthoudt voor dit account een andere post-quantumidentiteit. Dat kan gebeuren na het terugzetten van een oudere back-up of na opnieuw installeren. De relay vergeet die vanzelf als die identiteit niet opnieuw verbinding maakt. Dat duurt ongeveer %1$s. Daarna maakt dit account weer gewoon verbinding. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."</string>
     <string name="too_many_messages_queued_while_0960b9">"Te veel berichten in de wachtrij tijdens het opnieuw verbinden. Probeer het later opnieuw."</string>
     <string name="transparency_log_not_configured_c3057f">"Transparantielogboek niet geconfigureerd voor deze build."</string>
     <string name="trusted_environment_of_this_068e82">"Vertrouwde omgeving van deze telefoon"</string>

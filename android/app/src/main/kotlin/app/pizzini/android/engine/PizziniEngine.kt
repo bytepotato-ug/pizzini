@@ -144,6 +144,8 @@ class PizziniEngine(
     override val groups: StateFlow<List<GroupInfo>> = _groups.asStateFlow()
     private val _reports = MutableStateFlow<List<RelayReport>>(emptyList())
     override val relayReports: StateFlow<List<RelayReport>> = _reports.asStateFlow()
+    private val _refusals = MutableStateFlow<Map<String, RelayRefusal>>(emptyMap())
+    override val relayRefusals: StateFlow<Map<String, RelayRefusal>> = _refusals.asStateFlow()
     private val _incoming = MutableSharedFlow<String>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val incoming: SharedFlow<String> = _incoming.asSharedFlow()
     private val _held = MutableStateFlow<Set<String>>(emptySet())
@@ -550,6 +552,7 @@ class PizziniEngine(
                 flush()
             }
             is MessengerEventRecord.RelayStatus -> onRelayStatus(ev)
+            is MessengerEventRecord.RelayPqRefused -> _refusals.update { it + (ev.relay to RelayRefusal(ev.reason.toInt(), ev.days.toInt())) }
             is MessengerEventRecord.RowAdded -> onRowAdded(ev)
             is MessengerEventRecord.ActionApplied -> onActionApplied(ev)
             is MessengerEventRecord.System -> touch(hex(ev.scope))
@@ -672,6 +675,8 @@ class PizziniEngine(
             inTransparencyLog = trust.contains(s.binarySha256),
         )
         _reports.update { list -> list.filter { it.host != r.host } + r }
+        // The relay answers again: whatever it remembered no longer applies.
+        _refusals.update { it - r.host }
     }
 
     /** The contacts whose new session is held (the core keeps the frames in its snapshot, so this is also right after a restart). */

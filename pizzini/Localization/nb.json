@@ -937,5 +937,9 @@
  "An admin resynchronised this group.": "En admin synkroniserte gruppen på nytt.",
  "Couldn't resync members. Try again.": "Kunne ikke synkronisere medlemmene på nytt. Prøv igjen.",
  "Resync members": "Synkroniser medlemmer på nytt",
- "Waiting for your main device to carry this out.": "Venter på at hovedenheten din skal utføre dette."
+ "Waiting for your main device to carry this out.": "Venter på at hovedenheten din skal utføre dette.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Dette releet kan ikke ta imot en ny postkvanteidentitet akkurat nå. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Dette releet husker en annen postkvanteidentitet for denne kontoen, for eksempel etter at en eldre sikkerhetskopi er gjenopprettet. Det glemmer den av seg selv hvis identiteten ikke kobler til på noen dager. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Dette releet husker en annen postkvanteidentitet for denne kontoen. Det kan skje etter at en eldre sikkerhetskopi er gjenopprettet, eller etter en ominstallering. Releet glemmer den av seg selv hvis identiteten ikke kobler til igjen. Det tar omtrent %@. Deretter kobler denne kontoen til som vanlig. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen.",
+ "needs attention": "trenger oppmerksomhet"
 }

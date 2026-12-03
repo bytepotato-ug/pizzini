@@ -14,6 +14,8 @@ crate-type = ["rlib"]
 [dependencies]
 # Hashcash prover (and, with the `arti` feature, the Arti stream) of the crypto core.
 pizzini-crypto-core = { path = "../crypto-core" }
+# The post-quantum channel inside the Tor stream to a relay (PROTOCOL 7.14), the same code the relay runs.
+pizzini-relay-channel = { path = "../relay-channel", features = ["tokio-stream"] }
 # Same tokio the workspace already resolves; only the features this crate uses.
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync", "macros"] }
 # join_all for the fanout. Already in Cargo.lock through crypto-core.

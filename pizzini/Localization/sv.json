@@ -940,5 +940,9 @@
  "An admin resynchronised this group.": "En admin synkroniserade gruppen igen.",
  "Couldn't resync members. Try again.": "Det gick inte att synkronisera medlemmarna igen. Försök igen.",
  "Resync members": "Synkronisera medlemmar igen",
- "Waiting for your main device to carry this out.": "Väntar på att din huvudenhet ska utföra detta."
+ "Waiting for your main device to carry this out.": "Väntar på att din huvudenhet ska utföra detta.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Det här reläet kan inte ta emot ytterligare en postkvantidentitet just nu. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Det här reläet minns en annan postkvantidentitet för det här kontot, till exempel efter att en äldre säkerhetskopia har återställts. Det glömmer den av sig självt om identiteten inte ansluter på några dagar. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Det här reläet minns en annan postkvantidentitet för det här kontot. Det kan hända efter att en äldre säkerhetskopia har återställts eller efter en ominstallation. Reläet glömmer den av sig självt om identiteten inte ansluter igen. Det tar ungefär %@. Därefter ansluter det här kontot som vanligt. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen.",
+ "needs attention": "behöver uppmärksamhet"
 }

@@ -101,6 +101,12 @@
     <string name="known_limits_021bd1">"Znane omejitve"</string>
     <string name="leave_group_347539">"Zapusti skupino"</string>
     <string name="leave_this_group_on_this_device_e10408">"Zapustiti to skupino na tej napravi?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dan"</item>
+        <item quantity="two">"%1$d dneva"</item>
+        <item quantity="few">"%1$d dnevi"</item>
+        <item quantity="other">"%1$d dni"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Povezani posredniki: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d član"</item>
@@ -115,6 +121,7 @@
     <string name="more_emoji_28d6ab">"Več emojijev"</string>
     <string name="name_dcd1d5">"Ime"</string>
     <string name="name_e_g_alice_880ffb">"ime (npr. Ana)"</string>
+    <string name="needs_attention_ca25ba">"zahteva pozornost"</string>
     <string name="new_group_ce58c1">"Nova skupina …"</string>
     <string name="new_group_df796c">"Nova skupina"</string>
     <string name="new_message_78f597">"Novo sporočilo"</string>
@@ -219,8 +226,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"To povabilo ni več veljavno: skrbnik vas je med odločanjem odstranil iz skupine."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"To ni kartica stika Pizzini. Kartice se začnejo s pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"To sporočilo je izbrisano"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Ta posrednik trenutno ne more sprejeti še ene postkvantne identitete. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Tega posrednika NI v nobenem podpisanem vnosu dnevnika."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Ta posrednik ustreza podpisanemu vnosu v upravljavčevem dnevniku."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto, na primer po obnovitvi starejše varnostne kopije. Sam jo pozabi, če se ta identiteta nekaj dni ne poveže. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto. To se lahko zgodi po obnovitvi starejše varnostne kopije ali po ponovni namestitvi. Posrednik jo sam pozabi, če se ta identiteta ne poveže znova. Okvirni čas: %1$s. Potem se ta račun povezuje običajno. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."</string>
     <string name="too_many_messages_queued_while_0960b9">"Preveč sporočil je v čakalni vrsti med ponovno povezavo. Poskusite znova pozneje."</string>
     <string name="transparency_log_not_configured_c3057f">"Dnevnik preglednosti za to gradnjo ni nastavljen."</string>
     <string name="trusted_environment_of_this_068e82">"Zaupanja vredno okolje tega telefona"</string>

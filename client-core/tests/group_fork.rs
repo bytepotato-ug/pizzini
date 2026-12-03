@@ -154,23 +154,23 @@ fn taking_away_authority_outranks_anything_signed_at_the_same_epoch() {
 fn a_contesting_op_that_does_not_apply_changes_nothing() {
     let (a, b, c) = (Id::new(), Id::new(), Id::new());
     let (g0, _) = base(&a, &b, &c);
-    // c is no admin: a rename of c at epoch 2 with a lower rank than ours must not take our op back.
-    let ours = rename(&a, &g0, 2, g0.last_op_digest, g0.member_set_root(), "ours", 2_000);
+    // c is no admin: a rename of c at epoch 2 with a lower rank than ours must not take our op back. Both ops are made fresh
+    // on every try, so each try finds a lower one with probability 1/2 (a fixed `ours` with a very small digest made the old
+    // loop fail its bound about once in 65 runs; the Swift twin failed in CI on 2026-12-03).
+    let (ours, by_c) = (0..64u64)
+        .map(|i| {
+            let ours = rename(&a, &g0, 2, g0.last_op_digest, g0.member_set_root(), &format!("ours {i}"), 2_000 + i);
+            let by_c = rename(&c, &g0, 2, g0.last_op_digest, g0.member_set_root(), &format!("c {i}"), 3_000 + i);
+            (ours, by_c)
+        })
+        .find(|(ours, by_c)| digest(by_c) < digest(ours))
+        .expect("a lower digest within 64 fresh pairs");
     let mut g = g0.clone();
     assert_eq!(apply(&mut g, &ours).0, ApplyOutcome::Applied { epoch: 2 });
     let before = g.clone();
-    let mut tries = 0;
-    loop {
-        let by_c = rename(&c, &g0, 2, g0.last_op_digest, g0.member_set_root(), &format!("c {tries}"), 3_000 + tries);
-        tries += 1;
-        if digest(&by_c) < digest(&ours) {
-            let (out, sx) = apply(&mut g, &by_c);
-            assert_eq!(out, ApplyOutcome::RejectedAuthorization);
-            assert_eq!(sx.reorg_epoch, None);
-            break;
-        }
-        assert!(tries < 64);
-    }
+    let (out, sx) = apply(&mut g, &by_c);
+    assert_eq!(out, ApplyOutcome::RejectedAuthorization);
+    assert_eq!(sx.reorg_epoch, None);
     assert_eq!((g.current_epoch, g.last_op_digest, g.display_name.clone(), g.members.clone()), (before.current_epoch, before.last_op_digest, before.display_name.clone(), before.members.clone()));
     // A forged signature is refused before any epoch logic.
     let mut forged = rename(&b, &g0, 2, g0.last_op_digest, g0.member_set_root(), "forged", 3_999);

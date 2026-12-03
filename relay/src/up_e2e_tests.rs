@@ -165,6 +165,8 @@ impl Harness {
         ));
         let device_auth: DeviceAuth =
             Arc::new(Mutex::new(device_auth_store::DeviceAuthStore::load_or_create(state_dir).unwrap()));
+        let pq_pins: PqPins = Arc::new(Mutex::new(pq_pin_store::PqPinStore::in_memory()));
+        let channel = Arc::new(ChannelConfig { keys: Vec::new(), require: false });
         let senders = PushSenders { apns: None, unified: unified.map(Arc::new), jitter_max: Duration::ZERO };
         let push_gate = PushGate::new(MAX_INFLIGHT_PUSH);
         let status = Arc::new(RelayStatus::capture().unwrap());
@@ -186,6 +188,8 @@ impl Harness {
                     chain_seed_rate.clone(),
                     send_dedupes.clone(),
                     device_auth.clone(),
+                    pq_pins.clone(),
+                    channel.clone(),
                     senders.clone(),
                     push_gate.clone(),
                     status.clone(),
@@ -193,7 +197,7 @@ impl Harness {
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, peer,
+                        args.11, args.12, args.13, args.14, peer,
                     )
                     .await;
                 });

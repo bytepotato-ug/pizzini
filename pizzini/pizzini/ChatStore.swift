@@ -44,6 +44,9 @@ final class ChatStore: NSObject {
     /// client crosses through `.connectingToTor → .connecting →
     /// .connected`. Mirrored from the delegate's `didChange`.
     var perRelayState: [String: RelayClient.State] = [:]
+    /// Relays that refused this account because they remember a different post-quantum identity for it (PROTOCOL 7.14.5a),
+    /// by host. Shown calmly in Settings, Relays; their retries wait an hour.
+    var pqRefusals: [String: PQRefusal] = [:]
     /// Most-recent self-attestation snapshot from the relay
     /// (binary SHA-256, git commit, dirty bit, crate version).
     /// Refreshed on every successful (re)connect; rendered in
@@ -1178,6 +1181,13 @@ final class ChatStore: NSObject {
                     sign: { payload, tag in try? signingSession.deviceSign(payload, contextTag: tag) }
                 )
             }
+            // Version 5 HELLO (docs/PROTOCOL.md 7.14.5), inside the post-quantum channel only: the certificate of `Q_id` and
+            // its signature. Used for a relay that has pinned channel keys (`RelayChannelKeys`) and an account that has a
+            // `Q_id`; otherwise `RelayClient` sends version 4.
+            client.pqAuth = {
+                guard let cert = signingSession.pqCertificate() else { return nil }
+                return RelayClient.PQHelloAuth(certificate: cert, sign: { signingSession.pqSignRelayHello($0) })
+            }
             client.helloVersion = helloVersion(forHost: descriptor.host)
             client.delegate = self
             relays.append(client)
@@ -1329,12 +1339,17 @@ final class ChatStore: NSObject {
     /// back in the fanout set. Aggregate-`.failed` retries are
     /// handled separately by `handleAggregateRelayStateTransition`
     /// and use the louder, user-visible reconnect-or-give-up loop.
-    private func scheduleSilentPerRelayRetry(host: String) {
+    private func scheduleSilentPerRelayRetry(host: String, refused: Bool = false) {
         // Cancel any in-flight retry task for this host — a new
         // `.failed` event supersedes the previous one's pending tick.
         perRelayRetryTasks[host]?.cancel()
         let current = perRelayBackoff[host] ?? Self.perRelayBackoffFloor
-        let decision = Self.computePerRelayRetryDecision(currentBackoff: current)
+        var decision = Self.computePerRelayRetryDecision(currentBackoff: current)
+        // A relay that refused this account's post-quantum identity only changes its mind with time (the pin lapses in at most
+        // seven days), so hammering it every minute helps nobody: wait an hour and start the backoff over afterwards.
+        if refused {
+            decision = PerRelayRetryDecision(delaySeconds: Self.pqRefusalRetryDelay, nextBackoff: Self.perRelayBackoffFloor)
+        }
         perRelayBackoff[host] = decision.nextBackoff
         pzLog("[pizzini] silent per-relay retry for \(host.prefix(8))… in \(Int(decision.delaySeconds)) s (next backoff \(Int(decision.nextBackoff)) s)")
         perRelayRetryTasks[host] = Task { @MainActor [weak self] in
@@ -1947,6 +1962,7 @@ final class ChatStore: NSObject {
         relays.removeAll()
         relayDescriptors.removeAll()
         perRelayState.removeAll()
+        pqRefusals.removeAll()
         pushPrimary = nil
         relayState = .idle
         if !keepRetryTimer {
@@ -4628,6 +4644,7 @@ extension ChatStore: RelayClientDelegate {
             }
             let host = self.relayDescriptors[idx].host
             self.perRelayState[host] = state
+            let refused = self.notePQRefusal(client: client, host: host, state: state)
             let prevAggregate = self.relayState
             self.relayState = self.aggregateRelayState()
             // Silent per-relay retry. The contract: a single relay
@@ -4651,7 +4668,7 @@ extension ChatStore: RelayClientDelegate {
                 // the whole fleet — running both would double-dial
                 // the dead route.
                 if case .connected = self.relayState {
-                    self.scheduleSilentPerRelayRetry(host: host)
+                    self.scheduleSilentPerRelayRetry(host: host, refused: refused)
                 }
             case .idle, .connecting, .connectingToTor:
                 break

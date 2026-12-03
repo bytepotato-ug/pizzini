@@ -264,7 +264,7 @@ struct DiagnosticsView: View {
         case let .connectingToTor(progress): return String(localized: "Tor \(progress)%", comment: "Per-relay state in Diagnostics while Tor starts. The placeholder is the progress percentage")
         case .connecting: return String(localized: "connecting", comment: "Per-relay state in Diagnostics")
         case .connected: return String(localized: "connected", comment: "Per-relay state in Diagnostics")
-        case .failed: return String(localized: "failed", comment: "Per-relay state in Diagnostics")
+        case .failed: return store.pqRefusals[host] != nil ? ChatStore.pqRefusalBadge : String(localized: "failed", comment: "Per-relay state in Diagnostics")
         }
     }
 
@@ -276,7 +276,7 @@ struct DiagnosticsView: View {
         switch s {
         case .connected: return .green
         case .idle, .connecting, .connectingToTor: return .orange
-        case .failed: return .red
+        case .failed: return store.pqRefusals[host] != nil ? .orange : .red
         }
     }
 

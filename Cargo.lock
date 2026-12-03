@@ -3579,6 +3579,7 @@ dependencies = [
  "pizzini-client-core",
  "pizzini-crypto-core",
  "pizzini-device-list",
+ "pizzini-relay-channel",
  "pizzini-storage",
  "rand 0.9.5",
  "rusqlite",
@@ -3605,6 +3606,7 @@ dependencies = [
  "libsignal-protocol",
  "ml-dsa",
  "pizzini-device-list",
+ "pizzini-relay-channel",
  "rand 0.9.5",
  "rustls",
  "sha2 0.10.9",
@@ -3650,8 +3652,10 @@ dependencies = [
  "blake3",
  "chacha20poly1305",
  "jsonwebtoken",
+ "libcrux-ml-dsa",
  "libsignal-protocol",
  "pizzini-device-list",
+ "pizzini-relay-channel",
  "rand 0.9.5",
  "reqwest",
  "rustls",
@@ -3661,6 +3665,21 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "pizzini-relay-channel"
+version = "1.0.0"
+dependencies = [
+ "chacha20poly1305",
+ "hkdf 0.12.4",
+ "hmac 0.12.1",
+ "libcrux-ml-kem",
+ "rand 0.9.5",
+ "sha2 0.10.9",
+ "tokio",
+ "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

@@ -1546,6 +1546,7 @@
       }
     },
     "%lld days" : {
+      "comment" : "Number of days, shown inside the explanation of a relay that remembers a different post-quantum identity. Needs singular and plural forms",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -112351,6 +112352,155 @@
         }
       }
     },
+    "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour." : {
+      "comment" : "Detail text of an expanded relay row in Settings, Relays when the relay's table of post-quantum identities is full",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento relay teď nemůže přijmout další postkvantovou identitu. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette relæ kan ikke acceptere endnu en post-kvanteidentitet lige nu. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Relay kann gerade keine weitere Post-Quanten-Identität annehmen. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτός ο αναμεταδότης δεν μπορεί να δεχτεί προς το παρόν άλλη μετακβαντική ταυτότητα. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este relé no puede aceptar ahora otra identidad poscuántica. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä välityspalvelin ei voi juuri nyt ottaa vastaan toista postkvantti-identiteettiä. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relais ne peut pas accepter une autre identité post-quantique pour le moment. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj relej trenutačno ne može prihvatiti još jedan postkvantni identitet. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a relé jelenleg nem tud elfogadni újabb posztkvantum-identitást. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo relay al momento non può accettare un’altra identità post-quantistica. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 릴레이는 지금 다른 양자 내성 신원을 받을 수 없어요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette releet kan ikke ta imot en ny postkvanteidentitet akkurat nå. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze relay kan op dit moment geen andere post-quantumidentiteit accepteren. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten przekaźnik nie może teraz przyjąć kolejnej tożsamości postkwantowej. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este retransmissor não pode aceitar outra identidade pós-quântica neste momento. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest releu nu poate accepta în acest moment o altă identitate post-cuantică. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toto relé teraz nemôže prijať ďalšiu postkvantovú identitu. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta posrednik trenutno ne more sprejeti še ene postkvantne identitete. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här reläet kan inte ta emot ytterligare en postkvantidentitet just nu. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu aktarıcı şu anda başka bir kuantum sonrası kimliği kabul edemiyor. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей ретранслятор зараз не може прийняти ще одну постквантову ідентичність. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個中繼站目前無法接受另一個後量子身分。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"
+          }
+        }
+      }
+    },
     "This relay is NOT in any signed log entry." : {
       "localizations" : {
         "en" : {
@@ -112792,6 +112942,304 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個中繼站與一筆已簽署的營運者記錄相符。"
+          }
+        }
+      }
+    },
+    "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour." : {
+      "comment" : "Detail text of an expanded relay row in Settings, Relays",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento relay si pro tento účet pamatuje jinou postkvantovou identitu, například po obnovení starší zálohy. Sám ji zapomene, pokud se tato identita několik dní nepřipojí. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette relæ husker en anden post-kvanteidentitet for denne konto, for eksempel efter gendannelse af en ældre sikkerhedskopi. Det glemmer den af sig selv, hvis denne identitet ikke har forbindelse i nogle dage. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Relay kennt für dieses Konto eine andere Post-Quanten-Identität, zum Beispiel nach dem Wiederherstellen eines älteren Backups. Es vergisst sie von selbst, wenn sich diese Identität einige Tage lang nicht verbindet. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτός ο αναμεταδότης θυμάται μια διαφορετική μετακβαντική ταυτότητα για αυτόν τον λογαριασμό, για παράδειγμα μετά την επαναφορά ενός παλαιότερου αντιγράφου. Την ξεχνά μόνος του όταν αυτή η ταυτότητα δεν συνδεθεί για μερικές ημέρες. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este relé recuerda una identidad poscuántica distinta para esta cuenta, por ejemplo tras restaurar una copia más antigua. La olvida por sí solo si esa identidad no se conecta durante unos días. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin, esimerkiksi vanhemman varmuuskopion palauttamisen jälkeen. Se unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä muutamaan päivään. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relais garde en mémoire une autre identité post-quantique pour ce compte, par exemple après la restauration d’une sauvegarde plus ancienne. Il l’oublie de lui-même après quelques jours sans connexion de cette identité. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun, na primjer nakon vraćanja starije sigurnosne kopije. Zaboravlja ga sam ako se taj identitet ne poveže nekoliko dana. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a relé ehhez a fiókhoz egy másik posztkvantum-identitást tart nyilván, például egy régebbi mentés visszaállítása után. Magától elfelejti, ha ez az identitás néhány napig nem csatlakozik. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo relay ricorda un’identità post-quantistica diversa per questo account, per esempio dopo il ripristino di un backup più vecchio. La dimentica da solo se quell’identità non si connette per alcuni giorni. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。たとえば、古いバックアップを復元した場合などに起こります。そのアイデンティティから数日間接続がなければ、リレーは自動的に忘れます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 예를 들어 이전 백업을 복원한 뒤에 생길 수 있어요. 그 신원이 며칠 동안 연결되지 않으면 릴레이가 스스로 잊어요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette releet husker en annen postkvanteidentitet for denne kontoen, for eksempel etter at en eldre sikkerhetskopi er gjenopprettet. Det glemmer den av seg selv hvis identiteten ikke kobler til på noen dager. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze relay onthoudt voor dit account een andere post-quantumidentiteit, bijvoorbeeld na het terugzetten van een oudere back-up. Hij vergeet die vanzelf als die identiteit enkele dagen geen verbinding maakt. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten przekaźnik zapamiętał dla tego konta inną tożsamość postkwantową, na przykład po przywróceniu starszej kopii zapasowej. Sam o niej zapomni, jeśli ta tożsamość nie połączy się przez kilka dni. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este retransmissor memoriza uma identidade pós-quântica diferente para esta conta, por exemplo depois de restaurar uma cópia de segurança mais antiga. Esquece-a sozinho se essa identidade não se ligar durante alguns dias. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest releu reține pentru acest cont o altă identitate post-cuantică, de exemplu după restaurarea unei copii de rezervă mai vechi. O uită singur dacă acea identitate nu se conectează timp de câteva zile. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toto relé si pre tento účet pamätá inú postkvantovú identitu, napríklad po obnovení staršej zálohy. Samo na ňu zabudne, ak sa táto identita niekoľko dní nepripojí. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto, na primer po obnovitvi starejše varnostne kopije. Sam jo pozabi, če se ta identiteta nekaj dni ne poveže. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här reläet minns en annan postkvantidentitet för det här kontot, till exempel efter att en äldre säkerhetskopia har återställts. Det glömmer den av sig självt om identiteten inte ansluter på några dagar. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu aktarıcı, bu hesap için farklı bir kuantum sonrası kimlik hatırlıyor; örneğin daha eski bir yedek geri yüklendikten sonra. Bu kimlik birkaç gün bağlanmazsa aktarıcı onu kendiliğinden unutur. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей ретранслятор пам’ятає для цього облікового запису іншу постквантову ідентичність, наприклад після відновлення старішої резервної копії. Він забуває її сам, якщо ця ідентичність не підключається кілька днів. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個中繼站記得這個帳號的另一個後量子身分，例如在還原較舊的備份之後。如果該身分連續幾天沒有連線，中繼站會自動忘記它。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"
+          }
+        }
+      }
+    },
+    "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour." : {
+      "comment" : "Detail text of an expanded relay row in Settings, Relays. The placeholder is a number of days with its unit",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento relay si pro tento účet pamatuje jinou postkvantovou identitu. To se může stát po obnovení starší zálohy nebo po přeinstalaci. Pokud se tato identita znovu nepřipojí, relay ji sám zapomene. Přibližná doba: %@. Poté se tento účet připojí normálně. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette relæ husker en anden post-kvanteidentitet for denne konto. Det kan ske efter gendannelse af en ældre sikkerhedskopi eller efter en ominstallation. Relæet glemmer den af sig selv, hvis identiteten ikke opretter forbindelse igen. Det tager cirka %@. Derefter opretter denne konto forbindelse som normalt. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Relay kennt für dieses Konto eine andere Post-Quanten-Identität. Das kann nach dem Wiederherstellen eines älteren Backups oder nach einer Neuinstallation passieren. Das Relay vergisst sie von selbst, wenn sich diese Identität nicht erneut verbindet. Das dauert etwa %@. Danach verbindet sich dieses Konto wieder normal. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτός ο αναμεταδότης θυμάται μια διαφορετική μετακβαντική ταυτότητα για αυτόν τον λογαριασμό. Αυτό μπορεί να συμβεί μετά την επαναφορά ενός παλαιότερου αντιγράφου ή μετά από επανεγκατάσταση. Ο αναμεταδότης την ξεχνά μόνος του αν αυτή η ταυτότητα δεν συνδεθεί ξανά. Αυτό διαρκεί περίπου %@. Μετά, ο λογαριασμός αυτός συνδέεται κανονικά. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este relé recuerda una identidad poscuántica distinta para esta cuenta. Puede ocurrir tras restaurar una copia más antigua o tras reinstalar la app. El relé la olvida por sí solo si esa identidad no vuelve a conectarse. Tarda unos %@. Después, esta cuenta se conecta con normalidad. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin. Näin voi käydä vanhemman varmuuskopion palauttamisen tai uudelleenasennuksen jälkeen. Välityspalvelin unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä uudelleen. Siihen menee noin %@. Sen jälkeen tämä tili yhdistää normaalisti. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relais garde en mémoire une autre identité post-quantique pour ce compte. Cela peut arriver après la restauration d’une sauvegarde plus ancienne ou après une réinstallation. Le relais l’oublie de lui-même si cette identité ne se reconnecte pas. Cela prend environ %@. Ensuite, ce compte se connecte normalement. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun. To se može dogoditi nakon vraćanja starije sigurnosne kopije ili ponovne instalacije. Relej ga zaboravlja sam ako se taj identitet ponovno ne poveže. Okvirno vrijeme: %@. Nakon toga se ovaj račun povezuje normalno. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a relé ehhez a fiókhoz egy másik posztkvantum-identitást tart nyilván. Ez egy régebbi mentés visszaállítása vagy újratelepítés után fordulhat elő. A relé magától elfelejti, ha ez az identitás nem csatlakozik újra. Ez nagyjából %@ alatt rendeződik. Utána ez a fiók újra normálisan csatlakozik. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo relay ricorda un’identità post-quantistica diversa per questo account. Può succedere dopo il ripristino di un backup più vecchio o dopo una reinstallazione. Il relay la dimentica da solo se quell’identità non si connette di nuovo. Ci vogliono circa %@. Dopo, questo account si connette normalmente. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%@です。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 이전 백업을 복원하거나 앱을 다시 설치한 뒤에 생길 수 있어요. 그 신원이 다시 연결되지 않으면 릴레이가 스스로 잊어요. 걸리는 시간은 약 %@예요. 그 뒤에는 이 계정이 정상적으로 연결돼요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette releet husker en annen postkvanteidentitet for denne kontoen. Det kan skje etter at en eldre sikkerhetskopi er gjenopprettet, eller etter en ominstallering. Releet glemmer den av seg selv hvis identiteten ikke kobler til igjen. Det tar omtrent %@. Deretter kobler denne kontoen til som vanlig. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze relay onthoudt voor dit account een andere post-quantumidentiteit. Dat kan gebeuren na het terugzetten van een oudere back-up of na opnieuw installeren. De relay vergeet die vanzelf als die identiteit niet opnieuw verbinding maakt. Dat duurt ongeveer %@. Daarna maakt dit account weer gewoon verbinding. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten przekaźnik zapamiętał dla tego konta inną tożsamość postkwantową. Może do tego dojść po przywróceniu starszej kopii zapasowej lub po ponownej instalacji. Przekaźnik sam o niej zapomni, jeśli ta tożsamość nie połączy się ponownie. Orientacyjny czas: %@. Potem to konto łączy się normalnie. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este retransmissor memoriza uma identidade pós-quântica diferente para esta conta. Isto pode acontecer depois de restaurar uma cópia de segurança mais antiga ou de reinstalar a app. O retransmissor esquece-a sozinho se essa identidade não voltar a ligar-se. Demora cerca de %@. Depois, esta conta liga-se normalmente. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest releu reține pentru acest cont o altă identitate post-cuantică. Se poate întâmpla după restaurarea unei copii de rezervă mai vechi sau după o reinstalare. Releul o uită singur dacă acea identitate nu se mai conectează. Durează aproximativ %@. După aceea, acest cont se conectează normal. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toto relé si pre tento účet pamätá inú postkvantovú identitu. Môže sa to stať po obnovení staršej zálohy alebo po opätovnej inštalácii. Relé na ňu samo zabudne, ak sa táto identita znova nepripojí. Približná doba: %@. Potom sa tento účet pripojí normálne. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto. To se lahko zgodi po obnovitvi starejše varnostne kopije ali po ponovni namestitvi. Posrednik jo sam pozabi, če se ta identiteta ne poveže znova. Okvirni čas: %@. Potem se ta račun povezuje običajno. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här reläet minns en annan postkvantidentitet för det här kontot. Det kan hända efter att en äldre säkerhetskopia har återställts eller efter en ominstallation. Reläet glömmer den av sig självt om identiteten inte ansluter igen. Det tar ungefär %@. Därefter ansluter det här kontot som vanligt. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu aktarıcı, bu hesap için farklı bir kuantum sonrası kimlik hatırlıyor. Bu, daha eski bir yedek geri yüklendikten sonra ya da uygulama yeniden kurulduktan sonra olabilir. Bu kimlik yeniden bağlanmazsa aktarıcı onu kendiliğinden unutur. Bu yaklaşık %@ sürer. Ardından bu hesap normal şekilde bağlanır. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей ретранслятор пам’ятає для цього облікового запису іншу постквантову ідентичність. Таке може статися після відновлення старішої резервної копії або перевстановлення. Ретранслятор забуває її сам, якщо ця ідентичність не підключиться знову. Орієнтовний час: %@. Після цього обліковий запис підключається як зазвичай. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個中繼站記得這個帳號的另一個後量子身分。還原較舊的備份或重新安裝後，可能會發生這種情況。如果該身分沒有再次連線，中繼站會自動忘記它。大約需要 %@。之後這個帳號就會正常連線。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"
           }
         }
       }
@@ -134703,6 +135151,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "名稱（例如：小明）"
+          }
+        }
+      }
+    },
+    "needs attention" : {
+      "comment" : "Short status next to a relay in Settings, Relays and Diagnostics when the relay remembers a different post-quantum identity for this account",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "needs attention"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vyžaduje pozornost"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kræver opmærksomhed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "braucht Aufmerksamkeit"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "χρειάζεται προσοχή"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requiere atención"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vaatii huomiota"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "à vérifier"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zahtijeva pažnju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "figyelmet igényel"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "richiede attenzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인 필요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trenger oppmerksomhet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aandacht nodig"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wymaga uwagi"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "requer atenção"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "necesită atenție"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vyžaduje pozornosť"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zahteva pozornost"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "behöver uppmärksamhet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dikkat gerekiyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "потребує уваги"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要留意"
           }
         }
       }

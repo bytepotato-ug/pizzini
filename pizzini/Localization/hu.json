@@ -934,5 +934,9 @@
  "An admin resynchronised this group.": "Egy admin újra szinkronizálta a csoportot.",
  "Couldn't resync members. Try again.": "A tagok újraszinkronizálása nem sikerült. Próbálja újra.",
  "Resync members": "Tagok újraszinkronizálása",
- "Waiting for your main device to carry this out.": "Várakozás arra, hogy a fő eszköze végrehajtsa."
+ "Waiting for your main device to carry this out.": "Várakozás arra, hogy a fő eszköze végrehajtsa.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Ez a relé jelenleg nem tud elfogadni újabb posztkvantum-identitást. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Ez a relé ehhez a fiókhoz egy másik posztkvantum-identitást tart nyilván, például egy régebbi mentés visszaállítása után. Magától elfelejti, ha ez az identitás néhány napig nem csatlakozik. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ez a relé ehhez a fiókhoz egy másik posztkvantum-identitást tart nyilván. Ez egy régebbi mentés visszaállítása vagy újratelepítés után fordulhat elő. A relé magától elfelejti, ha ez az identitás nem csatlakozik újra. Ez nagyjából %@ alatt rendeződik. Utána ez a fiók újra normálisan csatlakozik. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja.",
+ "needs attention": "figyelmet igényel"
 }
