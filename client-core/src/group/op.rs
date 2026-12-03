@@ -141,13 +141,20 @@ pub struct GroupOp {
     pub prior_member_set_root: Digest,
     pub kind: GroupOpKind,
     pub signature: Signature,
+    /// 2, or 3 for a group whose operations carry the post-quantum block (docs/PROTOCOL.md 11.12, 13.10).
+    pub version: u8,
+    /// The post-quantum block of a version 3 op (`PQ_BLOCK_LEN` bytes), after the classical signature and part of the digest.
+    pub pq: Option<Vec<u8>>,
 }
 
 impl GroupOp {
     /// Header bytes, the bytes the signature covers (`encodedHeader()`, `GroupOp.swift:152`).
     pub fn encoded_header(&self) -> Result<Vec<u8>, GroupError> {
         let mut out = Vec::with_capacity(256);
-        out.push(OP_VERSION);
+        if self.version != OP_VERSION && self.version != OP_VERSION_PQ {
+            return Err(GroupError::Malformed("unknown op version".into()));
+        }
+        out.push(self.version);
         out.extend_from_slice(&self.group_id);
         out.extend_from_slice(&self.epoch.to_be_bytes());
         out.extend_from_slice(&self.parent_digest);
@@ -163,6 +170,17 @@ impl GroupOp {
 
     /// Full signed wire bytes, header then signature (`encoded()`, `GroupOp.swift:141`).
     pub fn encoded(&self) -> Result<Vec<u8>, GroupError> {
+        let mut out = self.encoded_prefix()?;
+        match (self.version, &self.pq) {
+            (OP_VERSION, None) => {}
+            (OP_VERSION_PQ, Some(b)) if b.len() == PQ_BLOCK_LEN => out.extend_from_slice(b),
+            _ => return Err(GroupError::Malformed("op version and post-quantum block do not match".into())),
+        }
+        Ok(out)
+    }
+
+    /// Header and classical signature: what the post-quantum signatures cover.
+    pub fn encoded_prefix(&self) -> Result<Vec<u8>, GroupError> {
         let mut out = self.encoded_header()?;
         out.extend_from_slice(&self.signature);
         Ok(out)
@@ -185,7 +203,8 @@ impl GroupOp {
     /// payload and trailing bytes.
     pub fn decode(bytes: &[u8]) -> Option<GroupOp> {
         let mut c = Cursor::new(bytes);
-        if c.u8()? != OP_VERSION {
+        let version = c.u8()?;
+        if version != OP_VERSION && version != OP_VERSION_PQ {
             return None;
         }
         let group_id = c.arr()?;
@@ -199,6 +218,13 @@ impl GroupOp {
         let payload = c.read(payload_len)?;
         let kind = GroupOpKind::decode(kind_byte, payload)?;
         let signature = c.arr()?;
+        let pq = if version == OP_VERSION_PQ {
+            let block = c.read(PQ_BLOCK_LEN)?;
+            pizzini_crypto_core::pq_list::GroupBlock::decode(block)?;
+            Some(block.to_vec())
+        } else {
+            None
+        };
         c.exhausted().then_some(GroupOp {
             group_id,
             epoch,
@@ -208,6 +234,8 @@ impl GroupOp {
             prior_member_set_root,
             kind,
             signature,
+            version,
+            pq,
         })
     }
 
@@ -225,6 +253,23 @@ impl GroupOp {
         prior_member_set_root: Digest,
         kind: GroupOpKind,
     ) -> Option<GroupOp> {
+        Self::sign_versioned(signer, OP_VERSION, group_id, epoch, parent_digest, operator_identity, timestamp_millis, prior_member_set_root, kind)
+    }
+
+    /// [`GroupOp::sign`] for either version. Version 3 adds the post-quantum block over the classical encoding; `None` if the
+    /// signer cannot produce it (a group on version 3 is never signed without it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign_versioned(
+        signer: &dyn GroupSigner,
+        version: u8,
+        group_id: GroupId,
+        epoch: u64,
+        parent_digest: Digest,
+        operator_identity: PeerId,
+        timestamp_millis: u64,
+        prior_member_set_root: Digest,
+        kind: GroupOpKind,
+    ) -> Option<GroupOp> {
         let mut op = GroupOp {
             group_id,
             epoch,
@@ -234,9 +279,15 @@ impl GroupOp {
             prior_member_set_root,
             kind,
             signature: [0u8; 64],
+            version,
+            pq: None,
         };
         let header = op.encoded_header().ok()?;
         op.signature = signer.sign_identity_v2(TAG_GROUP_OP, &header)?;
+        if version == OP_VERSION_PQ {
+            let block = signer.sign_pq_group(pizzini_crypto_core::pq_list::GROUP_KIND_OP, &op.encoded_prefix().ok()?)?;
+            op.pq = Some(block);
+        }
         Some(op)
     }
 }

@@ -54,6 +54,7 @@ pub enum InnerKind {
     ReadSync = 0x15,
     AccountSync = 0x16,
     PqIdentity = 0x17,
+    PqDeviceList = 0x18,
 }
 
 impl InnerKind {
@@ -82,6 +83,7 @@ impl InnerKind {
             0x15 => ReadSync,
             0x16 => AccountSync,
             0x17 => PqIdentity,
+            0x18 => PqDeviceList,
             _ => return None,
         })
     }
@@ -762,6 +764,8 @@ pub enum Inner {
     AccountSync(AccountSync),
     /// The sender's post-quantum identity certificate (docs/PROTOCOL.md 11.11), `pq::CERT_LEN` bytes.
     PqIdentity(Vec<u8>),
+    /// A device list with its post-quantum attestation (docs/PROTOCOL.md 11.12), a `pq_list::ListObject`.
+    PqDeviceList(Vec<u8>),
 }
 
 /// Why a plaintext is not an accepted inner message.
@@ -806,6 +810,7 @@ pub fn decode_inner(plaintext: &[u8]) -> Result<Inner, Rejection> {
         InnerKind::ReadSync => ReadSync::decode(body).map(Inner::ReadSync).ok_or(Rejection::Malformed(kind)),
         InnerKind::AccountSync => AccountSync::decode(body).map(Inner::AccountSync).ok_or(Rejection::Malformed(kind)),
         InnerKind::PqIdentity => (body.len() == pizzini_crypto_core::pq::CERT_LEN).then(|| Inner::PqIdentity(body.to_vec())).ok_or(Rejection::Malformed(kind)),
+        InnerKind::PqDeviceList => (!body.is_empty() && body.len() <= 16 * 1024).then(|| Inner::PqDeviceList(body.to_vec())).ok_or(Rejection::Malformed(kind)),
     }
 }
 
@@ -832,6 +837,7 @@ pub fn encode_inner(inner: &Inner) -> Result<Vec<u8>, ActionError> {
         Inner::ReadSync(r) => with(InnerKind::ReadSync, &r.encode()),
         Inner::AccountSync(a) => with(InnerKind::AccountSync, &a.encode()),
         Inner::PqIdentity(c) => with(InnerKind::PqIdentity, c),
+        Inner::PqDeviceList(o) => with(InnerKind::PqDeviceList, o),
     })
 }
 
@@ -844,7 +850,7 @@ mod tests {
         for b in 0..=255u8 {
             match InnerKind::from_byte(b) {
                 Some(k) => assert_eq!(k.byte(), b),
-                None => assert!(b == 0 || b == 3 || b > 0x17),
+                None => assert!(b == 0 || b == 3 || b > 0x18),
             }
         }
         assert!(InnerKind::from_byte(0x03).is_none());

@@ -100,8 +100,16 @@ struct GroupOp: Sendable, Equatable {
     let priorMemberSetRoot: Data
     let kind: GroupOpKind
     let signature: Data
+    /// 2, or 3 for a group whose operations carry the post-quantum block (docs/PROTOCOL.md 11.12, 13.10). A group is on one
+    /// version from its Create on and never changes.
+    var version: UInt8 = GroupOp.opVersion
+    /// The post-quantum block of a version 3 op (`pqBlockSize` bytes): `Q_id` and the `Q_dev` of device 1 over the classical
+    /// encoding. After the classical signature, and part of the digest.
+    var pq: Data? = nil
 
     static let opVersion: UInt8 = 2
+    static let opVersionPQ: UInt8 = 3
+    static let pqBlockSize: Int = 2 + 3309 + 2 + 1952 + 2 + 3309
     static let parentDigestSize: Int = 32
     static let identityKeySize: Int = 33
     static let signatureSize: Int = 64
@@ -139,6 +147,17 @@ struct GroupOp: Sendable, Equatable {
 
     /// Full signed wire bytes (header + signature).
     func encoded() throws -> Data {
+        var out = try encodedPrefix()
+        switch (version, pq) {
+        case (GroupOp.opVersion, nil): break
+        case (GroupOp.opVersionPQ, let block?) where block.count == GroupOp.pqBlockSize: out.append(block)
+        default: throw GroupOpError.malformed("op version and post-quantum block do not match")
+        }
+        return out
+    }
+
+    /// Header and classical signature: what the post-quantum signatures cover.
+    func encodedPrefix() throws -> Data {
         var out = try encodedHeader()
         guard signature.count == GroupOp.signatureSize else {
             throw GroupOpError.malformed("signature must be \(GroupOp.signatureSize) bytes")
@@ -163,8 +182,11 @@ struct GroupOp: Sendable, Equatable {
         guard priorMemberSetRoot.count == GroupOp.memberSetRootSize else {
             throw GroupOpError.malformed("priorMemberSetRoot must be \(GroupOp.memberSetRootSize) bytes")
         }
+        guard version == GroupOp.opVersion || version == GroupOp.opVersionPQ else {
+            throw GroupOpError.malformed("unknown op version")
+        }
         var out = Data(capacity: 256)
-        out.append(GroupOp.opVersion)
+        out.append(version)
         out.append(groupId)
         out.appendBigEndian(epoch)
         out.append(parentDigest)
@@ -190,6 +212,8 @@ struct GroupOp: Sendable, Equatable {
         priorMemberSetRoot: Data,
         kind: GroupOpKind,
         signature: Data,
+        version: UInt8 = GroupOp.opVersion,
+        pq: Data? = nil,
     ) -> GroupOp {
         GroupOp(
             groupId: groupId,
@@ -200,6 +224,8 @@ struct GroupOp: Sendable, Equatable {
             priorMemberSetRoot: priorMemberSetRoot,
             kind: kind,
             signature: signature,
+            version: version,
+            pq: pq,
         )
     }
 
@@ -209,7 +235,7 @@ struct GroupOp: Sendable, Equatable {
     static func decode(_ bytes: Data) -> GroupOp? {
         var cursor = ByteCursor(bytes)
         guard let version: UInt8 = cursor.read(1)?.first else { return nil }
-        guard version == GroupOp.opVersion else { return nil }
+        guard version == GroupOp.opVersion || version == GroupOp.opVersionPQ else { return nil }
         guard let groupId = cursor.read(GroupOp.groupIdSize) else { return nil }
         guard let epoch: UInt64 = cursor.readBigEndian() else { return nil }
         guard let parentDigest = cursor.read(GroupOp.parentDigestSize) else { return nil }
@@ -221,6 +247,11 @@ struct GroupOp: Sendable, Equatable {
         guard let payload = cursor.read(Int(payloadLen)) else { return nil }
         guard let kind = GroupOpKind.decode(kindByte: kindByte, payload: payload) else { return nil }
         guard let signature = cursor.read(GroupOp.signatureSize) else { return nil }
+        var pq: Data? = nil
+        if version == GroupOp.opVersionPQ {
+            guard let block = cursor.read(GroupOp.pqBlockSize), PQGroupBlock.isWellFormed(block) else { return nil }
+            pq = block
+        }
         guard cursor.isExhausted else { return nil }
         return GroupOp(
             groupId: groupId,
@@ -231,7 +262,25 @@ struct GroupOp: Sendable, Equatable {
             priorMemberSetRoot: priorMemberSetRoot,
             kind: kind,
             signature: signature,
+            version: version,
+            pq: pq,
         )
+    }
+}
+
+/// The post-quantum block of a version 3 group op or bootstrap (docs/PROTOCOL.md 13.10): `u16 3309 Q_id signature || u16 1952 Q_dev
+/// public key (device 1) || u16 3309 Q_dev signature`. The core signs and verifies it; this checks the shape on decode.
+nonisolated enum PQGroupBlock {
+    static func isWellFormed(_ block: Data) -> Bool {
+        guard block.count == GroupOp.pqBlockSize else { return false }
+        var at = block.startIndex
+        for expected in [3309, 1952, 3309] {
+            guard block.endIndex - at >= 2 else { return false }
+            let len = Int(block[at]) << 8 | Int(block[at + 1])
+            guard len == expected else { return false }
+            at += 2 + len
+        }
+        return at == block.endIndex
     }
 }
 

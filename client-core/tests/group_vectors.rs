@@ -144,11 +144,18 @@ fn op_from(v: &Value) -> GroupOp {
         prior_member_set_root: arr(hx(&v["prior"])),
         kind: kind_from(&v["kind"]),
         signature: arr(hx(&v["signature"])),
+        version: v.get("version").and_then(Value::as_u64).map_or(2, |n| n as u8),
+        pq: v.get("pq").map(hx),
     }
 }
 fn op_json(o: &GroupOp) -> Value {
-    json!({"group_id": hex(&o.group_id), "epoch": o.epoch, "parent": hex(&o.parent_digest), "operator": hex(&o.operator_identity),
-           "ts": o.timestamp_millis, "prior": hex(&o.prior_member_set_root), "kind": kind_json(&o.kind), "signature": hex(&o.signature)})
+    let mut v = json!({"group_id": hex(&o.group_id), "epoch": o.epoch, "parent": hex(&o.parent_digest), "operator": hex(&o.operator_identity),
+           "ts": o.timestamp_millis, "prior": hex(&o.prior_member_set_root), "kind": kind_json(&o.kind), "signature": hex(&o.signature)});
+    if o.version == 3 || o.pq.is_some() {
+        v["version"] = json!(o.version);
+        v["pq"] = json!(hex(o.pq.as_deref().unwrap_or(&[])));
+    }
+    v
 }
 
 fn boot_from(v: &Value) -> GroupBootstrap {
@@ -167,12 +174,19 @@ fn boot_from(v: &Value) -> GroupBootstrap {
         timestamp_millis: u(&v["ts"]),
         member_set_root: arr(hx(&v["root"])),
         signature: arr(hx(&v["signature"])),
+        version: v.get("version").and_then(Value::as_u64).map_or(2, |n| n as u8),
+        pq: v.get("pq").map(hx),
     }
 }
 fn boot_json(b: &GroupBootstrap) -> Value {
-    json!({"group_id": hex(&b.group_id), "name": b.display_name, "epoch": b.current_epoch, "last_digest": hex(&b.last_op_digest),
+    let mut v = json!({"group_id": hex(&b.group_id), "name": b.display_name, "epoch": b.current_epoch, "last_digest": hex(&b.last_op_digest),
            "operator": hex(&b.operator_identity), "ts": b.timestamp_millis, "root": hex(&b.member_set_root), "signature": hex(&b.signature),
-           "members": b.members.iter().map(member_json).collect::<Vec<_>>()})
+           "members": b.members.iter().map(member_json).collect::<Vec<_>>()});
+    if b.version == 3 || b.pq.is_some() {
+        v["version"] = json!(b.version);
+        v["pq"] = json!(hex(b.pq.as_deref().unwrap_or(&[])));
+    }
+    v
 }
 
 // ───── the state as JSON, the same shape the Swift test writes ─────
@@ -237,6 +251,7 @@ fn group_from_state(o: &Value) -> ChatGroup {
         pending_invitation: o["invited"].as_bool().unwrap_or(false),
         recent_op_digests: recent,
         undo: Default::default(),
+        pq: false,
     }
 }
 
@@ -354,7 +369,7 @@ fn run(op: &str, input: &Value) -> Value {
             "max_members": MAX_MEMBERS, "rotation_time": ROTATION_TIME_THRESHOLD_SECS as u64, "rotation_messages": ROTATION_MESSAGE_THRESHOLD,
             "recent_window": RECENT_OP_DIGESTS_WINDOW, "pending_cap": PENDING_OPS_CAP, "pending_per_operator": PENDING_OPS_PER_OPERATOR_CAP,
             "dist_history": DIST_ID_HISTORY_DEPTH, "op_version": OP_VERSION, "pending_unknown": PENDING_UNKNOWN_OPERATOR_OPS_CAP,
-            "pending_unknown_per_operator": PENDING_UNKNOWN_PER_OPERATOR_CAP, "undo_depth": UNDO_DEPTH, "bootstrap_version": BOOTSTRAP_VERSION,
+            "pending_unknown_per_operator": PENDING_UNKNOWN_PER_OPERATOR_CAP, "undo_depth": UNDO_DEPTH, "bootstrap_version": BOOTSTRAP_VERSION, "op_version_pq": OP_VERSION_PQ, "pq_block_size": PQ_BLOCK_LEN,
             "tag_op": hex(TAG_GROUP_OP), "tag_bootstrap": hex(TAG_GROUP_BOOTSTRAP), "zero_parent": hex(&ZERO_PARENT_DIGEST),
             "empty_root": hex(&member_set_root(&[])),
         }),
@@ -613,6 +628,8 @@ fn the_decisions_of_the_chat_store_that_swift_cannot_run_alone() {
         prior_member_set_root: member_set_root(&[]),
         kind: create_kind(&a, "g", &[(b, "B".into())]),
         signature: [0; 64],
+        version: 2,
+        pq: None,
     };
     let mut g = ChatGroup::create_from_create(&op, &[1, 2, 3]).unwrap();
     g.pending_invitation = false;

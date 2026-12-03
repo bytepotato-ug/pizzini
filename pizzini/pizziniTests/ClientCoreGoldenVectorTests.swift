@@ -331,6 +331,8 @@ struct ClientCoreGoldenVectorTests {
             return ["result": "device_list", "body": hex(body)]
         case .pqIdentity:
             return body.count == 5371 ? ["result": "pq_identity", "body": hex(body)] : malformed()
+        case .pqDeviceList:
+            return (!body.isEmpty && body.count <= 16 * 1024) ? ["result": "pq_device_list", "body": hex(body)] : malformed()
         case .sentTranscript:
             guard let t = SentTranscript.decode(body) else { return malformed() }
             return ["result": "sent_transcript", "encoded": hex(t.encode()), "message_id": hex(t.messageId), "sent_at": String(t.sentAtMillis)]
@@ -394,7 +396,7 @@ struct ClientCoreGoldenVectorTests {
         func k(_ b: UInt8, _ body: Data = Data()) -> Data { Data([b]) + body }
         func be64(_ x: UInt64) -> Data { Data((0..<8).map { UInt8((x >> UInt64(56 - 8 * $0)) & 255) }) }
         add("empty", Data())
-        for b in [0x00, 0x03, 0x18, 0x19, 0x7F, 0x80, 0xFF] as [UInt8] { add("unknown_\(b)", k(b, Data([1, 2, 3]))) }
+        for b in [0x00, 0x03, 0x19, 0x1A, 0x7F, 0x80, 0xFF] as [UInt8] { add("unknown_\(b)", k(b, Data([1, 2, 3]))) }
         add("chat", k(0x01, Data("hello".utf8))); add("chat_empty", k(0x01)); add("chat_unicode", k(0x01, Data("h\u{00E9} \u{1F44D}".utf8)))
         add("chat_invalid_utf8", k(0x01, Data([0xFF, 0xFE, 0x41]))); add("chat_truncated_utf8", k(0x01, Data([0xE2, 0x82]))); add("chat_overlong", k(0x01, Data([0xC0, 0x80])))
         add("chat_surrogate", k(0x01, Data([0xED, 0xA0, 0x80]))); add("chat_bom", k(0x01, Data([0xEF, 0xBB, 0xBF, 0x41]))); add("chat_nul", k(0x01, Data([0x41, 0x00, 0x42])))
@@ -426,10 +428,11 @@ struct ClientCoreGoldenVectorTests {
         add("session_refresh", k(0x12)); add("session_refresh_body", k(0x12, Data([1])))
         add("device_list", k(0x13, seq(0, 50))); add("device_list_empty", k(0x13))
         add("pq_identity", k(0x17, seq(0, 5371))); add("pq_identity_short", k(0x17, seq(0, 5370))); add("pq_identity_long", k(0x17, seq(0, 5372))); add("pq_identity_empty", k(0x17))
+        add("pq_device_list", k(0x18, seq(0, 8900))); add("pq_device_list_max", k(0x18, seq(0, 16 * 1024))); add("pq_device_list_long", k(0x18, seq(0, 16 * 1024 + 1))); add("pq_device_list_empty", k(0x18))
         let transcriptInner = Data([0x01]) + Data("hi".utf8)
         func transcript(recipient: Data, inner: Data, id: Data = id16) -> Data { id + be64(stamp) + Data([UInt8(recipient.count >> 8), UInt8(recipient.count & 255)]) + recipient + inner }
         add("transcript_peer", k(0x14, transcript(recipient: id33, inner: transcriptInner))); add("transcript_group", k(0x14, transcript(recipient: id16b, inner: transcriptInner)))
-        for kb in [0x02, 0x04, 0x06, 0x08, 0x0B, 0x0C, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x05, 0x0D, 0x0E, 0x0F, 0x10, 0x00, 0x17] as [UInt8] {
+        for kb in [0x02, 0x04, 0x06, 0x08, 0x0B, 0x0C, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x05, 0x0D, 0x0E, 0x0F, 0x10, 0x00, 0x17, 0x18] as [UInt8] {
             add("transcript_kind_\(kb)", k(0x14, transcript(recipient: id33, inner: Data([kb, 1, 2]))))
         }
         add("transcript_recipient_32", k(0x14, transcript(recipient: Data(repeating: 1, count: 32), inner: transcriptInner)))

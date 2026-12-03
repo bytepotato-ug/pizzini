@@ -491,9 +491,12 @@ async fn a_flood_of_throwaway_ops_does_not_displace_a_genuine_queued_op() {
     // Three genuine ops of B (signed with B's real key, never applied on B): epochs e+1, e+2 and e+3.
     let g = c.m.group(&gid).unwrap();
     let signer_b = StoreSigner::new(b.store.clone());
-    let op1 = GroupOp::sign(&signer_b, gid, g.current_epoch + 1, g.last_op_digest, pid(&b), 1_000, g.member_set_root(), GroupOpKind::Rename { new_name: "genuine one".into() }).unwrap();
-    let op2 = GroupOp::sign(&signer_b, gid, g.current_epoch + 2, op1.digest().unwrap(), pid(&b), 1_001, g.member_set_root(), GroupOpKind::Rename { new_name: "genuine two".into() }).unwrap();
-    let op3 = GroupOp::sign(&signer_b, gid, g.current_epoch + 3, op2.digest().unwrap(), pid(&b), 1_002, g.member_set_root(), GroupOpKind::Rename { new_name: "genuine three".into() }).unwrap();
+    // The group is on version 3 when its members are capable (PROTOCOL 13.10): the genuine ops carry the post-quantum block, the
+    // throwaway ones below cannot, and are refused before they reach the queue.
+    let version = if g.pq { pizzini_client_core::group::OP_VERSION_PQ } else { pizzini_client_core::group::OP_VERSION };
+    let op1 = GroupOp::sign_versioned(&signer_b, version, gid, g.current_epoch + 1, g.last_op_digest, pid(&b), 1_000, g.member_set_root(), GroupOpKind::Rename { new_name: "genuine one".into() }).unwrap();
+    let op2 = GroupOp::sign_versioned(&signer_b, version, gid, g.current_epoch + 2, op1.digest().unwrap(), pid(&b), 1_001, g.member_set_root(), GroupOpKind::Rename { new_name: "genuine two".into() }).unwrap();
+    let op3 = GroupOp::sign_versioned(&signer_b, version, gid, g.current_epoch + 3, op2.digest().unwrap(), pid(&b), 1_002, g.member_set_root(), GroupOpKind::Rename { new_name: "genuine three".into() }).unwrap();
     let inner = |op: &GroupOp| {
         let mut v = vec![0x08u8];
         v.extend_from_slice(&op.encoded().unwrap());

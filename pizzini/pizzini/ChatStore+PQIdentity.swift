@@ -64,6 +64,8 @@ extension ChatStore {
         }
         if session.acceptPQCertificate(peer: received.peer, certificate: payload) {
             persistSession()
+            // An attestation of this contact that came first can be checked now.
+            retryPendingPQList(from: received)
             return
         }
         notePQRefusal(from: received.peer)
@@ -83,19 +85,20 @@ extension ChatStore {
     /// A housekeeping message to device 1 of a contact: sealed, kept in the outbox, sent to every relay. Without a chain it is not
     /// sent (the certificate is offered again by the next envelope of that contact).
     @MainActor
-    private func sendHousekeeping(_ inner: Data, toContactAt idx: Int, what: String) {
-        guard let session else { return }
+    @discardableResult
+    func sendHousekeeping(_ inner: Data, toContactAt idx: Int, what: String) -> Bool {
+        guard let session else { return false }
         let messageId = Self.makeMessageId()
         let contact = state.contacts[idx]
         guard let token = mintV2DeliveryToken(forContactAt: idx) else {
             diagLog("pq", "\(what) for \(short(contact.identityPub)) deferred (no chain)")
-            return
+            return false
         }
         do {
             let sealed = try session.encryptSealed(peer: contact.identityPub, messageId: messageId, plaintext: inner)
             guard persistSession() else {
                 rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: token.index)
-                return
+                return false
             }
             let wire = HashChainToken.encode(token)
             var entry = OutboxEntry(
@@ -112,8 +115,10 @@ extension ChatStore {
                 outbox.entries[messageId] = entry
                 Storage.upsertOutboxEntry(entry)
             }
+            return true
         } catch {
             rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: token.index)
+            return false
         }
     }
 

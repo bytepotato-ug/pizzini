@@ -30,6 +30,7 @@ impl Messenger {
         let siblings_ok = || crate::envelope::is_own_sibling(&own, device, &own, local, &self.devices_of(&own));
         match inner {
             Inner::DeviceList(wire) => self.handle_device_list_envelope(&wire, &own, device).await,
+            Inner::PqDeviceList(object) => self.handle_pq_device_list_envelope(&object, &own, device).await,
             Inner::SentTranscript(t) => {
                 if siblings_ok() {
                     self.handle_sent_transcript(t).await;

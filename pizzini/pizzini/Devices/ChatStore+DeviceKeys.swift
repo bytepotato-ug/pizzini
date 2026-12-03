@@ -222,8 +222,9 @@ extension ChatStore {
     @MainActor
     func ensureOwnDeviceList() {
         guard myDeviceID == 1, let session, let own = myIdentityPublicCached else { return }
-        // The post-quantum identity (docs/PROTOCOL.md 11.11) is made here too, and only here.
+        // The post-quantum identity (docs/PROTOCOL.md 11.11) is made here too, and only here; so is its list key (11.12).
         ensureOwnPQIdentity()
+        ensureOwnPQListKey()
         // A primary without a list key: either an app updated from a version before device keys (no
         // contact has pinned anything yet) or a restore of such a backup that the user confirmed.
         // Loading a store never makes a key by itself; this is the one place that does.
@@ -239,6 +240,10 @@ extension ChatStore {
         }
         if devices.lists[own] != nil, session.ownDeviceKeyListed() {
             Storage.setPrimaryRestoreWait(nil)
+            // A linked device registered its post-quantum key, or the attestation was never made: sign the list again and attest it.
+            if session.ownPQAttestationStale, publishOwnDeviceList() {
+                diagLog("devices", "own device list published again with its post-quantum attestation")
+            }
             return
         }
         guard session.listPublic() != nil else {

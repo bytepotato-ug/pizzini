@@ -52,6 +52,8 @@ public struct IdentityKeyPair: Sendable {
 /// bytes (`sealSend` / `sealReceive`).
 public final class Session: @unchecked Sendable {
     private var handle: OpaquePointer?
+    /// The signing closure of an external `Q_dev` key; the core holds a pointer to it, so it lives as long as the session.
+    private var pqSignerBox: PQSignerBox?
 
     /// Create a session for a brand-new identity (fresh keypair, fresh
     /// registration id). Persist `identityKeypairBytes` in Keychain to
@@ -613,6 +615,218 @@ public final class Session: @unchecked Sendable {
             pizzini_store_pq_reset(handle, ptr.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count))
         }
         try mapRC(rc)
+    }
+
+    // MARK: Post-quantum device lists, device keys and group signatures (docs/PROTOCOL.md 11.12)
+
+    /// This store holds `Q_list`, the account's post-quantum list key (device 1 only).
+    public var holdsPQListKey: Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        return pizzini_store_holds_pq_list_key(handle, &v) == PIZZINI_OK && v != 0
+    }
+
+    /// Make `Q_list` if this primary has none. Never implicit: loading a store does not make one.
+    @discardableResult
+    public func generatePQListKey() -> Bool {
+        guard let handle else { return false }
+        var made: UInt8 = 0
+        return pizzini_store_generate_pq_list_key(handle, &made) == PIZZINI_OK && made != 0
+    }
+
+    /// This device's `Q_dev` public key (1,952 bytes): the external key if one was registered, else the software key.
+    public var ownPQDevicePublic: Data? {
+        try? readBlob(initialCap: 1952) { handle, buf, cap, len in
+            pizzini_store_own_pq_device_public(handle, buf, cap, len)
+        }
+    }
+
+    /// A `Q_dev` key that stays outside the core (a Secure Enclave key): its public key and a signing closure
+    /// `(message, FIPS 204 context) -> signature or nil`. Not persisted: register it again after every load. `nil` goes back to the
+    /// software key. The caller makes sure the key and the closure belong together.
+    @discardableResult
+    public func setPQDeviceSigner(publicKey: Data?, sign: (@Sendable (Data, Data) -> Data?)?) -> Bool {
+        guard let handle else { return false }
+        guard let publicKey, let sign else {
+            let ok = pizzini_store_set_pq_device_signer(handle, nil, 0, nil, nil) == PIZZINI_OK
+            pqSignerBox = nil
+            return ok
+        }
+        let box = PQSignerBox(sign)
+        let rc = publicKey.withUnsafeBytes { pk in
+            pizzini_store_set_pq_device_signer(
+                handle, pk.bindMemory(to: UInt8.self).baseAddress, UInt(publicKey.count), pqSignCallback,
+                Unmanaged.passUnretained(box).toOpaque())
+        }
+        guard rc == PIZZINI_OK else { return false }
+        pqSignerBox = box
+        return true
+    }
+
+    /// Attest `list` (a list this device signed): the object the host sends as inner kind 0x18 next to the classical list.
+    /// Device 1 with `Q_list` only.
+    public func signPQAttestation(list: Data) -> Data? {
+        try? readBlob(initialCap: 10_000) { handle, buf, cap, len in
+            list.withUnsafeBytes { l in
+                pizzini_store_sign_pq_attestation(handle, l.bindMemory(to: UInt8.self).baseAddress, UInt(list.count), buf, cap, len)
+            }
+        }
+    }
+
+    /// Our newest attestation does not match our list and the `Q_dev` keys we know (a linked device registered, or none was made yet).
+    public var ownPQAttestationStale: Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        return pizzini_store_own_pq_attestation_stale(handle, &v) == PIZZINI_OK && v != 0
+    }
+
+    /// The attestation to send `peer` as inner kind 0x18, once per own list counter, only to a contact that announced support.
+    public func pqListObjectForDelivery(peer: Data) -> Data? {
+        try? readBlob(initialCap: 10_000) { handle, buf, cap, len in
+            peer.withUnsafeBytes { p in
+                pizzini_store_pq_list_object_for_delivery(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), buf, cap, len)
+            }
+        }
+    }
+
+    /// The send of the attestation did not happen: offer it again.
+    public func forgetPQListObjectSent(peer: Data) {
+        guard let handle else { return }
+        _ = peer.withUnsafeBytes { p in
+            pizzini_store_forget_pq_list_object_sent(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count))
+        }
+    }
+
+    /// Verify an attestation object of `owner` (a contact, or our own account on a linked device) and hold it until the classical
+    /// list inside is adopted by `applyDeviceList`, which then pins it. Returns that classical list. Throws `.pqListNeedsCertificate`
+    /// (kept; see `takePendingPQList`), `.pqListRefused`, `.listStale`, `.listCounterTooFar`, `.badSignature`, `.listKeyMismatch`.
+    public func stagePQDeviceList(owner: Data, object: Data, now: Date = Date()) throws -> Data {
+        try readBlob(initialCap: 600) { handle, buf, cap, len in
+            owner.withUnsafeBytes { o in
+                object.withUnsafeBytes { b in
+                    pizzini_store_stage_pq_device_list(
+                        handle, o.bindMemory(to: UInt8.self).baseAddress, UInt(owner.count),
+                        b.bindMemory(to: UInt8.self).baseAddress, UInt(object.count),
+                        UInt64(max(0, now.timeIntervalSince1970)), buf, cap, len)
+                }
+            }
+        }
+    }
+
+    /// An attestation of `owner` that arrived before its certificate, once the certificate is known.
+    public func takePendingPQList(owner: Data) -> Data? {
+        try? readBlob(initialCap: 10_000) { handle, buf, cap, len in
+            owner.withUnsafeBytes { p in
+                pizzini_store_take_pending_pq_list(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(owner.count), buf, cap, len)
+            }
+        }
+    }
+
+    public struct PQListStatus: Equatable, Sendable {
+        /// 0 nothing seen, 1 the contact announced support, 2 an attestation is pinned.
+        public let level: Int
+        /// A classical list of this account is only adopted together with an attestation.
+        public let required: Bool
+        public init(level: Int, required: Bool) {
+            self.level = level
+            self.required = required
+        }
+    }
+
+    public func pqListStatus(peer: Data) -> PQListStatus {
+        guard let handle else { return PQListStatus(level: 0, required: false) }
+        var status: UInt8 = 0
+        var required: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_pq_list_status(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &status, &required)
+        }
+        return rc == PIZZINI_OK ? PQListStatus(level: Int(status), required: required != 0) : PQListStatus(level: 0, required: false)
+    }
+
+    /// `SHA-256` of the pinned `Q_list` of `peer` (32 bytes), for the safety number screen.
+    public func pqListFingerprint(peer: Data) -> Data? {
+        guard let handle else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        var present: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_pq_list_fingerprint(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &out, &present)
+        }
+        return rc == PIZZINI_OK && present != 0 ? Data(out) : nil
+    }
+
+    /// The devices the newest attestation of `peer` names: `(id, has a Q_dev)`.
+    public func pqListDevices(peer: Data) -> [(id: UInt8, hasDeviceKey: Bool)] {
+        guard let raw = try? readBlob(initialCap: 5 * 33, { handle, buf, cap, len in
+            peer.withUnsafeBytes { p in
+                pizzini_store_pq_list_devices(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), buf, cap, len)
+            }
+        }) else { return [] }
+        let bytes = [UInt8](raw)
+        return stride(from: 0, to: bytes.count - 32, by: 33).map { i in
+            (id: bytes[i], hasDeviceKey: bytes[(i + 1)..<(i + 33)].contains { $0 != 0 })
+        }
+    }
+
+    /// This device can sign version 3 group objects (device 1, `Q_id`, `Q_dev`, and our attestation names that `Q_dev`).
+    public var pqGroupReady: Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        return pizzini_store_pq_group_ready(handle, &v) == PIZZINI_OK && v != 0
+    }
+
+    /// We can verify the version 3 group objects of `peer` and it can verify ours.
+    public func pqGroupCapable(peer: Data) -> Bool {
+        guard let handle else { return false }
+        var v: UInt8 = 0
+        let rc = peer.withUnsafeBytes { p in
+            pizzini_store_pq_group_capable(handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), &v)
+        }
+        return rc == PIZZINI_OK && v != 0
+    }
+
+    public enum PQGroupObject: UInt8, Sendable {
+        case op = 1
+        case bootstrap = 2
+    }
+
+    /// The post-quantum block (8,576 bytes) of a version 3 group object over `prefix`, the classical encoding up to and including
+    /// the XEd25519 signature. nil unless this device is device 1 with every key.
+    public func pqSignGroup(_ kind: PQGroupObject, prefix: Data) -> Data? {
+        try? readBlob(initialCap: 10_000) { handle, buf, cap, len in
+            prefix.withUnsafeBytes { p in
+                pizzini_store_pq_sign_group(handle, kind.rawValue, p.bindMemory(to: UInt8.self).baseAddress, UInt(prefix.count), buf, cap, len)
+            }
+        }
+    }
+
+    public enum PQGroupVerdict: Sendable {
+        case valid
+        case invalid
+        /// No certificate or attestation of the operator to check against yet.
+        case needMaterial
+    }
+
+    public func pqVerifyGroup(operatorIdentity: Data, kind: PQGroupObject, prefix: Data, block: Data) -> PQGroupVerdict {
+        guard let handle else { return .needMaterial }
+        var verdict: UInt8 = 1
+        let rc = operatorIdentity.withUnsafeBytes { o in
+            prefix.withUnsafeBytes { p in
+                block.withUnsafeBytes { b in
+                    pizzini_store_pq_verify_group(
+                        handle, o.bindMemory(to: UInt8.self).baseAddress, UInt(operatorIdentity.count), kind.rawValue,
+                        p.bindMemory(to: UInt8.self).baseAddress, UInt(prefix.count),
+                        b.bindMemory(to: UInt8.self).baseAddress, UInt(block.count), &verdict)
+                }
+            }
+        }
+        guard rc == PIZZINI_OK else { return .invalid }
+        return verdict == 0 ? .valid : (verdict == 2 ? .needMaterial : .invalid)
+    }
+
+    /// Tests only: behave like an app of phase 2 (no attestation, no device proof, no capability record).
+    public func emulateAppWithoutPQLists(_ on: Bool) {
+        guard let handle else { return }
+        _ = pizzini_store_emulate_app_without_pq_lists(handle, on ? 1 : 0)
     }
 
     /// A pairing code is about to be shown (docs/PROTOCOL.md 11.10, "Re-pairing"): a fresh 32 byte secret, valid ten minutes.
@@ -1322,6 +1536,8 @@ public final class Session: @unchecked Sendable {
         case PIZZINI_ERR_DEVICE_GATE: throw CryptoCoreError.deviceGate
         case PIZZINI_ERR_PAIR_AUTH: throw CryptoCoreError.pairAuth
         case PIZZINI_ERR_PQ_AUTH: throw CryptoCoreError.pqAuth
+        case PIZZINI_ERR_PQ_LIST_NEEDS_CERT: throw CryptoCoreError.pqListNeedsCertificate
+        case PIZZINI_ERR_PQ_LIST_REFUSED: throw CryptoCoreError.pqListRefused
         case PIZZINI_ERR_LIST_STALE: throw CryptoCoreError.listStale
         case PIZZINI_ERR_LIST_KEY: throw CryptoCoreError.listKeyMismatch
         case PIZZINI_ERR_LIST_FUTURE: throw CryptoCoreError.listCounterTooFar
@@ -1884,6 +2100,10 @@ public enum CryptoCoreError: Error, Sendable, Equatable {
     /// no valid post-quantum identity proof (docs/PROTOCOL.md 11.11). Nothing changed. Do not retry: the contact lost or replaced
     /// its post-quantum key, or someone holds its identity key without it. Only its card, scanned again in person, helps.
     case pqAuth
+    /// `stagePQDeviceList`: the owner's certificate is not known yet; the object is kept (`takePendingPQList`).
+    case pqListNeedsCertificate
+    /// `stagePQDeviceList`: the attestation does not verify (binding, signature, pinned `Q_list`, device set).
+    case pqListRefused
     /// `applyDeviceList`: not newer than the list already accepted.
     case listStale
     /// `applyDeviceList`: signed by a list key other than the pinned one.
@@ -1893,4 +2113,21 @@ public enum CryptoCoreError: Error, Sendable, Equatable {
     /// A signature did not verify.
     case badSignature
     case unknown(code: Int32)
+}
+
+
+/// Holds the closure of an external `Q_dev` key for the C callback.
+final class PQSignerBox: @unchecked Sendable {
+    let sign: @Sendable (Data, Data) -> Data?
+    init(_ sign: @escaping @Sendable (Data, Data) -> Data?) { self.sign = sign }
+}
+
+private let pqSignCallback: @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, UInt, UnsafePointer<UInt8>?, UInt, UnsafeMutablePointer<UInt8>?, UInt) -> Int = { user, message, messageLen, context, contextLen, out, cap in
+    guard let user, let message, let context, let out else { return -1 }
+    let box = Unmanaged<PQSignerBox>.fromOpaque(user).takeUnretainedValue()
+    let msg = Data(bytes: message, count: Int(messageLen))
+    let ctx = Data(bytes: context, count: Int(contextLen))
+    guard let sig = box.sign(msg, ctx), sig.count <= Int(cap) else { return -1 }
+    sig.copyBytes(to: out, count: sig.count)
+    return sig.count
 }

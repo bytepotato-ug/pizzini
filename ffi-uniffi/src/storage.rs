@@ -298,6 +298,7 @@ fn group_diff(w: &pizzini_client_core::group::ChatGroup, h: &pizzini_client_core
     field!(my_skdm_recipients);
     field!(pending_invitation);
     field!(recent_op_digests);
+    field!(pq);
     d
 }
 
@@ -417,6 +418,7 @@ mod tests {
             pending_invitation: false,
             recent_op_digests: BTreeMap::new(),
             undo: Default::default(),
+            pq: false,
         }
     }
 

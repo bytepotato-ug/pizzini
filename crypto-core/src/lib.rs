@@ -19,6 +19,7 @@ pub mod device_list;
 mod hashcash;
 pub mod pair;
 pub mod pq;
+pub mod pq_list;
 mod store;
 mod tor_ffi;
 /// In-process Tor client (Arti) and its SOCKS5 server. Feature `arti`;
@@ -31,6 +32,7 @@ pub use store::{
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
     DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, split_bundle_extras, BUNDLE_TAG_FIELD_LEN, PAIR_AUTH_ERROR, PQ_AUTH_ERROR, session_replacement_decision, ReplacementVerdict,
     SessionFacts, ACCEPTED_REPLACEMENT_WINDOW_MS, SERVED_BUNDLE_WINDOW_MS, BUNDLE_LEN, BUNDLE_PROOF_FIELD_LEN,
+    PqDeviceSigner, PqGroupVerdict, PqListError,
 };
 
 // ───── Error codes ─────────────────────────────────────────────────────
@@ -3131,6 +3133,453 @@ pub unsafe extern "C" fn pizzini_store_pq_reset(store: *mut DeviceStore, peer: *
     }
     let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
     unsafe { &mut *store }.pq_reset(peer);
+    PIZZINI_OK
+}
+
+// ───── Post-quantum device lists, device keys and group signatures (docs/PROTOCOL.md 11.12) ─────
+
+/// `pizzini_store_stage_pq_device_list`: the owner's certificate is not known yet, so the binding of `Q_list` cannot be checked.
+/// Nothing changed; the attestation arrives again with the next list.
+pub const PIZZINI_ERR_PQ_LIST_NEEDS_CERT: i32 = -14;
+/// `pizzini_store_stage_pq_device_list`: the attestation does not verify (binding, signature, pinned `Q_list`, device set).
+pub const PIZZINI_ERR_PQ_LIST_REFUSED: i32 = -15;
+
+/// `*out` = 1 if this store holds `Q_list` (the account's post-quantum list key, device 1 only).
+///
+/// # Safety
+/// `store` live; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_holds_pq_list_key(store: *mut DeviceStore, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out = (&*store).holds_pq_list_key() as u8 };
+    PIZZINI_OK
+}
+
+/// Make `Q_list` if this primary has none (never implicit: loading a store does not make one). `*out_made` = 1 if made.
+///
+/// # Safety
+/// `store` live; `out_made` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_generate_pq_list_key(store: *mut DeviceStore, out_made: *mut u8) -> i32 {
+    if store.is_null() || out_made.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out_made = (&mut *store).generate_pq_list_key() as u8 };
+    PIZZINI_OK
+}
+
+/// This device's `Q_dev` public key (1,952 bytes).
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_own_pq_device_public(store: *mut DeviceStore, out_buf: *mut u8, out_buf_cap: usize, out_len: *mut usize) -> i32 {
+    if store.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    match unsafe { &*store }.own_pq_device_public() {
+        Some(pk) => unsafe { copy_or_size_out(&pk, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Signature callback of an external `Q_dev` key (a Secure Enclave key): sign `message` under the FIPS 204 `context`, write at
+/// most `out_cap` bytes to `out_sig`, return the length written (3,309), or 0 or less if it cannot sign.
+type PizziniPqSignFn = unsafe extern "C" fn(
+    user: *mut std::ffi::c_void,
+    message: *const u8,
+    message_len: usize,
+    context: *const u8,
+    context_len: usize,
+    out_sig: *mut u8,
+    out_cap: usize,
+) -> isize;
+
+struct CallbackPqSigner {
+    public_key: Vec<u8>,
+    sign: PizziniPqSignFn,
+    user: usize,
+}
+
+// SAFETY: the host promises that the callback and its context may be used from any thread (a Secure Enclave key reference is).
+unsafe impl Send for CallbackPqSigner {}
+unsafe impl Sync for CallbackPqSigner {}
+
+impl store::PqDeviceSigner for CallbackPqSigner {
+    fn public_key(&self) -> Vec<u8> {
+        self.public_key.clone()
+    }
+    fn sign(&self, message: &[u8], context: &[u8]) -> Option<Vec<u8>> {
+        let mut out = vec![0u8; pq::SIG_LEN];
+        let n = unsafe { (self.sign)(self.user as *mut std::ffi::c_void, message.as_ptr(), message.len(), context.as_ptr(), context.len(), out.as_mut_ptr(), out.len()) };
+        if n <= 0 || n as usize > out.len() {
+            return None;
+        }
+        out.truncate(n as usize);
+        Some(out)
+    }
+}
+
+/// Use an external key for this device's `Q_dev`: its 1,952 byte public key and a signature callback. Not persisted; the host
+/// registers it again after every load. A null `sign` (or an empty key) goes back to the software key. The public key is NOT
+/// verified against the callback here; the host makes sure they belong together.
+///
+/// # Safety
+/// `store` live; `public_key` readable for `public_key_len`; `sign` and `user` stay valid while the store lives.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_pq_device_signer(
+    store: *mut DeviceStore,
+    public_key: *const u8,
+    public_key_len: usize,
+    sign: Option<
+        unsafe extern "C" fn(
+            user: *mut std::ffi::c_void,
+            message: *const u8,
+            message_len: usize,
+            context: *const u8,
+            context_len: usize,
+            out_sig: *mut u8,
+            out_cap: usize,
+        ) -> isize,
+    >,
+    user: *mut std::ffi::c_void,
+) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &mut *store };
+    match sign {
+        Some(f) if !public_key.is_null() && public_key_len == pq::PK_LEN => {
+            let pk = unsafe { std::slice::from_raw_parts(public_key, public_key_len) }.to_vec();
+            s.set_pq_device_signer(Some(std::sync::Arc::new(CallbackPqSigner { public_key: pk, sign: f, user: user as usize })));
+            PIZZINI_OK
+        }
+        None => {
+            s.set_pq_device_signer(None);
+            PIZZINI_OK
+        }
+        _ => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Attest `list` (a list this device signed): the object the host sends as inner kind 0x18. Device 1 with `Q_list` only.
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`; `list` readable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_sign_pq_attestation(
+    store: *mut DeviceStore,
+    list: *const u8,
+    list_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || list.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let list = unsafe { std::slice::from_raw_parts(list, list_len) };
+    match unsafe { &mut *store }.sign_pq_attestation(list) {
+        Some(o) => unsafe { copy_or_size_out(&o, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// `*out` = 1 if our newest attestation does not match our list and the `Q_dev` keys we know (device 1): sign a new list and attest it.
+///
+/// # Safety
+/// `store` live; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_own_pq_attestation_stale(store: *mut DeviceStore, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out = (&*store).own_pq_attestation_stale() as u8 };
+    PIZZINI_OK
+}
+
+/// The attestation to send `peer` as inner kind 0x18, once per own list counter and only to a contact that announced support.
+/// `PIZZINI_ERR_INVALID_ARG` when there is nothing to send. Marks it sent; `pizzini_store_forget_pq_list_object_sent` undoes that.
+///
+/// # Safety
+/// As `pizzini_store_pq_certificate_for_delivery`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_list_object_for_delivery(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    let s = unsafe { &mut *store };
+    match s.pq_list_object_for_delivery(peer) {
+        Some(o) => {
+            let rc = unsafe { copy_or_size_out(&o, out_buf, out_buf_cap, out_len) };
+            if rc != PIZZINI_OK {
+                s.forget_pq_list_object_sent(peer);
+            }
+            rc
+        }
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// The send of the attestation to `peer` did not happen: offer it again.
+///
+/// # Safety
+/// `store` live; `peer` readable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_forget_pq_list_object_sent(store: *mut DeviceStore, peer: *const u8, peer_len: usize) -> i32 {
+    if store.is_null() || peer.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { &mut *store }.forget_pq_list_object_sent(unsafe { std::slice::from_raw_parts(peer, peer_len) });
+    PIZZINI_OK
+}
+
+/// Verify an attestation object of `owner` and hold it until its classical list is adopted by `pizzini_store_apply_device_list`.
+/// The classical list inside is written to `out_buf` (the host then runs its normal list handling on it). Errors:
+/// `PIZZINI_ERR_PQ_LIST_NEEDS_CERT`, `PIZZINI_ERR_PQ_LIST_REFUSED`, `PIZZINI_ERR_LIST_STALE`, `PIZZINI_ERR_LIST_FUTURE`,
+/// `PIZZINI_ERR_BAD_SIGNATURE` and `PIZZINI_ERR_LIST_KEY` for the classical list inside, `PIZZINI_ERR_INVALID_ARG` for a malformed
+/// object or an owner that is neither a contact nor (on a linked device) our account.
+///
+/// # Safety
+/// `store` live; `owner` and `object` readable; `out_buf` writable for `out_buf_cap`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_stage_pq_device_list(
+    store: *mut DeviceStore,
+    owner: *const u8,
+    owner_len: usize,
+    object: *const u8,
+    object_len: usize,
+    now_secs: u64,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    use device_list::ListError;
+    use store::PqListError;
+    if store.is_null() || owner.is_null() || object.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &mut *store };
+    let o = unsafe { std::slice::from_raw_parts(owner, owner_len) };
+    let b = unsafe { std::slice::from_raw_parts(object, object_len) };
+    match s.stage_pq_device_list(o, b, now_secs) {
+        Ok(list) => unsafe { copy_or_size_out(&list, out_buf, out_buf_cap, out_len) },
+        Err(PqListError::NeedsCertificate) => PIZZINI_ERR_PQ_LIST_NEEDS_CERT,
+        Err(PqListError::BadBinding) | Err(PqListError::KeyMismatch) | Err(PqListError::BadSignature) | Err(PqListError::DeviceSetMismatch) => PIZZINI_ERR_PQ_LIST_REFUSED,
+        Err(PqListError::Stale) => PIZZINI_ERR_LIST_STALE,
+        Err(PqListError::Malformed) | Err(PqListError::UnknownOwner) | Err(PqListError::Disabled) => PIZZINI_ERR_INVALID_ARG,
+        Err(PqListError::List(e)) => match e {
+            ListError::BadIdentitySignature | ListError::BadListSignature => PIZZINI_ERR_BAD_SIGNATURE,
+            ListError::ListKeyMismatch => PIZZINI_ERR_LIST_KEY,
+            ListError::Stale => PIZZINI_ERR_LIST_STALE,
+            ListError::CounterTooFar => PIZZINI_ERR_LIST_FUTURE,
+            _ => PIZZINI_ERR_INVALID_ARG,
+        },
+    }
+}
+
+/// An attestation of `owner` that arrived before the owner's certificate, now that the certificate is known: the host feeds it to
+/// `pizzini_store_stage_pq_device_list` again. `PIZZINI_ERR_INVALID_ARG` when there is none or the certificate is still missing.
+///
+/// # Safety
+/// As `pizzini_store_pq_certificate_for_delivery`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_take_pending_pq_list(
+    store: *mut DeviceStore,
+    owner: *const u8,
+    owner_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || owner.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let owner = unsafe { std::slice::from_raw_parts(owner, owner_len) };
+    match unsafe { &mut *store }.take_pending_pq_list(owner) {
+        Some(o) => unsafe { copy_or_size_out(&o, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// The devices the newest attestation of `peer` names, as `n` records of 33 bytes (`id` then the 32 byte hash of its `Q_dev`, all
+/// zero for a device without one).
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`; `peer` readable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_list_devices(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    let mut bytes = Vec::new();
+    for (id, h) in unsafe { &*store }.pq_list_devices(peer) {
+        bytes.push(id);
+        bytes.extend_from_slice(&h);
+    }
+    unsafe { copy_or_size_out(&bytes, out_buf, out_buf_cap, out_len) }
+}
+
+/// What we know of `peer`'s post-quantum device list: `*out_status` 0 none, 1 announced support, 2 an attestation is pinned;
+/// `*out_required` = 1 if a classical list of it is only adopted together with an attestation.
+///
+/// # Safety
+/// `store` live; `peer` readable; out pointers writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_list_status(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+    out_status: *mut u8,
+    out_required: *mut u8,
+) -> i32 {
+    if store.is_null() || peer.is_null() || out_status.is_null() || out_required.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let s = unsafe { &*store };
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    unsafe {
+        *out_status = s.pq_list_status(peer);
+        *out_required = s.pq_list_required(store::split_peer(peer).0) as u8;
+    }
+    PIZZINI_OK
+}
+
+/// `SHA-256` of the pinned `Q_list` of `peer` (32 bytes) for display next to the safety number. `*out_present` = 0 if none.
+///
+/// # Safety
+/// `store` live; `peer` readable; `out` writable for 32 bytes; `out_present` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_list_fingerprint(store: *mut DeviceStore, peer: *const u8, peer_len: usize, out: *mut u8, out_present: *mut u8) -> i32 {
+    if store.is_null() || peer.is_null() || out.is_null() || out_present.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    match unsafe { &*store }.pq_list_fingerprint(peer) {
+        Some(f) => unsafe {
+            std::ptr::copy_nonoverlapping(f.as_ptr(), out, 32);
+            *out_present = 1;
+        },
+        None => unsafe { *out_present = 0 },
+    }
+    PIZZINI_OK
+}
+
+/// `*out` = 1 if this device can sign version 3 group objects (device 1, `Q_id`, `Q_dev`, our attestation names that `Q_dev`).
+///
+/// # Safety
+/// `store` live; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_group_ready(store: *mut DeviceStore, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { *out = (&*store).pq_group_ready() as u8 };
+    PIZZINI_OK
+}
+
+/// `*out` = 1 if we can verify the version 3 group objects of `peer` and it can verify ours.
+///
+/// # Safety
+/// `store` live; `peer` readable; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_group_capable(store: *mut DeviceStore, peer: *const u8, peer_len: usize, out: *mut u8) -> i32 {
+    if store.is_null() || peer.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    unsafe { *out = (&*store).pq_group_capable(peer) as u8 };
+    PIZZINI_OK
+}
+
+/// The PQ block (8,576 bytes) of a version 3 group object: `kind` 1 operation, 2 bootstrap; `prefix` the classical encoding up to and
+/// including the XEd25519 signature.
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`; `prefix` readable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_sign_group(
+    store: *mut DeviceStore,
+    kind: u8,
+    prefix: *const u8,
+    prefix_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || prefix.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let prefix = unsafe { std::slice::from_raw_parts(prefix, prefix_len) };
+    match unsafe { &*store }.pq_sign_group(kind, prefix) {
+        Some(b) => unsafe { copy_or_size_out(&b, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// Verify the PQ block of a group object by `operator`. `*out_verdict`: 0 valid, 1 invalid, 2 we lack the operator's certificate or attestation.
+///
+/// # Safety
+/// `store` live; `operator`, `prefix`, `block` readable; `out_verdict` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_verify_group(
+    store: *mut DeviceStore,
+    operator: *const u8,
+    operator_len: usize,
+    kind: u8,
+    prefix: *const u8,
+    prefix_len: usize,
+    block: *const u8,
+    block_len: usize,
+    out_verdict: *mut u8,
+) -> i32 {
+    if store.is_null() || operator.is_null() || prefix.is_null() || block.is_null() || out_verdict.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let (op, prefix, block) = unsafe {
+        (
+            std::slice::from_raw_parts(operator, operator_len),
+            std::slice::from_raw_parts(prefix, prefix_len),
+            std::slice::from_raw_parts(block, block_len),
+        )
+    };
+    let v = match unsafe { &*store }.pq_verify_group(op, kind, prefix, block) {
+        store::PqGroupVerdict::Valid => 0,
+        store::PqGroupVerdict::Invalid => 1,
+        store::PqGroupVerdict::NeedMaterial => 2,
+    };
+    unsafe { *out_verdict = v };
+    PIZZINI_OK
+}
+
+/// Tests only: behave like an app of phase 2 (no attestation, no device proof, no capability record).
+///
+/// # Safety
+/// `store` live.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_emulate_app_without_pq_lists(store: *mut DeviceStore, on: u8) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { &mut *store }.emulate_app_without_pq_lists(on != 0);
     PIZZINI_OK
 }
 

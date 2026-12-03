@@ -73,6 +73,12 @@ pub const DIST_ID_HISTORY_DEPTH: usize = 4;
 pub const OP_VERSION: u8 = 2;
 /// `GroupBootstrap.bootstrapVersion` (`GroupBootstrap.swift:86`).
 pub const BOOTSTRAP_VERSION: u8 = 2;
+/// Version 3 of an operation and of a bootstrap (docs/PROTOCOL.md 11.12, 13.10): the version 2 bytes with the version byte 3, then
+/// the post-quantum block (`Q_id` and the `Q_dev` of device 1). A group is on one version from its Create on and never changes.
+pub const OP_VERSION_PQ: u8 = 3;
+pub const BOOTSTRAP_VERSION_PQ: u8 = 3;
+/// Length of the post-quantum block of a version 3 object.
+pub const PQ_BLOCK_LEN: usize = pizzini_crypto_core::pq_list::GROUP_BLOCK_LEN;
 /// Signature domain of a group operation (`Session.SignatureContext.groupOp`, PizziniCryptoCore.swift:340).
 pub const TAG_GROUP_OP: &[u8] = b"pizzini.group.op.v2";
 /// Signature domain of a bootstrap (`Session.SignatureContext.groupBootstrap`, PizziniCryptoCore.swift:348).
@@ -125,6 +131,11 @@ pub fn verify_identity_signature_v2(identity_pub: &[u8], tag: &[u8], message: &[
 pub trait GroupSigner {
     fn identity_public(&self) -> PeerId;
     fn sign_identity_v2(&self, tag: &[u8], payload: &[u8]) -> Option<Signature>;
+    /// The post-quantum block of a version 3 object (`pq_list::GROUP_KIND_OP` or `GROUP_KIND_BOOTSTRAP`) over `prefix`, the
+    /// classical encoding up to and including the XEd25519 signature. `None`: this signer cannot (not device 1, no keys).
+    fn sign_pq_group(&self, _kind: u8, _prefix: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// The messenger's `StoreSigner` signs groups too: one call borrows the identity key of the store, nothing is copied.
@@ -147,6 +158,9 @@ impl GroupSigner for crate::messenger::StoreSigner {
         signed.extend_from_slice(payload);
         let mut rng = rand::rngs::OsRng.unwrap_err();
         kp.private_key().calculate_signature(&signed, &mut rng).ok()?.to_vec().try_into().ok()
+    }
+    fn sign_pq_group(&self, kind: u8, prefix: &[u8]) -> Option<Vec<u8>> {
+        self.store.lock().ok()?.pq_sign_group(kind, prefix)
     }
 }
 

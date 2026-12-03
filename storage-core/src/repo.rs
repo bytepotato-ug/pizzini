@@ -422,10 +422,19 @@ fn status_from(s: &str) -> MemberStatus {
 
 /// `upsertGroup` and the side tables: the group row, members (with the chain of device 1), the chains of devices 2 to 5,
 /// the ops that wait for their epoch and the sliding window of op digests.
+/// The byte behind the packed recipients that marks a group on version 3.
+pub const PQ_GROUP_MARKER: u8 = 3;
+
 pub fn upsert_group(conn: &Connection, g: &ChatGroup, now_ms: i64) -> Result<()> {
     let mut recipients = Vec::with_capacity(g.my_skdm_recipients.len() * 33);
     for p in &g.my_skdm_recipients {
         recipients.extend_from_slice(p); // a BTreeSet iterates sorted by bytes, like `pack33ByteSet`
+    }
+    // A group on version 3 (post-quantum signatures, docs/PROTOCOL.md 13.10) puts one marker byte behind the packed recipients.
+    // The schema has no column for it, and a new migration would have to be made in the shared Swift history; a version 2 group
+    // is written exactly as before and a reader that does not know the byte sees a length that is not a multiple of 33.
+    if g.pq {
+        recipients.push(PQ_GROUP_MARKER);
     }
     conn.execute(
         "INSERT INTO groups (id, display_name, created_at, current_epoch, last_op_digest, my_current_distribution_id,
@@ -612,8 +621,12 @@ pub fn load_groups(conn: &Connection) -> Result<Vec<ChatGroup>> {
                 }
             }
         }
-        let recipients: BTreeSet<[u8; 33]> = if h.recipients.len() % 33 == 0 {
-            h.recipients.chunks(33).filter_map(|c| arr::<33>(c.to_vec())).collect()
+        let (packed, pq) = match h.recipients.split_last() {
+            Some((&PQ_GROUP_MARKER, rest)) if rest.len() % 33 == 0 => (rest, true),
+            _ => (h.recipients.as_slice(), false),
+        };
+        let recipients: BTreeSet<[u8; 33]> = if packed.len() % 33 == 0 {
+            packed.chunks(33).filter_map(|c| arr::<33>(c.to_vec())).collect()
         } else {
             BTreeSet::new()
         };
@@ -636,6 +649,7 @@ pub fn load_groups(conn: &Connection) -> Result<Vec<ChatGroup>> {
             pending_invitation: h.pending,
             recent_op_digests: digests,
             undo: Default::default(),
+            pq,
         });
     }
     Ok(groups)

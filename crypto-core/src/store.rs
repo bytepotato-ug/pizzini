@@ -605,6 +605,9 @@ fn session_facts(record: &[u8], incoming_base: &[u8]) -> Option<SessionFacts> {
     Some(SessionFacts { has_session, known_by_peer, base_key_known: known })
 }
 
+#[path = "store/pq_lists.rs"]
+mod pq_lists;
+
 pub struct DeviceStore {
     inner: InMemSignalProtocolStore,
     next_pre_key_id: u32,
@@ -714,6 +717,90 @@ pub struct DeviceStore {
     /// `(peer reference, times attached)`: the capability marker and the seed record. Not persisted.
     pq_marker_attach: Vec<(Vec<u8>, u8)>,
     pq_seed_attach: Vec<(Vec<u8>, u8)>,
+    /// Post-quantum device lists and device keys (PROTOCOL 11.12). `Q_list`, device 1 only: persisted, exported, never
+    /// provisioned.
+    pq_list_seed: Option<[u8; 32]>,
+    pq_list_created: u64,
+    /// This device's `Q_dev` as a seed (software key): persisted, never exported or provisioned. A host with a hardware key
+    /// (Secure Enclave) registers `pq_dev_ext` instead; it is not persisted.
+    pq_dev_seed: Option<[u8; 32]>,
+    pq_dev_ext: Option<std::sync::Arc<dyn PqDeviceSigner>>,
+    /// Device 1: the `Q_dev` public keys linked devices registered with it (record 11), by device id.
+    pq_dev_regs: Vec<(u8, Vec<u8>)>,
+    /// The newest verified attestation per account, ours included (`devices` of our own entry is what we last signed).
+    pq_lists: Vec<PqListPeer>,
+    /// Attestations that verified and wait for the classical list they attest to be adopted (`apply_device_list`). In memory.
+    pq_staged: Vec<PqStaged>,
+    /// `(peer reference, times attached)` of record 9 and of the registration record. In memory.
+    pq3_marker_attach: Vec<(Vec<u8>, u8)>,
+    pq_reg_attach: Vec<(Vec<u8>, u8)>,
+    /// `(contact identity, list counter)` of the last attestation handed to the host for that contact. In memory.
+    pq_obj_sent: Vec<(Vec<u8>, u32)>,
+    /// Behave like an app that predates post-quantum device lists (an app of phase 2): for interoperability tests only.
+    emulate_no_pq_list: bool,
+    /// Our own attestation as last signed, with the digest of the list it attests. In memory.
+    pq_own_obj: Option<([u8; 32], Vec<u8>)>,
+    /// Attestations that arrived before the certificate of their owner. In memory.
+    pq_pending: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// A signer for `Q_dev` that keeps the private key outside this process (CryptoKit's `SecureEnclave.MLDSA65` on iOS and macOS
+/// 26 and later). The core asks it for the public key once and for a signature whenever one is needed.
+pub trait PqDeviceSigner: Send + Sync {
+    fn public_key(&self) -> Vec<u8>;
+    fn sign(&self, message: &[u8], context: &[u8]) -> Option<Vec<u8>>;
+}
+
+/// What this device holds of the newest verified post-quantum attestation of one account (PROTOCOL 11.12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PqListPeer {
+    identity: Vec<u8>,
+    /// The pinned `Q_list` public key.
+    qlist_pk: Vec<u8>,
+    /// The counter of the attested classical list.
+    counter: u32,
+    /// `(device id, hash of its Q_dev)`; a zero hash is a device without `Q_dev`.
+    devices: Vec<(u8, [u8; 32])>,
+    /// SHA-256 of the attested classical list.
+    list_digest: [u8; 32],
+}
+
+#[derive(Clone, Debug)]
+struct PqStaged {
+    owner: Vec<u8>,
+    list_digest: [u8; 32],
+    entry: PqListPeer,
+}
+
+/// Why `stage_pq_device_list` refused an attestation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PqListError {
+    Malformed,
+    /// We hold no verified certificate of the owner yet: nothing to check the binding of `Q_list` against.
+    NeedsCertificate,
+    BadBinding,
+    /// `Q_list` differs from the key pinned for this account.
+    KeyMismatch,
+    BadSignature,
+    /// The classical list inside is invalid (`ListError`).
+    List(crate::device_list::ListError),
+    /// Not newer than the attestation we hold.
+    Stale,
+    /// The attested devices are not the devices of the list.
+    DeviceSetMismatch,
+    UnknownOwner,
+    /// This app does not take part (emulating an older app).
+    Disabled,
+}
+
+/// The verdict on the PQ block of a version 3 group operation or bootstrap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PqGroupVerdict {
+    Valid,
+    /// A signature or the device key does not verify, or the device is not the one the attestation names.
+    Invalid,
+    /// We lack what is needed to check (a certificate or an attestation of the operator).
+    NeedMaterial,
 }
 
 /// What this device knows of the post-quantum identity of one contact account (docs/PROTOCOL.md 11.11).
@@ -736,6 +823,9 @@ struct PqPeer {
     delivered: bool,
     /// The user was told once that the safety number with this contact became version 2. Persisted.
     safety_noted: bool,
+    /// The contact announced that it understands post-quantum device lists and device keys (record 9, PROTOCOL 11.12). Only
+    /// means we may send it the attestation and the device proof; it requires nothing by itself.
+    cap3: bool,
 }
 
 const MAX_PQ_PEERS: usize = 1024;
@@ -974,6 +1064,19 @@ impl DeviceStore {
             pq_cert_sent: Vec::new(),
             pq_marker_attach: Vec::new(),
             pq_seed_attach: Vec::new(),
+            pq_list_seed: Some(crate::pq::new_seed()),
+            pq_list_created: now_millis(),
+            pq_dev_seed: Some(crate::pq::new_seed()),
+            pq_dev_ext: None,
+            pq_dev_regs: Vec::new(),
+            pq_lists: Vec::new(),
+            pq_staged: Vec::new(),
+            pq3_marker_attach: Vec::new(),
+            pq_reg_attach: Vec::new(),
+            pq_obj_sent: Vec::new(),
+            emulate_no_pq_list: false,
+            pq_own_obj: None,
+            pq_pending: Vec::new(),
         })
     }
 
@@ -1022,6 +1125,19 @@ impl DeviceStore {
             pq_cert_sent: Vec::new(),
             pq_marker_attach: Vec::new(),
             pq_seed_attach: Vec::new(),
+            pq_list_seed: None,
+            pq_list_created: now_millis(),
+            pq_dev_seed: Some(crate::pq::new_seed()),
+            pq_dev_ext: None,
+            pq_dev_regs: Vec::new(),
+            pq_lists: Vec::new(),
+            pq_staged: Vec::new(),
+            pq3_marker_attach: Vec::new(),
+            pq_reg_attach: Vec::new(),
+            pq_obj_sent: Vec::new(),
+            emulate_no_pq_list: false,
+            pq_own_obj: None,
+            pq_pending: Vec::new(),
         })
     }
 
@@ -1568,6 +1684,9 @@ impl DeviceStore {
         if !is_own && !ct_peer_contains(&self.peers, owner) {
             return Err(ListError::UnknownOwner);
         }
+        // Post-quantum attestation (PROTOCOL 11.12): an owner whose attestation we pinned only has lists adopted that arrive
+        // with a verified attestation (`stage_pq_device_list`).
+        let staged = self.pq_gate_list(owner, signed)?;
         // Format, identity signature, list signature (shared with the relay).
         let list = verify_signed(owner, signed, MAX_DEVICES)?;
         if let Some((_, fp)) = self.list_fp_pins.iter().find(|(i, _)| i.as_slice() == owner) {
@@ -1600,6 +1719,9 @@ impl DeviceStore {
         }
         // A keyed list supersedes any key-less gate for this identity.
         self.device_gate.retain(|(i, _)| i.as_slice() != owner);
+        if let Some(i) = staged {
+            self.pq_commit_staged(i);
+        }
         Ok(list.body)
     }
 
@@ -1607,6 +1729,7 @@ impl DeviceStore {
     fn forget_peer_list(&mut self, identity: &[u8]) {
         self.peer_lists.retain(|l| l.identity.as_slice() != identity);
         self.list_fp_pins.retain(|(i, _)| i.as_slice() != identity);
+        self.forget_pq_list(identity);
     }
 
     /// Pin the list-key fingerprint a contact card carried. Refused if we already
@@ -1848,7 +1971,9 @@ impl DeviceStore {
     /// True if loading `bytes` yields a store without `Q_id` although it is the store of a primary (written before the key).
     /// The restore flow tells the user; the host decides (`generate_pq_identity`).
     pub fn blob_lacks_pq_identity(bytes: &[u8]) -> bool {
-        Self::from_serialized(bytes).map(|s| s.local_device == DEVICE_ID && s.pq_seed.is_none()).unwrap_or(false)
+        Self::from_serialized(bytes)
+            .map(|s| s.local_device == DEVICE_ID && (s.pq_seed.is_none() || s.pq_list_seed.is_none()))
+            .unwrap_or(false)
     }
 
     fn pq_own(&self) -> Option<&(Vec<u8>, [u8; 32])> {
@@ -1905,7 +2030,7 @@ impl DeviceStore {
             let i = self.pq_peers.iter().position(|p| p.fp.is_none() && !p.seen)?;
             self.pq_peers.remove(i);
         }
-        self.pq_peers.push(PqPeer { identity: identity.to_vec(), fp: None, from_card: false, pk: None, seen: false, capable: false, delivered: false, safety_noted: false });
+        self.pq_peers.push(PqPeer { identity: identity.to_vec(), fp: None, from_card: false, pk: None, seen: false, capable: false, delivered: false, safety_noted: false, cap3: false });
         self.pq_peers.last_mut()
     }
 
@@ -1950,6 +2075,7 @@ impl DeviceStore {
         let new_relationship = !self.has_session_with(identity, DEVICE_ID);
         let Some(p) = self.pq_peer_mut(identity) else { return false };
         let changed = p.fp != Some(*fp) || !p.from_card;
+        let replaced = p.fp.is_some_and(|f| f != *fp);
         if p.fp != Some(*fp) {
             p.pk = None;
         }
@@ -1958,6 +2084,10 @@ impl DeviceStore {
         p.capable = true;
         if new_relationship {
             p.safety_noted = true;
+        }
+        if replaced {
+            // `Q_id` changed in person: what the old one attested no longer binds anything.
+            self.forget_pq_list(identity);
         }
         changed
     }
@@ -1968,6 +2098,7 @@ impl DeviceStore {
         self.pq_peers.retain(|p| p.identity.as_slice() != identity);
         self.pq_cert_sent.retain(|p| p.as_slice() != identity);
         self.pq_marker_attach.retain(|(k, _)| split_peer(k).0 != identity);
+        self.forget_pq_list(identity);
     }
 
     /// Safety number v2 input: the fingerprints of both sides, or `None` while either is unknown (then the number stays v1).
@@ -2150,15 +2281,16 @@ impl DeviceStore {
     /// Does an incoming PreKey message that installs a session have to prove anything about the sender, and does it? Both
     /// proofs are checked here, each only if it is required of this sender: the pair tag (11.10) and the post-quantum proof
     /// (11.11). Nothing is committed.
-    fn init_required(&self, identity: &[u8], is_prekey: bool, installs_session: bool) -> bool {
+    fn init_required(&self, identity: &[u8], sender_device: u8, is_prekey: bool, installs_session: bool) -> bool {
         crate::pair::init_tag_required(self.pair_enforced(identity), is_prekey, installs_session)
             || (is_prekey && installs_session && self.pq_required(identity))
+            || (is_prekey && installs_session && self.pq_dev_proof_required(identity, sender_device))
     }
 
     fn init_proofs_valid(&self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> bool {
         (!self.pair_enforced(identity) || self.init_tag_valid(identity, sender_device, inner_bytes, d))
             && (!self.pq_required(identity)
-                || self.pq_init_proof(identity, sender_device, inner_bytes, d).is_some()
+                || (self.pq_init_proof(identity, sender_device, inner_bytes, d).is_some() && self.pq_dev_init_ok(identity, sender_device, inner_bytes, d))
                 || self.pq_repair_proof(identity, sender_device, inner_bytes, d).is_some())
     }
 
@@ -2215,7 +2347,18 @@ impl DeviceStore {
                     self.set_pq_seed(seed, created);
                 }
             }
+            if let Some((pk, sig)) = d.tail.pq_ext.as_ref().and_then(|e| e.dev_reg.as_ref()) {
+                self.register_pq_device(sender_device, pk, sig);
+            }
             return;
+        }
+        if d.tail.pq_list_capable && !self.emulate_no_pq_list {
+            if let Some(p) = self.pq_peer_mut(identity) {
+                p.cap3 = true;
+            }
+        }
+        if !d.is_duplicate {
+            self.adopt_attached_pq_object(identity, d);
         }
         if d.tail.pq_capable {
             if let Some(p) = self.pq_peer_mut(identity) {
@@ -2274,6 +2417,7 @@ impl DeviceStore {
         other.pq_derived = std::sync::OnceLock::new();
         other.pq_cert = None;
         other.pq_peers = self.pq_peers.clone();
+        self.share_pq_lists_with(other);
     }
 
     /// Our certificate, if `identity` announced it understands post-quantum identities (or is pinned) and we never sent it the
@@ -2636,6 +2780,7 @@ impl DeviceStore {
                 p.capable = true;
                 p.safety_noted = false;
             }
+            self.forget_pq_list(identity);
         }
         let own = self.identity_public_bytes();
         for secret in self.live_offers() {
@@ -3222,15 +3367,31 @@ impl DeviceStore {
             pq_marker_at = Some(optional.len());
             optional.push((crate::pair::TAIL_PQ_CAPABLE, body));
         }
+        let mut pq3_marker_at = None;
+        if let Some(body) = self.pq3_marker_for(peer_identity, &peer_key) {
+            pq3_marker_at = Some(optional.len());
+            optional.push((crate::pq_list::TAIL_PQ_LIST_CAPABLE, body));
+        }
         let mut required: Vec<(u8, Vec<u8>)> = Vec::new();
         required.extend(self.initiation_tag_for_send(&peer_addr, peer_identity, peer_device));
         required.extend(self.pq_init_record_for_send(&peer_addr, peer_identity, peer_device));
+        required.extend(self.pq_dev_init_record_for_send(&peer_addr, peer_identity, peer_device));
+        required.extend(self.pq_list_object_record_for_send(&peer_addr, peer_identity));
+        let reg = self.pq_dev_reg_record_for_send(peer_identity, peer_device, &peer_key);
+        let reg_sent = reg.is_some();
+        required.extend(reg);
         let (padded_plaintext, written) = pad_plaintext_with_tail(plaintext, &optional, required)?;
         if pq_marker_at.is_some_and(|i| written[i]) {
             self.note_pq_record_sent(false, &peer_key);
         }
         if pq_seed_at.is_some_and(|i| written[i]) {
             self.note_pq_record_sent(true, &peer_key);
+        }
+        if pq3_marker_at.is_some_and(|i| written[i]) {
+            self.note_pq3_marker_sent(&peer_key);
+        }
+        if reg_sent {
+            self.note_pq_reg_sent(&peer_key);
         }
         if list_at.is_some_and(|i| written[i]) {
             if let Some(slot) = attach_slot {
@@ -3358,7 +3519,7 @@ impl DeviceStore {
         &mut self,
         sealed: &[u8],
     ) -> Result<SealReceived, SealReceiveError> {
-        let usmc = match sealed_sender_decrypt_to_usmc(sealed, &self.inner.identity_store)
+        let usmc = match Box::pin(sealed_sender_decrypt_to_usmc(sealed, &self.inner.identity_store))
             .now_or_never()
             .expect("in-mem store is sync")
         {
@@ -3451,7 +3612,7 @@ impl DeviceStore {
                 // step is taken on a copy and kept only if the tag is right; otherwise nothing changes and the host
                 // holds the frame like any other refused replacement.
                 let tag_required =
-                    self.init_required(&claimed_bytes, usmc_is_prekey, verdict != ReplacementVerdict::NotReplacing);
+                    self.init_required(&claimed_bytes, sender_device, usmc_is_prekey, verdict != ReplacementVerdict::NotReplacing);
                 let d = if tag_required {
                     let mut shadow = self.inner.clone();
                     let d = Self::decrypt_envelope(
@@ -3463,6 +3624,11 @@ impl DeviceStore {
                         &inner_bytes,
                         usmc_is_prekey,
                     )?;
+                    // An attestation attached to this PreKey message is adopted first: it may name the new `Q_dev` of a restored
+                    // primary that the proof below is checked against.
+                    if !d.is_duplicate {
+                        self.adopt_attached_pq_object(&claimed_bytes, &d);
+                    }
                     if !d.is_duplicate && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d) {
                         crypto_diag!(
                             "seal_receive: PreKey message from {} carries no valid pair tag or post-quantum proof, held",
@@ -3531,7 +3697,10 @@ impl DeviceStore {
                     Ok(d) => d,
                     Err(_) => return Err(gate_err),
                 };
-                if self.init_required(&claimed_bytes, usmc_is_prekey, verdict != ReplacementVerdict::NotReplacing)
+                if !d.is_duplicate {
+                    self.adopt_attached_pq_object(&claimed_bytes, &d);
+                }
+                if self.init_required(&claimed_bytes, sender_device, usmc_is_prekey, verdict != ReplacementVerdict::NotReplacing)
                     && !d.is_duplicate
                     && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d)
                 {
@@ -3685,7 +3854,9 @@ impl DeviceStore {
             CiphertextMessage::SignalMessage(SignalMessage::try_from(ratchet)?)
         };
         let mut rng = OsRng.unwrap_err();
-        match message_decrypt(
+        // The future is boxed on purpose: held in this frame it costs kilobytes of stack under the deepest call of the library
+        // (ML-KEM decapsulation), and a debug build on a 512 KiB test thread has no room to spare.
+        match Box::pin(message_decrypt(
             &parsed,
             sender_addr,
             local_addr,
@@ -3695,7 +3866,7 @@ impl DeviceStore {
             &inner.signed_pre_key_store,
             &mut inner.kyber_pre_key_store,
             &mut rng,
-        )
+        ))
         .now_or_never()
         .expect("in-mem store is sync")
         {
@@ -4107,7 +4278,8 @@ impl DeviceStore {
                         | (u8::from(e.seen) << 3)
                         | (u8::from(e.capable) << 4)
                         | (u8::from(e.delivered) << 5)
-                        | (u8::from(e.safety_noted) << 6),
+                        | (u8::from(e.safety_noted) << 6)
+                        | (u8::from(e.cap3) << 7),
                 );
                 if let Some(f) = &e.fp {
                     out.extend_from_slice(f);
@@ -4115,6 +4287,37 @@ impl DeviceStore {
                 if let Some(pk) = &e.pk {
                     out.extend_from_slice(pk);
                 }
+            }
+        }
+        // Post-quantum device lists and device keys (optional trailer, marker 3, PROTOCOL 11.12). `Q_list` travels like the list
+        // key (backup and transfer, never a provisioning). `Q_dev` is a key of this device alone and stays out of an export.
+        let dev_seed = if export { None } else { self.pq_dev_seed };
+        if self.pq_list_seed.is_some() || dev_seed.is_some() || !self.pq_dev_regs.is_empty() || !self.pq_lists.is_empty() {
+            out.push(3);
+            out.push(u8::from(self.pq_list_seed.is_some()) | (u8::from(dev_seed.is_some()) << 1));
+            if let Some(seed) = &self.pq_list_seed {
+                out.extend_from_slice(seed);
+                out.extend_from_slice(&self.pq_list_created.to_be_bytes());
+            }
+            if let Some(seed) = &dev_seed {
+                out.extend_from_slice(seed);
+            }
+            out.extend_from_slice(&(self.pq_dev_regs.len() as u32).to_be_bytes());
+            for (id, pk) in &self.pq_dev_regs {
+                out.push(*id);
+                out.extend_from_slice(pk);
+            }
+            out.extend_from_slice(&(self.pq_lists.len() as u32).to_be_bytes());
+            for e in &self.pq_lists {
+                write_u16_blob(&mut out, &e.identity);
+                out.extend_from_slice(&e.qlist_pk);
+                out.extend_from_slice(&e.counter.to_be_bytes());
+                out.push(e.devices.len() as u8);
+                for (id, h) in &e.devices {
+                    out.push(*id);
+                    out.extend_from_slice(h);
+                }
+                out.extend_from_slice(&e.list_digest);
             }
         }
 
@@ -4411,6 +4614,11 @@ impl DeviceStore {
         let mut pq_seed: Option<[u8; 32]> = None;
         let mut pq_created: u64 = 0;
         let mut pq_peers: Vec<PqPeer> = Vec::new();
+        let mut pq_list_seed: Option<[u8; 32]> = None;
+        let mut pq_list_created: u64 = 0;
+        let mut pq_dev_seed: Option<[u8; 32]> = None;
+        let mut pq_dev_regs: Vec<(u8, Vec<u8>)> = Vec::new();
+        let mut pq_lists: Vec<PqListPeer> = Vec::new();
         if version >= 5 {
             if r.u8()? != 0 {
                 device_key = Some(PrivateKey::deserialize(r.take(32)?)?);
@@ -4540,7 +4748,53 @@ impl DeviceStore {
                         };
                         let pk = if flags & 4 != 0 { Some(r.take(crate::pq::PK_LEN)?.to_vec()) } else { None };
                         if pq_peers.len() < MAX_PQ_PEERS {
-                            pq_peers.push(PqPeer { identity, fp, from_card: flags & 2 != 0, pk, seen: flags & 8 != 0, capable: flags & 16 != 0, delivered: flags & 32 != 0, safety_noted: flags & 64 != 0 });
+                            pq_peers.push(PqPeer { identity, fp, from_card: flags & 2 != 0, pk, seen: flags & 8 != 0, capable: flags & 16 != 0, delivered: flags & 32 != 0, safety_noted: flags & 64 != 0, cap3: flags & 128 != 0 });
+                        }
+                    }
+                }
+                // Post-quantum device lists and device keys (optional trailer, marker 3, see `serialize_inner`).
+                if r.peek() == Some(3) {
+                    r.u8()?;
+                    let flags = r.u8()?;
+                    if flags & 1 != 0 {
+                        let mut seed = [0u8; 32];
+                        seed.copy_from_slice(r.take(32)?);
+                        pq_list_seed = Some(seed);
+                        pq_list_created = u64::from_be_bytes(r.take(8)?.try_into().expect("8 bytes"));
+                    }
+                    if flags & 2 != 0 {
+                        let mut seed = [0u8; 32];
+                        seed.copy_from_slice(r.take(32)?);
+                        pq_dev_seed = Some(seed);
+                    }
+                    let n = r.read_count()?;
+                    for _ in 0..n {
+                        let id = r.u8()?;
+                        let pk = r.take(crate::pq::PK_LEN)?.to_vec();
+                        if id >= 2 && id <= MAX_DEVICES && pq_dev_regs.len() < MAX_DEVICES as usize {
+                            pq_dev_regs.push((id, pk));
+                        }
+                    }
+                    let n = r.read_count()?;
+                    for _ in 0..n {
+                        let identity = r.u16_blob()?.to_vec();
+                        let qlist_pk = r.take(crate::pq::PK_LEN)?.to_vec();
+                        let counter = r.u32()?;
+                        let nd = r.u8()? as usize;
+                        if nd == 0 || nd > MAX_DEVICES as usize {
+                            return Err(SignalProtocolError::InvalidArgument("stored attestation out of range".into()));
+                        }
+                        let mut devices = Vec::with_capacity(nd);
+                        for _ in 0..nd {
+                            let id = r.u8()?;
+                            let mut h = [0u8; 32];
+                            h.copy_from_slice(r.take(32)?);
+                            devices.push((id, h));
+                        }
+                        let mut list_digest = [0u8; 32];
+                        list_digest.copy_from_slice(r.take(32)?);
+                        if pq_lists.len() < MAX_PQ_PEERS {
+                            pq_lists.push(PqListPeer { identity, qlist_pk, counter, devices, list_digest });
                         }
                     }
                 }
@@ -4550,6 +4804,10 @@ impl DeviceStore {
             let mut rng = OsRng.unwrap_err();
             if device_key.is_none() {
                 device_key = Some(KeyPair::generate(&mut rng).private_key);
+            }
+            // The same for `Q_dev`: a restored or transferred store is a new device and makes its own key.
+            if pq_dev_seed.is_none() {
+                pq_dev_seed = Some(crate::pq::new_seed());
             }
             // A store older than version 5 has no list key and does NOT get one
             // here: a restored backup that silently made a new list key would
@@ -4594,6 +4852,19 @@ impl DeviceStore {
             pq_cert_sent: Vec::new(),
             pq_marker_attach: Vec::new(),
             pq_seed_attach: Vec::new(),
+            pq_list_seed,
+            pq_list_created,
+            pq_dev_seed,
+            pq_dev_ext: None,
+            pq_dev_regs,
+            pq_lists,
+            pq_staged: Vec::new(),
+            pq3_marker_attach: Vec::new(),
+            pq_reg_attach: Vec::new(),
+            pq_obj_sent: Vec::new(),
+            emulate_no_pq_list: false,
+            pq_own_obj: None,
+            pq_pending: Vec::new(),
         })
     }
 }
@@ -5513,7 +5784,9 @@ mod tests {
         let pair_trailer = 1 + 1 + 32 + 4 + (2 + 33 + 1 + 32 + 1);
         // The post-quantum trailer: marker, seed flag, seed and creation time, count, then one entry per contact we know of.
         let pq_trailer = 1 + 1 + 32 + 8 + 4 + bob.pq_peers.iter().map(|e| 2 + e.identity.len() + 1 + e.fp.map_or(0, |_| 32) + e.pk.as_ref().map_or(0, Vec::len)).sum::<usize>();
-        let old = &blob[..blob.len() - 12 - pair_trailer - pq_trailer];
+        // The post-quantum list trailer: marker, flags, list seed and creation time, device seed, two counts (no registrations or attestations).
+        let pq3_trailer = 1 + 1 + 32 + 8 + 32 + 4 + 4;
+        let old = &blob[..blob.len() - 12 - pair_trailer - pq_trailer - pq3_trailer];
         let loaded = DeviceStore::from_serialized(old).unwrap();
         assert!(loaded.served_bundles.is_empty());
     }

@@ -1034,7 +1034,7 @@ final class SQLiteStorage {
                 guard let d = loaded.distributionId else { return nil }
                 return (loaded.peerId.peerId, d)
             })
-            let skdmRecips = unpack33ByteSet(stmt.columnBlob(10) ?? Data())
+            let (skdmRecips, isPQ) = unpackGroupRecipients(stmt.columnBlob(10) ?? Data())
             let deviceChains = try loadGroupDeviceChains(groupId: gid)
 
             groups.append(ChatGroup(
@@ -1056,6 +1056,7 @@ final class SQLiteStorage {
                 recentOpDigests: digests,
                 pendingInvitation: stmt.columnBool(11),
                 deviceDistributionIds: deviceChains,
+                pq: isPQ,
             ))
         }
         return groups
@@ -1100,7 +1101,7 @@ final class SQLiteStorage {
             .bind(g.myCurrentDistributionId.map { $0.data }, at: 8)
             .bind(Int(g.sentSinceRotation), at: 9)
             .bind(g.lastRotatedAt, at: 10)
-            .bind(pack33ByteSet(g.mySkdmRecipients), at: 11)
+            .bind(packGroupRecipients(g), at: 11)
             .bind(g.pendingInvitation, at: 12)
             .run()
     }
@@ -1348,6 +1349,24 @@ final class SQLiteStorage {
         var packed = Data()
         for d in sorted { packed.append(d) }
         return packed
+    }
+
+    /// The recipients column of a group: the packed recipients, then one marker byte (3) for a group on version 3 (docs/PROTOCOL.md
+    /// 13.10). The schema has no column for the version and a new migration would have to be made in the history Swift and Rust
+    /// share; a version 2 group is written exactly as before. `storage-core/src/repo.rs` writes and reads the same byte.
+    private static let pqGroupMarker: UInt8 = 3
+
+    private static func packGroupRecipients(_ g: ChatGroup) -> Data {
+        var packed = pack33ByteSet(g.mySkdmRecipients)
+        if g.pq { packed.append(pqGroupMarker) }
+        return packed
+    }
+
+    private func unpackGroupRecipients(_ blob: Data) -> (Set<Data>, Bool) {
+        if let last = blob.last, last == Self.pqGroupMarker, (blob.count - 1) % 33 == 0 {
+            return (unpack33ByteSet(Data(blob.dropLast())), true)
+        }
+        return (unpack33ByteSet(blob), false)
     }
 
     /// Inverse of `pack33ByteSet`. Each entry is 33 bytes.

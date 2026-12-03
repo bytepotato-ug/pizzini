@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use pizzini_crypto_core::{peer_ref, SealReceived};
+use pizzini_crypto_core::{peer_ref, PqListError, SealReceived};
 use pizzini_device_list::{ListBody, ListEntry};
 
 use super::*;
@@ -663,6 +663,35 @@ impl Messenger {
         }
     }
 
+    /// A `pqDeviceList` envelope (inner kind 0x18, PROTOCOL 11.12): a device list with its post-quantum attestation. The core
+    /// verifies the attestation and holds it; the classical list inside then goes through the ordinary list handling, which
+    /// adopts it only because the attestation is there.
+    pub(crate) async fn handle_pq_device_list_envelope(&self, object: &[u8], owner: &[u8], sender_device: u8) {
+        let is_own = owner == self.0.own.as_slice();
+        if !is_own && self.contact(owner).is_none() {
+            return;
+        }
+        let now = self.now() as u64;
+        match self.with_store(|s| s.stage_pq_device_list(owner, object, now)) {
+            Some(Ok(wire)) => {
+                self.handle_device_list_envelope(&wire, owner, sender_device).await;
+                // The attestation itself may have been committed (same list, new Q_dev set), or pinned with the list.
+                let _ = self.persist();
+                self.changed();
+            }
+            Some(Err(PqListError::NeedsCertificate)) => self.diag(format!("pqDeviceList from {} waits for its certificate", short(owner))),
+            Some(Err(e)) => self.diag(format!("pqDeviceList from {} refused: {e:?}", short(owner))),
+            None => {}
+        }
+    }
+
+    /// An attestation that arrived before the certificate of its owner: try again now.
+    pub(crate) async fn retry_pending_pq_list(&self, owner: &[u8], sender_device: u8) {
+        if let Some(Some(object)) = self.with_store(|s| s.take_pending_pq_list(owner)) {
+            self.handle_pq_device_list_envelope(&object, owner, sender_device).await;
+        }
+    }
+
     /// An envelope can carry the sender's newest list; the core adopts it before checking the proof. Apply what the core holds
     /// when it is newer than what the directory holds (`syncDeviceListFromCore`).
     pub(crate) async fn sync_list_from_core(&self, owner: &[u8]) {
@@ -804,6 +833,11 @@ impl Messenger {
             self.diag("post-quantum identity made on this primary");
             let _ = self.persist();
         }
+        // ... and the post-quantum list key (PROTOCOL 11.12), likewise only here.
+        if self.with_store(|s| s.generate_pq_list_key()).unwrap_or(false) {
+            self.diag("post-quantum list key made on this primary");
+            let _ = self.persist();
+        }
         if !self.with_store(|s| s.holds_list_key()).unwrap_or(false) {
             // Loading a store never makes a key by itself; this is the one place that does.
             if self.with_store(|s| s.generate_list_key()).unwrap_or(false) {
@@ -819,6 +853,10 @@ impl Messenger {
         let listed = self.st().dev.dir.lists.contains_key(&self.0.own) && self.with_store(|s| s.own_device_key_listed()).unwrap_or(false);
         if listed {
             self.st().dev.primary_restore_wait = None;
+            // A device registered its post-quantum key, or the attestation was never made: sign the list again and attest it.
+            if self.with_store(|s| s.own_pq_attestation_stale()).unwrap_or(false) && self.publish_own_device_list(None, &BTreeSet::new(), None).await {
+                self.diag("own device list published again with its post-quantum attestation");
+            }
             return;
         }
         if !self.with_store(|s| s.holds_list_key()).unwrap_or(false) {
@@ -902,6 +940,8 @@ impl Messenger {
             return false;
         }
         let Some(stored) = StoredList::from_wire(&wire) else { return false };
+        // The attestation of this very list (PROTOCOL 11.12); `None` without a post-quantum list key (an old store).
+        let pq_object = self.with_store(|s| s.sign_pq_attestation(&wire)).flatten();
         let old_ids: BTreeSet<u8> = self.st().dev.dir.devices_of(&own).into_iter().collect();
         {
             let mut st = self.st();
@@ -927,12 +967,22 @@ impl Messenger {
         // Contacts first (device keys shown), then our own devices.
         for c in self.contacts().into_iter().filter(|c| !c.blocked) {
             self.send_device_list_to_contact(&wire, &c.identity).await;
+            self.offer_pq_list_to(&c.identity).await;
         }
         let mut plain = vec![InnerKind::DeviceList.byte()];
         plain.extend_from_slice(&wire);
         let targets: BTreeSet<u8> = old_ids.union(&stored.ids().into_iter().collect()).copied().filter(|d| *d != 1).collect();
-        for d in targets {
+        for d in targets.iter().copied() {
             self.send_to_device(&own, d, &plain, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
+        }
+        if let Some(object) = &pq_object {
+            // A linked device pins the attestation of the account like a contact does, so a classical list alone no longer moves it:
+            // the device that was removed gets the attested list too, it is how it learns that it must erase itself.
+            let mut pq_plain = vec![InnerKind::PqDeviceList.byte()];
+            pq_plain.extend_from_slice(object);
+            for d in targets.iter().copied() {
+                self.send_to_device(&own, d, &pq_plain, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
+            }
         }
         for d in removing.iter().copied().filter(|d| *d != 1) {
             // The notice above is encrypted by now. Drop what we hold for the removed device: its session, its channel row,
@@ -1023,6 +1073,26 @@ impl Messenger {
         inner.extend_from_slice(&cert);
         for d in self.devices_of(contact) {
             self.send_to_device(contact, d, &inner, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
+        }
+    }
+
+    /// Send `contact` the attestation of our device list (inner kind 0x18), once per list counter, only if it announced support
+    /// (an older app would show an unknown message type). Device 1 only. The certificate goes first when it is due.
+    pub(crate) async fn offer_pq_list_to(&self, contact: &[u8]) {
+        if self.local_device() != 1 {
+            return;
+        }
+        let Some(object) = self.with_store(|s| s.pq_list_object_for_delivery(contact)).flatten() else { return };
+        let _ = self.persist();
+        let mut inner = vec![InnerKind::PqDeviceList.byte()];
+        inner.extend_from_slice(&object);
+        let mut sent = false;
+        for d in self.devices_of(contact) {
+            sent |= self.send_to_device(contact, d, &inner, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
+        }
+        if !sent {
+            // No chain yet (nothing could be sent or kept): offer it again with the next envelope or chain.
+            let _ = self.with_store(|s| s.forget_pq_list_object_sent(contact));
         }
     }
 
@@ -1315,6 +1385,10 @@ impl Messenger {
             // contact must carry the initiation tag.
             s.ensure_pair_root_for_sharing();
             s.share_pair_state_with(&mut fresh);
+            // The new device pins the attestation of our account (PROTOCOL 11.12) and takes its own list only with one.
+            if let Some(object) = s.pq_attestation_for_provisioning(&signed) {
+                fresh.stage_pq_device_list(&own, &object, self.now() as u64).ok()?;
+            }
             fresh.apply_device_list(&own, &signed, self.now() as u64).ok()?;
             let _ = &mut s;
             (fresh.serialize_export().ok()?, held)

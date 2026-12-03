@@ -86,6 +86,10 @@ impl ChatGroup {
         if op.group_id != self.id {
             return ApplyOutcome::RejectedMalformed("groupId mismatch".into());
         }
+        // A group stays on the version of its Create: no operation of the other version is taken, in either direction.
+        if (op.version == OP_VERSION_PQ) != self.pq {
+            return ApplyOutcome::RejectedMalformed("group version mismatch".into());
+        }
         let Ok(signed_bytes) = op.encoded() else {
             return ApplyOutcome::RejectedMalformed("could not encode op".into());
         };
@@ -531,6 +535,8 @@ impl ChatGroup {
             })
             .collect();
         let digest = blake3_hash(signed_bytes);
-        Some(ChatGroup::fresh(op.group_id, name.clone(), members, op.timestamp_millis as f64 / 1000.0, 0, digest))
+        let mut g = ChatGroup::fresh(op.group_id, name.clone(), members, op.timestamp_millis as f64 / 1000.0, 0, digest);
+        g.pq = op.version == OP_VERSION_PQ;
+        Some(g)
     }
 }

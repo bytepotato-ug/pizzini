@@ -219,6 +219,22 @@ pub struct TailRecords {
     pub pq_init: Option<crate::pq::InitRecord>,
     /// `(seed, created_at ms)`.
     pub pq_seed: Option<([u8; 32], u64)>,
+    /// The sender announced that it understands post-quantum device lists and device keys (record 9, PROTOCOL 11.12).
+    pub pq_list_capable: bool,
+    /// Records 10 to 12 (PROTOCOL 11.12). Boxed on purpose: `TailRecords` lives inside the receive path, whose stack frame sits under
+    /// the deepest call of the library (ML-KEM decapsulation), and a debug build on a 512 KiB test thread has no room to spare.
+    pub pq_ext: Option<Box<PqTailExt>>,
+}
+
+/// The post-quantum records of a device list and device key that are not the announcement (record 9).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PqTailExt {
+    /// `(Q_dev public key, signature)` of record 10, the device proof of a PreKey message.
+    pub dev_init: Option<(Vec<u8>, Vec<u8>)>,
+    /// `(Q_dev public key, signature)` of record 11, a linked device registering its key with device 1.
+    pub dev_reg: Option<(Vec<u8>, Vec<u8>)>,
+    /// An attestation of the sender's device list attached to a PreKey message (record 12).
+    pub list_object: Option<Vec<u8>>,
 }
 
 pub fn decode_tail(tail: &[u8]) -> TailRecords {
@@ -255,6 +271,22 @@ pub fn decode_tail(tail: &[u8]) -> TailRecords {
                 let mut k = [0u8; 32];
                 k.copy_from_slice(&body[1..33]);
                 out.pq_seed = Some((k, u64::from_be_bytes(body[33..41].try_into().expect("8 bytes"))));
+            }
+            crate::pq_list::TAIL_PQ_LIST_CAPABLE if !out.pq_list_capable && body == [RECORD_VERSION] => out.pq_list_capable = true,
+            crate::pq_list::TAIL_PQ_DEV_INIT if out.pq_ext.as_ref().is_none_or(|e| e.dev_init.is_none()) => {
+                if let Some(v) = crate::pq_list::decode_key_and_sig(body) {
+                    out.pq_ext.get_or_insert_with(Default::default).dev_init = Some(v);
+                }
+            }
+            crate::pq_list::TAIL_PQ_DEV_REG if out.pq_ext.as_ref().is_none_or(|e| e.dev_reg.is_none()) => {
+                if let Some(v) = crate::pq_list::decode_key_and_sig(body) {
+                    out.pq_ext.get_or_insert_with(Default::default).dev_reg = Some(v);
+                }
+            }
+            crate::pq_list::TAIL_PQ_LIST_OBJECT
+                if out.pq_ext.as_ref().is_none_or(|e| e.list_object.is_none()) && !body.is_empty() && body.len() <= crate::pq_list::MAX_LIST_OBJECT_LEN =>
+            {
+                out.pq_ext.get_or_insert_with(Default::default).list_object = Some(body.to_vec());
             }
             _ => {}
         }

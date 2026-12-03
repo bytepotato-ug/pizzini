@@ -426,6 +426,23 @@ impl PizziniStore {
         Ok(self.lock()?.pq_certificate())
     }
 
+    // ───── post-quantum device lists and device keys (docs/PROTOCOL.md 11.12) ─────
+
+    /// True if this store holds `Q_list`, the account's post-quantum list key (device 1 only).
+    pub fn holds_pq_list_key(&self) -> Result<bool, PizziniError> {
+        Ok(self.lock()?.holds_pq_list_key())
+    }
+
+    /// Make `Q_list` if this primary has none. Never called implicitly.
+    pub fn generate_pq_list_key(&self) -> Result<bool, PizziniError> {
+        Ok(self.lock()?.generate_pq_list_key())
+    }
+
+    /// 0: no attestation of this contact's device list seen, 1: it announced support, 2: an attestation is pinned.
+    pub fn pq_list_status(&self, identity: Vec<u8>) -> Result<u8, PizziniError> {
+        Ok(self.lock()?.pq_list_status(&identity))
+    }
+
     pub fn own_list_fingerprint(&self) -> Result<Option<Vec<u8>>, PizziniError> {
         Ok(self.lock()?.own_list_fingerprint().map(|f| f.to_vec()))
     }

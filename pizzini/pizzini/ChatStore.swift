@@ -288,7 +288,12 @@ final class ChatStore: NSObject {
     // proliferation of public methods. Still hidden from any
     // out-of-module consumer.
     var session: Session? {
-        didSet { loadHeldSessionReplacements() }
+        didSet {
+            loadHeldSessionReplacements()
+            // The device's post-quantum key lives in the Secure Enclave where there is one; it is not in the store, so it is
+            // registered again with every session we load (docs/PROTOCOL.md 11.12).
+            if let session { PQDeviceKeyProvider.register(on: session) }
+        }
     }
     /// **D3 (app-side fanout).** One `RelayClient` per trusted onion
     /// in the bundled fleet (`RelayRegistry.trusted`), connected in
@@ -5047,6 +5052,10 @@ extension ChatStore: RelayClientDelegate {
         // ... and, if it announced a post-quantum identity, our certificate (once), and tell the user once if the safety number
         // just became version 2 (docs/PROTOCOL.md 11.11, 14).
         self.offerPQIdentity(toContactAt: idx)
+        // ... then the attestation of our device list (docs/PROTOCOL.md 11.12) if it announced it understands that, and an
+        // attestation of its own that came before its certificate.
+        self.offerPQDeviceList(toContactAt: idx)
+        self.retryPendingPQList(from: received)
         self.noteSafetyNumberUpgrade(forContactAt: idx)
         if received.isDuplicate {
             // Relay-queue redelivery of a sealed frame we already
@@ -5097,6 +5106,8 @@ extension ChatStore: RelayClientDelegate {
             self.handleDeviceListEnvelope(payload: Data(payload), from: received)
         case .pqIdentity:
             self.handlePQIdentityEnvelope(payload: Data(payload), from: received)
+        case .pqDeviceList:
+            self.handlePQDeviceListEnvelope(payload: Data(payload), from: received)
         case .sentTranscript, .readSync, .accountSync:
             // Only our own other devices may send these (11.9): from a contact
             // they are dropped without a trace in the chat.

@@ -121,6 +121,7 @@ fn group(b: u8) -> ChatGroup {
         pending_invitation: true,
         recent_op_digests: digests,
         undo: Default::default(),
+        pq: b % 2 == 1,
     }
 }
 
