@@ -927,5 +927,9 @@
  "An admin resynchronised this group.": "관리자가 그룹을 다시 동기화했어요.",
  "Couldn't resync members. Try again.": "멤버를 다시 동기화하지 못했어요. 다시 시도하세요.",
  "Resync members": "멤버 다시 동기화",
- "Waiting for your main device to carry this out.": "주 기기가 실행하기를 기다리는 중이에요."
+ "Waiting for your main device to carry this out.": "주 기기가 실행하기를 기다리는 중이에요.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "이 릴레이는 지금 다른 양자 내성 신원을 받을 수 없어요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 예를 들어 이전 백업을 복원한 뒤에 생길 수 있어요. 그 신원이 며칠 동안 연결되지 않으면 릴레이가 스스로 잊어요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 이전 백업을 복원하거나 앱을 다시 설치한 뒤에 생길 수 있어요. 그 신원이 다시 연결되지 않으면 릴레이가 스스로 잊어요. 걸리는 시간은 약 %@예요. 그 뒤에는 이 계정이 정상적으로 연결돼요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요.",
+ "needs attention": "확인 필요"
 }

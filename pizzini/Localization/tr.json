@@ -934,5 +934,9 @@
  "An admin resynchronised this group.": "Bir yönetici grubu yeniden senkronize etti.",
  "Couldn't resync members. Try again.": "Üyeler yeniden senkronize edilemedi. Yeniden deneyin.",
  "Resync members": "Üyeleri yeniden senkronize et",
- "Waiting for your main device to carry this out.": "Ana cihazınızın bunu yapması bekleniyor."
+ "Waiting for your main device to carry this out.": "Ana cihazınızın bunu yapması bekleniyor.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Bu aktarıcı şu anda başka bir kuantum sonrası kimliği kabul edemiyor. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Bu aktarıcı, bu hesap için farklı bir kuantum sonrası kimlik hatırlıyor; örneğin daha eski bir yedek geri yüklendikten sonra. Bu kimlik birkaç gün bağlanmazsa aktarıcı onu kendiliğinden unutur. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Bu aktarıcı, bu hesap için farklı bir kuantum sonrası kimlik hatırlıyor. Bu, daha eski bir yedek geri yüklendikten sonra ya da uygulama yeniden kurulduktan sonra olabilir. Bu kimlik yeniden bağlanmazsa aktarıcı onu kendiliğinden unutur. Bu yaklaşık %@ sürer. Ardından bu hesap normal şekilde bağlanır. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener.",
+ "needs attention": "dikkat gerekiyor"
 }

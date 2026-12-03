@@ -117,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Mais emojis"</string>
     <string name="name_dcd1d5">"Nome"</string>
     <string name="name_e_g_alice_880ffb">"nome (por exemplo, Alice)"</string>
+    <string name="needs_attention_ca25ba">"requer atenção"</string>
     <string name="new_group_ce58c1">"Novo grupo…"</string>
     <string name="new_group_df796c">"Novo grupo"</string>
     <string name="new_message_78f597">"Nova mensagem"</string>
@@ -221,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Este convite já não é válido: o admin retirou a sua participação enquanto decidia."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Isto não é um cartão de contacto do Pizzini. Os cartões começam por pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Esta mensagem foi apagada"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Este retransmissor não pode aceitar outra identidade pós-quântica neste momento. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Este retransmissor NÃO consta de nenhuma entrada assinada do registo."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Este retransmissor corresponde a uma entrada assinada do registo do operador."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Este retransmissor memoriza uma identidade pós-quântica diferente para esta conta, por exemplo depois de restaurar uma cópia de segurança mais antiga. Esquece-a sozinho se essa identidade não se ligar durante alguns dias. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Este retransmissor memoriza uma identidade pós-quântica diferente para esta conta. Isto pode acontecer depois de restaurar uma cópia de segurança mais antiga ou de reinstalar a app. O retransmissor esquece-a sozinho se essa identidade não voltar a ligar-se. Demora cerca de %1$s. Depois, esta conta liga-se normalmente. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
     <string name="too_many_messages_queued_while_0960b9">"Demasiadas mensagens em fila durante a religação. Tente de novo mais tarde."</string>
     <string name="transparency_log_not_configured_c3057f">"Registo de transparência não configurado para esta compilação."</string>
     <string name="trusted_environment_of_this_068e82">"Ambiente fidedigno deste telemóvel"</string>

@@ -115,6 +115,7 @@
     <string name="more_emoji_28d6ab">"更多表情符號"</string>
     <string name="name_dcd1d5">"名稱"</string>
     <string name="name_e_g_alice_880ffb">"名稱（例如：小明）"</string>
+    <string name="needs_attention_ca25ba">"需要留意"</string>
     <string name="new_group_ce58c1">"新群組⋯"</string>
     <string name="new_group_df796c">"新群組"</string>
     <string name="new_message_78f597">"新訊息"</string>
@@ -219,8 +220,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"這個邀請已失效：你還在考慮時，管理員已把你移出群組。"</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"這不是 Pizzini 聯絡人名片。名片以 pizzini1:// 開頭。"</string>
     <string name="this_message_was_deleted_877be1">"此訊息已刪除"</string>
+    <string name="this_relay_can_t_accept_another_271544">"這個中繼站目前無法接受另一個後量子身分。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"這個中繼站不在任何已簽署的記錄中。"</string>
     <string name="this_relay_matches_a_signed_f89c51">"這個中繼站與一筆已簽署的營運者記錄相符。"</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"這個中繼站記得這個帳號的另一個後量子身分，例如在還原較舊的備份之後。如果該身分連續幾天沒有連線，中繼站會自動忘記它。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"這個中繼站記得這個帳號的另一個後量子身分。還原較舊的備份或重新安裝後，可能會發生這種情況。如果該身分沒有再次連線，中繼站會自動忘記它。大約需要 %1$s。之後這個帳號就會正常連線。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
     <string name="too_many_messages_queued_while_0960b9">"重新連線期間排隊的訊息太多。請稍後再試。"</string>
     <string name="transparency_log_not_configured_c3057f">"這個版本未設定透明度日誌。"</string>
     <string name="trusted_environment_of_this_068e82">"這支手機的受信任環境"</string>

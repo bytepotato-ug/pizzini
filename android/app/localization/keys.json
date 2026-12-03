@@ -210,7 +210,11 @@
     "type a message",
     "verified 1:1",
     "waiting for keys",
-    "you"
+    "you",
+    "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.",
+    "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.",
+    "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.",
+    "needs attention"
   ],
   "new": {
     "Stay reachable": "Title of a setting that keeps the app connected in the background.",
@@ -246,10 +250,6 @@
     "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Privacy note in the push section. A relay is one of Pizzini's servers. A wake-up is a signal without content.",
     "More about UnifiedPush: unifiedpush.org": "Plain text, not a link. Keep the address unchanged.",
     "Checking for new messages": "Title of the short notification shown while Pizzini connects to fetch a waiting message after a push wake-up.",
-    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before.",
-    "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Explanation under Relays in Settings when a relay remembers a different post-quantum identity for this account. The placeholder is a number of days with its unit.",
-    "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Explanation under Relays in Settings when a relay remembers a different post-quantum identity for this account and the number of days is unknown.",
-    "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Explanation under Relays in Settings when a relay cannot accept another post-quantum identity right now.",
-    "needs attention": "Short status of a relay that remembers a different post-quantum identity for this account."
+    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before."
   }
 }

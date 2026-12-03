@@ -115,6 +115,7 @@
     <string name="more_emoji_28d6ab">"その他の絵文字"</string>
     <string name="name_dcd1d5">"名前"</string>
     <string name="name_e_g_alice_880ffb">"名前(例: 田中)"</string>
+    <string name="needs_attention_ca25ba">"要確認"</string>
     <string name="new_group_ce58c1">"新規グループ…"</string>
     <string name="new_group_df796c">"新規グループ"</string>
     <string name="new_message_78f597">"新着メッセージ"</string>
@@ -219,8 +220,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"この招待は、もう有効ではありません。検討している間に、管理者があなたをグループから削除しました。"</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Pizziniの連絡先カードではありません。カードは pizzini1:// で始まります。"</string>
     <string name="this_message_was_deleted_877be1">"このメッセージは削除されました"</string>
+    <string name="this_relay_can_t_accept_another_271544">"このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"このリレーは、署名済みのどのログのエントリにもありません。"</string>
     <string name="this_relay_matches_a_signed_f89c51">"このリレーは、署名済みの運用者ログのエントリと一致しています。"</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。たとえば、古いバックアップを復元した場合などに起こります。そのアイデンティティから数日間接続がなければ、リレーは自動的に忘れます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%1$sです。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
     <string name="too_many_messages_queued_while_0960b9">"再接続中にキューに入ったメッセージが多すぎます。しばらくしてからもう一度お試しください。"</string>
     <string name="transparency_log_not_configured_c3057f">"このビルドでは、透明性ログが設定されていません。"</string>
     <string name="trusted_environment_of_this_068e82">"この端末の信頼できる環境"</string>

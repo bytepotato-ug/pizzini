@@ -953,5 +953,9 @@
  "An admin resynchronised this group.": "Skupino je znova sinhroniziral skrbnik.",
  "Couldn't resync members. Try again.": "Članov ni bilo mogoče znova sinhronizirati. Poskusite znova.",
  "Resync members": "Znova sinhroniziraj člane",
- "Waiting for your main device to carry this out.": "Čakanje, da to izvede vaša glavna naprava."
+ "Waiting for your main device to carry this out.": "Čakanje, da to izvede vaša glavna naprava.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Ta posrednik trenutno ne more sprejeti še ene postkvantne identitete. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto, na primer po obnovitvi starejše varnostne kopije. Sam jo pozabi, če se ta identiteta nekaj dni ne poveže. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto. To se lahko zgodi po obnovitvi starejše varnostne kopije ali po ponovni namestitvi. Posrednik jo sam pozabi, če se ta identiteta ne poveže znova. Okvirni čas: %@. Potem se ta račun povezuje običajno. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro.",
+ "needs attention": "zahteva pozornost"
 }

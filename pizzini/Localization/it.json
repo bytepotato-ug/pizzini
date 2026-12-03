@@ -937,5 +937,9 @@
  "An admin resynchronised this group.": "Un admin ha sincronizzato di nuovo il gruppo.",
  "Couldn't resync members. Try again.": "Impossibile sincronizzare di nuovo i membri. Riprova.",
  "Resync members": "Sincronizza di nuovo i membri",
- "Waiting for your main device to carry this out.": "In attesa che il tuo dispositivo principale lo esegua."
+ "Waiting for your main device to carry this out.": "In attesa che il tuo dispositivo principale lo esegua.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Questo relay al momento non può accettare un’altra identità post-quantistica. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Questo relay ricorda un’identità post-quantistica diversa per questo account, per esempio dopo il ripristino di un backup più vecchio. La dimentica da solo se quell’identità non si connette per alcuni giorni. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Questo relay ricorda un’identità post-quantistica diversa per questo account. Può succedere dopo il ripristino di un backup più vecchio o dopo una reinstallazione. Il relay la dimentica da solo se quell’identità non si connette di nuovo. Ci vogliono circa %@. Dopo, questo account si connette normalmente. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora.",
+ "needs attention": "richiede attenzione"
 }

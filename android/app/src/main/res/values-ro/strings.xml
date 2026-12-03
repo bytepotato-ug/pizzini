@@ -119,6 +119,7 @@
     <string name="more_emoji_28d6ab">"Mai multe emoji"</string>
     <string name="name_dcd1d5">"Nume"</string>
     <string name="name_e_g_alice_880ffb">"nume (de ex. Alice)"</string>
+    <string name="needs_attention_ca25ba">"necesită atenție"</string>
     <string name="new_group_ce58c1">"Grup nou…"</string>
     <string name="new_group_df796c">"Grup nou"</string>
     <string name="new_message_78f597">"Mesaj nou"</string>
@@ -223,8 +224,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Această invitație nu mai este valabilă: administratorul v-a eliminat din grup cât timp vă hotărâți."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Acesta nu este un card de contact Pizzini. Cardurile încep cu pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Acest mesaj a fost șters"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Acest releu nu poate accepta în acest moment o altă identitate post-cuantică. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Acest releu NU se află în nicio intrare semnată din jurnal."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Acest releu corespunde unei intrări semnate în jurnalul operatorului."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Acest releu reține pentru acest cont o altă identitate post-cuantică, de exemplu după restaurarea unei copii de rezervă mai vechi. O uită singur dacă acea identitate nu se conectează timp de câteva zile. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Acest releu reține pentru acest cont o altă identitate post-cuantică. Se poate întâmpla după restaurarea unei copii de rezervă mai vechi sau după o reinstalare. Releul o uită singur dacă acea identitate nu se mai conectează. Durează aproximativ %1$s. După aceea, acest cont se conectează normal. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."</string>
     <string name="too_many_messages_queued_while_0960b9">"Prea multe mesaje în coadă în timpul reconectării. Încercați din nou mai târziu."</string>
     <string name="transparency_log_not_configured_c3057f">"Jurnalul de transparență nu este configurat pentru această versiune."</string>
     <string name="trusted_environment_of_this_068e82">"Mediul de încredere al acestui telefon"</string>

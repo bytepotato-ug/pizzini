@@ -927,5 +927,9 @@
  "An admin resynchronised this group.": "管理者がグループを再同期しました。",
  "Couldn't resync members. Try again.": "メンバーを再同期できませんでした。もう一度お試しください。",
  "Resync members": "メンバーを再同期",
- "Waiting for your main device to carry this out.": "メインの端末が実行するのを待っています。"
+ "Waiting for your main device to carry this out.": "メインの端末が実行するのを待っています。",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。たとえば、古いバックアップを復元した場合などに起こります。そのアイデンティティから数日間接続がなければ、リレーは自動的に忘れます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%@です。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
+ "needs attention": "要確認"
 }

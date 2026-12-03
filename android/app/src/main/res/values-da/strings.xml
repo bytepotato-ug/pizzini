@@ -117,6 +117,7 @@
     <string name="more_emoji_28d6ab">"Flere emojis"</string>
     <string name="name_dcd1d5">"Navn"</string>
     <string name="name_e_g_alice_880ffb">"navn (fx Alice)"</string>
+    <string name="needs_attention_ca25ba">"kræver opmærksomhed"</string>
     <string name="new_group_ce58c1">"Ny gruppe…"</string>
     <string name="new_group_df796c">"Ny gruppe"</string>
     <string name="new_message_78f597">"Ny besked"</string>
@@ -221,8 +222,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Denne invitation er ikke længere gyldig. En admin fjernede dig fra gruppen, mens du overvejede det."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Dette er ikke et Pizzini-kontaktkort. Kort starter med pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Denne besked er slettet"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Dette relæ kan ikke acceptere endnu en post-kvanteidentitet lige nu. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Dette relæ findes IKKE i nogen signeret logpost."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Dette relæ matcher en signeret logpost fra operatøren."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Dette relæ husker en anden post-kvanteidentitet for denne konto, for eksempel efter gendannelse af en ældre sikkerhedskopi. Det glemmer den af sig selv, hvis denne identitet ikke har forbindelse i nogle dage. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Dette relæ husker en anden post-kvanteidentitet for denne konto. Det kan ske efter gendannelse af en ældre sikkerhedskopi eller efter en ominstallation. Relæet glemmer den af sig selv, hvis identiteten ikke opretter forbindelse igen. Det tager cirka %1$s. Derefter opretter denne konto forbindelse som normalt. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen."</string>
     <string name="too_many_messages_queued_while_0960b9">"For mange beskeder i kø under genopretning af forbindelsen. Prøv igen senere."</string>
     <string name="transparency_log_not_configured_c3057f">"Gennemsigtighedsloggen er ikke konfigureret til denne build."</string>
     <string name="trusted_environment_of_this_068e82">"Denne telefons pålidelige miljø"</string>

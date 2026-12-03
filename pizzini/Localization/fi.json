@@ -934,5 +934,9 @@
  "An admin resynchronised this group.": "Ylläpitäjä synkronoi ryhmän uudelleen.",
  "Couldn't resync members. Try again.": "Jäsenten synkronointi uudelleen epäonnistui. Yritä uudelleen.",
  "Resync members": "Synkronoi jäsenet uudelleen",
- "Waiting for your main device to carry this out.": "Odotetaan, että päälaitteesi suorittaa tämän."
+ "Waiting for your main device to carry this out.": "Odotetaan, että päälaitteesi suorittaa tämän.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Tämä välityspalvelin ei voi juuri nyt ottaa vastaan toista postkvantti-identiteettiä. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin, esimerkiksi vanhemman varmuuskopion palauttamisen jälkeen. Se unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä muutamaan päivään. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin. Näin voi käydä vanhemman varmuuskopion palauttamisen tai uudelleenasennuksen jälkeen. Välityspalvelin unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä uudelleen. Siihen menee noin %@. Sen jälkeen tämä tili yhdistää normaalisti. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa.",
+ "needs attention": "vaatii huomiota"
 }

@@ -937,5 +937,9 @@
  "An admin resynchronised this group.": "Le groupe a été resynchronisé par un admin.",
  "Couldn't resync members. Try again.": "Impossible de resynchroniser les membres. Réessayez.",
  "Resync members": "Resynchroniser les membres",
- "Waiting for your main device to carry this out.": "En attente de l’exécution par votre appareil principal."
+ "Waiting for your main device to carry this out.": "En attente de l’exécution par votre appareil principal.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Ce relais ne peut pas accepter une autre identité post-quantique pour le moment. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Ce relais garde en mémoire une autre identité post-quantique pour ce compte, par exemple après la restauration d’une sauvegarde plus ancienne. Il l’oublie de lui-même après quelques jours sans connexion de cette identité. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ce relais garde en mémoire une autre identité post-quantique pour ce compte. Cela peut arriver après la restauration d’une sauvegarde plus ancienne ou après une réinstallation. Le relais l’oublie de lui-même si cette identité ne se reconnecte pas. Cela prend environ %@. Ensuite, ce compte se connecte normalement. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure.",
+ "needs attention": "à vérifier"
 }

@@ -121,6 +121,7 @@
     <string name="more_emoji_28d6ab">"Ďalšie emoji"</string>
     <string name="name_dcd1d5">"Meno"</string>
     <string name="name_e_g_alice_880ffb">"meno (napr. Anna)"</string>
+    <string name="needs_attention_ca25ba">"vyžaduje pozornosť"</string>
     <string name="new_group_ce58c1">"Nová skupina…"</string>
     <string name="new_group_df796c">"Nová skupina"</string>
     <string name="new_message_78f597">"Nová správa"</string>
@@ -225,8 +226,11 @@
     <string name="this_invitation_is_no_longer_7ee42b">"Táto pozvánka už nie je platná: počas vášho rozhodovania bolo vaše členstvo zrušené správcom."</string>
     <string name="this_is_not_a_pizzini_contact_900d10">"Toto nie je kontaktná karta Pizzini. Karty začínajú na pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Táto správa bola odstránená"</string>
+    <string name="this_relay_can_t_accept_another_271544">"Toto relé teraz nemôže prijať ďalšiu postkvantovú identitu. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Toto relé NIE JE v žiadnom podpísanom zázname."</string>
     <string name="this_relay_matches_a_signed_f89c51">"Toto relé zodpovedá podpísanému záznamu prevádzkovateľa."</string>
+    <string name="this_relay_remembers_a_different_25d8a5">"Toto relé si pre tento účet pamätá inú postkvantovú identitu, napríklad po obnovení staršej zálohy. Samo na ňu zabudne, ak sa táto identita niekoľko dní nepripojí. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."</string>
+    <string name="this_relay_remembers_a_different_2e5cac">"Toto relé si pre tento účet pamätá inú postkvantovú identitu. Môže sa to stať po obnovení staršej zálohy alebo po opätovnej inštalácii. Relé na ňu samo zabudne, ak sa táto identita znova nepripojí. Približná doba: %1$s. Potom sa tento účet pripojí normálne. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."</string>
     <string name="too_many_messages_queued_while_0960b9">"Počas opätovného pripájania je vo fronte príliš veľa správ. Skúste to neskôr."</string>
     <string name="transparency_log_not_configured_c3057f">"Záznam transparentnosti nie je pre túto zostavu nastavený."</string>
     <string name="trusted_environment_of_this_068e82">"Dôveryhodné prostredie tohto telefónu"</string>

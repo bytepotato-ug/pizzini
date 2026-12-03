@@ -937,5 +937,9 @@
  "An admin resynchronised this group.": "Un admin ha vuelto a sincronizar el grupo.",
  "Couldn't resync members. Try again.": "No se pudo volver a sincronizar a los miembros. Inténtalo de nuevo.",
  "Resync members": "Volver a sincronizar miembros",
- "Waiting for your main device to carry this out.": "Esperando a que tu dispositivo principal lo lleve a cabo."
+ "Waiting for your main device to carry this out.": "Esperando a que tu dispositivo principal lo lleve a cabo.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Este relé no puede aceptar ahora otra identidad poscuántica. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Este relé recuerda una identidad poscuántica distinta para esta cuenta, por ejemplo tras restaurar una copia más antigua. La olvida por sí solo si esa identidad no se conecta durante unos días. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Este relé recuerda una identidad poscuántica distinta para esta cuenta. Puede ocurrir tras restaurar una copia más antigua o tras reinstalar la app. El relé la olvida por sí solo si esa identidad no vuelve a conectarse. Tarda unos %@. Después, esta cuenta se conecta con normalidad. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora.",
+ "needs attention": "requiere atención"
 }

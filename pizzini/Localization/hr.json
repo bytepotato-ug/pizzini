@@ -945,5 +945,9 @@
  "An admin resynchronised this group.": "Administrator je ponovno sinkronizirao grupu.",
  "Couldn't resync members. Try again.": "Članove nije moguće ponovno sinkronizirati. Pokušajte ponovno.",
  "Resync members": "Ponovno sinkroniziraj članove",
- "Waiting for your main device to carry this out.": "Čeka se da to izvrši vaš glavni uređaj."
+ "Waiting for your main device to carry this out.": "Čeka se da to izvrši vaš glavni uređaj.",
+ "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Ovaj relej trenutačno ne može prihvatiti još jedan postkvantni identitet. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat.",
+ "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun, na primjer nakon vraćanja starije sigurnosne kopije. Zaboravlja ga sam ako se taj identitet ne poveže nekoliko dana. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat.",
+ "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun. To se može dogoditi nakon vraćanja starije sigurnosne kopije ili ponovne instalacije. Relej ga zaboravlja sam ako se taj identitet ponovno ne poveže. Okvirno vrijeme: %@. Nakon toga se ovaj račun povezuje normalno. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat.",
+ "needs attention": "zahtijeva pažnju"
 }
