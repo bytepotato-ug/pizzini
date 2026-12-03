@@ -83,6 +83,8 @@
 //! REGISTER_PUSH  (type = 5) — client publishes its APNs device token so
 //!                              we can wake it on offline SEND:
 //!   u16 token_len + token_bytes
+//!   or, for UnifiedPush (Android, docs/PROTOCOL.md 7.10a):
+//!   u16 url_len + https endpoint URL + u8 kind (3)
 //!
 //! Bundle exchange exists because ML-KEM-1024 (~1568 B) does not fit a
 //! comfortably-scannable QR. Discovery QRs carry only `peer_id +
@@ -110,6 +112,9 @@ mod devices;
 mod encrypted_file;
 mod pending_store;
 mod push_token_store;
+mod unified_push;
+#[cfg(test)]
+mod up_e2e_tests;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -125,7 +130,8 @@ use tokio::sync::mpsc;
 use crate::apns::{ApnsClient, ApnsConfig};
 use crate::bundle_req_rate_store::BundleReqRateStore;
 use crate::pending_store::{PendingFrame, PendingStore};
-use crate::push_token_store::PushTokenStore;
+use crate::push_token_store::{PushKind, PushTarget, PushTokenStore};
+use crate::unified_push::UnifiedPushClient;
 
 /// Static self-attestation snapshot computed once at startup. Shared
 /// (`Arc`) with every connection handler so STATUS_REQUEST handling
@@ -628,6 +634,31 @@ type Routes = Arc<Mutex<HashMap<Vec<u8>, Route>>>;
 /// `push_token_store.rs` for the threat-model framing of the
 /// encryption-at-rest + TTL guard-rails.
 type PushTokens = Arc<Mutex<PushTokenStore>>;
+
+/// The wake-up senders of this relay process. Either may be absent: APNs needs
+/// the operator's Apple key, UnifiedPush can be switched off with
+/// `PIZZINI_RELAY_UNIFIED_PUSH=off`.
+#[derive(Clone)]
+struct PushSenders {
+    apns: Option<Arc<ApnsClient>>,
+    unified: Option<Arc<UnifiedPushClient>>,
+    /// Upper bound of the random delay before a wake-up (`PUSH_JITTER_MAX` in
+    /// production; tests set it to zero).
+    jitter_max: Duration,
+}
+
+/// REGISTER_PUSH kind byte (docs/PROTOCOL.md 7.10a). The legacy layout has no
+/// kind byte and means APNs.
+const PUSH_KIND_APNS: u8 = 1;
+const PUSH_KIND_UNIFIED_PUSH: u8 = 3;
+
+/// A parsed REGISTER_PUSH body.
+#[derive(Debug, PartialEq, Eq)]
+enum PushRegistration {
+    Apns(Vec<u8>),
+    /// Normalised endpoint URL.
+    UnifiedPush(String),
+}
 /// Pinned device lists and device keys per peer id (HELLO v4 admission).
 type DeviceAuth = Arc<Mutex<device_auth_store::DeviceAuthStore>>;
 /// Per-recipient delivery-token verify key. Populated by the
@@ -957,6 +988,18 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
+    let unified = match std::env::var("PIZZINI_RELAY_UNIFIED_PUSH").ok().as_deref() {
+        Some("off") | Some("0") | Some("false") => {
+            println!("  unified push: disabled (PIZZINI_RELAY_UNIFIED_PUSH=off)");
+            None
+        }
+        _ => {
+            println!("  unified push: enabled (https endpoints on port 443 of public hosts only)");
+            Some(Arc::new(UnifiedPushClient::new()))
+        }
+    };
+    let senders = PushSenders { apns, unified, jitter_max: PUSH_JITTER_MAX };
+
     let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
     // Persistent push-token store. Built before the listener starts so
     // we refuse to come up at all if the state files are corrupt /
@@ -1164,7 +1207,7 @@ async fn main() -> std::io::Result<()> {
                 let chain_seed_rate_h = chain_seed_rate.clone();
                 let send_dedupes_h = send_dedupes.clone();
                 let device_auth_h = device_auth.clone();
-                let apns = apns.clone();
+                let senders = senders.clone();
                 let push_gate_h = push_gate.clone();
                 let status_snapshot = status_snapshot.clone();
                 tokio::spawn(async move {
@@ -1185,7 +1228,7 @@ async fn main() -> std::io::Result<()> {
                         chain_seed_rate_h,
                         send_dedupes_h,
                         device_auth_h,
-                        apns,
+                        senders,
                         push_gate_h,
                         status_snapshot,
                         peer_addr,
@@ -1338,7 +1381,7 @@ async fn handle_connection(
     chain_seed_rate: ChainSeedRate,
     send_dedupes: SendDedupes,
     device_auth: DeviceAuth,
-    apns: Option<Arc<ApnsClient>>,
+    senders: PushSenders,
     push_gate: Arc<PushGate>,
     status_snapshot: Arc<RelayStatus>,
     peer_addr: SocketAddr,
@@ -1476,7 +1519,7 @@ async fn handle_connection(
         &bundle_req_rate,
         &chain_seed_rate,
         &send_dedupes,
-        apns.clone(),
+        senders.clone(),
         &push_gate,
         &peer_id,
         device,
@@ -1574,7 +1617,7 @@ async fn read_loop(
     bundle_req_rate: &BundleReqRate,
     chain_seed_rate: &ChainSeedRate,
     send_dedupes: &SendDedupes,
-    apns: Option<Arc<ApnsClient>>,
+    senders: PushSenders,
     push_gate: &Arc<PushGate>,
     self_id: &[u8],
     self_device: u8,
@@ -1669,14 +1712,17 @@ async fn read_loop(
                 // security property — skip for now.
             }
             FRAME_TYPE_REGISTER_PUSH => {
-                let token = match parse_register_push(&frame[1..]) {
+                let registration = match parse_register_push(&frame[1..], senders.unified.as_deref()) {
                     Ok(t) => t,
                     Err(e) => {
                         eprintln!("malformed REGISTER_PUSH: {e}");
                         continue;
                     }
                 };
-                let token_len = token.len();
+                let token_len = match &registration {
+                    PushRegistration::Apns(t) => t.len(),
+                    PushRegistration::UnifiedPush(u) => u.len(),
+                };
                 // `insert` updates the in-memory map AND atomically
                 // rewrites the encrypted file on disk. A persistence
                 // error is logged but doesn't drop the connection —
@@ -1685,11 +1731,16 @@ async fn read_loop(
                 // restart. Better degradation than refusing the
                 // TOKEN_REGISTER outright and silently breaking push
                 // for this device.
-                match push_tokens
-                    .lock()
-                    .await
-                    .insert(self_key.clone(), token)
-                {
+                let stored = {
+                    let mut store = push_tokens.lock().await;
+                    match registration {
+                        PushRegistration::Apns(token) => store.insert(self_key.clone(), token),
+                        PushRegistration::UnifiedPush(url) => {
+                            store.insert_unified_push(self_key.clone(), url)
+                        }
+                    }
+                };
+                match stored {
                     Ok(()) => dev_peer_log!(
                         "REGISTER_PUSH from {}: token recorded ({} bytes, persisted)",
                         short_hex(self_id),
@@ -1763,14 +1814,32 @@ async fn read_loop(
                 // re-elected as push-primary (which would carry a
                 // fresh REGISTER_PUSH). Idempotent — a peer that has
                 // no entry just no-ops here.
-                if frame.len() != 1 {
-                    eprintln!(
-                        "malformed DEREGISTER_PUSH: trailing {} bytes",
-                        frame.len() - 1
-                    );
-                    continue;
-                }
-                match push_tokens.lock().await.remove(&self_key) {
+                // One byte: remove whatever the device registered (legacy
+                // layout). Two bytes: the second is a kind, remove only a
+                // registration of that kind (docs/PROTOCOL.md 7.10a).
+                let only_kind = match frame.len() {
+                    1 => None,
+                    2 => match frame[1] {
+                        PUSH_KIND_APNS => Some(PushKind::Apns),
+                        PUSH_KIND_UNIFIED_PUSH => Some(PushKind::UnifiedPush),
+                        k => {
+                            eprintln!("malformed DEREGISTER_PUSH: unknown kind {k}");
+                            continue;
+                        }
+                    },
+                    n => {
+                        eprintln!("malformed DEREGISTER_PUSH: trailing {} bytes", n - 1);
+                        continue;
+                    }
+                };
+                let removed = {
+                    let mut store = push_tokens.lock().await;
+                    match only_kind {
+                        None => store.remove(&self_key),
+                        Some(kind) => store.remove_kind(&self_key, kind),
+                    }
+                };
+                match removed {
                     Ok(true) => dev_peer_log!(
                         "DEREGISTER_PUSH from {}: token dropped",
                         short_hex(self_id),
@@ -1896,7 +1965,7 @@ async fn read_loop(
                             short_hex(&parsed.to_id),
                             parsed.ttl_seconds,
                         );
-                        maybe_send_push(&to_key, push_tokens, apns.as_ref(), push_gate)
+                        maybe_send_push(&to_key, push_tokens, &senders, push_gate)
                             .await;
                     }
                 } else {
@@ -2690,19 +2759,35 @@ impl Drop for PushAdmit {
     }
 }
 
-/// Look up the recipient's push token; if present and APNs is configured,
-/// fire a payload-opaque "New message" wake-up. Errors are logged only —
-/// push is best-effort and must never break relay forwarding.
+/// Look up the recipient's push registration; if present and the matching
+/// sender is configured, fire a payload-opaque wake-up (APNs "New message", or
+/// the constant UnifiedPush POST). Errors are logged only — push is
+/// best-effort and must never break relay forwarding.
 async fn maybe_send_push(
     recipient: &[u8],
     push_tokens: &PushTokens,
-    apns: Option<&Arc<ApnsClient>>,
+    senders: &PushSenders,
     push_gate: &Arc<PushGate>,
 ) {
-    let Some(client) = apns else { return };
-    let token = match push_tokens.lock().await.get_cloned(recipient) {
+    let target = match push_tokens.lock().await.get_target(recipient) {
         Some(t) => t,
         None => return,
+    };
+    // Which sender serves this registration. Checked before admission so a
+    // relay without the sender never marks the recipient in flight.
+    enum Sender {
+        Apns(Arc<ApnsClient>, Vec<u8>),
+        Unified(Arc<UnifiedPushClient>, String),
+    }
+    let sender = match target {
+        PushTarget::Apns(token) => match &senders.apns {
+            Some(c) => Sender::Apns(c.clone(), token),
+            None => return,
+        },
+        PushTarget::UnifiedPush(url) => match &senders.unified {
+            Some(c) => Sender::Unified(c.clone(), url),
+            None => return,
+        },
     };
     // PZ-M5: bound the number of concurrently-spawned wake-up tasks and
     // coalesce per recipient. `try_admit` returns `None` when a wake-up
@@ -2718,24 +2803,47 @@ async fn maybe_send_push(
         return;
     };
     let recipient_dbg = short_hex(recipient);
-    let client = client.clone();
-    // Random [0, PUSH_JITTER_MAX] offset, drawn before the task is
+    // Random [0, jitter_max] offset, drawn before the task is
     // spawned so the lock on `push_tokens` is not held across it.
     let jitter = {
         use rand::Rng as _;
-        Duration::from_millis(
-            rand::rng().random_range(0..=PUSH_JITTER_MAX.as_millis() as u64),
-        )
+        let max_ms = senders.jitter_max.as_millis() as u64;
+        Duration::from_millis(if max_ms == 0 { 0 } else { rand::rng().random_range(0..=max_ms) })
     };
+    let push_tokens = push_tokens.clone();
+    let recipient_key = recipient.to_vec();
     tokio::spawn(async move {
         // Hold the admission guard for the whole task: on completion it
         // releases the semaphore permit AND clears this recipient from
         // the in-flight set, reopening it for a future wake-up.
         let _admit = admit;
         tokio::time::sleep(jitter).await;
-        match client.send_wakeup(&token).await {
-            Ok(_) => dev_peer_log!("push: sent wake-up to {recipient_dbg}"),
-            Err(e) => dev_peer_elog!("push: failed for {recipient_dbg}: {e}"),
+        match sender {
+            Sender::Apns(client, token) => match client.send_wakeup(&token).await {
+                Ok(_) => dev_peer_log!("push: sent wake-up to {recipient_dbg}"),
+                Err(e) => dev_peer_elog!("push: failed for {recipient_dbg}: {e}"),
+            },
+            // The endpoint URL is never logged, only the outcome class.
+            Sender::Unified(client, endpoint) => match client.send_wakeup(&endpoint).await {
+                unified_push::WakeOutcome::Delivered => {
+                    dev_peer_log!("push: sent unified wake-up to {recipient_dbg}")
+                }
+                unified_push::WakeOutcome::Gone => {
+                    let dropped = push_tokens
+                        .lock()
+                        .await
+                        .remove_unified_push_if(&recipient_key, &endpoint);
+                    dev_peer_log!(
+                        "push: unified endpoint of {recipient_dbg} is gone (registration dropped: {dropped})"
+                    );
+                }
+                unified_push::WakeOutcome::Refused(why) => {
+                    dev_peer_elog!("push: unified wake-up for {recipient_dbg} refused: {why}")
+                }
+                unified_push::WakeOutcome::Failed(why) => {
+                    dev_peer_elog!("push: unified wake-up for {recipient_dbg} failed: {why}")
+                }
+            },
         }
     });
 }
@@ -3326,12 +3434,39 @@ fn parse_register_chain(
     })
 }
 
-fn parse_register_push(body: &[u8]) -> std::io::Result<Vec<u8>> {
+/// Parse a REGISTER_PUSH body (docs/PROTOCOL.md 7.10 and 7.10a).
+///
+/// `u16blob value`, optionally followed by exactly one kind byte. No kind byte
+/// is the legacy APNs layout, byte for byte as before. `unified` is the
+/// UnifiedPush sender if this relay has one; without it a UnifiedPush
+/// registration is refused (and so is any kind this relay does not know).
+fn parse_register_push(
+    body: &[u8],
+    unified: Option<&UnifiedPushClient>,
+) -> std::io::Result<PushRegistration> {
     let mut c = Cursor::new(body);
-    let token = c.u16_blob()?.to_vec();
+    let value = c.u16_blob()?.to_vec();
+    let kind = if c.is_empty() { PUSH_KIND_APNS } else { c.u8()? };
     if !c.is_empty() {
         return Err(invalid("trailing bytes after REGISTER_PUSH"));
     }
+    match kind {
+        PUSH_KIND_APNS => parse_apns_token(value).map(PushRegistration::Apns),
+        PUSH_KIND_UNIFIED_PUSH => {
+            let Some(client) = unified else {
+                return Err(invalid("REGISTER_PUSH kind 3: unified push is disabled on this relay"));
+            };
+            let text = std::str::from_utf8(&value)
+                .map_err(|_| invalid("REGISTER_PUSH endpoint is not UTF-8"))?;
+            let (url, _host) = unified_push::validate_endpoint(text, client.policy())
+                .map_err(|e| invalid(&format!("REGISTER_PUSH endpoint refused: {e}")))?;
+            Ok(PushRegistration::UnifiedPush(url.to_string()))
+        }
+        k => Err(invalid(&format!("REGISTER_PUSH unknown kind {k}"))),
+    }
+}
+
+fn parse_apns_token(token: Vec<u8>) -> std::io::Result<Vec<u8>> {
     if token.is_empty() {
         return Err(invalid("REGISTER_PUSH with empty token"));
     }
@@ -3565,7 +3700,8 @@ mod tests {
                 let _ = parse_routed(input);
                 let _ = parse_bundle_request(input);
                 let _ = parse_sealed(input);
-                let _ = parse_register_push(input);
+                let _ = parse_register_push(input, None);
+                let _ = parse_register_push(input, Some(&UnifiedPushClient::new()));
                 let _ = parse_register_chain(input, &self_id_33);
                 calls += 6;
             }

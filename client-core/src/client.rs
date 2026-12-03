@@ -184,13 +184,29 @@ struct Shared {
     closed: AtomicBool,
 }
 
+#[derive(Clone)]
+enum PushReg {
+    Apns(Vec<u8>),
+    UnifiedPush(String),
+}
+
+impl PushReg {
+    fn frame(&self) -> Frame {
+        match self {
+            PushReg::Apns(token) => Frame::RegisterPush { token: token.clone() },
+            PushReg::UnifiedPush(endpoint) => Frame::RegisterPushUnified { endpoint: endpoint.clone() },
+        }
+    }
+}
+
 struct LinkInner {
     shared: Arc<Shared>,
     desc: RelayDescriptor,
     state: Mutex<LinkState>,
     conn: Mutex<Option<ActiveConn>>,
-    /// Swift: `pushToken`, re-sent after every reconnect.
-    push_token: Mutex<Option<Vec<u8>>>,
+    /// Swift: `pushToken`, re-sent after every reconnect. A device has one
+    /// registration: an APNs token or a UnifiedPush endpoint.
+    push_token: Mutex<Option<PushReg>>,
     want: watch::Sender<bool>,
     kick: Notify,
     last_sent: Mutex<Instant>,
@@ -283,9 +299,25 @@ impl Link {
     /// Cache the push token and register it now if connected; it is re-sent
     /// after every reconnect (Swift: `registerPush`).
     pub async fn register_push(&self, token: &[u8]) -> RelayOutcome {
-        *lock(&self.0.push_token) = Some(token.to_vec());
+        self.register(PushReg::Apns(token.to_vec())).await
+    }
+
+    /// Cache a UnifiedPush endpoint URL (the distributor's HTTPS endpoint) and
+    /// register it now if connected; re-sent after every reconnect like the
+    /// APNs token (docs/PROTOCOL.md 7.10a). An endpoint the codec refuses is
+    /// answered with `Nack` and not cached. A relay without UnifiedPush drops
+    /// the frame silently, the relay never answers REGISTER_PUSH.
+    pub async fn register_push_unified(&self, endpoint: &str) -> RelayOutcome {
+        if let Err(e) = wire::check_unified_push_endpoint(endpoint.as_bytes()) {
+            return RelayOutcome::Nack { reason: e.to_string() };
+        }
+        self.register(PushReg::UnifiedPush(endpoint.to_string())).await
+    }
+
+    async fn register(&self, reg: PushReg) -> RelayOutcome {
+        *lock(&self.0.push_token) = Some(reg.clone());
         if self.state() == LinkState::Connected {
-            self.send(Frame::RegisterPush { token: token.to_vec() }, None).await
+            self.send(reg.frame(), None).await
         } else {
             RelayOutcome::NotAttempted
         }
@@ -506,8 +538,8 @@ async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (E
     // Swift: HELLO, then REGISTER_PUSH if a token is cached, then `.connected`.
     let _ = tx.try_send(OutFrame { bytes: hello_frame, done: None });
     let cached = lock(&inner.push_token).clone();
-    if let Some(token) = cached {
-        if let Ok(b) = (Frame::RegisterPush { token }).encode(version).and_then(|p| encode_framed(&p)) {
+    if let Some(reg) = cached {
+        if let Ok(b) = reg.frame().encode(version).and_then(|p| encode_framed(&p)) {
             let _ = tx.try_send(OutFrame { bytes: b, done: None });
         }
     }

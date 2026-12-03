@@ -45,6 +45,53 @@ pub const MAX_LIST_BYTES: usize = 381;
 /// REGISTER_PUSH token bounds (relay `MIN_PUSH_TOKEN_BYTES` / `MAX_PUSH_TOKEN_BYTES`).
 pub const MIN_PUSH_TOKEN_BYTES: usize = 16;
 pub const MAX_PUSH_TOKEN_BYTES: usize = 64;
+/// UnifiedPush endpoint URL bounds (relay `unified_push::MIN_ENDPOINT_BYTES` /
+/// `MAX_ENDPOINT_BYTES`). The relay does the full URL and address validation;
+/// the codec only checks what it can without resolving anything.
+pub const MIN_UNIFIED_PUSH_ENDPOINT_BYTES: usize = 12;
+pub const MAX_UNIFIED_PUSH_ENDPOINT_BYTES: usize = 512;
+
+/// Push service tag of REGISTER_PUSH / DEREGISTER_PUSH (docs/PROTOCOL.md 7.10a).
+/// The legacy layout carries no tag and means APNs; 2 is reserved (FCM, not
+/// implemented), every other value is unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushKind {
+    Apns,
+    UnifiedPush,
+}
+
+impl PushKind {
+    pub const APNS_TAG: u8 = 1;
+    pub const UNIFIED_PUSH_TAG: u8 = 3;
+
+    pub fn tag(self) -> u8 {
+        match self {
+            PushKind::Apns => Self::APNS_TAG,
+            PushKind::UnifiedPush => Self::UNIFIED_PUSH_TAG,
+        }
+    }
+
+    pub fn from_tag(t: u8) -> Option<PushKind> {
+        match t {
+            Self::APNS_TAG => Some(PushKind::Apns),
+            Self::UNIFIED_PUSH_TAG => Some(PushKind::UnifiedPush),
+            _ => None,
+        }
+    }
+}
+
+/// What the codec can check about an endpoint URL without a URL parser or DNS:
+/// length, printable ASCII only, `https://` prefix (any case). The relay
+/// refuses the rest (credentials, ports, private hosts).
+pub fn check_unified_push_endpoint(endpoint: &[u8]) -> Result<(), WireError> {
+    if endpoint.len() < MIN_UNIFIED_PUSH_ENDPOINT_BYTES || endpoint.len() > MAX_UNIFIED_PUSH_ENDPOINT_BYTES {
+        return Err(WireError::BadLength("push endpoint"));
+    }
+    if !endpoint.iter().all(|b| b.is_ascii_graphic()) || !endpoint[..8].eq_ignore_ascii_case(b"https://") {
+        return Err(WireError::BadPushEndpoint);
+    }
+    Ok(())
+}
 /// Device ids of one account (`RelayWire.deviceRange`).
 pub const DEVICE_MIN: u8 = 1;
 pub const DEVICE_MAX: u8 = 5;
@@ -106,6 +153,10 @@ pub enum WireError {
     Empty,
     /// A REGISTER_PUSH token that is all one byte (no entropy).
     LowEntropyToken,
+    /// A REGISTER_PUSH / DEREGISTER_PUSH tag that is not 1 (APNs) or 3 (UnifiedPush).
+    UnknownPushKind(u8),
+    /// A UnifiedPush endpoint that is not printable ASCII starting with `https://`.
+    BadPushEndpoint,
 }
 
 impl std::fmt::Display for WireError {
@@ -121,6 +172,8 @@ impl std::fmt::Display for WireError {
             Self::UnknownType(t) => write!(f, "unknown frame type {t}"),
             Self::Empty => f.write_str("empty frame"),
             Self::LowEntropyToken => f.write_str("push token has no entropy"),
+            Self::UnknownPushKind(k) => write!(f, "unknown push kind {k}"),
+            Self::BadPushEndpoint => f.write_str("push endpoint is not an https URL"),
         }
     }
 }
@@ -206,10 +259,15 @@ pub enum Frame {
     BundleRequest(BundleRequest),
     BundleResponse(FromAddressed),
     RegisterPush { token: Vec<u8> },
+    /// REGISTER_PUSH, UnifiedPush layout: `u16blob endpoint`, `u8 3`. An old
+    /// relay drops it (trailing byte); nothing is acknowledged either way.
+    RegisterPushUnified { endpoint: String },
     StatusRequest,
     StatusResponse(StatusResponse),
     Cover { body: Vec<u8> },
     DeregisterPush,
+    /// DEREGISTER_PUSH with a kind byte: removes only a registration of that kind.
+    DeregisterPushKind { kind: PushKind },
     RegisterChain { chain_id: [u8; 16], root: [u8; 32], length: u32 },
     ChainSeedDelivery(FromAddressed),
 }
@@ -371,11 +429,11 @@ impl Frame {
             Frame::Ack(_) => frame_type::ACK,
             Frame::BundleRequest(_) => frame_type::BUNDLE_REQUEST,
             Frame::BundleResponse(_) => frame_type::BUNDLE_RESPONSE,
-            Frame::RegisterPush { .. } => frame_type::REGISTER_PUSH,
+            Frame::RegisterPush { .. } | Frame::RegisterPushUnified { .. } => frame_type::REGISTER_PUSH,
             Frame::StatusRequest => frame_type::STATUS_REQUEST,
             Frame::StatusResponse(_) => frame_type::STATUS_RESPONSE,
             Frame::Cover { .. } => frame_type::COVER,
-            Frame::DeregisterPush => frame_type::DEREGISTER_PUSH,
+            Frame::DeregisterPush | Frame::DeregisterPushKind { .. } => frame_type::DEREGISTER_PUSH,
             Frame::RegisterChain { .. } => frame_type::REGISTER_CHAIN,
             Frame::ChainSeedDelivery(_) => frame_type::CHAIN_SEED_DELIVERY,
         }
@@ -443,6 +501,12 @@ impl Frame {
                 d.extend_from_slice(&f.rest);
             }
             Frame::RegisterPush { token } => put_blob(&mut d, token, "push token")?,
+            Frame::RegisterPushUnified { endpoint } => {
+                check_unified_push_endpoint(endpoint.as_bytes())?;
+                put_blob(&mut d, endpoint.as_bytes(), "push endpoint")?;
+                d.push(PushKind::UNIFIED_PUSH_TAG);
+            }
+            Frame::DeregisterPushKind { kind } => d.push(kind.tag()),
             Frame::StatusRequest | Frame::DeregisterPush => {}
             Frame::StatusResponse(s) => {
                 d.push(s.protocol_version);
@@ -539,24 +603,46 @@ impl Frame {
                 if t == ft::BUNDLE_RESPONSE { Frame::BundleResponse(f) } else { Frame::ChainSeedDelivery(f) }
             }
             ft::REGISTER_PUSH => {
-                let token = r.blob()?.to_vec();
+                let value = r.blob()?.to_vec();
+                // No tag byte is the legacy APNs layout. One tag byte may follow.
+                let kind = if r.remaining() == 0 {
+                    PushKind::Apns
+                } else {
+                    let t = r.u8()?;
+                    PushKind::from_tag(t).ok_or(WireError::UnknownPushKind(t))?
+                };
                 r.finish()?;
-                if token.is_empty() {
-                    return Err(WireError::BadLength("push token"));
+                match kind {
+                    PushKind::Apns => {
+                        let token = value;
+                        if token.is_empty() {
+                            return Err(WireError::BadLength("push token"));
+                        }
+                        if token.len() < MIN_PUSH_TOKEN_BYTES || token.len() > MAX_PUSH_TOKEN_BYTES {
+                            return Err(WireError::BadLength("push token"));
+                        }
+                        if token.iter().all(|&b| b == token[0]) {
+                            return Err(WireError::LowEntropyToken);
+                        }
+                        Frame::RegisterPush { token }
+                    }
+                    PushKind::UnifiedPush => {
+                        check_unified_push_endpoint(&value)?;
+                        // Printable ASCII was just checked, so this is valid UTF-8.
+                        Frame::RegisterPushUnified { endpoint: String::from_utf8(value).map_err(|_| WireError::BadPushEndpoint)? }
+                    }
                 }
-                if token.len() < MIN_PUSH_TOKEN_BYTES || token.len() > MAX_PUSH_TOKEN_BYTES {
-                    return Err(WireError::BadLength("push token"));
-                }
-                if token.iter().all(|&b| b == token[0]) {
-                    return Err(WireError::LowEntropyToken);
-                }
-                Frame::RegisterPush { token }
             }
             // The relay ignores bytes after the type of a STATUS_REQUEST.
             ft::STATUS_REQUEST => Frame::StatusRequest,
             ft::DEREGISTER_PUSH => {
-                r.finish()?;
-                Frame::DeregisterPush
+                if r.remaining() == 0 {
+                    Frame::DeregisterPush
+                } else {
+                    let t = r.u8()?;
+                    r.finish()?;
+                    Frame::DeregisterPushKind { kind: PushKind::from_tag(t).ok_or(WireError::UnknownPushKind(t))? }
+                }
             }
             ft::COVER => {
                 if body.len() != COVER_PAYLOAD_LEN {

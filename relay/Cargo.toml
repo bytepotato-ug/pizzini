@@ -52,6 +52,12 @@ rand = "0.9"
 # (chain_validator_store, etc.). Lifetime-scoped cleanup so a
 # test run never leaks state between tests.
 tempfile = "3"
+# Local HTTPS server for the UnifiedPush wake-up tests. Both crates are
+# already in the tree through reqwest (same versions, same `ring` provider);
+# the test CA lives in relay/tests/fixtures/up-tls and is trusted only by the
+# `cfg(test)` constructor of the client, never by a normal build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
