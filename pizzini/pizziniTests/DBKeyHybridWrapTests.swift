@@ -395,6 +395,97 @@ struct DBKeyHybridWrapTests {
         #expect(store.mutations == before)
     }
 
+    // MARK: malformed stored handle (must never reach CryptoKit's decoders)
+
+    /// Every malformed class of the `db-key-wrap-kem` row, with the wrap
+    /// still legacy: the handle is replaced, the seed survives.
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test func malformedHandleClassesWhileLegacy() throws {
+        let good64 = Data(repeating: 7, count: 64)
+        var badSum = DBKeyWrapManager.sealHandle(good64); badSum[10] ^= 1
+        let cases: [(String, Data)] = [
+            ("empty", Data()),
+            ("short junk", Data([1, 2, 3])),
+            ("wrong magic", Data("XXXXX".utf8) + Data([1]) + Data(count: 32) + good64),
+            ("wrong version", Data("PZKEM".utf8) + Data([9]) + Data(count: 32) + good64),
+            ("bad checksum", badSum),
+            ("truncated envelope", Data(DBKeyWrapManager.sealHandle(good64).dropLast(5))),
+            ("header only", Data(DBKeyWrapManager.sealHandle(good64).prefix(38))),
+            // Valid envelope, handle of the wrong length: the factory guard.
+            ("valid envelope, 3 byte seed", DBKeyWrapManager.sealHandle(Data([1, 2, 3]))),
+            ("valid envelope, 65 byte seed", DBKeyWrapManager.sealHandle(Data(repeating: 1, count: 65))),
+            ("valid envelope, empty handle", DBKeyWrapManager.sealHandle(Data())),
+        ]
+        for (name, bytes) in cases {
+            let (store, p, seed, _) = try legacyState()
+            store.rows[kemAcct] = bytes
+            let m = manager(store, p)
+            #expect(try m.unwrapOrCreateSeed() == seed, Comment(rawValue: name))
+            #expect(m.format() == .hybridV2, Comment(rawValue: name))
+            #expect(try manager(store, p).unwrapOrCreateSeed() == seed, Comment(rawValue: name))
+        }
+    }
+
+    /// Same classes against a hybrid row: error, no trap, nothing deleted.
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test func malformedHandleClassesWhileHybridFailCleanly() throws {
+        let p = try softwareP256()
+        let base = MemStore()
+        let seed = try manager(base, p).unwrapOrCreateSeed()
+        let blob = try #require(base.rows[wrapAcct])
+        let good = try #require(base.rows[kemAcct])
+        let bad: [Data] = [
+            Data(), Data([0]), Data(good.dropLast()), Data(good.prefix(20)),
+            DBKeyWrapManager.sealHandle(Data([1, 2, 3])),
+            // Well-formed seed but a different key: authentication fails.
+            DBKeyWrapManager.sealHandle(Data(repeating: 3, count: 64)),
+        ]
+        for b in bad {
+            let store = MemStore(rows: [wrapAcct: blob, kemAcct: b])
+            #expect(throws: DBKey.DBKeyError.self) { _ = try manager(store, p).unwrapOrCreateSeed() }
+            #expect(store.rows[wrapAcct] == blob)
+            #expect(store.mutations == 0)
+        }
+        #expect(try manager(MemStore(rows: [wrapAcct: blob, kemAcct: good]), p).unwrapOrCreateSeed() == seed)
+    }
+
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test func handleEnvelopeRoundTrip() {
+        let h = Data((0..<64).map { UInt8($0) })
+        #expect(DBKeyWrapManager.openHandle(DBKeyWrapManager.sealHandle(h)) == h)
+        #expect(DBKeyWrapManager.openHandle(Data()) == nil)
+    }
+
+    /// Wrong-sized KEM inputs are refused before CryptoKit sees them.
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test func kemInputLengthsAreChecked() throws {
+        let k = try SoftwareMLKEM1024Factory().create().key
+        for n in [0, 1, 1567, 1569, 3000] {
+            #expect(throws: DBKeyHybridWrap.WrapError.malformed) { _ = try k.decapsulate(Data(count: n)) }
+        }
+        for n in [0, 1, 63, 65, 96] {
+            #expect(throws: DBKeyHybridWrap.WrapError.malformed) {
+                _ = try SoftwareMLKEM1024Factory().load(persisted: Data(count: n))
+            }
+        }
+    }
+
+    /// Tampering any byte of a stored wrap (incl. the KEM ciphertext, with
+    /// its length intact) fails authentication, never traps.
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test func tamperedStoredWrapFailsCleanlyEverywhere() throws {
+        let p = try softwareP256()
+        let store = MemStore()
+        _ = try manager(store, p).unwrapOrCreateSeed()
+        let blob = try #require(store.rows[wrapAcct])
+        for i in stride(from: 0, to: blob.count, by: 37) {
+            var t = blob; t[i] ^= 0x80
+            let s2 = MemStore(rows: [wrapAcct: t, kemAcct: store.rows[kemAcct]!])
+            #expect(throws: (any Error).self, "byte \(i)") { _ = try manager(s2, p).unwrapOrCreateSeed() }
+            #expect(s2.mutations == 0)
+        }
+    }
+
     // MARK: Secure Enclave (device only)
 
     /// Runs only where the Secure Enclave can create an ML-KEM key (a

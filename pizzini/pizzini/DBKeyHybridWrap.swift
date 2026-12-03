@@ -254,7 +254,12 @@ struct SoftwareMLKEM1024Key: DBKeyKEM {
         return (r.sharedSecret.withUnsafeBytes { Data($0) }, r.encapsulated)
     }
     func decapsulate(_ ciphertext: Data) throws -> Data {
-        try key.decapsulate(ciphertext).withUnsafeBytes { Data($0) }
+        // CryptoKit must only ever see well-formed input: some OS 26
+        // builds trap (`try!` inside CryptoKit) instead of throwing.
+        guard ciphertext.count == DBKeyHybridWrap.kemCiphertextLength else {
+            throw DBKeyHybridWrap.WrapError.malformed
+        }
+        return try key.decapsulate(ciphertext).withUnsafeBytes { Data($0) }
     }
 }
 
@@ -264,8 +269,12 @@ struct SoftwareMLKEM1024Factory: DBKeyKEMFactory {
         let k = try MLKEM1024.PrivateKey()
         return (SoftwareMLKEM1024Key(key: k), k.seedRepresentation)
     }
+    static let seedLength = 64
     func load(persisted: Data) throws -> DBKeyKEM {
-        SoftwareMLKEM1024Key(key: try MLKEM1024.PrivateKey(seedRepresentation: persisted, publicKey: nil))
+        // ML-KEM seeds are exactly 64 bytes (FIPS 203 d || z). Any other
+        // length is rejected here, before CryptoKit can trap on it.
+        guard persisted.count == Self.seedLength else { throw DBKeyHybridWrap.WrapError.malformed }
+        return SoftwareMLKEM1024Key(key: try MLKEM1024.PrivateKey(seedRepresentation: persisted, publicKey: nil))
     }
 }
 
@@ -282,7 +291,12 @@ struct SecureEnclaveMLKEM1024Key: DBKeyKEM {
         return (r.sharedSecret.withUnsafeBytes { Data($0) }, r.encapsulated)
     }
     func decapsulate(_ ciphertext: Data) throws -> Data {
-        try key.decapsulate(ciphertext).withUnsafeBytes { Data($0) }
+        // CryptoKit must only ever see well-formed input: some OS 26
+        // builds trap (`try!` inside CryptoKit) instead of throwing.
+        guard ciphertext.count == DBKeyHybridWrap.kemCiphertextLength else {
+            throw DBKeyHybridWrap.WrapError.malformed
+        }
+        return try key.decapsulate(ciphertext).withUnsafeBytes { Data($0) }
     }
 }
 
@@ -420,17 +434,40 @@ struct DBKeyWrapManager {
         return blob
     }
 
+    /// The stored handle is wrapped in a small checked envelope:
+    /// `"PZKEM" || 1 || SHA-256(handle) || handle`. Whatever bytes sit in
+    /// the Keychain row are only handed to CryptoKit after the envelope
+    /// verifies, so corruption (and casual tampering) takes the error path
+    /// instead of reaching key-decoding code. The public key is never
+    /// parsed from stored bytes: it is re-derived from the private key.
+    static func sealHandle(_ handle: Data) -> Data {
+        Data("PZKEM".utf8) + Data([1]) + Data(SHA256.hash(data: handle)) + handle
+    }
+
+    static func openHandle(_ stored: Data) -> Data? {
+        let stored = Data(stored)
+        let head = 5 + 1 + 32
+        guard stored.count > head, stored.prefix(5) == Data("PZKEM".utf8), stored[5] == 1 else { return nil }
+        let digest = stored.subdata(in: 6 ..< head)
+        let handle = stored.subdata(in: head ..< stored.count)
+        return Data(SHA256.hash(data: handle)) == digest ? handle : nil
+    }
+
+    private func loadKEM(_ factory: DBKeyKEMFactory) -> DBKeyKEM? {
+        guard let stored = store.read(account: kemAccount),
+              let handle = Self.openHandle(stored)
+        else { return nil }
+        return try? factory.load(persisted: handle)
+    }
+
     private func loadOrCreateKEM(_ factory: DBKeyKEMFactory) throws -> DBKeyKEM {
-        if let persisted = store.read(account: kemAccount),
-           let kem = try? factory.load(persisted: persisted) {
-            return kem
-        }
+        if let kem = loadKEM(factory) { return kem }
         // Absent or unloadable handle. Only reachable while the wrap row
         // is still legacy (a hybrid row with a lost handle is the same
         // unrecoverable state as a lost Secure Enclave key), so replacing
         // the handle cannot orphan a hybrid blob.
         let made = try factory.create()
-        guard store.write(made.persisted, account: kemAccount) else {
+        guard store.write(Self.sealHandle(made.persisted), account: kemAccount) else {
             throw DBKey.DBKeyError.keychainWriteFailed
         }
         return made.key
@@ -439,9 +476,7 @@ struct DBKeyWrapManager {
     // MARK: Hybrid open
 
     private func hybridUnwrap(_ blob: Data) throws -> Data {
-        guard let factory = kemFactory,
-              let persisted = store.read(account: kemAccount),
-              let kem = try? factory.load(persisted: persisted)
+        guard let factory = kemFactory, let kem = loadKEM(factory)
         else { throw DBKey.DBKeyError.unwrapFailed }
         do {
             return try DBKeyHybridWrap.unwrap(blob, recipient: DBKeyHybridRecipient(p256: try p256(), kem: kem))
