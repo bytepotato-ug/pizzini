@@ -913,5 +913,15 @@
  "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "這個聯絡人無法證明自己的身分。對方的新訊息先等候。要繼續，請當面見面：其中一人顯示代碼，另一人掃描。",
  "Show my code": "顯示我的代碼",
  "Scan their code": "掃描對方的代碼",
- "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "請當面向你的聯絡人出示這個代碼。對方用 Pizzini 掃描即可。代碼有效十分鐘。"
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "請當面向你的聯絡人出示這個代碼。對方用 Pizzini 掃描即可。代碼有效十分鐘。",
+ "%@ has not shown a post-quantum identity yet, so the digits above cover the two identity keys only. They change once it does, and you will see a line in the chat.": "%@ 尚未出示後量子身分，因此上方的數字只涵蓋兩個身分金鑰。出示後數字會改變，你會在聊天中看到一行提示。",
+ "Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card.": "舊版 App 無法讀取含有裝置清單金鑰或後量子指紋的名片。只有在掃描時出現錯誤的聯絡人，才需要開啟這個選項。開啟後，該聯絡人無法透過名片取得對你裝置清單的保護，也無法檢查你的後量子身分。",
+ "Post-quantum": "後量子",
+ "Post-quantum identity": "後量子身分",
+ "The contact card has an unreadable post-quantum fingerprint.": "這張聯絡人名片的後量子指紋無法讀取。",
+ "The digits above include the post-quantum identities of you and %@. The line above is the one from the QR code you scanned.": "上方的數字包含你與 %@ 的後量子身分。上方那一行來自你掃描的 QR Code。",
+ "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "上方的數字包含你與 %@ 的後量子身分。上方那一行是在 %@ 傳送時第一次看到的，所以請比對數字以確認。",
+ "The safety number with this contact changed because it now includes your post-quantum identities.": "與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。",
+ "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。請再次與對方比對，以進行驗證。",
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "這個聯絡人無法證明自己的後量子身分。對方的新安全工作階段已被拒絕，你目前的工作階段維持不變。如果對方重新安裝了 App，請當面再掃描一次對方的代碼。"
 }

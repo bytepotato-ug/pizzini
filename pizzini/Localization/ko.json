@@ -913,5 +913,15 @@
  "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "이 연락처는 본인임을 증명하지 못했어요. 새 메시지는 대기 중이에요. 계속하려면 직접 만나세요. 한 사람은 코드를 보여 주고, 다른 사람은 스캔해요.",
  "Show my code": "내 코드 보기",
  "Scan their code": "상대 코드 스캔",
- "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "이 코드를 직접 만나 연락처에 보여 주세요. 상대가 Pizzini로 스캔해요. 10분 동안 유효해요."
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "이 코드를 직접 만나 연락처에 보여 주세요. 상대가 Pizzini로 스캔해요. 10분 동안 유효해요.",
+ "%@ has not shown a post-quantum identity yet, so the digits above cover the two identity keys only. They change once it does, and you will see a line in the chat.": "상대(%@)의 양자 내성 신원이 아직 확인되지 않아서, 위 숫자는 신원 키 두 개만 반영해요. 확인되면 숫자가 바뀌고, 대화에 안내 문구가 표시돼요.",
+ "Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card.": "이전 버전의 앱은 기기 목록 키나 양자 내성 지문이 들어 있는 카드를 읽지 못해요. 스캔할 때 오류가 나는 연락처에만 켜세요. 그 연락처는 카드를 통해 내 기기 목록을 보호받지 못하고, 내 양자 내성 신원도 확인하지 못해요.",
+ "Post-quantum": "양자 내성",
+ "Post-quantum identity": "양자 내성 신원",
+ "The contact card has an unreadable post-quantum fingerprint.": "연락처 카드의 양자 내성 지문을 읽을 수 없어요.",
+ "The digits above include the post-quantum identities of you and %@. The line above is the one from the QR code you scanned.": "위 숫자에는 나와 상대(%@)의 양자 내성 신원이 포함돼 있어요. 위 줄은 스캔한 QR 코드에서 가져온 값이에요.",
+ "The digits above include the post-quantum identities of you and %@. The line above was first seen when %@ sent it, so compare the digits to be sure.": "위 숫자에는 나와 상대(%@)의 양자 내성 신원이 포함돼 있어요. 위 줄은 상대(%@)가 보냈을 때 처음 확인된 값이니, 숫자를 비교해서 확실히 하세요.",
+ "The safety number with this contact changed because it now includes your post-quantum identities.": "이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요.",
+ "The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify.": "이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요. 확인하려면 상대와 다시 비교하세요.",
+ "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "이 연락처는 양자 내성 신원을 증명하지 못했어요. 상대의 새 보안 세션은 거부되고, 지금 세션은 그대로 유지돼요. 앱을 다시 설치했다면 직접 만나 상대 코드를 다시 스캔하세요."
 }
