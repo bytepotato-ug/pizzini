@@ -333,6 +333,50 @@ async fn push_token_is_cached_and_registered_after_every_hello() {
     assert_eq!(s3.frame(4).await, Frame::StatusRequest, "no REGISTER_PUSH between HELLO and the status request");
 }
 
+#[tokio::test]
+async fn unified_push_endpoint_is_cached_and_registered_after_every_hello() {
+    let mut r = rig(&["r1"], 4, 1, fast_timing(), 1 << 20, 32);
+    let endpoint = "https://ntfy.example.org/upAbCdEf?up=1";
+    let l = r.client.links()[0].clone();
+    // A refused endpoint is a Nack and is not cached.
+    assert!(matches!(l.register_push_unified("http://ntfy.example.org/up").await, RelayOutcome::Nack { .. }));
+    // Offline: cached, nothing sent.
+    assert_eq!(l.register_push_unified(endpoint).await, RelayOutcome::NotAttempted);
+    r.client.connect();
+    let mut s = r.server().await;
+    assert!(matches!(s.frame(4).await, Frame::Hello(_)));
+    assert_eq!(s.frame(4).await, Frame::RegisterPushUnified { endpoint: endpoint.to_string() });
+    r.state(LinkState::Connected).await;
+
+    drop(s);
+    let mut s2 = r.server().await;
+    assert!(matches!(s2.frame(4).await, Frame::Hello(_)));
+    assert_eq!(s2.frame(4).await, Frame::RegisterPushUnified { endpoint: endpoint.to_string() });
+    r.state(LinkState::Connected).await;
+
+    // Switching to an APNs token replaces the cached registration.
+    let token: Vec<u8> = (1..=32).collect();
+    assert_eq!(l.register_push(&token).await, RelayOutcome::Ack);
+    assert_eq!(s2.frame(4).await, Frame::RegisterPush { token: token.clone() });
+    drop(s2);
+    let mut s3 = r.server().await;
+    assert!(matches!(s3.frame(4).await, Frame::Hello(_)));
+    assert_eq!(s3.frame(4).await, Frame::RegisterPush { token });
+    r.state(LinkState::Connected).await;
+
+    // deregister_push clears whichever kind is cached.
+    assert_eq!(l.register_push_unified(endpoint).await, RelayOutcome::Ack);
+    assert_eq!(s3.frame(4).await, Frame::RegisterPushUnified { endpoint: endpoint.to_string() });
+    assert_eq!(l.deregister_push().await, RelayOutcome::Ack);
+    assert_eq!(s3.frame(4).await, Frame::DeregisterPush);
+    drop(s3);
+    let mut s4 = r.server().await;
+    assert!(matches!(s4.frame(4).await, Frame::Hello(_)));
+    r.state(LinkState::Connected).await;
+    assert_eq!(l.request_status().await, RelayOutcome::Ack);
+    assert_eq!(s4.frame(4).await, Frame::StatusRequest);
+}
+
 // ---------------------------------------------------------------------
 // Receive path rules
 // ---------------------------------------------------------------------

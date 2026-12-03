@@ -450,7 +450,9 @@ No trailing bytes (`relay/src/main.rs:2900-2926`, `swift/Sources/PizziniCryptoCo
 
 REGISTER_PUSH body: `u16blob token`, no trailing bytes. The token MUST be 16 to 64 bytes and MUST NOT be all zero or all one repeated byte; otherwise dropped (`relay/src/main.rs:2928-2959`, `relay/src/main.rs:438-439`). Stored encrypted, replaced on re-register, entries older than 30 days purged (`relay/src/push_token_store.rs:70`). The reference client re-sends it on every connect when a token is cached (`swift/Sources/PizziniCryptoCore/RelayClient.swift:817-818`).
 
-DEREGISTER_PUSH body: empty (a frame of exactly one byte). Any trailing byte: dropped. Idempotent (`relay/src/main.rs:1648-1676`).
+DEREGISTER_PUSH body: empty (a frame of exactly one byte), which removes the device's registration of any kind. Any trailing byte other than a valid kind (7.10a): dropped. Idempotent (`relay/src/main.rs:1648-1676`).
+
+REGISTER_PUSH body with a trailing kind byte (UnifiedPush endpoints for Android) is specified in 7.10a. The layout above is the legacy APNs layout and is accepted unchanged.
 
 STATUS_REQUEST body: empty; trailing bytes are ignored (`relay/src/main.rs:1523-1537`). STATUS_RESPONSE (type 9, relay to client):
 
@@ -467,6 +469,46 @@ u8      binary_sha256_len     (always 32)
 (`relay/src/main.rs:159-212`, `relay/src/main.rs:215-224`, client parse `swift/Sources/PizziniCryptoCore/RelayClient.swift:1362-1388`.) The data is self-reported by the relay; see section 15.
 
 COVER body: exactly 256 bytes of arbitrary content (frame total 257). A COVER frame of any other length closes the connection. The relay discards it (`relay/src/main.rs:423`, `relay/src/main.rs:1546-1567`). The reference client fills it with random bytes (`swift/Sources/PizziniCryptoCore/RelayClient.swift:1195-1212`).
+
+### 7.10a REGISTER_PUSH and DEREGISTER_PUSH with a push kind (UnifiedPush)
+
+A device has at most one push registration. The registration is either an APNs device token (7.10) or a UnifiedPush endpoint, a URL of the user's distributor (ntfy, NextPush and others) that the relay POSTs to (10.1). The kind is a trailing byte; its absence is the legacy layout.
+
+```
+REGISTER_PUSH, legacy (APNs), unchanged byte for byte:
+u8      frame_type = 5
+u16blob token                       (16 to 64 bytes, rules of 7.10)
+
+REGISTER_PUSH with a kind:
+u8      frame_type = 5
+u16blob value
+u8      kind                        (1 = APNs, 3 = UnifiedPush)
+```
+
+| kind | value | rules |
+|---|---|---|
+| none | APNs token | exactly 7.10. A frame without the kind byte means APNs. |
+| 1 | APNs token | same as none. Clients do not need to send it; the relay accepts it. |
+| 2 | reserved | FCM. Not implemented. Dropped as an unknown kind. |
+| 3 | endpoint URL | UTF-8 and printable ASCII only (no space, no control byte, no non-ASCII; an internationalised name is sent as punycode). 12 to 512 bytes before and after normalisation. Scheme `https`, no username or password, no fragment, port 443 only (an explicit `:443` is accepted and normalised away). The host is a public DNS name with at least one dot, or a public IP literal. Names `localhost`, `*.localhost`, `*.local`, `*.internal`, `*.localdomain`, `*.home.arpa`, `*.lan`, `*.test`, `*.invalid`, `*.example` and single label names are refused, and so is every IP literal in the refused ranges of 10.1. The relay stores the normalised URL (lower case scheme and host, default port removed). |
+| any other | n/a | dropped |
+
+A body with bytes after the kind byte, an unknown kind, a value that fails its kind's rules, or (kind 3) an endpoint the relay refuses, is dropped like any malformed REGISTER_PUSH: logged, connection kept, nothing stored, nothing sent back. A relay that runs with UnifiedPush switched off (`PIZZINI_RELAY_UNIFIED_PUSH=off`) drops kind 3 the same way. Registering again replaces the device's earlier registration of either kind (an APNs token is replaced by an endpoint and the other way round), refreshes its 30 day lifetime, and is stored per `(peer_id, device_id)` as in 7.13.
+
+```
+DEREGISTER_PUSH, legacy (one byte frame): removes the device's registration, whatever its kind
+u8      frame_type = 11
+
+DEREGISTER_PUSH with a kind (two byte frame):
+u8      frame_type = 11
+u8      kind                        (1 or 3)
+```
+
+With a kind byte only a registration of that kind is removed; a registration of the other kind stays. Any other length, or a kind other than 1 and 3, is dropped. Idempotent.
+
+Version handling. There is no new protocol version, no new frame type and no capability negotiation (section 16 says the code has none). Compatibility rests on the old parsers refusing the new bytes: a relay without UnifiedPush parses REGISTER_PUSH as `u16blob` plus end of body and drops a frame with the kind byte as "trailing bytes", and it drops a two byte DEREGISTER_PUSH for the same reason. Nothing is stored and the connection stays open, so a UnifiedPush client that registers with an old relay is not harmed and gets no wake-ups from that relay. REGISTER_PUSH is never answered, so a client cannot tell the two cases apart from the wire; the registration is only effective at relays that run a build which lists UnifiedPush (the operator's transparency log entry names the commit). Legacy iOS frames are accepted unchanged by old and new relays.
+
+Storage (`relay/src/push_token_store.rs`). APNs registrations stay in the `entries` map of the encrypted store document exactly as before. UnifiedPush registrations are written to a separate `unified_push` map (`endpoint`, `last_refreshed_unix`) of the same document, and the field is absent while there are none. The document version stays 2 and no migration runs: an existing store file loads unchanged and keeps every APNs entry, and a relay without UnifiedPush that reads a file written by a newer one ignores the extra map (it has no UnifiedPush wake-ups and loses no iOS registration). Lifetime (30 days from the last registration), the hourly purge, removal when a device is removed from a list (7.13) and the encryption at rest are the same for both kinds.
 
 ### 7.11 What the relay validates and what it ignores
 
@@ -603,7 +645,7 @@ Length limits are unchanged (`to_id` and `from_id` at most 64 bytes, BUNDLE_REQU
 | SEND (2), ACK (6) | Token validated against the chain registered for `(to_id, to_device, chain_id)`; a chain of another device does not authorize the frame, and a refused frame consumes no index. Dedupe key is `(sender peer_id, sender device_id, BLAKE3(sealed))` (the sender device is the device of the connection that sent it; it is not in the frame). Forward to the route of `(to_id, to_device)` or queue for that device. |
 | BUNDLE_REQUEST (3) | `from_id` and `from_device` MUST match the HELLO. Hashcash is verified exactly as in 8.1: the challenge depends on `to_id` and the hour only, not on the device, so one proof can be presented for any device of that peer. The hourly cap of 8 accepted requests is counted per `(to_id, to_device, hour)` and persisted. Forwarded to the route of `(to_id, to_device)`, never queued. A client that wants bundles for n devices of a contact sends n requests. |
 | BUNDLE_RESPONSE (4) | `from_id` and `from_device` MUST match the HELLO. Forwarded to `(to_id, to_device)` if connected, else dropped. The bundle belongs to the answering device. |
-| REGISTER_PUSH (5), DEREGISTER_PUSH (11) | Layout unchanged. The token is stored for the HELLO `(peer_id, device_id)` and replaces that device's token only; DEREGISTER_PUSH removes only that device's token. Two devices of one account normally hold two different APNs tokens. |
+| REGISTER_PUSH (5), DEREGISTER_PUSH (11) | Layout unchanged (7.10a adds an optional kind byte to both). The registration is stored for the HELLO `(peer_id, device_id)` and replaces that device's token only; DEREGISTER_PUSH removes only that device's token. Two devices of one account normally hold two different APNs tokens. |
 | STATUS (8, 9), COVER (10) | Per connection, as before. STATUS_RESPONSE echoes the connection's protocol version (7.13.1). |
 | REGISTER_CHAIN (12) | Layout unchanged. The chain is bound to the HELLO `(peer_id, device_id)`: it validates frames addressed to that device and no other. The same `chain_id` may exist for two devices of a peer. The per-peer cap of 32 chains is counted per `(peer_id, device_id)`; the global cap of 100,000 is unchanged. Re-registering an identical chain is a no-op. |
 | CHAIN_SEED_DELIVERY (13) | `from_id` and `from_device` MUST match the HELLO. Forwarded to `(to_id, to_device)` or queued for that device with the 7 day TTL and the seed admission class of 7.8. Rate limits are per device pair, see 7.13.6. Every device that sends to another device needs its own seed, so there is one chain per ordered pair `(sending device, receiving device)`; the relay does not enforce that, the registering device decides whom it hands a seed to. |
@@ -799,13 +841,33 @@ The same sealed envelope may arrive via several relays and may be redelivered by
 
 ## 10. Push wake-ups
 
-- The relay can wake an offline recipient via APNs only (`relay/src/apns.rs`). Android push is Unspecified in code: REGISTER_PUSH accepts any 16 to 64 byte blob (7.10) but the relay only talks to APNs with its configured `apns-topic` bundle id (`relay/src/apns.rs:49-57`, `relay/src/apns.rs:254`).
+- The relay can wake an offline recipient via APNs (`relay/src/apns.rs`, iOS) or, since the UnifiedPush change, by a constant POST to the HTTPS endpoint the device registered (`relay/src/unified_push.rs`, Android without Google services, 7.10a and 10.1). There is no FCM path; kind 2 is reserved. A 16 to 64 byte blob registered the legacy way is an APNs token and the relay only talks to APNs with its configured `apns-topic` bundle id (`relay/src/apns.rs:49-57`, `relay/src/apns.rs:254`).
 - With protocol version 4 the push token, the trigger and the coalescing are per `(peer id, device id)`: a SEND or ACK to one device wakes that device only, at most once (7.13.5).
 - Trigger: a SEND or ACK was queued and the recipient is not connected after the enqueue (`relay/src/main.rs:1752-1776`). CHAIN_SEED_DELIVERY, BUNDLE_*, and frames delivered to a live connection trigger nothing.
 - Dispatch: after a random delay of 0 to 25 seconds; one in-flight wake-up per recipient (coalesced) and at most 1024 in flight globally; failures are only logged (`relay/src/main.rs:2382`, `relay/src/main.rs:2395`, `relay/src/main.rs:2440-2458`, `relay/src/main.rs:2491-2536`).
 - Payload (static, content free): `{"aps":{"alert":"New message","sound":"default","mutable-content":1}}`. Headers: `apns-push-type: alert`, `apns-expiration: now + 300`, `apns-collapse-id: new-message` (`relay/src/apns.rs:84`, `relay/src/apns.rs:96`, `relay/src/apns.rs:106-117`, `relay/src/apns.rs:123-139`). It contains no sender, message or count information.
 - Client side: the reference client registers its token on exactly one relay at a time (the first ready relay) and sends DEREGISTER_PUSH to every other relay (`pizzini/pizzini/ChatStore.swift:1093-1107`, `pizzini/pizzini/ChatStore.swift:973-976`). A Notification Service Extension raises the app badge by one per push, capped at five above the last value written by the main app, using a shared App Group (`pizzini/pizziniNotificationService/NotificationService.swift:21-84`, `pizzini/pizzini/PushNotifications.swift:150-157`). The extension does no network or decryption work. This is iOS UI behavior, not protocol.
 - After a wake-up the app opens its relay connections; queued frames drain on HELLO (7.4).
+
+### 10.1 UnifiedPush wake-ups (Android without Google services)
+
+The Android app registers a UnifiedPush endpoint (7.10a) instead of an APNs token; no Firebase, no Google service and no key of the operator is involved. The trigger, the per recipient coalescing, the global cap of 1024 wake-ups in flight and the 0 to 25 second random delay are those of the APNs path above, shared by both kinds. What differs is the request:
+
+- Request: `POST` to the stored URL with the constant body `wake` (4 bytes, the same for everybody, no message data, no sender, no recipient id, no size hint, no count), headers `TTL: 300`, `Urgency: high`, `Content-Type: application/octet-stream` and the `Content-Length` and `Host` a client must send. No user agent, no cookie, no authorization. `TTL` is the same 5 minutes as `apns-expiration` and stays far below the offline queue TTL.
+- Timeouts and retries: 5 s to connect, 8 s per request, 5 s to resolve the name. A network error, a timeout, 429 or a 5xx answer is retried after 2 s and after 8 s more, so at most three attempts. Any other answer is final. 2xx is delivered. 404 and 410 mean the endpoint is gone: the relay removes the registration, but only if the device still holds that same endpoint (a device that registered a new one in between keeps it). Failures are logged with the outcome class and the recipient's 4 byte prefix; the URL is never logged.
+- Bounds: at most 64 HTTP attempts in flight at once across all recipients, at most 1200 wake-ups per destination host and minute (a public distributor such as ntfy.sh receives many; the cap stops the relay from being used as a hammer against one host), at most 4096 hosts tracked.
+- No response data is used: redirects are not followed, the response body is never read (it is capped at zero bytes and the connection is closed), connections are not reused, no proxy from the environment is used, HTTP clients are built per attempt.
+
+SSRF guard. The URL is chosen by a client, so the relay treats it as hostile input. It is validated when registered (7.10a) and again before every wake-up, and the connection goes only to an address the relay itself checked:
+
+1. The name is resolved by the relay. Every returned address must be public; one refused address in the answer refuses the name (a mixed answer is how a hostile DNS server tries its luck). The HTTP client is then pinned to exactly the checked addresses and never resolves the name itself, so an answer that changes between check and connect (DNS rebinding) cannot lead to a different address. TLS validates the certificate against the host name with the public web PKI roots; the relay trusts no other CA. An IP literal is checked directly.
+2. Refused IPv4 ranges: 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10 (carrier grade NAT), 127.0.0.0/8, 169.254.0.0/16 (link local, cloud metadata), 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved, includes 255.255.255.255). Every spelling of an IPv4 address (hexadecimal, octal, decimal, short forms, percent encoded) is normalised by URL parsing before the check.
+3. IPv6 is accepted only inside 2000::/3 (global unicast) and then not inside 2001::/23 (Teredo, benchmarking, ORCHID), 2001:db8::/32 (documentation), 2002::/16 (6to4) or 3fff::/20 (documentation). That alone refuses ::/96 (unspecified, loopback, IPv4 compatible), 64:ff9b::/96 (NAT64), fc00::/7 (unique local), fe80::/10 (link local), fec0::/10 and ff00::/8 (multicast). An IPv4 mapped address (`::ffff:a.b.c.d`) is judged by the IPv4 rules for a.b.c.d.
+4. `https` only, port 443 only, no credentials, no fragment, no redirects, URL length at most 512 bytes.
+
+The guard cannot be switched off by configuration or by a frame. The only relaxation (loopback addresses, another port, an extra trusted CA) exists in `cfg(test)` code of the relay and is not compiled into a normal build.
+
+What the push provider learns. The operator of the distributor (and the host that serves the endpoint) sees the relay host's IP address, the time of each wake-up, and the endpoint, which it issued itself. It does not see a sender, a recipient identity, a message, its size or a count, and the body is a constant. Wake-ups for one device are visible to it as a series of timestamps, so it can tell roughly how often the device receives messages while offline, exactly the class of leak the APNs path has towards Apple. The relay connects directly from its host: outbound push connections do not go through Tor (the relay is not behind Tor for outbound traffic), so the provider learns the relay's address rather than a Tor exit. A user who does not want to share that with a public distributor runs one of their own. The distributor also knows the Android device or its connection; that is not Pizzini data and not observable by the relay.
 
 ## 11. Inner envelope (application plaintext)
 
@@ -1357,7 +1419,7 @@ Pinned operator verification key: Ed25519 public key `QlHwZ2S6RoU2B4J7ucPYAZueCI
 | Safety number | tag `pizzini.safety-number.v1` | a different tag yields different digits | `crypto-core/src/lib.rs:615` |
 | Member-set root | tag `pizzini.group.member-set.v1` | different tag yields a different root, ops rejected | `pizzini/pizzini/Group.swift:304` |
 
-The code contains no capability negotiation. Version bumps are designed as hard breaks: each wire-format change bumps both a version byte and a signature context tag in lockstep so that old and new messages cannot be confused (`pizzini/pizzini/GroupOp.swift:36-41`, `relay/src/main.rs:308-321`).
+The code contains no capability negotiation. The push kind byte of REGISTER_PUSH and DEREGISTER_PUSH (7.10a) is the one extension that uses no version bump: an old relay drops the frame as having trailing bytes. Version bumps are designed as hard breaks: each wire-format change bumps both a version byte and a signature context tag in lockstep so that old and new messages cannot be confused (`pizzini/pizzini/GroupOp.swift:36-41`, `relay/src/main.rs:308-321`).
 
 ## 17. Size limits and constants
 
@@ -1380,6 +1442,7 @@ The code contains no capability negotiation. Version bumps are designed as hard 
 | SEND dedupe window / entries | 5 min / 10,000 | `relay/src/main.rs:686`, `relay/src/main.rs:695` |
 | Queue per peer / peers / frames / bytes | 100 / 1024 / 16,384 / 64 MiB | `relay/src/main.rs:443`, `relay/src/main.rs:459-461` |
 | Queue TTL clamp | 60 s to 7 days | `relay/src/main.rs:2127-2131` |
+| UnifiedPush endpoint length | 12 to 512 bytes (7.10a), same 30 day age limit | `relay/src/unified_push.rs` |
 | Push token length / age limit | 16 to 64 bytes / 30 days | `relay/src/main.rs:438-439`, `relay/src/push_token_store.rs:70` |
 | Hashcash difficulty / FFI cap | 22 bits / 26 bits | `relay/src/main.rs:557`, `crypto-core/src/lib.rs:688` |
 | Bundle requests per recipient per hour | 8 | `relay/src/main.rs:755` |
@@ -1456,7 +1519,7 @@ A second implementation cannot be validated byte for byte today. Needed, each as
 
 The code does not determine the following; a second implementation must decide or obtain a decision from the reference maintainers:
 
-1. Any push mechanism other than APNs (7.10, 10). The relay has no FCM or other path.
+1. Any push mechanism other than APNs and UnifiedPush (7.10a, 10.1). The relay has no FCM path (kind 2 is reserved), and a client cannot discover whether a relay supports UnifiedPush other than by the commit named in the transparency log.
 2. How the relay fleet list evolves, and how a client learns about a new relay without an app update; whether a client may refuse or accept relays outside the list when a card names none (4.1, 9.1).
 3. Whether Android bindings of libsignal expose the USMC-level sealed-sender operations that Pizzini relies on (section 2).
 4. Multi-device behavior for one identity (3.2 shows the relay supports one live connection per peer id and `DEVICE_ID` is fixed at 1). Device transfer (21.3) moves the identity and wipes the old install; linked devices are designed in `docs/DEVICES-AND-BACKUP.md` section 3 and are not implemented.

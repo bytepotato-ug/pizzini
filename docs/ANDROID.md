@@ -173,9 +173,10 @@ result ends up.
 3. PROTOCOL.md section 19 item 3 asked whether Android libsignal bindings expose
    the sealed sender USMC operations. Using the Rust libsignal through UniFFI makes
    the question moot: Android runs the same `crypto-core` code as iOS (this change).
-4. The relay can wake only APNs. The 16 to 64 byte token limit of
+4. The relay could wake only APNs. The 16 to 64 byte token limit of
    REGISTER_PUSH fits an APNs token but not an FCM token (about 160 characters) or
-   a UnifiedPush endpoint URL. Android push needs a relay change (4.3).
+   a UnifiedPush endpoint URL. The relay and client core now carry UnifiedPush
+   (4.3, PROTOCOL 7.10a and 10.1); FCM is not planned.
 5. PROTOCOL.md section 18.2 lists the vectors that are still missing for an
    independent implementation. A shared Rust client core turns "Swift is the spec"
    into "Rust is the spec, both apps conform", but only if golden vectors are
@@ -520,7 +521,27 @@ flavor decides which are present.
 Recommendation: flavor `fdroid` with UnifiedPush and the no push mode, flavor
 `play` with FCM plus UnifiedPush, so the privacy preserving path is never absent.
 
-What the relay needs, none of it written yet:
+Decision (2026-12-03): UnifiedPush only, no FCM, because the app uses no Google
+services and has to work on F-Droid and on de-Googled phones. The relay and client
+core part of it is written (the app part is not):
+
+1. A platform tag in REGISTER_PUSH and DEREGISTER_PUSH (`u8 kind`: 1 APNs, 2 FCM
+   reserved, 3 UnifiedPush) as a trailing byte, no protocol version bump: an old
+   relay drops the new frame as having trailing bytes. Specified in PROTOCOL 7.10a;
+   codec in `client-core/src/wire.rs`, client call `register_push_unified` through
+   UniFFI. The legacy APNs layout is untouched. The encrypted token store keeps the
+   APNs map as it was and adds a `unified_push` map to the same document, no
+   migration.
+2. (FCM sender: not planned.) The text below on FCM is kept as the record of why
+   it was not chosen.
+3. The UnifiedPush sender and its SSRF guard are `relay/src/unified_push.rs`:
+   https and port 443 only, the relay resolves and checks every address, the HTTP
+   client is pinned to the checked addresses, no redirects, no response body, short
+   timeouts, bounded concurrency, a per host rate limit, no URL in logs. Rules and
+   what the distributor learns: PROTOCOL 10.1. Switch off with
+   `PIZZINI_RELAY_UNIFIED_PUSH=off`.
+
+Original list, before the decision, for reference:
 
 1. A platform tag in REGISTER_PUSH (`u8 kind`: 1 APNs, 2 FCM, 3 UnifiedPush)
    negotiated in protocol version 4, and a larger token limit (FCM tokens are about

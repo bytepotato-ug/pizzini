@@ -279,6 +279,43 @@ class PizziniClientTest {
         assertEquals(RelayOutcomeRecord.NotAttempted, o)
     }
 
+    /**
+     * UnifiedPush registration through the bindings (docs/PROTOCOL.md 7.10a). The relay never answers a
+     * REGISTER_PUSH, so what is observable here is the binding's contract and that the link survives the frames:
+     * the relay handles one connection's frames in order, so the STATUS answer behind them proves it read them
+     * without closing. What the relay stores and what it POSTs is covered by relay/src/up_e2e_tests.rs (a local
+     * HTTPS endpoint with a test CA; this relay binary is a normal build and trusts only public CAs, so it would
+     * refuse a local endpoint, which is the point of its address guard).
+     */
+    @Test
+    fun aUnifiedPushEndpointIsRegisteredThroughTheBindings() {
+        val relay = startRelay()
+        val a = peer(relay)
+        val host = "127.0.0.1"
+        val endpoint = "https://ntfy.example.org/upAbCdEf?up=1"
+
+        // The codec refuses what the relay would refuse for sure; nothing is cached or sent.
+        for (bad in listOf("http://ntfy.example.org/up", "ntfy.example.org/up/abc", "https://ntfy.example.org/u p", "https://")) {
+            assertThrows(PizziniException::class.java) { runBlocking { a.client.registerPushUnified(host, bad) } }
+        }
+        assertThrows(PizziniException::class.java) {
+            runBlocking { a.client.registerPushUnified(host, "https://example.org/" + "a".repeat(600)) }
+        }
+
+        assertEquals(RelayOutcomeRecord.Ack, runBlocking { a.client.registerPushUnified(host, endpoint) })
+        runBlocking { a.client.requestStatus(host) }
+        a.log.next { it as? ClientEvent.Status }
+
+        // The other kind replaces it, and the plain DEREGISTER_PUSH clears whichever is registered.
+        val apnsToken = ByteArray(32) { (it + 1).toByte() }
+        assertEquals(RelayOutcomeRecord.Ack, runBlocking { a.client.registerPush(host, apnsToken) })
+        assertEquals(RelayOutcomeRecord.Ack, runBlocking { a.client.registerPushUnified(host, endpoint) })
+        assertEquals(RelayOutcomeRecord.Ack, runBlocking { a.client.deregisterPush(host) })
+        runBlocking { a.client.requestStatus(host) }
+        a.log.next { it as? ClientEvent.Status }
+        assertEquals(LinkStateRecord.Connected, a.client.relays().single().state)
+    }
+
     @Test
     fun reconnectsAfterTheRelayIsRestarted() {
         val relay = startRelay()

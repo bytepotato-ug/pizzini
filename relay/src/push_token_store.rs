@@ -70,6 +70,32 @@ const AAD: &[u8] = b"pizzini.relay.push-tokens.v1";
 /// dropped, never resurrected.
 pub const MAX_TOKEN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
+/// Which push service a registration is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushKind {
+    Apns,
+    UnifiedPush,
+}
+
+/// What a device registered: an APNs device token or a UnifiedPush endpoint
+/// URL (already validated and normalised by `unified_push::validate_endpoint`).
+/// A device has at most one registration; registering the other kind replaces
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PushTarget {
+    Apns(Vec<u8>),
+    UnifiedPush(String),
+}
+
+impl PushTarget {
+    pub fn kind(&self) -> PushKind {
+        match self {
+            PushTarget::Apns(_) => PushKind::Apns,
+            PushTarget::UnifiedPush(_) => PushKind::UnifiedPush,
+        }
+    }
+}
+
 /// One entry in the persistent map: the APNs device token plus the
 /// unix timestamp of the most recent TOKEN_REGISTER. Timestamp drives
 /// the TTL purge on next load; without it a token that the device
@@ -94,11 +120,25 @@ struct StoredEntry {
 /// file is rewritten (and a `.pre-v4` copy kept) after loading.
 const DOC_VERSION: u32 = 2;
 
+/// UnifiedPush registration. Kept in its own map next to `entries` so the
+/// APNs part of the file stays byte for byte what a relay without UnifiedPush
+/// reads and writes: an old relay ignores the unknown field (serde does not
+/// deny unknown fields), keeps working for every iOS device and simply has no
+/// UnifiedPush wake-ups. A document without UnifiedPush registrations is
+/// serialised without the field at all. No `DOC_VERSION` bump, no migration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredUnifiedPush {
+    endpoint: String,
+    last_refreshed_unix: u64,
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct StoreDoc {
     #[serde(default)]
     version: u32,
     entries: HashMap<String, StoredEntry>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    unified_push: HashMap<String, StoredUnifiedPush>,
 }
 
 /// The persistent push-token store. Owns the path the encrypted file
@@ -112,7 +152,7 @@ pub struct PushTokenStore {
     tokens_path: PathBuf,
     key: [u8; encrypted_file::KEY_LEN],
     /// Keyed by `devices::store_key(peer_id, device_id)`.
-    map: HashMap<Vec<u8>, (Vec<u8>, u64)>,
+    map: HashMap<Vec<u8>, (PushTarget, u64)>,
     /// PZ-H2: mutations set this and return; the periodic flush task
     /// in `main.rs` (and `Drop`) does the actual rewrite, so the hot
     /// path stops re-encrypting + double-fsyncing on every insert /
@@ -213,10 +253,44 @@ impl PushTokenStore {
     /// `last_refreshed` retroactively to extend their own
     /// retention).
     pub fn insert(&mut self, peer_id: Vec<u8>, token: Vec<u8>) -> io::Result<()> {
+        self.insert_target(peer_id, PushTarget::Apns(token))
+    }
+
+    /// Register a UnifiedPush endpoint for the device (replaces any earlier
+    /// registration of either kind). Same timestamp and lifetime rules.
+    pub fn insert_unified_push(&mut self, peer_id: Vec<u8>, endpoint: String) -> io::Result<()> {
+        self.insert_target(peer_id, PushTarget::UnifiedPush(endpoint))
+    }
+
+    fn insert_target(&mut self, peer_id: Vec<u8>, target: PushTarget) -> io::Result<()> {
         let now = encrypted_file::unix_now();
-        self.map.insert(peer_id, (token, now));
+        self.map.insert(peer_id, (target, now));
         self.dirty = true;
         Ok(())
+    }
+
+    /// Remove the entry only if it is of `kind` (DEREGISTER_PUSH with a kind
+    /// byte). Returns whether something was removed.
+    pub fn remove_kind(&mut self, peer_id: &[u8], kind: PushKind) -> io::Result<bool> {
+        if self.map.get(peer_id).is_some_and(|(t, _)| t.kind() == kind) {
+            self.map.remove(peer_id);
+            self.dirty = true;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Remove a UnifiedPush registration after the distributor said 404/410,
+    /// but only if it still holds the endpoint that failed: a device that
+    /// re-registered a new endpoint in the meantime keeps it.
+    pub fn remove_unified_push_if(&mut self, peer_id: &[u8], endpoint: &str) -> bool {
+        let same = matches!(self.map.get(peer_id), Some((PushTarget::UnifiedPush(e), _)) if e == endpoint);
+        if same {
+            self.map.remove(peer_id);
+            self.dirty = true;
+        }
+        same
     }
 
     /// Remove an entry for `peer_id` and persist. Returns `true` if
@@ -257,8 +331,17 @@ impl PushTokenStore {
     /// hand to the APNs client running on a different task — a
     /// borrow tied to the store's lock would force us to hold the
     /// lock across the HTTP round-trip.
+    #[cfg(test)]
     pub fn get_cloned(&self, peer_id: &[u8]) -> Option<Vec<u8>> {
-        self.map.get(peer_id).map(|(token, _)| token.clone())
+        match self.map.get(peer_id) {
+            Some((PushTarget::Apns(token), _)) => Some(token.clone()),
+            _ => None,
+        }
+    }
+
+    /// The device's registration of either kind, cloned for the same reason.
+    pub fn get_target(&self, peer_id: &[u8]) -> Option<PushTarget> {
+        self.map.get(peer_id).map(|(t, _)| t.clone())
     }
 
     /// Serialize the in-memory map, encrypt, and atomically replace
@@ -267,15 +350,25 @@ impl PushTokenStore {
     /// is the commit point.
     fn persist(&self) -> io::Result<()> {
         let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
-        for (peer_id, (token, ts)) in &self.map {
+        for (peer_id, (target, ts)) in &self.map {
             let Some(key_str) = devices::key_to_string(peer_id) else { continue };
-            doc.entries.insert(
-                key_str,
-                StoredEntry {
-                    token_hex: encrypted_file::hex_encode(token),
-                    last_refreshed_unix: *ts,
-                },
-            );
+            match target {
+                PushTarget::Apns(token) => {
+                    doc.entries.insert(
+                        key_str,
+                        StoredEntry {
+                            token_hex: encrypted_file::hex_encode(token),
+                            last_refreshed_unix: *ts,
+                        },
+                    );
+                }
+                PushTarget::UnifiedPush(endpoint) => {
+                    doc.unified_push.insert(
+                        key_str,
+                        StoredUnifiedPush { endpoint: endpoint.clone(), last_refreshed_unix: *ts },
+                    );
+                }
+            }
         }
         let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
         let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
@@ -331,10 +424,22 @@ fn is_stale(last_refreshed_unix: u64, cutoff: u64) -> bool {
     last_refreshed_unix <= cutoff
 }
 
-fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (Vec<u8>, u64)> {
+fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (PushTarget, u64)> {
     let now = encrypted_file::unix_now();
     let cutoff = now.saturating_sub(max_age.as_secs());
-    let mut map = HashMap::with_capacity(doc.entries.len());
+    let mut map = HashMap::with_capacity(doc.entries.len() + doc.unified_push.len());
+    for (peer_hex, entry) in doc.unified_push {
+        if is_stale(entry.last_refreshed_unix, cutoff) {
+            continue;
+        }
+        // Registration time validated everything; this is only a sanity bound
+        // against a corrupt row. Every send validates again.
+        if entry.endpoint.len() > crate::unified_push::MAX_ENDPOINT_BYTES || !entry.endpoint.starts_with("https://") {
+            continue;
+        }
+        let Some(peer_id) = devices::key_from_string(&peer_hex) else { continue };
+        map.insert(peer_id, (PushTarget::UnifiedPush(entry.endpoint), entry.last_refreshed_unix));
+    }
     for (peer_hex, entry) in doc.entries {
         if is_stale(entry.last_refreshed_unix, cutoff) {
             continue;
@@ -347,7 +452,14 @@ fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (Vec<u8>, u
             Some(t) => t,
             None => continue,
         };
-        map.insert(peer_id, (token, entry.last_refreshed_unix));
+        // The writer never produces both kinds for one device; if a corrupt file
+        // has both, the newer registration wins.
+        match map.get(&peer_id) {
+            Some((_, ts)) if *ts >= entry.last_refreshed_unix => {}
+            _ => {
+                map.insert(peer_id, (PushTarget::Apns(token), entry.last_refreshed_unix));
+            }
+        }
     }
     map
 }
@@ -584,6 +696,170 @@ mod tests {
         assert_eq!(store.len(), 1);
         assert_eq!(store.get_cloned(&d2), Some(vec![0x02; 20]));
         assert!(!dir.join("push_tokens.bin.pre-v4").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ----- UnifiedPush registrations -----
+
+    const UP_URL: &str = "https://ntfy.example.org/upAbCdEf?up=1";
+    const TOKEN_HEX: &str = "aabbccddeeff00112233445566778899";
+
+    fn store_key_of(dir: &Path) -> [u8; encrypted_file::KEY_LEN] {
+        encrypted_file::load_or_create_key(&dir.join(KEY_FILE_NAME), "push-token").unwrap()
+    }
+
+    fn write_doc_json(dir: &Path, json: &str) {
+        fs::create_dir_all(dir).unwrap();
+        let key = store_key_of(dir);
+        let ct = encrypted_file::encrypt_with_aad(&key, json.as_bytes(), AAD).unwrap();
+        encrypted_file::write_atomic(&dir.join(TOKENS_FILE_NAME), &ct).unwrap();
+    }
+
+    fn read_doc_json(dir: &Path) -> serde_json::Value {
+        let key = store_key_of(dir);
+        let bytes = fs::read(dir.join(TOKENS_FILE_NAME)).unwrap();
+        let plain = encrypted_file::decrypt_with_aad(&key, &bytes, AAD).unwrap();
+        serde_json::from_slice(&plain).unwrap()
+    }
+
+    #[test]
+    fn existing_current_format_store_keeps_every_apns_entry_when_unified_push_is_added() {
+        let dir = fresh_state_dir("up-migration");
+        let now = encrypted_file::unix_now();
+        let keys: Vec<Vec<u8>> = (1u8..=3).map(|d| devices::store_key(&[0x40 + d; 33], d)).collect();
+        // A file exactly as the relay without UnifiedPush writes it: document
+        // version 2, only `entries`.
+        let rows: Vec<String> = keys
+            .iter()
+            .map(|k| {
+                let ks = devices::key_to_string(k).unwrap();
+                format!("\"{ks}\":{{\"token_hex\":\"{TOKEN_HEX}\",\"last_refreshed_unix\":{now}}}")
+            })
+            .collect();
+        write_doc_json(&dir, &format!("{{\"version\":2,\"entries\":{{{}}}}}", rows.join(",")));
+        let original = fs::read(dir.join(TOKENS_FILE_NAME)).unwrap();
+        let apns = encrypted_file::hex_decode(TOKEN_HEX).unwrap();
+        {
+            let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+            assert_eq!(store.len(), 3);
+            for k in &keys {
+                assert_eq!(store.get_cloned(k), Some(apns.clone()));
+            }
+            // Loading a current format file is not a migration: no rewrite, no
+            // .pre-v4 copy.
+            assert!(!store.dirty);
+            assert!(!dir.join("push_tokens.bin.pre-v4").exists());
+            store.insert_unified_push(devices::store_key(&[0x77; 33], 1), UP_URL.to_string()).unwrap();
+        }
+        assert_ne!(fs::read(dir.join(TOKENS_FILE_NAME)).unwrap(), original);
+        let doc = read_doc_json(&dir);
+        assert_eq!(doc["version"], 2);
+        assert_eq!(doc["entries"].as_object().unwrap().len(), 3, "APNs rows untouched");
+        assert_eq!(doc["unified_push"].as_object().unwrap().len(), 1);
+        let store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.len(), 4);
+        for k in &keys {
+            assert_eq!(store.get_cloned(k), Some(apns.clone()));
+        }
+        assert_eq!(
+            store.get_target(&devices::store_key(&[0x77; 33], 1)),
+            Some(PushTarget::UnifiedPush(UP_URL.to_string()))
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_without_unified_push_serialises_without_the_new_field() {
+        let dir = fresh_state_dir("up-absent");
+        {
+            let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+            store.insert(devices::store_key(&[0x41; 33], 1), vec![0x09; 32]).unwrap();
+        }
+        let doc = read_doc_json(&dir);
+        assert!(doc.get("unified_push").is_none(), "an old relay reads an identical document");
+        assert_eq!(doc["version"], 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unified_push_round_trip_replace_and_remove_rules() {
+        let dir = fresh_state_dir("up-rules");
+        let d1 = devices::store_key(&[0x51; 33], 1);
+        let d2 = devices::store_key(&[0x51; 33], 2);
+        {
+            let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+            store.insert_unified_push(d1.clone(), UP_URL.to_string()).unwrap();
+            store.insert(d2.clone(), vec![0x02; 20]).unwrap();
+            // get_cloned is the APNs view only.
+            assert_eq!(store.get_cloned(&d1), None);
+            assert_eq!(store.get_target(&d2), Some(PushTarget::Apns(vec![0x02; 20])));
+            // Registering the other kind replaces: one registration per device.
+            store.insert(d1.clone(), vec![0x03; 20]).unwrap();
+            assert_eq!(store.get_target(&d1), Some(PushTarget::Apns(vec![0x03; 20])));
+            store.insert_unified_push(d1.clone(), UP_URL.to_string()).unwrap();
+            assert_eq!(store.len(), 2);
+            // Kind specific removal does not touch the other kind.
+            assert!(!store.remove_kind(&d1, PushKind::Apns).unwrap());
+            assert!(!store.remove_kind(&d2, PushKind::UnifiedPush).unwrap());
+            // A stale 404 for an old endpoint must not delete a newer one.
+            assert!(!store.remove_unified_push_if(&d1, "https://other.example.org/x"));
+            assert!(store.remove_unified_push_if(&d1, UP_URL));
+            assert_eq!(store.get_target(&d1), None);
+            store.insert_unified_push(d1.clone(), UP_URL.to_string()).unwrap();
+            assert!(store.remove_kind(&d1, PushKind::UnifiedPush).unwrap());
+            store.insert_unified_push(d1.clone(), UP_URL.to_string()).unwrap();
+            assert!(store.remove(&d1).unwrap(), "plain DEREGISTER removes any kind");
+        }
+        let store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get_target(&d2), Some(PushTarget::Apns(vec![0x02; 20])));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unified_push_entries_expire_like_apns_entries() {
+        let dir = fresh_state_dir("up-expiry");
+        let d1 = devices::store_key(&[0x61; 33], 1);
+        {
+            let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+            store.insert_unified_push(d1.clone(), UP_URL.to_string()).unwrap();
+            assert_eq!(store.gc_expired(MAX_TOKEN_AGE).unwrap(), 0);
+            // Everything is at or past the cutoff for a zero max age.
+            assert_eq!(store.gc_expired(Duration::from_secs(0)).unwrap(), 1);
+            assert_eq!(store.get_target(&d1), None);
+        }
+        let old = encrypted_file::unix_now() - MAX_TOKEN_AGE.as_secs() - 10;
+        let k = devices::key_to_string(&d1).unwrap();
+        write_doc_json(
+            &dir,
+            &format!(
+                "{{\"version\":2,\"entries\":{{}},\"unified_push\":{{\"{k}\":{{\"endpoint\":\"{UP_URL}\",\"last_refreshed_unix\":{old}}}}}}}"
+            ),
+        );
+        let store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.len(), 0, "stale on load");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_unified_push_rows_are_skipped_not_fatal() {
+        let dir = fresh_state_dir("up-corrupt");
+        fs::create_dir_all(&dir).unwrap();
+        let now = encrypted_file::unix_now();
+        let good = devices::key_to_string(&devices::store_key(&[0x71; 33], 1)).unwrap();
+        let other = devices::key_to_string(&devices::store_key(&[0x72; 33], 1)).unwrap();
+        let third = devices::key_to_string(&devices::store_key(&[0x73; 33], 1)).unwrap();
+        let long = "a".repeat(600);
+        let json = format!(
+            "{{\"version\":2,\"entries\":{{}},\"unified_push\":{{\
+             \"{good}\":{{\"endpoint\":\"{UP_URL}\",\"last_refreshed_unix\":{now}}},\
+             \"zz\":{{\"endpoint\":\"{UP_URL}\",\"last_refreshed_unix\":{now}}},\
+             \"{other}\":{{\"endpoint\":\"http://plain.example.org/\",\"last_refreshed_unix\":{now}}},\
+             \"{third}\":{{\"endpoint\":\"https://{long}\",\"last_refreshed_unix\":{now}}}}}}}"
+        );
+        write_doc_json(&dir, &json);
+        let store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 }

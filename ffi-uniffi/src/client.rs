@@ -577,6 +577,14 @@ impl PizziniClient {
         self.on_link(&relay, move |l| async move { l.register_push(&token).await }).await
     }
 
+    /// Register a UnifiedPush endpoint URL (an `https://` URL of the user's
+    /// distributor) instead of an APNs token. Cached and re-sent after every
+    /// reconnect. An endpoint the codec refuses is an `InvalidArgument`.
+    pub async fn register_push_unified(&self, relay: String, endpoint: String) -> Result<RelayOutcomeRecord, PizziniError> {
+        cc::wire::check_unified_push_endpoint(endpoint.as_bytes()).map_err(|e| invalid(&e.to_string()))?;
+        Ok(self.on_link(&relay, move |l| async move { l.register_push_unified(&endpoint).await }).await)
+    }
+
     pub async fn deregister_push(&self, relay: String) -> RelayOutcomeRecord {
         self.on_link(&relay, move |l| async move { l.deregister_push().await }).await
     }

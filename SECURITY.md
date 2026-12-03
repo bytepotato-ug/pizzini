@@ -45,7 +45,14 @@ In scope:
 - the iOS app in `pizzini/` and its notification extension,
 - the Rust core in `crypto-core/` and its C interface,
 - the relay in `relay/` and the relays in the built-in fleet
-  (`swift/Sources/PizziniCryptoCore/RelayRegistry.swift`),
+  (`swift/Sources/PizziniCryptoCore/RelayRegistry.swift`). This includes
+  the UnifiedPush sender, which makes the relay POST to an HTTPS URL
+  chosen by a client: any way to make it connect to a private,
+  loopback, link local or otherwise non-public address, to follow a
+  redirect, to send anything but the constant wake-up body, or to
+  leak a URL or message data is a vulnerability
+  (`docs/PROTOCOL.md` 10.1; the provider of a push endpoint learns the
+  relay host's IP address and the time of each wake-up, nothing else),
 - the transparency log (`transparency-log.ndjson`, both operator
   signatures, `scripts/*transparency*`),
 - the reproducible relay build and the release manifest
