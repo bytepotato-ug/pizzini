@@ -31,6 +31,9 @@ pub struct StateView {
     /// The logs that changed: `(scope, Some(log))`, or `(scope, None)` when the log was removed.
     pub logs: Vec<(Vec<u8>, Option<ChatLog>)>,
     pub ledger: Option<Ledger>,
+    /// Linked devices (stage 4): the directory and its bookkeeping. `None` while the account has no linked device and nothing
+    /// to remember, so a single device account writes nothing extra.
+    pub devices: Option<crate::devices::directory::DeviceStateView>,
 }
 
 /// A durable store for the messenger state and the libsignal snapshot.

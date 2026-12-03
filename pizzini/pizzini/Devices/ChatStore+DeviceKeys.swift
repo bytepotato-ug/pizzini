@@ -89,7 +89,11 @@ nonisolated struct GatedFrameBuffer {
         if frames.count >= Self.capacity {
             var counts: [Data: Int] = [:]
             for f in frames { if let s = f.sender { counts[s, default: 0] += 1 } }
-            if let heaviest = counts.max(by: { $0.value < $1.value })?.key,
+            // A tie goes to the sender with the lowest key: the plain `max(by:)` over a Dictionary broke ties by
+            // the dictionary's iteration order, which changes with every launch, so which frame went was random
+            // (found by the Rust core's golden vectors, 2026-12-03; client-core/src/devices/rules.rs breaks the
+            // tie the same way).
+            if let heaviest = counts.max(by: { $0.value != $1.value ? $0.value < $1.value : $1.key.lexicographicallyPrecedes($0.key) })?.key,
                let i = frames.firstIndex(where: { $0.sender == heaviest }) {
                 frames.remove(at: i)
             } else {

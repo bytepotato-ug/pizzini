@@ -4,9 +4,11 @@
 //! for byte, and the other way round (`tests/ios_fixtures.rs`).
 
 pub mod db;
+pub mod devices;
 pub mod error;
 pub mod repo;
 pub mod schema;
+pub mod snapshot;
 pub mod store;
 #[cfg(any(feature = "cc-shim", not(target_vendor = "apple")))]
 mod shim;

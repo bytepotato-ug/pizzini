@@ -36,8 +36,12 @@ use pizzini_device_list as dl;
 use zeroize::Zeroizing;
 
 mod client;
+mod devices;
 pub use client::*;
+pub use devices::*;
 pub use messaging::*;
+mod backup;
+pub use backup::*;
 mod messaging;
 mod persist;
 mod storage;

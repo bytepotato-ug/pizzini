@@ -249,6 +249,38 @@ private extension Data {
     nonisolated var hexString: String { map { String(format: "%02x", $0) }.joined() }
 }
 
+/// The receiver rules of `accountSync` that do not need a store (`ChatStore.handleAccountSync`), pure so the shared Rust
+/// client core replays them from golden vectors.
+nonisolated enum AccountSyncRules {
+    /// A change stamp is trusted at most this far ahead of this device's clock.
+    static let maximumStampSkewMillis: UInt64 = 5 * 60 * 1000
+    /// Longest message timer accepted from a sibling: the relay keeps a message at most 7 days.
+    static let maximumSyncedTTL: UInt32 = 7 * 86_400
+    /// A synced block of an identity that is not a contact is applied only while the list has fewer entries.
+    static let maximumSyncedBlocks = 100
+
+    /// A stamp from the future is clamped to a little ahead of this clock: a stolen device that is still listed cannot pin
+    /// an object to a stamp that no later change could beat, nor empty a chat "up to" a time that has not come.
+    static func clampedStamp(_ stamp: UInt64, nowMillis: UInt64) -> UInt64 {
+        min(stamp, nowMillis &+ maximumStampSkewMillis)
+    }
+
+    /// Last writer wins, per object. An equal stamp is the same change again.
+    static func isStale(held: UInt64?, clamped: UInt64) -> Bool {
+        guard let held else { return false }
+        return held >= clamped
+    }
+
+    /// A synced block is applied only for a contact we hold, or while the block list is small.
+    static func blockChangeAllowed(identity: Data, ownIdentity: Data, isContact: Bool, alreadyBlocked: Bool, blockedCount: Int) -> Bool {
+        identity != ownIdentity && (isContact || alreadyBlocked || blockedCount < maximumSyncedBlocks)
+    }
+
+    static func contactChangeValid(ttlSeconds: UInt32, isContact: Bool) -> Bool {
+        ttlSeconds >= 1 && ttlSeconds <= maximumSyncedTTL && isContact
+    }
+}
+
 /// Which side a mirrored row belongs to, for the transcript receiver.
 nonisolated enum SiblingScope: Equatable, Sendable {
     case contact(Data)

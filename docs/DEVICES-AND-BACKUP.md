@@ -445,7 +445,7 @@ Where the implementation differs from, or adds to, the design text above:
     therefore learns of our list with the first envelope after it first shows support.
 13. **Held envelopes (L11).** A relay deletes an envelope once delivered; chat messages are retried
     by the sender's outbox, housekeeping envelopes are not. A frame refused by the device gate
-    (`PIZZINI_ERR_DEVICE_GATE`) is held in memory for 10 minutes (at most 20) and tried again when a
+    (`PIZZINI_ERR_DEVICE_GATE`) is held in memory for 60 minutes (at most 20, at most 4 per claimed account, PROTOCOL 7.13) and tried again when a
     list is adopted. A restart loses it; the sender's retry or the next attached list covers that.
 14. **Phantom devices (L9).** A contact can list up to five devices with made-up keys. A channel
     that is not ready after seven days is given up (no more bundle requests) until a list names

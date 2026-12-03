@@ -290,12 +290,10 @@ extension ChatStore {
 
     // MARK: - accountSync (0x16): receiving
 
-    /// Longest message timer we accept from a sibling: the relay keeps a message at most 7 days.
-    static let maximumSyncedTTL: UInt32 = 7 * 86_400
-    /// A change stamp is trusted at most this far ahead of this device's clock.
-    static let maximumStampSkewMillis: UInt64 = 5 * 60 * 1000
-    /// A synced block of an identity that is not a contact is applied only while the list has fewer entries.
-    static let maximumSyncedBlocks = 100
+    /// The limits live in `AccountSyncRules` (replayed by the Rust client core); these names stay for the callers.
+    static let maximumSyncedTTL = AccountSyncRules.maximumSyncedTTL
+    static let maximumStampSkewMillis = AccountSyncRules.maximumStampSkewMillis
+    static let maximumSyncedBlocks = AccountSyncRules.maximumSyncedBlocks
 
     @MainActor
     func handleAccountSync(_ payload: Data) {
@@ -305,11 +303,11 @@ extension ChatStore {
         // A stamp from the future is clamped to a little ahead of this clock: a stolen device that is
         // still listed (until it is removed it speaks as one of ours) cannot pin an object to a stamp
         // that no later change could beat, nor empty a chat "up to" a time that has not come.
-        let stampMs = min(sync.stampMillis, nowMs + Self.maximumStampSkewMillis)
+        let stampMs = AccountSyncRules.clampedStamp(sync.stampMillis, nowMillis: nowMs)
         if let key = sync.lastWriterKey {
             // Last writer wins, per object. An equal stamp is the same change again. The stamp is
             // stored only after the change was validated and applied (below).
-            if let held = Storage.syncStamp(key), held >= stampMs { return }
+            if AccountSyncRules.isStale(held: Storage.syncStamp(key), clamped: stampMs) { return }
         }
         let stampDate = Date(timeIntervalSince1970: TimeInterval(stampMs) / 1000)
         var applied = true
@@ -323,9 +321,10 @@ extension ChatStore {
         case let .blockChanged(identity, blocked):
             // Only for a contact we hold, or while the block list is small: a device that is not what it
             // seems cannot fill the list and the stamp table with identities nobody knows.
-            guard identity != own,
-                  contactIndex(forIdentity: identity) != nil || state.blockedIdentities.contains(identity)
-                    || state.blockedIdentities.count < Self.maximumSyncedBlocks else { return }
+            guard AccountSyncRules.blockChangeAllowed(
+                identity: identity, ownIdentity: own, isContact: contactIndex(forIdentity: identity) != nil,
+                alreadyBlocked: state.blockedIdentities.contains(identity), blockedCount: state.blockedIdentities.count,
+            ) else { return }
             if blocked { blockIdentity(identity, syncToSiblings: false) } else { unblockIdentity(identity, syncToSiblings: false) }
         case let .contactAdded(identity, source, addedAt, name, list):
             addContactFromSibling(identity: identity, source: Self.source(source), addedAtMillis: addedAt, name: name, listWire: list)
@@ -431,7 +430,8 @@ extension ChatStore {
     @MainActor
     @discardableResult
     private func applyContactChange(_ s: AccountSync.ContactState) -> Bool {
-        guard s.ttlSeconds >= 1, s.ttlSeconds <= Self.maximumSyncedTTL, let idx = contactIndex(forIdentity: s.identity) else { return false }
+        guard AccountSyncRules.contactChangeValid(ttlSeconds: s.ttlSeconds, isContact: contactIndex(forIdentity: s.identity) != nil),
+              let idx = contactIndex(forIdentity: s.identity) else { return false }
         let name = s.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { state.contacts[idx].displayName = name }
         state.contacts[idx].verifiedAt = s.verifiedAtMillis == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(s.verifiedAtMillis) / 1000)

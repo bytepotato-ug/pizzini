@@ -268,6 +268,8 @@ impl Messenger {
     pub async fn mark_read(&self, peer: &[u8]) {
         let highest = self.st().logs.get(peer).and_then(|l| l.rows.iter().rev().find(|r| r.side == Side::Peer && r.message_id.is_some()).and_then(|r| r.message_id.clone()));
         if let Some(h) = highest {
+            // Our own other devices learn what was read whatever the receipts setting says (readSync, stage 4).
+            self.send_read_sync(peer, <[u8; 16]>::try_from(h.as_slice()).ok()).await;
             self.emit_read_receipt(peer, &h).await;
         }
     }

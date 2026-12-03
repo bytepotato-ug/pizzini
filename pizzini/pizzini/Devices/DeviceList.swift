@@ -254,6 +254,48 @@ nonisolated enum DeviceListPolicy {
     }
 }
 
+// MARK: - Transitions
+
+/// The difference between the list a device held for an identity and the list it just accepted
+/// (`ChatStore.applyAcceptedDeviceList`). Pure, so the shared Rust client core replays it from golden vectors.
+nonisolated enum DeviceListTransition {
+    struct Result: Equatable, Sendable {
+        /// Devices whose session, channel and chains go: removed, or rekeyed (which counts as remove plus add).
+        var removed: [UInt8]
+        /// Devices a channel is set up to: added, or rekeyed.
+        var added: [UInt8]
+        /// Ids that stay but carry a different key now (never device 1).
+        var rekeyed: [UInt8]
+    }
+
+    /// A device id that stays but whose key changed is a different device: treated as the old one removed and a new one
+    /// added. Device 1 is left alone: it changes its key when it is restored or transferred, and that is repaired by the
+    /// session refresh, not by forgetting the contact's primary. `before` nil: no list was held, the identity was device 1 only.
+    static func compute(before: [DeviceList.Entry]?, after: DeviceList) -> Result {
+        let beforeIDs = Set(before.map { $0.map(\.id) } ?? [1])
+        let afterIDs = Set(after.deviceIDs)
+        let rekeyed = Set((before ?? []).compactMap { e -> UInt8? in
+            guard e.id != 1, afterIDs.contains(e.id), after.devicePub(of: e.id) != e.devicePub else { return nil }
+            return e.id
+        })
+        return Result(
+            removed: beforeIDs.subtracting(afterIDs).union(rekeyed).sorted(),
+            added: afterIDs.subtracting(beforeIDs).union(rekeyed).sorted(),
+            rekeyed: rekeyed.sorted(),
+        )
+    }
+
+    /// The entries of our next list: what `current` names, with device 1 always carrying THIS device's current key (a
+    /// restored or transferred primary has a new one), minus `removing` (device 1 is never removed). `current` nil: only
+    /// device 1, added `now`.
+    static func ownEntries(current: [DeviceList.Entry]?, removing: Set<UInt8>, deviceKey: Data, now: UInt64) -> [DeviceList.Entry] {
+        let list = current ?? [.init(id: 1, addedAt: now, devicePub: deviceKey)]
+        return list
+            .filter { !removing.contains($0.id) || $0.id == 1 }
+            .map { $0.id == 1 ? .init(id: 1, addedAt: $0.addedAt, devicePub: deviceKey) : $0 }
+    }
+}
+
 // MARK: - Byte helpers
 
 private extension FixedWidthInteger {

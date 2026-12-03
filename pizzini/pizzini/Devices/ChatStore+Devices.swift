@@ -448,21 +448,15 @@ extension ChatStore {
     func applyAcceptedDeviceList(_ signed: SignedDeviceList, owner: Data) {
         guard let own = myIdentityPublicCached else { return }
         let isOwn = owner == own
-        let beforeEntries = devices.lists[owner]?.list.devices ?? []
-        let before = Set(devices.devices(of: owner))
         let after = Set(signed.list.deviceIDs)
         // A device id that stays but whose key changed is a different device: treated as the old
         // one removed and a new one added (its session, channel and chains go). Device 1 is left
-        // alone: it changes its key when it is restored or transferred, and that is repaired by the
-        // session refresh, not by forgetting the contact's primary.
-        let rekeyed = Set(beforeEntries.compactMap { e -> UInt8? in
-            guard e.id != 1, after.contains(e.id), signed.list.devicePub(of: e.id) != e.devicePub else { return nil }
-            return e.id
-        })
+        // alone (see `DeviceListTransition`).
+        let transition = DeviceListTransition.compute(before: devices.lists[owner]?.list.devices, after: signed.list)
         guard Storage.saveDeviceList(signed, for: owner) else { return }
         devices.lists[owner] = signed
-        let removed = before.subtracting(after).union(rekeyed).sorted()
-        let added = after.subtracting(before).union(rekeyed).sorted()
+        let removed = transition.removed
+        let added = transition.added
         if isOwn, myDeviceID == 1, let maxID = signed.list.deviceIDs.max() {
             // Ids are handed out lowest first and never again, so every id up to the highest one in the
             // newest list has been assigned: a restored primary must not reuse one its backup did not know.
@@ -616,11 +610,10 @@ extension ChatStore {
     /// primary has a new one), minus `removing`.
     func ownListEntries(removing: Set<UInt8>, deviceKey: Data) -> [DeviceList.Entry] {
         guard let own = myIdentityPublicCached else { return [] }
-        let now = UInt64(Date().timeIntervalSince1970)
-        let current = devices.lists[own]?.list.devices ?? [.init(id: 1, addedAt: now, devicePub: deviceKey)]
-        return current
-            .filter { !removing.contains($0.id) || $0.id == 1 }
-            .map { $0.id == 1 ? .init(id: 1, addedAt: $0.addedAt, devicePub: deviceKey) : $0 }
+        return DeviceListTransition.ownEntries(
+            current: devices.lists[own]?.list.devices, removing: removing, deviceKey: deviceKey,
+            now: UInt64(Date().timeIntervalSince1970),
+        )
     }
 
     /// Publish a new list (device 1 only): `adding` a device with `name` and the
