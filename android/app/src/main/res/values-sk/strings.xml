@@ -101,6 +101,12 @@
     <string name="known_limits_021bd1">"Známe limity"</string>
     <string name="leave_group_347539">"Opustiť skupinu"</string>
     <string name="leave_this_group_on_this_device_e10408">"Opustiť túto skupinu na tomto zariadení?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d deň"</item>
+        <item quantity="few">"%1$d dni"</item>
+        <item quantity="many">"%1$d dňa"</item>
+        <item quantity="other">"%1$d dní"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Relé online: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d člen"</item>

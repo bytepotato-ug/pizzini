@@ -2,9 +2,12 @@
   "existing": [
     "%@ is too large (%lld bytes; max %lld).",
     "%@ was added to this group. You have not personally verified their identity yet — only the admin who added them has.",
+    "%lld days",
     "%lld members",
     "%lld/%lld relays online",
     "(could not render QR)",
+    "A new secure session from this contact is on hold. Their new messages wait until you decide.",
+    "Accept new session",
     "Add",
     "Add contact",
     "Add member",
@@ -56,6 +59,7 @@
     "Demote to member",
     "Dirty (dev build — do not deploy)",
     "Dismiss",
+    "Done",
     "Edit",
     "Editing message",
     "End-to-end encrypted by libsignal — same protocol Signal uses, with the same post-quantum upgrades.",
@@ -72,6 +76,7 @@
     "Group invitation",
     "Group name",
     "Group settings",
+    "Ignore",
     "Invitation",
     "Invitations",
     "Invited by",
@@ -142,6 +147,7 @@
     "Say hi.",
     "Scan a QR",
     "Scan a contact's QR code",
+    "Scan their code",
     "Security",
     "Send message",
     "Send read receipts",
@@ -153,6 +159,8 @@
     "Setting up the network",
     "Settings",
     "Show my QR",
+    "Show my code",
+    "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.",
     "Show this only to the person you want to chat with.",
     "Source commit",
     "Starting Tor…",
@@ -162,6 +170,7 @@
     "The secure session was renewed. Messages sent in the last moments may be missing. Your safety number did not change.",
     "The transparency log",
     "They scan this with Pizzini, then show you theirs. Both scans unlock the chat.",
+    "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.",
     "This file is executable. Do not open.",
     "This file may contain hidden author info.",
     "This invitation is no longer valid — the admin removed you from the group while you were deciding.",
@@ -201,15 +210,7 @@
     "type a message",
     "verified 1:1",
     "waiting for keys",
-    "you",
-    "A new secure session from this contact is on hold. Their new messages wait until you decide.",
-    "Accept new session",
-    "Ignore",
-    "Done",
-    "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.",
-    "Show my code",
-    "Scan their code",
-    "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes."
+    "you"
   ],
   "new": {
     "Stay reachable": "Title of a setting that keeps the app connected in the background.",
@@ -245,6 +246,10 @@
     "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Privacy note in the push section. A relay is one of Pizzini's servers. A wake-up is a signal without content.",
     "More about UnifiedPush: unifiedpush.org": "Plain text, not a link. Keep the address unchanged.",
     "Checking for new messages": "Title of the short notification shown while Pizzini connects to fetch a waiting message after a push wake-up.",
-    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before."
+    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before.",
+    "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Explanation under Relays in Settings when a relay remembers a different post-quantum identity for this account. The placeholder is a number of days with its unit.",
+    "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "Explanation under Relays in Settings when a relay remembers a different post-quantum identity for this account and the number of days is unknown.",
+    "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "Explanation under Relays in Settings when a relay cannot accept another post-quantum identity right now.",
+    "needs attention": "Short status of a relay that remembers a different post-quantum identity for this account."
   }
 }

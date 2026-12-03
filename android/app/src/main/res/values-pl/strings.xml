@@ -101,6 +101,12 @@
     <string name="known_limits_021bd1">"Znane ograniczenia"</string>
     <string name="leave_group_347539">"Opuść grupę"</string>
     <string name="leave_this_group_on_this_device_e10408">"Opuścić tę grupę na tym urządzeniu?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dzień"</item>
+        <item quantity="few">"%1$d dni"</item>
+        <item quantity="many">"%1$d dni"</item>
+        <item quantity="other">"%1$d dnia"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Przekaźniki online: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d członek"</item>

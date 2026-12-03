@@ -47,7 +47,7 @@ fn transports_that_are_not_compiled_in_are_unsupported_and_options_are_checked()
         PizziniClient::new(store.clone(), options(ClientTransport::Tor, vec![]), l.clone()),
         Err(PizziniError::Unsupported)
     ));
-    let mut bad = options(ClientTransport::Loopback, vec![RelayDescriptorRecord { label: "x".into(), host: "127.0.0.1".into(), port: 1 }]);
+    let mut bad = options(ClientTransport::Loopback, vec![RelayDescriptorRecord { label: "x".into(), host: "127.0.0.1".into(), port: 1, pq_keys: vec![] }]);
     bad.device_id = 9;
     #[cfg(feature = "loopback-transport")]
     assert!(matches!(PizziniClient::new(store.clone(), bad, l.clone()), Err(PizziniError::InvalidArgument { .. })));
@@ -66,7 +66,7 @@ fn a_refused_connection_is_reported_and_retried() {
     let sink = Arc::new(Collect(Mutex::new(Vec::new())));
     let client = PizziniClient::new(
         store,
-        options(ClientTransport::Loopback, vec![RelayDescriptorRecord { label: "x".into(), host: "127.0.0.1".into(), port }]),
+        options(ClientTransport::Loopback, vec![RelayDescriptorRecord { label: "x".into(), host: "127.0.0.1".into(), port, pq_keys: vec![] }]),
         sink.clone(),
     )
     .unwrap();

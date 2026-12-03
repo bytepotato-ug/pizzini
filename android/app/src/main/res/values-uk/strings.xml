@@ -101,6 +101,12 @@
     <string name="known_limits_021bd1">"Відомі обмеження"</string>
     <string name="leave_group_347539">"Вийти з групи"</string>
     <string name="leave_this_group_on_this_device_e10408">"Вийти з цієї групи на цьому пристрої?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d день"</item>
+        <item quantity="few">"%1$d дні"</item>
+        <item quantity="many">"%1$d днів"</item>
+        <item quantity="other">"%1$d дня"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Ретрансляторів онлайн: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d учасник"</item>

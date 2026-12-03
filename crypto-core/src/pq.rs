@@ -25,6 +25,8 @@ const SK_LEN: usize = 4032;
 pub const CTX_CERT: &[u8] = b"pizzini.pq.cert.v1";
 pub const CTX_BUNDLE: &[u8] = b"pizzini.pq.bundle.v1";
 pub const CTX_INIT: &[u8] = b"pizzini.pq.init.v1";
+/// `Q_id` over a relay HELLO v5 (docs/PROTOCOL.md 7.14.5).
+pub const CTX_RELAY_HELLO: &[u8] = b"pizzini.pq.hello.v1";
 
 /// The classical half of the certificate: XEd25519 under the identity key over `CERT_CLASSIC_LABEL || body`.
 pub const CERT_CLASSIC_LABEL: &[u8] = b"pizzini.pq-cert.v1";

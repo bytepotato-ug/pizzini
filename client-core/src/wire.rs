@@ -111,17 +111,26 @@ pub mod frame_type {
     pub const DEREGISTER_PUSH: u8 = 11;
     pub const REGISTER_CHAIN: u8 = 12;
     pub const CHAIN_SEED_DELIVERY: u8 = 13;
+    /// Relay to client only: the refusal notice of PROTOCOL 7.14.5a.
+    pub const REFUSED: u8 = 14;
 }
 
 /// HELLO signing tags (`RelayWire.helloTagV3` / `helloTagV4`).
 pub const HELLO_TAG_V3: &[u8] = b"pizzini.hello.v3";
 pub const HELLO_TAG_V4: &[u8] = b"pizzini.hello.v4";
+/// HELLO v5, inside the post-quantum channel only (PROTOCOL 7.14.5).
+pub const HELLO_TAG_V5: &[u8] = b"pizzini.hello.v5";
+/// FIPS 204 context of `Q_id`'s signature over a HELLO v5.
+pub const HELLO_PQ_CONTEXT: &[u8] = b"pizzini.pq.hello.v1";
+/// Length of a `Q_id` certificate (`pq::CERT_LEN`) and of an ML-DSA-65 signature.
+pub const Q_CERT_LEN: usize = 5371;
+pub const Q_SIG_LEN: usize = 3309;
 
 pub fn hello_tag(version: u8) -> &'static [u8] {
-    if version == 4 {
-        HELLO_TAG_V4
-    } else {
-        HELLO_TAG_V3
+    match version {
+        5 => HELLO_TAG_V5,
+        4 => HELLO_TAG_V4,
+        _ => HELLO_TAG_V3,
     }
 }
 
@@ -207,6 +216,9 @@ pub struct Hello {
     pub list: Vec<u8>,
     pub signature: Vec<u8>,
     pub device_signature: Vec<u8>,
+    /// Version 5 only (PROTOCOL 7.14.5): the certificate of `Q_id` and its ML-DSA-65 signature. Empty otherwise.
+    pub q_cert: Vec<u8>,
+    pub q_signature: Vec<u8>,
 }
 
 /// SEND (2) and ACK (6).
@@ -386,7 +398,7 @@ pub fn hello_signing_payload(
     d.extend_from_slice(verify_key);
     d.extend_from_slice(&timestamp.to_be_bytes());
     d.extend_from_slice(nonce);
-    if version == 4 {
+    if version >= 4 {
         d.push(device_id);
         d.extend_from_slice(device_pub);
         put_blob(&mut d, list, "device list")?;
@@ -414,6 +426,26 @@ pub fn hello_signing_message(
     out.extend_from_slice(&(tag.len() as u16).to_be_bytes());
     out.extend_from_slice(tag);
     out.extend_from_slice(&payload);
+    Ok(out)
+}
+
+/// HELLO v5 signed message (PROTOCOL 7.14.5): the version 4 message under the version 5 tag, then the 32 byte channel binding
+/// and the 32 byte fingerprint `F` of the certificate. The identity key, the device key and `Q_id` all sign exactly this.
+#[allow(clippy::too_many_arguments)]
+pub fn hello_v5_signing_message(
+    peer_id: &[u8],
+    verify_key: &[u8],
+    timestamp: u64,
+    nonce: &[u8],
+    device_id: u8,
+    device_pub: &[u8],
+    list: &[u8],
+    binding: &[u8; 32],
+    fingerprint: &[u8; 32],
+) -> Result<Vec<u8>, WireError> {
+    let mut out = hello_signing_message(5, peer_id, verify_key, timestamp, nonce, device_id, device_pub, list)?;
+    out.extend_from_slice(binding);
+    out.extend_from_slice(fingerprint);
     Ok(out)
 }
 
@@ -450,10 +482,10 @@ impl Frame {
         let mut d = vec![self.frame_type()];
         match self {
             Frame::Hello(h) => {
-                if h.version != 3 && h.version != 4 {
+                if h.version != 3 && h.version != 4 && h.version != 5 {
                     return Err(WireError::BadVersion(h.version));
                 }
-                let hv4 = h.version == 4;
+                let hv4 = h.version >= 4;
                 d.push(h.version);
                 put_blob(&mut d, &h.peer_id, "peer id")?;
                 put_blob(&mut d, &h.verify_key, "verify key")?;
@@ -467,6 +499,10 @@ impl Frame {
                 put_blob(&mut d, &h.signature, "signature")?;
                 if hv4 {
                     put_blob(&mut d, &h.device_signature, "device signature")?;
+                }
+                if h.version == 5 {
+                    put_blob(&mut d, &h.q_cert, "post-quantum certificate")?;
+                    put_blob(&mut d, &h.q_signature, "post-quantum signature")?;
                 }
             }
             Frame::Send(r) | Frame::Ack(r) => {
@@ -679,7 +715,7 @@ impl Frame {
 
 fn decode_hello(r: &mut Reader<'_>) -> Result<Hello, WireError> {
     let version = r.u8()?;
-    if version != 3 && version != 4 {
+    if version != 3 && version != 4 && version != 5 {
         return Err(WireError::BadVersion(version));
     }
     let peer_id = r.blob()?.to_vec();
@@ -693,7 +729,7 @@ fn decode_hello(r: &mut Reader<'_>) -> Result<Hello, WireError> {
         return Err(WireError::BadLength("nonce"));
     }
     let (mut device_id, mut device_pub, mut list) = (1u8, Vec::new(), Vec::new());
-    if version == 4 {
+    if version >= 4 {
         device_id = r.device()?;
         device_pub = r.blob()?.to_vec();
         if device_pub.len() != KEY_LEN {
@@ -709,14 +745,25 @@ fn decode_hello(r: &mut Reader<'_>) -> Result<Hello, WireError> {
         return Err(WireError::BadLength("signature"));
     }
     let mut device_signature = Vec::new();
-    if version == 4 {
+    if version >= 4 {
         device_signature = r.blob()?.to_vec();
         if device_signature.len() != HELLO_SIG_LEN {
             return Err(WireError::BadLength("device signature"));
         }
     }
+    let (mut q_cert, mut q_signature) = (Vec::new(), Vec::new());
+    if version == 5 {
+        q_cert = r.blob()?.to_vec();
+        if q_cert.len() != Q_CERT_LEN {
+            return Err(WireError::BadLength("post-quantum certificate"));
+        }
+        q_signature = r.blob()?.to_vec();
+        if q_signature.len() != Q_SIG_LEN {
+            return Err(WireError::BadLength("post-quantum signature"));
+        }
+    }
     r.finish()?;
-    Ok(Hello { version, peer_id, verify_key, timestamp, nonce, device_id, device_pub, list, signature, device_signature })
+    Ok(Hello { version, peer_id, verify_key, timestamp, nonce, device_id, device_pub, list, signature, device_signature, q_cert, q_signature })
 }
 
 // ---------------------------------------------------------------------
@@ -744,6 +791,11 @@ pub enum Incoming {
     BundleResponse { from: Vec<u8>, from_device: u8, bundle: Vec<u8> },
     ChainSeed { from: Vec<u8>, from_device: u8, sealed: Vec<u8> },
     Status(RelayStatus),
+    /// The relay refused the HELLO because it remembers another post-quantum identity for this account (PROTOCOL 7.14.5a):
+    /// `reason` 1 = another `Q_id` is pinned, 2 = a HELLO without `Q_id` for a pinned account, 3 = the relay's pin table is
+    /// full; `days` = whole days until the pin lapses if that identity stops connecting (0 when unknown). Sent only to a
+    /// peer that proved possession of its keys, then the relay closes.
+    Refused { reason: u8, days: u8 },
 }
 
 /// `RelayClient.handleFrame` / `handleV4Addressed`. Returns `None` for an
@@ -790,6 +842,11 @@ pub fn parse_incoming(version: u8, payload: &[u8]) -> Option<Incoming> {
             } else {
                 Incoming::ChainSeed { from, from_device, sealed: rest }
             })
+        }
+        ft::REFUSED => {
+            let reason = r.u8().ok()?;
+            let days = r.u8().ok()?;
+            Some(Incoming::Refused { reason, days })
         }
         ft::STATUS_RESPONSE => {
             let protocol_version = r.u8().ok()?;

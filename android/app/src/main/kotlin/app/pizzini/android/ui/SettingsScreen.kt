@@ -91,6 +91,17 @@ fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, o
                     Text(pluralStringResource(R.plurals.trusted_fleet_lld_onions_d55f90, engine.relays.size, engine.relays.size), style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(R.string.relay_attestation_395a8a), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // A relay that remembers a different post-quantum identity for this account: a calm explanation, not a retry loop.
+                val refusals by engine.relayRefusals.collectAsState()
+                refusals.values.distinct().forEach { r ->
+                    Text(stringResource(R.string.needs_attention_ca25ba), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(top = 8.dp))
+                    val text = when {
+                        r.reason == 3 -> stringResource(R.string.this_relay_can_t_accept_another_271544)
+                        r.days > 0 -> stringResource(R.string.this_relay_remembers_a_different_2e5cac, pluralStringResource(R.plurals.lld_days_09b7fa, r.days, r.days))
+                        else -> stringResource(R.string.this_relay_remembers_a_different_25d8a5)
+                    }
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             HorizontalDivider()
             Section(stringResource(R.string.security_8f6fb4)) {

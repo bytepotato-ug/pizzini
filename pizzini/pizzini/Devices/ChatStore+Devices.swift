@@ -819,6 +819,9 @@ extension ChatStore {
 
     /// The HELLO version for the next connection to `host`.
     func helloVersion(forHost host: String) -> UInt8 {
+        // A relay with pinned channel keys is one that has the post-quantum channel, hence also version 4: ask for version 5,
+        // which `RelayClient` turns into 4 when the account has no `Q_id` (docs/PROTOCOL.md 7.14.5).
+        if !RelayChannelKeys.keys(forHost: host).isEmpty { return 5 }
         if myDeviceID != 1 { return 4 }   // a linked device has no version 3 form
         let mode = RelayWireDecision.nextMode(needsV4: needsRelayProtocolV4, knowledge: relayWire[host] ?? .init(), now: Date())
         return mode == .v4 ? 4 : 3

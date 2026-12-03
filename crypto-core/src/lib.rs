@@ -16,6 +16,7 @@ use rand::rngs::OsRng;
 use zeroize::Zeroize;
 
 pub mod device_list;
+mod channel_ffi;
 mod hashcash;
 pub mod pair;
 pub mod pq;
@@ -2923,6 +2924,30 @@ pub unsafe extern "C" fn pizzini_store_pq_certificate(
     }
     match unsafe { &mut *store }.pq_certificate() {
         Some(c) => unsafe { copy_or_size_out(&c, out_buf, out_buf_cap, out_len) },
+        None => PIZZINI_ERR_INVALID_ARG,
+    }
+}
+
+/// `Q_id`'s ML-DSA-65 signature (`pq::SIG_LEN` = 3309 bytes) over the message of a relay HELLO v5 (docs/PROTOCOL.md 7.14.5),
+/// under the context `pizzini.pq.hello.v1`. `PIZZINI_ERR_INVALID_ARG` when the store holds no `Q_id`.
+///
+/// # Safety
+/// As `pizzini_store_publish_bundle_for`; `msg` readable for `msg_len`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pq_sign_relay_hello(
+    store: *mut DeviceStore,
+    msg: *const u8,
+    msg_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || msg.is_null() || out_buf.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let m = unsafe { std::slice::from_raw_parts(msg, msg_len) };
+    match unsafe { &*store }.pq_sign_relay_hello(m) {
+        Some(s) => unsafe { copy_or_size_out(&s, out_buf, out_buf_cap, out_len) },
         None => PIZZINI_ERR_INVALID_ARG,
     }
 }

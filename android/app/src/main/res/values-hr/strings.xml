@@ -101,6 +101,11 @@
     <string name="known_limits_021bd1">"Poznata ograničenja"</string>
     <string name="leave_group_347539">"Napusti grupu"</string>
     <string name="leave_this_group_on_this_device_e10408">"Napustiti ovu grupu na ovom uređaju?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="one">"%1$d dan"</item>
+        <item quantity="few">"%1$d dana"</item>
+        <item quantity="other">"%1$d dana"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"Releji na mreži: %1$d/%2$d"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="one">"%1$d član"</item>

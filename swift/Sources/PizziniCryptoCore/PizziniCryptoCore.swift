@@ -580,6 +580,34 @@ public final class Session: @unchecked Sendable {
         return rc == PIZZINI_OK && ok != 0
     }
 
+    /// Our post-quantum certificate (`Q_id`, 5,371 bytes), the one HELLO v5 presents to a relay (docs/PROTOCOL.md 7.14.5). nil
+    /// when the store holds no `Q_id`.
+    public func pqCertificate() -> Data? {
+        guard let handle else { return nil }
+        var buf = [UInt8](repeating: 0, count: 5371)
+        var len: UInt = 0
+        let rc = buf.withUnsafeMutableBufferPointer { out in
+            pizzini_store_pq_certificate(handle, out.baseAddress, UInt(out.count), &len)
+        }
+        return rc == PIZZINI_OK ? Data(buf.prefix(Int(len))) : nil
+    }
+
+    /// `Q_id`'s ML-DSA-65 signature (3,309 bytes) over the message of a relay HELLO v5, under the context
+    /// `pizzini.pq.hello.v1`. `message` is signed verbatim. nil when the store holds no `Q_id`.
+    public func pqSignRelayHello(_ message: Data) -> Data? {
+        guard let handle else { return nil }
+        var buf = [UInt8](repeating: 0, count: 3309)
+        var len: UInt = 0
+        let rc = message.withUnsafeBytes { m in
+            buf.withUnsafeMutableBufferPointer { out in
+                pizzini_store_pq_sign_relay_hello(
+                    handle, m.bindMemory(to: UInt8.self).baseAddress ?? UnsafePointer(bitPattern: 1)!, UInt(message.count),
+                    out.baseAddress, UInt(out.count), &len)
+            }
+        }
+        return rc == PIZZINI_OK ? Data(buf.prefix(Int(len))) : nil
+    }
+
     /// Our certificate for the inner message that delivers it to `peer`, once: the call marks it delivered. nil when there is
     /// nothing to send (the contact did not announce a post-quantum identity, or it was sent already).
     public func pqCertificateForDelivery(peer: Data) -> Data? {

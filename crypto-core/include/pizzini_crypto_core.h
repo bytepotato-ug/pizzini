@@ -374,6 +374,16 @@
 typedef struct DeviceStore DeviceStore;
 
 /**
+ * The client's state between msg1 and msg2.
+ */
+typedef struct RelayChannelHandshake RelayChannelHandshake;
+
+/**
+ * An established channel: seal outgoing frames, open incoming bytes.
+ */
+typedef struct RelayChannelSession RelayChannelSession;
+
+/**
  * Returns a static null-terminated UTF-8 string with the crate version.
  * The pointer is valid for the lifetime of the process; do not free.
  */
@@ -1652,6 +1662,20 @@ int32_t pizzini_store_pq_certificate(struct DeviceStore *store,
                                      uintptr_t *out_len);
 
 /**
+ * `Q_id`'s ML-DSA-65 signature (`pq::SIG_LEN` = 3309 bytes) over the message of a relay HELLO v5 (docs/PROTOCOL.md 7.14.5),
+ * under the context `pizzini.pq.hello.v1`. `PIZZINI_ERR_INVALID_ARG` when the store holds no `Q_id`.
+ *
+ * # Safety
+ * As `pizzini_store_publish_bundle_for`; `msg` readable for `msg_len`.
+ */
+int32_t pizzini_store_pq_sign_relay_hello(struct DeviceStore *store,
+                                          const uint8_t *msg,
+                                          uintptr_t msg_len,
+                                          uint8_t *out_buf,
+                                          uintptr_t out_buf_cap,
+                                          uintptr_t *out_len);
+
+/**
  * Pin the fingerprint a scanned card carried (`?q=`, 32 bytes) for the contact `peer`. `*out_changed` = 1 if the pin is new
  * or different from what was held.
  *
@@ -1814,6 +1838,105 @@ int32_t pizzini_mldsa65_verify(const uint8_t *pk,
                                uintptr_t ctx_len,
                                const uint8_t *sig,
                                uint8_t *out_valid);
+
+/**
+ * Start a handshake against the pinned relay key. Writes msg1 (`MSG1_LEN` = 2313 bytes) and an opaque state.
+ *
+ * # Safety
+ * `pinned` readable for `pinned_len`; `out_msg1` writable for `out_msg1_cap`; `out_msg1_len` and `out_state` writable.
+ */
+int32_t pizzini_relay_channel_start(const uint8_t *pinned,
+                                    uintptr_t pinned_len,
+                                    uint8_t *out_msg1,
+                                    uintptr_t out_msg1_cap,
+                                    uintptr_t *out_msg1_len,
+                                    struct RelayChannelHandshake **out_state);
+
+/**
+ * `pizzini_relay_channel_start` with the 128 bytes of randomness given (X25519 secret 32, ML-KEM seed 64, encapsulation 32).
+ * For the known-answer vectors only: the app never calls it.
+ *
+ * # Safety
+ * As `pizzini_relay_channel_start`; `randomness` readable for 128 bytes.
+ */
+int32_t pizzini_relay_channel_start_with_randomness(const uint8_t *pinned,
+                                                    uintptr_t pinned_len,
+                                                    const uint8_t *randomness,
+                                                    uint8_t *out_msg1,
+                                                    uintptr_t out_msg1_cap,
+                                                    uintptr_t *out_msg1_len,
+                                                    struct RelayChannelHandshake **out_state);
+
+/**
+ * Finish the handshake with msg2 (exactly 1152 bytes). Consumes `*state` (set to null, whatever the result). On success
+ * writes the 32 byte channel binding and a session. `PIZZINI_ERR_BAD_SIGNATURE`: the relay did not prove it holds the
+ * pinned keys, or msg2 was altered; the connection must be closed and never retried in the clear.
+ *
+ * # Safety
+ * `state` points to a state from `pizzini_relay_channel_start` (or null); `msg2` readable for `msg2_len`; `out_binding` writable
+ * for 32 bytes; `out_session` writable.
+ */
+int32_t pizzini_relay_channel_finish(struct RelayChannelHandshake **state,
+                                     const uint8_t *msg2,
+                                     uintptr_t msg2_len,
+                                     uint8_t *out_binding,
+                                     struct RelayChannelSession **out_session);
+
+/**
+ * Seal plaintext (any length, typically one framed relay frame) into records. The output is at most
+ * `len + (len / 16384 + 1) * 18` bytes; a smaller buffer gets `PIZZINI_ERR_BUFFER_TOO_SMALL` and the required size, and
+ * nothing is consumed (the record counter does not move).
+ *
+ * # Safety
+ * `session` live; `data` readable for `len`; `out` writable for `out_cap`; `out_len` writable.
+ */
+int32_t pizzini_relay_channel_seal(struct RelayChannelSession *session,
+                                   const uint8_t *data,
+                                   uintptr_t len,
+                                   uint8_t *out,
+                                   uintptr_t out_cap,
+                                   uintptr_t *out_len);
+
+/**
+ * Feed bytes received from the socket (any chunking, possibly empty); writes the plaintext of every record that is now
+ * complete (at most `len` bytes). `PIZZINI_ERR_BAD_SIGNATURE`: a record did not authenticate or has an impossible length;
+ * the connection must be closed.
+ *
+ * # Safety
+ * `session` live; `data` readable for `len`; `out` writable for `out_cap` (give at least `len`); `out_len` writable.
+ */
+int32_t pizzini_relay_channel_open(struct RelayChannelSession *session,
+                                   const uint8_t *data,
+                                   uintptr_t len,
+                                   uint8_t *out,
+                                   uintptr_t out_cap,
+                                   uintptr_t *out_len);
+
+/**
+ * Free a handshake state that was never finished.
+ *
+ * # Safety
+ * `state` is a pointer from `pizzini_relay_channel_start`, or null; it is not used afterwards.
+ */
+void pizzini_relay_channel_free_state(struct RelayChannelHandshake *state);
+
+/**
+ * Free a session.
+ *
+ * # Safety
+ * `session` is a pointer from `pizzini_relay_channel_finish`, or null; it is not used afterwards.
+ */
+void pizzini_relay_channel_free_session(struct RelayChannelSession *session);
+
+/**
+ * The ML-KEM-768 and X25519 sizes Swift needs to size buffers: `MSG1_LEN`, `MSG2_LEN`, `PINNED_LEN`.
+ *
+ * # Safety
+ * The three pointers are writable.
+ */
+int32_t pizzini_relay_channel_sizes(uintptr_t *msg1,
+                                    uintptr_t *msg2,
+                                    uintptr_t *pinned);
 
 /**
  * Starts the in-process Tor client (Arti) and its SOCKS5 server on a Unix

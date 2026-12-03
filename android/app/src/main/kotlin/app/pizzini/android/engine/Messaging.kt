@@ -235,6 +235,14 @@ class PreparedFile(
 )
 
 /**
+ * A relay refused this account because it remembers a different post-quantum identity for it (docs/PROTOCOL.md 7.14.5a).
+ * [reason]: 1 another identity is pinned, 2 a HELLO without one for a pinned account, 3 the relay's table is full.
+ * [days]: whole days until the relay forgets the pinned identity if it stops connecting, 0 when unknown.
+ * The link waits an hour before it tries again; other relays may still work.
+ */
+data class RelayRefusal(val reason: Int, val days: Int)
+
+/**
  * What the screens use. The one implementation is [PizziniEngine]; the view model tests use a fake.
  * Every function is safe to call from the main thread: blocking work happens inside.
  */
@@ -243,6 +251,9 @@ interface Messaging {
     val contacts: StateFlow<List<ContactInfo>>
     val groups: StateFlow<List<GroupInfo>>
     val relayReports: StateFlow<List<RelayReport>>
+
+    /** Relays (by host) that refused this account for its post-quantum identity; cleared when the relay answers again. */
+    val relayRefusals: StateFlow<Map<String, RelayRefusal>> get() = MutableStateFlow(emptyMap())
     val relays: List<RelayRef>
     val keyProtection: KeyProtection
     val transparencyEntries: Int

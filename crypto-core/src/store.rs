@@ -1889,6 +1889,16 @@ impl DeviceStore {
         Some(wire)
     }
 
+    /// `Q_id`'s ML-DSA-65 signature over the message of a relay HELLO v5 (docs/PROTOCOL.md 7.14.5), under the context
+    /// `pq::CTX_RELAY_HELLO`. Every device of the account holds `Q_id`, so every device can sign it. `None` without `Q_id`.
+    pub fn pq_sign_relay_hello(&self, message: &[u8]) -> Option<Vec<u8>> {
+        if self.emulate_legacy {
+            return None;
+        }
+        let seed = self.pq_seed?;
+        crate::pq::sign(&seed, message, crate::pq::CTX_RELAY_HELLO)
+    }
+
     fn pq_peer(&self, identity: &[u8]) -> Option<&PqPeer> {
         self.pq_peers.iter().find(|p| p.identity.as_slice() == identity)
     }

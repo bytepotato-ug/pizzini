@@ -53,6 +53,8 @@ fn seeds() -> Vec<Vec<u8>> {
                 list: if v == 4 { vec![6; 100] } else { vec![] },
                 signature: vec![1; 64],
                 device_signature: if v == 4 { vec![2; 64] } else { vec![] },
+                q_cert: vec![],
+                q_signature: vec![],
             })
             .encode(v)
             .unwrap(),

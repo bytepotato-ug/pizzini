@@ -101,6 +101,9 @@
     <string name="known_limits_021bd1">"알려진 한계"</string>
     <string name="leave_group_347539">"그룹 나가기"</string>
     <string name="leave_this_group_on_this_device_e10408">"이 기기에서 이 그룹을 나갈까요?"</string>
+    <plurals name="lld_days_09b7fa">
+        <item quantity="other">"%1$d일"</item>
+    </plurals>
     <string name="lld_lld_relays_online_ed55d7">"릴레이 %1$d/%2$d개 온라인"</string>
     <plurals name="lld_members_52eea2">
         <item quantity="other">"멤버 %1$d명"</item>

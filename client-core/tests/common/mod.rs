@@ -55,17 +55,55 @@ pub struct Relay {
     child: Option<Child>,
     pub port: u16,
     pub state_dir: tempfile::TempDir,
+    /// Extra environment of the relay process (the channel key directory, ...).
+    env: Vec<(String, String)>,
+    /// The directory of the relay's channel keys, when it has any, and the public key of the one made by `start_with_channel`.
+    pub keys_dir: Option<tempfile::TempDir>,
+}
+
+/// Make a channel key with the relay binary's own `channel-keygen` and return its public half.
+pub fn channel_keygen(dir: &std::path::Path) -> pizzini_relay_channel::PinnedKey {
+    let out = Command::new(relay_binary()).args(["channel-keygen", dir.to_str().unwrap()]).output().expect("run channel-keygen");
+    assert!(out.status.success(), "channel-keygen failed");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let hex = text.lines().find_map(|l| l.strip_prefix("pinned key")).expect("pinned key line").trim().to_string();
+    pizzini_relay_channel::PinnedKey::from_hex(&hex).expect("valid pinned key")
 }
 
 impl Relay {
     pub fn start() -> Relay {
+        Self::start_with(&[])
+    }
+
+    pub fn start_with(env: &[(&str, &str)]) -> Relay {
         let port = {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        let mut r = Relay { child: None, port, state_dir: tempfile::tempdir().unwrap() };
+        let env = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mut r = Relay { child: None, port, state_dir: tempfile::tempdir().unwrap(), env, keys_dir: None };
         r.spawn();
         r
+    }
+
+    /// A relay that offers the post-quantum channel with one fresh key; returns its public half (what the app pins).
+    pub fn start_with_channel(extra: &[(&str, &str)]) -> (Relay, pizzini_relay_channel::PinnedKey) {
+        let keys = tempfile::tempdir().unwrap();
+        let pinned = channel_keygen(keys.path());
+        let mut env: Vec<(String, String)> = extra.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        env.push(("PIZZINI_RELAY_CHANNEL_KEYS".into(), keys.path().to_str().unwrap().into()));
+        let port = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut r = Relay { child: None, port, state_dir: tempfile::tempdir().unwrap(), env, keys_dir: Some(keys) };
+        r.spawn();
+        (r, pinned)
+    }
+
+    /// The descriptor of this relay with the channel key pinned.
+    pub fn descriptor_with_keys(&self, keys: Vec<pizzini_relay_channel::PinnedKey>) -> RelayDescriptor {
+        self.descriptor().with_pq_keys(keys)
     }
 
     /// Start the relay and wait for ITS OWN "listening on" line: a port picked by
@@ -77,14 +115,16 @@ impl Relay {
                 let l = TcpListener::bind("127.0.0.1:0").unwrap();
                 self.port = l.local_addr().unwrap().port();
             }
-            let mut child = Command::new(relay_binary())
-                .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
+            let mut cmd = Command::new(relay_binary());
+            cmd.env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
                 .env("PIZZINI_RELAY_HEALTH_BIND", "off")
                 .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
                 .stdout(Stdio::piped())
-                .stderr(if std::env::var("PZ_RELAY_LOG").is_ok() { Stdio::inherit() } else { Stdio::null() })
-                .spawn()
-                .expect("spawn relay");
+                .stderr(if std::env::var("PZ_RELAY_LOG").is_ok() { Stdio::inherit() } else { Stdio::null() });
+            for (k, v) in &self.env {
+                cmd.env(k, v);
+            }
+            let mut child = cmd.spawn().expect("spawn relay");
             let stdout = child.stdout.take().expect("relay stdout");
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {

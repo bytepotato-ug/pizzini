@@ -14,6 +14,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
 pizzini-device-list = { path = "../device-list" }
+# The post-quantum relay channel (docs/PROTOCOL.md 7.14): the client side behind the C ABI of `channel_ffi.rs`, the same crate the
+# relay and the Rust client core use. No tokio here (the `tokio-stream` feature is off).
+pizzini-relay-channel = { path = "../relay-channel" }
 # Pinned by tag; Cargo.lock records the resolved commit.
 # `mlkem1024` enables libsignal's FIPS-203 ML-KEM-1024 KEM variant
 # (KeyType::MLKEM1024). We select it over the always-on draft `Kyber1024`

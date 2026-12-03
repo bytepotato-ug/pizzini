@@ -1546,6 +1546,7 @@
       }
     },
     "%lld days" : {
+      "comment" : "Number of days, shown inside the explanation of a relay that remembers a different post-quantum identity. Needs singular and plural forms",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -112351,6 +112352,17 @@
         }
       }
     },
+    "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour." : {
+      "comment" : "Detail text of an expanded relay row in Settings, Relays when the relay's table of post-quantum identities is full",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour."
+          }
+        }
+      }
+    },
     "This relay is NOT in any signed log entry." : {
       "localizations" : {
         "en" : {
@@ -112792,6 +112804,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個中繼站與一筆已簽署的營運者記錄相符。"
+          }
+        }
+      }
+    },
+    "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour." : {
+      "comment" : "Detail text of an expanded relay row in Settings, Relays",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour."
+          }
+        }
+      }
+    },
+    "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour." : {
+      "comment" : "Detail text of an expanded relay row in Settings, Relays. The placeholder is a number of days with its unit",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour."
           }
         }
       }
@@ -134703,6 +134737,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "名稱（例如：小明）"
+          }
+        }
+      }
+    },
+    "needs attention" : {
+      "comment" : "Short status next to a relay in Settings, Relays and Diagnostics when the relay remembers a different post-quantum identity for this account",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "needs attention"
           }
         }
       }

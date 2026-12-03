@@ -124,6 +124,12 @@ impl HelloSigner for StoreSigner {
     fn sign_device(&self, message: &[u8]) -> Option<Vec<u8>> {
         self.store.lock().ok()?.device_sign(message).ok()
     }
+    fn pq_certificate(&self) -> Option<Vec<u8>> {
+        self.store.lock().ok()?.pq_certificate()
+    }
+    fn sign_pq(&self, message: &[u8]) -> Option<Vec<u8>> {
+        self.store.lock().ok()?.pq_sign_relay_hello(message)
+    }
 }
 
 #[derive(Clone)]
@@ -236,6 +242,11 @@ pub enum MessengerEvent {
     Diag(String),
     /// The answer to `PizziniClient::request_status` on one relay link.
     RelayStatus { relay: String, status: crate::wire::RelayStatus },
+    /// A relay refused this account's HELLO because it remembers a different post-quantum identity for it (PROTOCOL
+    /// 7.14.5a). `reason` is 1 (another `Q_id` is pinned), 2 (a HELLO without `Q_id` for a pinned account) or 3 (the relay's
+    /// table is full); `days` is how long until the relay forgets the pinned identity if it stops connecting (0 unknown).
+    /// Other relays may still work. The link waits an hour before it tries again.
+    RelayPqRefused { relay: String, reason: u8, days: u8 },
     /// A row was added to the log of `scope` (contact identity or group id): text, reply, or a finished attachment.
     /// Persist the log (`rows`), then `confirm_received` for the receipt of a 1:1 message.
     RowAdded { scope: Vec<u8>, row_id: String },
@@ -1126,6 +1137,7 @@ impl Messenger {
             // A version 4 HELLO that was never answered by one frame, then the connection ended (7.13.10).
             Event::HelloV4EndedWithoutAnyFrame { relay } => self.note_relay_protocol(&relay, crate::devices::rules::relay_wire::Observation::V4ClosedBeforeAnyFrame),
             Event::Frame { relay, frame } => match frame {
+                Incoming::Refused { reason, days } => self.emit(MessengerEvent::RelayPqRefused { relay, reason, days }).await,
                 Incoming::Send { sealed } | Incoming::Ack { sealed } => self.handle_sealed(&sealed).await,
                 Incoming::ChainSeed { sealed, .. } => self.handle_chain_seed_frame(&sealed).await,
                 // Device 1 of a contact keeps the unchanged handlers; everything else (a device other than 1, or one of our
