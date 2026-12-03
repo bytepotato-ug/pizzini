@@ -917,5 +917,11 @@
  "Ignore": "Ignora",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Questo contatto ha avviato una nuova sessione sicura. I nuovi messaggi sono in attesa e la tua sessione attuale resta valida. Controlla il numero di sicurezza con il contatto, poi accetta o ignora la nuova sessione.",
  "You accepted the new secure session with this contact.": "Hai accettato la nuova sessione sicura con questo contatto.",
- "You ignored the new secure session. The current session stays in place.": "Hai ignorato la nuova sessione sicura. La sessione attuale resta valida."
+ "You ignored the new secure session. The current session stays in place.": "Hai ignorato la nuova sessione sicura. La sessione attuale resta valida.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Questo contatto non è riuscito a dimostrare di essere la stessa persona. La sua nuova sessione sicura viene rifiutata e la tua sessione attuale resta attiva. Se l’app è stata reinstallata, scansiona di nuovo il suo codice di persona.",
+ "You paired with this contact again in person.": "L’abbinamento di persona con questo contatto è stato rifatto.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Questo contatto non è riuscito a dimostrare la propria identità. I suoi nuovi messaggi restano in attesa. Per continuare, incontratevi di persona: una persona mostra un codice e l’altra lo scansiona.",
+ "Show my code": "Mostra il mio codice",
+ "Scan their code": "Scansiona il suo codice",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Mostra questo codice al tuo contatto, di persona. Il contatto lo scansiona con Pizzini. Resta valido per dieci minuti."
 }

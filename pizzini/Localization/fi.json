@@ -914,5 +914,11 @@
  "Ignore": "Ohita",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Tämä yhteystieto aloitti uuden suojatun istunnon. Uudet viestit ovat odotustilassa, ja nykyinen istuntosi pysyy ennallaan. Tarkista turvanumero yhteystiedon kanssa ja hyväksy tai ohita sitten uusi istunto.",
  "You accepted the new secure session with this contact.": "Hyväksyit uuden suojatun istunnon tämän yhteystiedon kanssa.",
- "You ignored the new secure session. The current session stays in place.": "Ohitit uuden suojatun istunnon. Nykyinen istunto pysyy ennallaan."
+ "You ignored the new secure session. The current session stays in place.": "Ohitit uuden suojatun istunnon. Nykyinen istunto pysyy ennallaan.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Tämä yhteystieto ei pystynyt todistamaan olevansa sama henkilö. Sen uusi suojattu istunto hylätään, ja nykyinen istuntosi pysyy voimassa. Jos sovellus on asennettu uudelleen, skannaa yhteystiedon koodi uudelleen kasvokkain.",
+ "You paired with this contact again in person.": "Yhdistit tämän yhteystiedon uudelleen kasvokkain.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Tämä yhteystieto ei pystynyt todistamaan henkilöllisyyttään. Yhteystiedon uudet viestit odottavat. Jatkaaksenne tavatkaa kasvokkain: toinen näyttää koodin ja toinen skannaa sen.",
+ "Show my code": "Näytä oma koodini",
+ "Scan their code": "Skannaa yhteystiedon koodi",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Näytä tämä koodi yhteystiedollesi kasvokkain. Yhteystieto skannaa sen Pizzini-sovelluksella. Koodi toimii kymmenen minuuttia."
 }

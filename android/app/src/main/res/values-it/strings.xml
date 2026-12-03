@@ -179,6 +179,7 @@
     <string name="say_hi_e276e5">"Saluta."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scansiona il codice QR di un contatto"</string>
     <string name="scan_a_qr_1ab32b">"Scansiona un QR"</string>
+    <string name="scan_their_code_5d0587">"Scansiona il suo codice"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Chip hardware sicuro (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sessione sicura stabilita."</string>
     <string name="security_8f6fb4">"Sicurezza"</string>
@@ -193,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"Configurazione della rete"</string>
     <string name="settings_74a883">"Impostazioni"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Mostra il mio codice"</string>
     <string name="show_my_qr_b3e12f">"Mostra il mio QR"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Mostra questo codice al tuo contatto, di persona. Il contatto lo scansiona con Pizzini. Resta valido per dieci minuti."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Mostralo solo alla persona con cui vuoi chattare."</string>
     <string name="software_only_this_phone_does_1d8742">"Solo software: questo telefono non protegge con l’hardware la chiave che custodisce i tuoi dati."</string>
     <string name="source_commit_08bcf7">"Commit sorgente"</string>
@@ -208,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Il registro di trasparenza"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"La persona lo scansiona con Pizzini, poi ti mostra il suo. Entrambe le scansioni sbloccano la chat."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Questa versione include %1$d voci verificate del registro di trasparenza. Un relay con una versione più recente risulta qui come non trovato finché non aggiorni l’app."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Questo contatto non è riuscito a dimostrare la propria identità. I suoi nuovi messaggi restano in attesa. Per continuare, incontratevi di persona: una persona mostra un codice e l’altra lo scansiona."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Questo file è eseguibile. Non aprirlo."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Questo file potrebbe contenere informazioni nascoste sull’autore."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Questo invito non è più valido: l’admin ti ha rimosso dal gruppo mentre decidevi."</string>

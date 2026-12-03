@@ -907,5 +907,11 @@
  "Ignore": "무시",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "이 연락처가 새 보안 세션을 시작했어요. 새 메시지는 보류되고, 현재 세션은 그대로 유지돼요. 연락처 상대와 함께 안전 번호를 확인한 다음, 새 세션을 수락하거나 무시하세요.",
  "You accepted the new secure session with this contact.": "이 연락처와의 새 보안 세션을 수락했어요.",
- "You ignored the new secure session. The current session stays in place.": "새 보안 세션을 무시했어요. 현재 세션은 그대로 유지돼요."
+ "You ignored the new secure session. The current session stays in place.": "새 보안 세션을 무시했어요. 현재 세션은 그대로 유지돼요.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "이 연락처는 같은 사람임을 증명하지 못했어요. 상대의 새 보안 세션은 거부되고, 지금 세션은 그대로 유지돼요. 앱을 다시 설치했다면 직접 만나 상대 코드를 다시 스캔하세요.",
+ "You paired with this contact again in person.": "이 연락처와 직접 만나 다시 페어링했어요.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "이 연락처는 본인임을 증명하지 못했어요. 새 메시지는 대기 중이에요. 계속하려면 직접 만나세요. 한 사람은 코드를 보여 주고, 다른 사람은 스캔해요.",
+ "Show my code": "내 코드 보기",
+ "Scan their code": "상대 코드 스캔",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "이 코드를 직접 만나 연락처에 보여 주세요. 상대가 Pizzini로 스캔해요. 10분 동안 유효해요."
 }

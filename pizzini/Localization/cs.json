@@ -938,5 +938,11 @@
  "Ignore": "Ignorovat",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Tento kontakt zahájil novou zabezpečenou relaci. Nové zprávy od kontaktu jsou pozdrženy a vaše stávající relace zůstává zachována. Ověřte si s kontaktem bezpečnostní číslo a poté novou relaci přijměte, nebo ignorujte.",
  "You accepted the new secure session with this contact.": "Nová zabezpečená relace s tímto kontaktem byla přijata.",
- "You ignored the new secure session. The current session stays in place.": "Nová zabezpečená relace byla ignorována. Stávající relace zůstává zachována."
+ "You ignored the new secure session. The current session stays in place.": "Nová zabezpečená relace byla ignorována. Stávající relace zůstává zachována.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Tento kontakt nedokázal potvrdit svou totožnost. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně.",
+ "You paired with this contact again in person.": "Osobní spárování s tímto kontaktem proběhlo znovu.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Tento kontakt nedokázal potvrdit svou totožnost. Jeho nové zprávy čekají. Chcete-li pokračovat, setkejte se osobně: jeden z vás zobrazí kód, druhý ho naskenuje.",
+ "Show my code": "Zobrazit můj kód",
+ "Scan their code": "Naskenovat kód kontaktu",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Ukažte tento kód svému kontaktu osobně. Kontakt ho naskenuje v Pizzini. Platí deset minut."
 }

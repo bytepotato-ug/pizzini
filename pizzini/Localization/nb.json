@@ -917,5 +917,11 @@
  "Ignore": "Ignorer",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Denne kontakten har startet en ny sikker økt. De nye meldingene holdes tilbake, og den nåværende økten din beholdes. Sjekk sikkerhetsnummeret sammen med kontakten, og godta eller ignorer deretter den nye økten.",
  "You accepted the new secure session with this contact.": "Du har godtatt den nye sikre økten med denne kontakten.",
- "You ignored the new secure session. The current session stays in place.": "Du har ignorert den nye sikre økten. Den nåværende økten beholdes."
+ "You ignored the new secure session. The current session stays in place.": "Du har ignorert den nye sikre økten. Den nåværende økten beholdes.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Denne kontakten kunne ikke bevise at den er den samme personen. Den nye sikre økten avvises, og din nåværende økt blir værende. Hvis appen er installert på nytt, skann koden til kontakten på nytt, ansikt til ansikt.",
+ "You paired with this contact again in person.": "Du har lagt til denne kontakten på nytt, ansikt til ansikt.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Denne kontakten kunne ikke bevise hvem den er. Kontaktens nye meldinger venter. For å fortsette må dere møtes ansikt til ansikt: den ene viser en kode, den andre skanner den.",
+ "Show my code": "Vis koden min",
+ "Scan their code": "Skann kontaktens kode",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Vis denne koden til kontakten din, ansikt til ansikt. Kontakten skanner den med Pizzini. Den gjelder i ti minutter."
 }

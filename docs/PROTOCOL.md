@@ -89,7 +89,7 @@ Implications for a second client:
 
 ### 3.5 Other key material (local only)
 
-SQLCipher database key derivation (Argon2id, parameters floor in `crypto-core/include/pizzini_crypto_core.h:63-92`), Secure Enclave wrapping and passcode logic are local to the reference client and are not protocol. Unspecified in code beyond the Argon2id FFI bounds.
+SQLCipher database key derivation (Argon2id, parameters floor in `crypto-core/include/pizzini_crypto_core.h:63-92`), Secure Enclave wrapping and passcode logic are local to the reference client and are not protocol. Unspecified in code beyond the Argon2id FFI bounds. The 32 byte seed under the Argon2id step is wrapped to the device: on iOS 26 / macOS 26 and later hybrid (format version 2: AES-256-GCM under HKDF-SHA256 over an ephemeral P-256 ECDH secret and an ML-KEM-1024 secret, the latter decapsulated inside the Secure Enclave, so a quantum break of P-256 alone does not open it); below that P-256 ECIES only. Layout and rules: `docs/MAC.md`, section "Secure Enclave and DBKey".
 
 ## 4. Contact card and QR
 

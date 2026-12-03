@@ -178,6 +178,7 @@
     <string name="say_hi_e276e5">"打聲招呼吧。"</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"掃描聯絡人的 QR Code"</string>
     <string name="scan_a_qr_1ab32b">"掃描 QR Code"</string>
+    <string name="scan_their_code_5d0587">"掃描對方的代碼"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"安全硬體晶片（StrongBox）"</string>
     <string name="secure_session_established_22bf6f">"安全工作階段已建立。"</string>
     <string name="security_8f6fb4">"安全性"</string>
@@ -192,7 +193,9 @@
     <string name="setting_up_the_network_8e0364">"正在設定網路"</string>
     <string name="settings_74a883">"設定"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"顯示我的代碼"</string>
     <string name="show_my_qr_b3e12f">"顯示我的 QR Code"</string>
+    <string name="show_this_code_to_your_contact_07c686">"請當面向你的聯絡人出示這個代碼。對方用 Pizzini 掃描即可。代碼有效十分鐘。"</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"只給你想聊天的對象看。"</string>
     <string name="software_only_this_phone_does_1d8742">"僅軟體：這支手機不會以硬體保護守護你資料的金鑰。"</string>
     <string name="source_commit_08bcf7">"原始碼提交"</string>
@@ -207,6 +210,7 @@
     <string name="the_transparency_log_40b8c0">"透明度日誌"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"對方用 Pizzini 掃描這個 QR Code，然後給你看對方的。雙方都掃描後，聊天才會解鎖。"</string>
     <string name="this_build_carries_lld_verified_2b7384">"這個版本內含 %1$d 筆已驗證的透明度日誌項目。執行較新版本的中繼站，在 App 更新前會在這裡顯示為找不到。"</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"這個聯絡人無法證明自己的身分。對方的新訊息先等候。要繼續，請當面見面：其中一人顯示代碼，另一人掃描。"</string>
     <string name="this_file_is_executable_do_not_801f8e">"這個檔案可以執行。請勿開啟。"</string>
     <string name="this_file_may_contain_hidden_4b2f91">"這個檔案可能含有隱藏的作者資訊。"</string>
     <string name="this_invitation_is_no_longer_7ee42b">"這個邀請已失效：你還在考慮時，管理員已把你移出群組。"</string>

@@ -917,5 +917,11 @@
  "Ignore": "Negeren",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Dit contact heeft een nieuwe beveiligde sessie gestart. De nieuwe berichten worden vastgehouden en je huidige sessie blijft behouden. Controleer het veiligheidsnummer samen met het contact en accepteer of negeer daarna de nieuwe sessie.",
  "You accepted the new secure session with this contact.": "Je hebt de nieuwe beveiligde sessie met dit contact geaccepteerd.",
- "You ignored the new secure session. The current session stays in place.": "Je hebt de nieuwe beveiligde sessie genegeerd. De huidige sessie blijft behouden."
+ "You ignored the new secure session. The current session stays in place.": "Je hebt de nieuwe beveiligde sessie genegeerd. De huidige sessie blijft behouden.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Dit contact kon niet bewijzen dezelfde persoon te zijn. De nieuwe beveiligde sessie wordt geweigerd en jouw huidige sessie blijft bestaan. Is de app opnieuw geïnstalleerd, scan dan persoonlijk opnieuw de code van dit contact.",
+ "You paired with this contact again in person.": "Je hebt je opnieuw persoonlijk met dit contact gekoppeld.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Dit contact kon niet bewijzen wie het is. De nieuwe berichten wachten. Om verder te gaan moeten jullie elkaar persoonlijk ontmoeten: de een toont een code, de ander scant die.",
+ "Show my code": "Toon mijn code",
+ "Scan their code": "Scan hun code",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Toon deze code persoonlijk aan je contact. Je contact scant de code met Pizzini. Die is tien minuten geldig."
 }

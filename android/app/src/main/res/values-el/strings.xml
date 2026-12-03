@@ -179,6 +179,7 @@
     <string name="say_hi_e276e5">"Πείτε γεια."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Σαρώστε τον κωδικό QR μιας επαφής"</string>
     <string name="scan_a_qr_1ab32b">"Σάρωση QR"</string>
+    <string name="scan_their_code_5d0587">"Σάρωση του κωδικού της επαφής"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Ασφαλές τσιπ υλικού (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Η ασφαλής συνεδρία δημιουργήθηκε."</string>
     <string name="security_8f6fb4">"Ασφάλεια"</string>
@@ -193,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"Ρύθμιση του δικτύου"</string>
     <string name="settings_74a883">"Ρυθμίσεις"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Εμφάνιση του κωδικού μου"</string>
     <string name="show_my_qr_b3e12f">"Εμφάνιση του QR μου"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Δείξτε αυτόν τον κωδικό στην επαφή σας, αυτοπροσώπως. Η επαφή τον σαρώνει με το Pizzini. Ισχύει για δέκα λεπτά."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Δείξτε το μόνο στο πρόσωπο με το οποίο θέλετε να συνομιλήσετε."</string>
     <string name="software_only_this_phone_does_1d8742">"Μόνο λογισμικό: αυτό το τηλέφωνο δεν προστατεύει με υλικό το κλειδί που φυλάσσει τα δεδομένα σας."</string>
     <string name="source_commit_08bcf7">"Commit πηγής"</string>
@@ -208,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Το αρχείο διαφάνειας"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Η επαφή τον σαρώνει με το Pizzini και μετά σας δείχνει τον δικό της. Και οι δύο σαρώσεις ξεκλειδώνουν τη συνομιλία."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Αυτή η έκδοση περιλαμβάνει %1$d επαληθευμένες εγγραφές του αρχείου διαφάνειας. Ένας αναμεταδότης με νεότερη έκδοση εμφανίζεται εδώ ως «δεν βρέθηκε» μέχρι να ενημερωθεί η εφαρμογή."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Αυτή η επαφή δεν μπόρεσε να αποδείξει την ταυτότητά της. Τα νέα μηνύματά της περιμένουν. Για να συνεχίσετε, συναντηθείτε αυτοπροσώπως: ο ένας εμφανίζει έναν κωδικό και ο άλλος τον σαρώνει."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Αυτό το αρχείο είναι εκτελέσιμο. Μην το ανοίξετε."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Αυτό το αρχείο μπορεί να περιέχει κρυφά στοιχεία συγγραφέα."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Αυτή η πρόσκληση δεν ισχύει πλέον: ο διαχειριστής σάς αφαίρεσε από την ομάδα ενώ αποφασίζατε."</string>

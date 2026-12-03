@@ -925,5 +925,11 @@
  "Ignore": "Zanemari",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ovaj kontakt je pokrenuo novu sigurnu sesiju. Nove poruke kontakta zadržane su, a vaša trenutačna sesija ostaje na snazi. Provjerite sigurnosni broj s kontaktom, a zatim prihvatite ili zanemarite novu sesiju.",
  "You accepted the new secure session with this contact.": "Nova sigurna sesija s ovim kontaktom je prihvaćena.",
- "You ignored the new secure session. The current session stays in place.": "Nova sigurna sesija je zanemarena. Trenutačna sesija ostaje na snazi."
+ "You ignored the new secure session. The current session stays in place.": "Nova sigurna sesija je zanemarena. Trenutačna sesija ostaje na snazi.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ovaj kontakt nije uspio dokazati svoj identitet. Njegova nova sigurna sesija je odbijena, a vaša trenutna sesija ostaje. Ako je aplikacija ponovno instalirana, ponovno skenirajte kod kontakta uživo.",
+ "You paired with this contact again in person.": "Ponovno povezivanje uživo s ovim kontaktom je uspjelo.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Ovaj kontakt nije uspio dokazati svoj identitet. Njegove nove poruke čekaju. Za nastavak se nađite uživo: jedna osoba prikazuje kod, a druga ga skenira.",
+ "Show my code": "Prikaži moj kod",
+ "Scan their code": "Skeniraj kod kontakta",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Pokažite ovaj kod svojem kontaktu uživo. Kontakt ga skenira u aplikaciji Pizzini. Vrijedi deset minuta."
 }

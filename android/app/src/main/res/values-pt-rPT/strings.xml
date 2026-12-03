@@ -179,6 +179,7 @@
     <string name="say_hi_e276e5">"Diga olá."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Ler o código QR de um contacto"</string>
     <string name="scan_a_qr_1ab32b">"Ler um código QR"</string>
+    <string name="scan_their_code_5d0587">"Ler o código do contacto"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Chip de hardware seguro (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sessão segura estabelecida."</string>
     <string name="security_8f6fb4">"Segurança"</string>
@@ -193,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"A configurar a rede"</string>
     <string name="settings_74a883">"Definições"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Mostrar o meu código"</string>
     <string name="show_my_qr_b3e12f">"Mostrar o meu código QR"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Mostre este código ao seu contacto, pessoalmente. O contacto lê-o com o Pizzini. Funciona durante dez minutos."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Mostre isto apenas à pessoa com quem quer conversar."</string>
     <string name="software_only_this_phone_does_1d8742">"Apenas software: este telemóvel não protege com hardware a chave que guarda os seus dados."</string>
     <string name="source_commit_08bcf7">"Commit de origem"</string>
@@ -208,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"O registo de transparência"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"A outra pessoa lê isto com o Pizzini e mostra-lhe o código dessa pessoa. As duas leituras desbloqueiam a conversa."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Esta versão inclui %1$d entradas verificadas do registo de transparência. Um retransmissor com uma versão mais recente aparece aqui como não encontrado até a app ser atualizada."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Este contacto não conseguiu provar quem é. As novas mensagens aguardam. Para continuar, encontrem-se pessoalmente: uma pessoa mostra um código e a outra lê-o."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Este ficheiro é executável. Não abra."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Este ficheiro pode conter informação oculta do autor."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Este convite já não é válido: o admin retirou a sua participação enquanto decidia."</string>

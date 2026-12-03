@@ -179,6 +179,7 @@
     <string name="say_hi_e276e5">"Si hei."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Skann QR-koden til en kontakt"</string>
     <string name="scan_a_qr_1ab32b">"Skann en QR-kode"</string>
+    <string name="scan_their_code_5d0587">"Skann kontaktens kode"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Sikker maskinvarebrikke (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sikker økt opprettet."</string>
     <string name="security_8f6fb4">"Sikkerhet"</string>
@@ -193,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"Setter opp nettverket"</string>
     <string name="settings_74a883">"Innstillinger"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Vis koden min"</string>
     <string name="show_my_qr_b3e12f">"Vis QR-koden min"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Vis denne koden til kontakten din, ansikt til ansikt. Kontakten skanner den med Pizzini. Den gjelder i ti minutter."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Vis denne bare til personen du vil snakke med."</string>
     <string name="software_only_this_phone_does_1d8742">"Bare programvare: Denne telefonen beskytter ikke nøkkelen som sikrer dataene dine, med maskinvare."</string>
     <string name="source_commit_08bcf7">"Kildecommit"</string>
@@ -208,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Åpenhetsloggen"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Kontakten skanner denne med Pizzini og viser deg sin. Begge skanningene låser opp samtalen."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Denne versjonen inneholder %1$d verifiserte oppføringer fra åpenhetsloggen. Et relé som kjører en nyere versjon, vises her som ikke funnet til appen er oppdatert."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Denne kontakten kunne ikke bevise hvem den er. Kontaktens nye meldinger venter. For å fortsette må dere møtes ansikt til ansikt: den ene viser en kode, den andre skanner den."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Denne filen er kjørbar. Ikke åpne den."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Denne filen kan inneholde skjult forfatterinfo."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Denne invitasjonen er ikke lenger gyldig. Adminen fjernet deg fra gruppen mens du bestemte deg."</string>

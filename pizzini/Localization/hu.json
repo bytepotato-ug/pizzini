@@ -914,5 +914,11 @@
  "Ignore": "Mellőzés",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ez a névjegy új biztonságos munkamenetet indított. Az új üzenetek visszatartva várnak, a jelenlegi munkamenet pedig érvényben marad. Ellenőrizze a biztonsági számot a névjeggyel, majd fogadja el vagy mellőzze az új munkamenetet.",
  "You accepted the new secure session with this contact.": "Elfogadta az új biztonságos munkamenetet ezzel a névjeggyel.",
- "You ignored the new secure session. The current session stays in place.": "Mellőzte az új biztonságos munkamenetet. A jelenlegi munkamenet érvényben marad."
+ "You ignored the new secure session. The current session stays in place.": "Mellőzte az új biztonságos munkamenetet. A jelenlegi munkamenet érvényben marad.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ez a névjegy nem tudta igazolni a személyazonosságát. Az új biztonságos munkamenetét az alkalmazás elutasítja, az Ön jelenlegi munkamenete pedig megmarad. Ha az alkalmazást újratelepítették, olvassa be újra a névjegy kódját személyesen.",
+ "You paired with this contact again in person.": "Ismét személyesen párosította ezt a névjegyet.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Ez a névjegy nem tudta igazolni a személyazonosságát. A névjegy új üzenetei várakoznak. A folytatáshoz találkozzanak személyesen: az egyik fél megjeleníti a kódot, a másik beolvassa.",
+ "Show my code": "Kódom megjelenítése",
+ "Scan their code": "Másik fél kódjának beolvasása",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Mutassa meg ezt a kódot a névjegynek személyesen. A névjegy a Pizzini alkalmazással olvassa be. Tíz percig érvényes."
 }

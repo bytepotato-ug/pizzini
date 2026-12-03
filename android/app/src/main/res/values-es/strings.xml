@@ -179,6 +179,7 @@
     <string name="say_hi_e276e5">"Saluda."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Escanear el código QR de un contacto"</string>
     <string name="scan_a_qr_1ab32b">"Escanear un QR"</string>
+    <string name="scan_their_code_5d0587">"Escanear su código"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Chip de hardware seguro (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sesión segura establecida."</string>
     <string name="security_8f6fb4">"Seguridad"</string>
@@ -193,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"Configurando la red"</string>
     <string name="settings_74a883">"Ajustes"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Mostrar mi código"</string>
     <string name="show_my_qr_b3e12f">"Mostrar mi QR"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Muestra este código a tu contacto, en persona. Tu contacto lo escanea con Pizzini. Es válido durante diez minutos."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Muéstralo solo a la persona con la que quieres chatear."</string>
     <string name="software_only_this_phone_does_1d8742">"Solo software: este teléfono no protege con hardware la clave que resguarda tus datos."</string>
     <string name="source_commit_08bcf7">"Commit de origen"</string>
@@ -208,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"El registro de transparencia"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"La otra parte lo escanea con Pizzini y después te muestra el suyo. Los dos escaneos desbloquean el chat."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Esta versión incluye %1$d entradas verificadas del registro de transparencia. Un relé que use una versión más reciente aparece aquí como no encontrado hasta que se actualice la app."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Este contacto no pudo demostrar quién es. Sus mensajes nuevos esperan. Para continuar, quedad en persona: una persona muestra un código y la otra lo escanea."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Este archivo es ejecutable. No lo abras."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Este archivo puede contener información oculta de su autoría."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Esta invitación ya no es válida: una persona admin te quitó del grupo mientras decidías."</string>

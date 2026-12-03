@@ -178,6 +178,7 @@
     <string name="say_hi_e276e5">"あいさつを送りましょう。"</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"連絡先のQRコードを読み取ります"</string>
     <string name="scan_a_qr_1ab32b">"QRを読み取る"</string>
+    <string name="scan_their_code_5d0587">"相手のコードを読み取る"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"セキュアなハードウェアチップ(StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"セキュアなセッションを確立しました。"</string>
     <string name="security_8f6fb4">"セキュリティ"</string>
@@ -192,7 +193,9 @@
     <string name="setting_up_the_network_8e0364">"ネットワークを準備中"</string>
     <string name="settings_74a883">"設定"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"自分のコードを表示"</string>
     <string name="show_my_qr_b3e12f">"自分のQRを表示"</string>
+    <string name="show_this_code_to_your_contact_07c686">"このコードを、直接会って連絡先に見せてください。相手はPizziniで読み取ります。有効期間は10分です。"</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"チャットしたい相手にだけ見せてください。"</string>
     <string name="software_only_this_phone_does_1d8742">"ソフトウェアのみ: この端末は、データを守る鍵をハードウェアでは保護していません。"</string>
     <string name="source_commit_08bcf7">"ソースのコミット"</string>
@@ -207,6 +210,7 @@
     <string name="the_transparency_log_40b8c0">"透明性ログ"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"相手がこれをPizziniで読み取り、続いて相手のコードを見せてくれます。双方が読み取ると、チャットが使えるようになります。"</string>
     <string name="this_build_carries_lld_verified_2b7384">"このビルドには、透明性ログの検証済みエントリが%1$d件含まれています。より新しいビルドを実行しているリレーは、アプリを更新するまで、ここでは見つからないものとして表示されます。"</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"この連絡先は本人であることを証明できませんでした。新しいメッセージは待機しています。続けるには、直接会ってください。どちらか一方がコードを表示し、もう一方が読み取ります。"</string>
     <string name="this_file_is_executable_do_not_801f8e">"このファイルは実行可能です。開かないでください。"</string>
     <string name="this_file_may_contain_hidden_4b2f91">"このファイルには、作成者の情報が隠れている可能性があります。"</string>
     <string name="this_invitation_is_no_longer_7ee42b">"この招待は、もう有効ではありません。検討している間に、管理者があなたをグループから削除しました。"</string>

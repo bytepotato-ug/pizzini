@@ -181,6 +181,7 @@
     <string name="say_hi_e276e5">"Pozdravite."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Skenirajte kodo QR stika"</string>
     <string name="scan_a_qr_1ab32b">"Skeniraj kodo QR"</string>
+    <string name="scan_their_code_5d0587">"Skeniraj kodo stika"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Varni strojni čip (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Varna seja vzpostavljena."</string>
     <string name="security_8f6fb4">"Varnost"</string>
@@ -195,7 +196,9 @@
     <string name="setting_up_the_network_8e0364">"Nastavljanje omrežja"</string>
     <string name="settings_74a883">"Nastavitve"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Pokaži mojo kodo"</string>
     <string name="show_my_qr_b3e12f">"Pokaži mojo kodo QR"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Pokažite to kodo svojemu stiku osebno. Stik jo skenira v aplikaciji Pizzini. Velja deset minut."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"To pokažite samo osebi, s katero se želite pogovarjati."</string>
     <string name="software_only_this_phone_does_1d8742">"Samo programska oprema: ta telefon ključa, ki varuje vaše podatke, ne ščiti s strojno opremo."</string>
     <string name="source_commit_08bcf7">"Izvorni commit"</string>
@@ -210,6 +213,7 @@
     <string name="the_transparency_log_40b8c0">"Dnevnik preglednosti"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Stik jo skenira v aplikaciji Pizzini, nato pokaže svojo kodo. Obe skeniranji odkleneta klepet."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Ta različica vsebuje %1$d preverjenih vnosov dnevnika preglednosti. Posrednik z novejšo različico je tukaj prikazan kot nenajden, dokler se aplikacija ne posodobi."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Ta stik ni mogel dokazati svoje identitete. Njegova nova sporočila čakajo. Za nadaljevanje se srečajta osebno: ena oseba pokaže kodo, druga jo skenira."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Ta datoteka je izvršljiva. Ne odpirajte je."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Ta datoteka lahko vsebuje skrite podatke o avtorju."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"To povabilo ni več veljavno: skrbnik vas je med odločanjem odstranil iz skupine."</string>
