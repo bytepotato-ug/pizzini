@@ -432,7 +432,9 @@ async fn a_restored_primary_is_accepted_by_its_contacts() {
     assert!(b1r.m.device_list_wire(&b1r.id).is_some());
     // A's 6 hour cooldown for bundle requests of that requester would hide the refresh.
     a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
-    assert_eq!(b1r.m.start_session_refresh(&a.id, true).await, pizzini_client_core::refresh::Start::Started);
+    // `after_import` may already have started the refresh for a restore (proactive refresh); either way it runs.
+    let start = b1r.m.start_session_refresh(&a.id, true).await;
+    assert!(matches!(start, pizzini_client_core::refresh::Start::Started | pizzini_client_core::refresh::Start::AlreadyPending), "{start:?}");
     let bid = b1.id.clone();
     a.ev.wait(60, "A: the restored primary is accepted", move |e| matches!(e, MessengerEvent::SessionRenewed { peer, show_row: true } if *peer == bid).then_some(())).await;
     let counter_at_a = a.m.device_list_wire(&b1.id).map(|w| pizzini_device_list::decode_signed(&w, 5).unwrap().body.counter);
