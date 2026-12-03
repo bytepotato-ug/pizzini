@@ -125,6 +125,17 @@ to two keys at once (`DBKeyHybridWrap.swift`, format version 2):
 Tested with software keys on the simulator and in the macOS CI job (combiner, format round trip, tampering, migration at every
 crash point, rollback, older OS path); the Secure Enclave ML-KEM key itself can only be exercised on a device.
 
+### Rollback detection of the local database
+
+The Mac app runs the same code as iOS (`RollbackGuard.swift`, protocol in docs/PROTOCOL.md 21.6). The counter outside the database
+is a Keychain item of the data-protection keychain (`rollback.generation`, this device only, not synchronized), so it needs the
+same provisioning profile as the key material: a host without one has no counter, the guard then reports "counter failing"
+and detects nothing, and the tests that need the real item skip themselves (`KeychainTestSupport`). The weekly `rekey` and the
+`VACUUM` of the key rotation are no state change (the TEMP triggers fire on row changes only). The Notification Service Extension
+never opens the database and never touches the counter, so there is no second writer; the recovery runs in `ChatStore.init` of
+the main app, before the relay connection. A Migration Assistant copy to a new Mac brings the database but not the device-only
+items: the database key is gone as well, which is the existing "key material unavailable" screen, not a rollback alarm.
+
 ## Tests
 
 Unit tests run on `platform=macOS` too. iOS only suites are wrapped in `#if os(iOS)` (BGTaskScheduler, UIScreen capture,

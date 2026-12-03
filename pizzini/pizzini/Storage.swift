@@ -149,6 +149,17 @@ enum Storage {
         }
     }
 
+    /// The database was older than what this device committed at the last open (RollbackGuard.swift): the sessions must be
+    /// dropped and renewed before anything connects (`ChatStore.recoverFromRollback`). Recorded in the database until it was done.
+    static var rollbackRecoveryPending: Bool { SQLiteStorage.shared?.rollbackTaskPending() ?? false }
+
+    /// The one calm notice about it has not been dismissed yet.
+    static var rollbackNoticePending: Bool { SQLiteStorage.shared?.rollbackNoticePending() ?? false }
+
+    static func markRollbackRecoveryDone() { SQLiteStorage.shared?.rollbackTaskDone() }
+
+    static func markRollbackNoticeSeen() { SQLiteStorage.shared?.rollbackNoticeSeen() }
+
     /// Clear the recorded cold-load error. Called after a successful
     /// re-load (duress wipe / identity reset re-bootstraps a fresh,
     /// genuinely-empty store — that empty graph is real, not a

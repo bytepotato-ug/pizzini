@@ -217,6 +217,38 @@ public final class Database {
             if let errMsg { sqlite3_free(errMsg) }
             throw DatabaseError.executeFailed(code: rc, sql: redactSensitiveSQL(sql), message: message)
         }
+        settle()
+    }
+
+    // MARK: - Commit observer (rollback detection)
+
+    /// Called after a statement (or a `COMMIT`) that changed rows has finished and no transaction is open any more, that is when what
+    /// was written is durable (`synchronous = FULL`). Not called for reads, not inside an open transaction, not for a rolled back one.
+    /// `RollbackGuard` uses it to write the generation of the database to the Keychain AFTER the commit.
+    public var onCommitted: ((Database) -> Void)?
+    private var settledChanges: Int32 = 0
+    private var settling = false
+
+    /// Install [observer] and count what is already there as seen.
+    public func observeCommits(_ observer: @escaping (Database) -> Void) {
+        settledChanges = sqlite3_total_changes(handle)
+        onCommitted = observer
+    }
+
+    /// Rows changed on this connection since it was opened, rows changed by triggers included.
+    public var totalChanges: Int { Int(sqlite3_total_changes(handle)) }
+
+    @usableFromInline func settle() {
+        guard let observer = onCommitted, !settling, sqlite3_get_autocommit(handle) != 0 else { return }
+        let n = sqlite3_total_changes(handle)
+        if n == settledChanges { return }
+        settledChanges = n
+        settling = true
+        defer { settling = false }
+        observer(self)
+        // The observer itself reads (and the Keychain write is not a database write), so nothing it did moved the count; if it did
+        // write, count that as seen too instead of calling itself again.
+        settledChanges = sqlite3_total_changes(handle)
     }
 
     /// Compile `sql` into a reusable prepared statement. The
@@ -235,7 +267,7 @@ public final class Database {
                 message: String(cString: sqlite3_errmsg(handle)),
             )
         }
-        return Statement(stmt: stmt)
+        return Statement(stmt: stmt, database: self)
     }
 
     /// Defense-in-depth redaction for the `sql` field of thrown

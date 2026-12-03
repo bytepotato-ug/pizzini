@@ -60,8 +60,14 @@ class PizziniEngineTest {
         groupFanoutJitterMs = 20UL,
     )
 
-    private fun node(port: Int, dir: File = tempDir(), wrapper: PlainKeyWrapper = PlainKeyWrapper(), fresh: Boolean = true): Node {
-        val opened = StorageOpener.open(dir, wrapper)
+    private fun node(
+        port: Int,
+        dir: File = tempDir(),
+        wrapper: PlainKeyWrapper = PlainKeyWrapper(),
+        fresh: Boolean = true,
+        counter: app.pizzini.ffi.RollbackCounterHost? = null,
+    ): Node {
+        val opened = StorageOpener.open(dir, wrapper, counter = counter)
         assertEquals(StorageMode.DATABASE, opened.mode)
         val storage = opened.storage
         val store = if (fresh) PizziniEngine.createIdentity(storage) else PizziniEngine.restoreIdentity(storage)
@@ -100,6 +106,55 @@ class PizziniEngineTest {
     private fun sendOk(r: SendResultUi) = assertTrue("send: $r", r == SendResultUi.Sent || r == SendResultUi.Queued)
 
     private fun send(n: Node, scope: String, text: String, reply: String? = null) = sendOk(runBlocking { n.engine.sendText(scope, text, reply) })
+
+    // ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Rollback detection (storage-core `rollback.rs`, docs/PROTOCOL.md 21.6), through the real engine: an older copy of the
+     * database is put back while the counter outside it stays. The core drops every session before the engine exists, the
+     * engine runs the owed session refresh as soon as a relay is up and records that it is done, and the contact works again.
+     */
+    @Test
+    fun aRolledBackDatabaseRenewsEverySessionAndTheEngineFinishesWhatIsOwed() {
+        LoopbackRelay().use { relay ->
+            val counterDir = tempDir()
+            val counter = app.pizzini.android.security.RollbackCounterFile(File(counterDir, "c/rollback.cnt"), app.pizzini.android.security.MemoryEpochKeys())
+            val first = node(relay.port, counter = counter)
+            val bob = node(relay.port)
+            pair(first, bob, "Bob", "Alice")
+            send(first, bob.id, "before the copy")
+            await("Bob got it") { msg(bob, first.id, "before the copy") }
+            first.engine.close()
+            // A copy of the whole data directory, as a container backup takes it.
+            val image = tempDir()
+            first.dir.copyRecursively(image, overwrite = true)
+            // The phone goes on: more traffic, the ratchet moves.
+            val second = node(relay.port, first.dir, first.wrapper, fresh = false, counter = counter)
+            await("sessions are up again") { second.engine.contacts.value.firstOrNull { it.idHex == bob.id && it.sessionReady } }
+            send(second, bob.id, "after the copy")
+            await("Bob got the second") { msg(bob, second.id, "after the copy") }
+            second.engine.close()
+            // The older copy goes back; the counter outside it does not.
+            first.dir.deleteRecursively()
+            image.copyRecursively(first.dir, overwrite = true)
+            val third = node(relay.port, first.dir, first.wrapper, fresh = false, counter = counter)
+            val st0 = third.storage.database!!.rollbackStatus()
+            assertEquals(app.pizzini.ffi.RollbackVerdictRecord.REGRESSED, st0.verdict)
+            assertTrue(st0.noticePending)
+            // No session is left that could encrypt with the old ratchet: the contact has none until a new one is made, and a message
+            // typed now waits instead of leaving under the old ratchet.
+            assertFalse(await("the contact is listed") { third.engine.contacts.value.firstOrNull { it.idHex == bob.id } }.sessionReady)
+            val typed = runBlocking { third.engine.sendText(bob.id, "typed right after the rollback", null) }
+            assertTrue("sent under the old ratchet? $typed", typed != SendResultUi.Sent)
+            // What is owed is done by the engine once a relay is up, and recorded as done. (That the contact then gets a new session is the
+            // restore path of storage-core and client-core, `backup_e2e`: the peer answers a bundle request once per 6 hours.)
+            await("the owed refresh ran", seconds = 90) { third.storage.database!!.rollbackStatus().takeIf { !it.taskPending } }
+            // The notice stays until the user has seen it.
+            assertTrue(third.storage.database!!.rollbackStatus().noticePending)
+            third.storage.database!!.rollbackNoticeSeen()
+            assertFalse(third.storage.database!!.rollbackStatus().noticePending)
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────
 

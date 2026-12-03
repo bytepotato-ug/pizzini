@@ -16,6 +16,7 @@ import app.pizzini.ffi.PizziniException
 import app.pizzini.ffi.PizziniMessenger
 import app.pizzini.ffi.PizziniStorage
 import app.pizzini.ffi.PizziniStore
+import app.pizzini.ffi.PostImportTaskRecord
 import app.pizzini.ffi.RelayDescriptorRecord
 import app.pizzini.ffi.RowRecord
 import app.pizzini.ffi.StatePersister
@@ -24,6 +25,7 @@ import app.pizzini.ffi.contactCardEncode
 import app.pizzini.ffi.contactCardEncodePq
 import app.pizzini.ffi.contactCardParse
 import app.pizzini.ffi.defaultClientTiming
+import app.pizzini.ffi.postImportRun
 import app.pizzini.ffi.safetyNumber
 import app.pizzini.ffi.safetyNumberV2
 import app.pizzini.ffi.trustedRelays
@@ -96,6 +98,19 @@ class PizziniEngine(
 ) : Messaging {
     /** The database of stage 3, or null in the interim mode. */
     private val db: PizziniStorage? = storage.database
+
+    /**
+     * The database was older than what this phone committed (`PizziniStorage.rollbackStatus`, storage-core `rollback.rs`): every
+     * session was dropped at open and a session refresh towards every contact is owed. It runs as soon as a relay is up, like the one
+     * after a restored backup, and is recorded in the database until it has run through (a restart in between picks it up again).
+     */
+    @Volatile
+    private var rollbackTaskOwed: Boolean = try {
+        db?.rollbackStatus()?.taskPending == true
+    } catch (e: Exception) {
+        false
+    }
+    private var rollbackTaskRunning = false
     private val ownId: ByteArray = store.identityPublic()
     private val ownHex = hex(ownId)
     private val lock = Any()
@@ -446,6 +461,7 @@ class PizziniEngine(
             push.sync(online)
             if (online > 0) retryBundleRequests()
             if (online > 0 && db != null) sendOwedAcks()
+            if (online > 0 && rollbackTaskOwed) runRollbackTask()
             publishContacts()
             polls++
             delay(POLL_MILLIS)
@@ -471,6 +487,27 @@ class PizziniEngine(
                 m.addContactCard(contactCardEncode(unhex(h), ByteArray(0), false))
             } catch (e: PizziniException) {
                 // Try again at the next due time.
+            }
+        }
+    }
+
+    /** The session refresh after a detected rollback of the local state, paced like the one after a restore. */
+    private fun runRollbackTask() {
+        val d = db ?: return
+        synchronized(lock) {
+            if (rollbackTaskRunning) return
+            rollbackTaskRunning = true
+        }
+        scope.launch {
+            try {
+                if (postImportRun(m, PostImportTaskRecord.RESTORE, ROLLBACK_PACING_MILLIS.toULong())) {
+                    d.rollbackTaskDone()
+                    rollbackTaskOwed = false
+                }
+            } catch (e: Exception) {
+                // Stays owed; the next poll with a relay up tries again.
+            } finally {
+                synchronized(lock) { rollbackTaskRunning = false }
             }
         }
     }
@@ -1437,6 +1474,7 @@ class PizziniEngine(
 
     companion object {
         private const val POLL_MILLIS = 1000L
+        private const val ROLLBACK_PACING_MILLIS = 2000L
         private const val BOOTSTRAP_WAIT_POLLS = 180
         private const val STATUS_EVERY_POLLS = 300
         private const val TICK_EVERY_POLLS = 30

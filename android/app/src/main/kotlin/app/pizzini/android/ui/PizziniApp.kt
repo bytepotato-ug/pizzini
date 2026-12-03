@@ -57,10 +57,13 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
     BackHandler(enabled = stack.size > 1) { pop() }
 
     val storageNotice by graph.storageNotice.collectAsState()
+    val rollbackNotice by graph.rollbackNotice.collectAsState()
     when {
         route == "home" -> HomeScreen(
             engine,
             storageNotice = storageNotice,
+            rollbackNotice = rollbackNotice,
+            onRollbackNoticeSeen = graph::acknowledgeRollbackNotice,
             onOpenChat = { push("chat/$it") },
             onAdd = { push("add") },
             onMyCard = { push("card") },

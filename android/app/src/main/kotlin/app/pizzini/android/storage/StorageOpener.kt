@@ -9,6 +9,7 @@ import app.pizzini.ffi.LegacyRows
 import app.pizzini.ffi.LegacyState
 import app.pizzini.ffi.PizziniException
 import app.pizzini.ffi.PizziniStorage
+import app.pizzini.ffi.RollbackCounterHost
 import app.pizzini.ffi.legacyGroupId
 import java.io.File
 import java.io.FileOutputStream
@@ -75,19 +76,19 @@ object StorageOpener {
     private const val SIDECAR = "migrated.v1"
     private const val SNAPSHOT = "snapshot.blob"
 
-    fun open(dir: File, wrapper: KeyWrapper, hook: MigrationHook = MigrationHook { }): OpenedStorage {
+    fun open(dir: File, wrapper: KeyWrapper, hook: MigrationHook = MigrationHook { }, counter: RollbackCounterHost? = null): OpenedStorage {
         // Step 1: the key. Corrupt or locked ends here.
         val files = SealedFileStorage(dir, wrapper)
         val dbFile = File(dir, DB_NAME)
         val oldFilesPresent = File(dir, SNAPSHOT).exists()
         if (!oldFilesPresent) {
-            val db = openDatabase(files, dbFile)
+            val db = openDatabase(files, dbFile, counter)
             return OpenedStorage(DatabaseAppStorage(db, files, dbFile), StorageMode.DATABASE, null, null)
         }
         val sidecar = File(dir, SIDECAR).exists()
         if (dbFile.exists()) {
             val existing = try {
-                openDatabase(files, dbFile)
+                openDatabase(files, dbFile, counter)
             } catch (e: StorageCorruptException) {
                 if (sidecar) throw e // the import was finished: never start over from half deleted files
                 null
@@ -104,7 +105,7 @@ object StorageOpener {
             throw StorageCorruptException("the database is gone although the import had finished")
         }
         return try {
-            databaseWithCleanup(files, dbFile, migrate(files, dbFile, hook), hook)
+            databaseWithCleanup(files, dbFile, migrate(files, dbFile, hook, counter), hook)
         } catch (e: KeyUnavailableException) {
             DatabaseFiles.delete(dbFile)
             throw e
@@ -122,10 +123,16 @@ object StorageOpener {
     @Volatile
     internal var track: ((PizziniStorage) -> Unit)? = null
 
-    private fun openDatabase(files: SealedFileStorage, dbFile: File): PizziniStorage {
+    /**
+     * With a [counter] the database is opened guarded: its generation is compared with the counter kept outside the data directory, and
+     * when it is older than what this phone committed every session is dropped before this returns (`PizziniStorage.rollbackStatus`
+     * says what is owed). Without one (the tests of the storage itself) it is opened as before.
+     */
+    private fun openDatabase(files: SealedFileStorage, dbFile: File, counter: RollbackCounterHost? = null): PizziniStorage {
         val key = files.databaseKey()
         try {
-            return PizziniStorage.open(dbFile.path, key).also { track?.invoke(it) }
+            val db = if (counter != null) PizziniStorage.openGuarded(dbFile.path, key, counter) else PizziniStorage.open(dbFile.path, key)
+            return db.also { track?.invoke(it) }
         } catch (e: PizziniException.StorageWrongKey) {
             throw StorageCorruptException("the database does not open", e)
         } catch (e: PizziniException.StorageCorrupt) {
@@ -156,10 +163,10 @@ object StorageOpener {
 
     private class LegacyData(val state: LegacyState, val engineBlob: ByteArray?, val pushBlob: ByteArray?)
 
-    private fun migrate(files: SealedFileStorage, dbFile: File, hook: MigrationHook): PizziniStorage {
+    private fun migrate(files: SealedFileStorage, dbFile: File, hook: MigrationHook, counter: RollbackCounterHost?): PizziniStorage {
         var db: PizziniStorage? = null
         try {
-            db = openDatabase(files, dbFile)
+            db = openDatabase(files, dbFile, counter)
             hook.reached(MigrationStep.OPENED)
             val legacy = readLegacy(files)
             hook.reached(MigrationStep.READ)
@@ -172,7 +179,7 @@ object StorageOpener {
 
             // Verify on a fresh connection: what is on the disk, not what this connection remembers.
             db.close()
-            db = openDatabase(files, dbFile)
+            db = openDatabase(files, dbFile, counter)
             check(db.integrityOk()) { "the database fails its integrity check" }
             val counts = db.storedCounts()
             check(counts.contacts == report.contacts && counts.groups == report.groups && counts.messages == report.rows) {

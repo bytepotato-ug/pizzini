@@ -10,8 +10,10 @@
 //! messenger, a row that is in the shadow of its scope and no longer in its log. A contact is never deleted by absence.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Deref;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::Ordering::SeqCst;
+use std::sync::{Arc, Mutex};
 
 use pizzini_client_core::actions::{ChatLog, Row};
 use pizzini_client_core::devices::directory::DeviceStateView;
@@ -26,6 +28,7 @@ use zeroize::Zeroize;
 
 use crate::db::Database;
 use crate::error::{Error, Result};
+use crate::rollback::{self, CounterStore, Status, Tracker, Verdict};
 use crate::{repo, schema};
 
 type Fp = [u8; 16];
@@ -182,6 +185,40 @@ pub struct Store {
     db: Mutex<Database>,
     shadow: Mutex<Shadow>,
     now_ms: Clock,
+    /// The counter outside the database (rollback detection, `rollback.rs`); `None` for a store opened without one.
+    tracker: Option<Tracker>,
+    verdict: Verdict,
+}
+
+/// The connection, locked. When it is let go after a use that changed rows, the generation of the database goes out to the
+/// counter outside it (the commit is durable by then: every write of the store ends in its own `COMMIT`).
+struct Locked<'a> {
+    guard: std::sync::MutexGuard<'a, Database>,
+    store: &'a Store,
+}
+
+impl Deref for Locked<'_> {
+    type Target = Database;
+    fn deref(&self) -> &Database {
+        &self.guard
+    }
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        let Some(t) = &self.store.tracker else { return };
+        let conn = self.guard.conn();
+        // Inside an open transaction the generation is not committed yet: wait for the use that ends it.
+        if !conn.is_autocommit() {
+            return;
+        }
+        let now = conn.total_changes() as i64;
+        if t.seen_changes.swap(now, SeqCst) != now {
+            if let Ok(Some(g)) = rollback::read_gen(conn) {
+                t.push(g);
+            }
+        }
+    }
 }
 
 fn system_now_ms() -> i64 {
@@ -196,9 +233,96 @@ impl Store {
     }
 
     pub fn open_with_clock(path: &Path, key: &[u8; 32], now_ms: Clock) -> Result<Store> {
+        Self::open_inner(path, key, now_ms, None)
+    }
+
+    /// Open with the rollback guard (`rollback.rs`): the generation of the database is compared with `counter` and, when the
+    /// database is older than what this device committed, every session is dropped before anything can use it. Read the outcome
+    /// with [`Store::rollback_status`].
+    pub fn open_guarded(path: &Path, key: &[u8; 32], counter: Arc<dyn CounterStore>) -> Result<Store> {
+        Self::open_guarded_with_clock(path, key, counter, Box::new(system_now_ms))
+    }
+
+    pub fn open_guarded_with_clock(path: &Path, key: &[u8; 32], counter: Arc<dyn CounterStore>, now_ms: Clock) -> Result<Store> {
+        Self::open_inner(path, key, now_ms, Some(counter))
+    }
+
+    fn open_inner(path: &Path, key: &[u8; 32], now_ms: Clock, counter: Option<Arc<dyn CounterStore>>) -> Result<Store> {
         let db = Database::open(path, key)?;
         schema::migrate(db.conn())?;
-        Ok(Store { db: Mutex::new(db), shadow: Mutex::new(Shadow::default()), now_ms })
+        let conn = db.conn();
+        let found = rollback::read_gen(conn)?;
+        let verdict = match &counter {
+            Some(c) => rollback::decide(found, c.load(), rollback::has_identity(conn)?),
+            None => Verdict::InSync,
+        };
+        // The row first, then the triggers that raise it: from here on every write is counted, guarded open or not.
+        rollback::ensure_row(conn, 0)?;
+        rollback::install_triggers(conn)?;
+        let tracker = counter.map(Tracker::new);
+        let store = Store { db: Mutex::new(db), shadow: Mutex::new(Shadow::default()), now_ms, tracker, verdict };
+        if store.tracker.is_some() {
+            if let Verdict::Regressed { database, seen } = verdict {
+                store.fail_safe(database, seen)?;
+            }
+            // The baseline: what the counter holds from now on is what this database holds.
+            if let Some(t) = &store.tracker {
+                let (g, n) = store.with_db(|db| Ok((rollback::read_gen(db.conn())?, db.conn().total_changes() as i64)))?;
+                if let Some(g) = g {
+                    t.push(g);
+                }
+                t.seen_changes.store(n, SeqCst);
+            }
+        }
+        Ok(store)
+    }
+
+    /// A database that is older than this device's own commits: drop every session (the steps of a restored backup), owe a
+    /// session refresh towards every contact and keep a notice for the user. One more commit of the same kind after a crash in the
+    /// middle does no harm: everything here can be done twice.
+    fn fail_safe(&self, database: Option<u64>, seen: Option<u64>) -> Result<()> {
+        self.invalidate_restored_sessions()?;
+        // The new baseline lies above every generation this device ever wrote down, so no older copy (this one again, or another one
+        // from between) can pass later as "in sync".
+        let floor = database.unwrap_or(0).max(seen.unwrap_or(0)) + 1;
+        self.with_db(|db| rollback::ensure_row(db.conn(), floor).map(|_| ()))?;
+        let notice = format!("{},{},{}", (self.now_ms)(), database.map_or(-1, |d| d as i64), seen.map_or(-1, |s| s as i64));
+        self.meta_put(rollback::NOTICE_KEY, notice.as_bytes())?;
+        self.meta_put(rollback::TASK_KEY, b"restore")?;
+        Ok(())
+    }
+
+    /// What the comparison at open found, and what is still owed. Cheap: two meta reads.
+    pub fn rollback_status(&self) -> Result<Status> {
+        let (notice, task) = self.with_db(|db| {
+            Ok((repo::meta_get(db.conn(), rollback::NOTICE_KEY)?.is_some(), repo::meta_get(db.conn(), rollback::TASK_KEY)?.is_some()))
+        })?;
+        Ok(Status {
+            verdict: self.verdict,
+            notice_pending: notice,
+            task_pending: task,
+            counter_failing: self.tracker.as_ref().map_or(false, |t| t.failing.load(SeqCst)),
+        })
+    }
+
+    /// The notice was shown.
+    pub fn rollback_notice_seen(&self) -> Result<()> {
+        self.meta_delete(rollback::NOTICE_KEY)
+    }
+
+    /// The session refresh towards every contact is done.
+    pub fn rollback_task_done(&self) -> Result<()> {
+        self.meta_delete(rollback::TASK_KEY)
+    }
+
+    /// The generation of the database now (tests and diagnostics).
+    pub fn generation(&self) -> Result<Option<u64>> {
+        self.with_db(|db| rollback::read_gen(db.conn()))
+    }
+
+    pub fn meta_delete(&self, key: &str) -> Result<()> {
+        self.lock().conn().execute("DELETE FROM meta WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     /// Open with a key the caller owns and wipe the local copy. Convenience for hosts that hold the key in a `Vec`.
@@ -214,8 +338,8 @@ impl Store {
         r
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Database> {
-        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock(&self) -> Locked<'_> {
+        Locked { guard: self.db.lock().unwrap_or_else(|e| e.into_inner()), store: self }
     }
 
     /// Run `f` with the connection (read access for the host: counts, meta values, integrity).

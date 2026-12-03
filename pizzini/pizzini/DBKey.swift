@@ -179,6 +179,8 @@ enum DBKey {
         // re-introducing that window for the sake of a best-effort
         // overwrite (see `secureDeleteKeychainSlot`) is not worth it.
         ok = Keychain.delete(account: wrapAccount) && ok
+        // The counter of the rollback guard belongs to the database that is going away; a fresh database starts its own.
+        KeychainRollbackCounter.erase()
         // The ML-KEM handle: without it a hybrid wrap cannot be opened.
         ok = secureDeleteKeychainSlot(account: kemAccount) && ok
         ok = secureDeleteKeychainSlot(account: saltAccount) && ok

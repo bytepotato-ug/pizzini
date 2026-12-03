@@ -228,7 +228,8 @@ fn an_unchanged_commit_writes_no_row() {
     changed.outbox[0].retries += 1;
     s.commit_state(None, &changed).unwrap();
     let after2 = s.with_db(|db| Ok(db.conn().total_changes())).unwrap();
-    assert_eq!(after2 - after, 1);
+    // The row, plus the one change the rollback trigger makes to the generation in `meta` (`rollback.rs`).
+    assert_eq!(after2 - after, 2);
 }
 
 #[test]

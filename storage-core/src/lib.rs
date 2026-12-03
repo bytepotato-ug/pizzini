@@ -7,6 +7,7 @@ pub mod db;
 pub mod devices;
 pub mod error;
 pub mod repo;
+pub mod rollback;
 pub mod schema;
 pub mod snapshot;
 pub mod store;
@@ -15,4 +16,5 @@ mod shim;
 
 pub use db::Database;
 pub use error::{Error, Result};
+pub use rollback::{CounterRead, FileCounter, CounterStore, Status as RollbackStatus, Verdict as RollbackVerdict};
 pub use store::{Loaded, Store};

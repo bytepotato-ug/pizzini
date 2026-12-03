@@ -50,6 +50,37 @@ final class SQLiteStorage {
         self.databasePath = path
     }
 
+    // MARK: - Rollback detection (RollbackGuard.swift)
+
+    /// What the comparison with the Keychain counter found at open. `.initialized` until the guard is attached.
+    private(set) var rollbackVerdict: RollbackVerdict = .initialized
+    private var rollbackTracker: RollbackTracker?
+
+    /// The last write of the generation to the Keychain failed: the protection is off until one works.
+    var rollbackCounterFailing: Bool { rollbackTracker?.failing ?? false }
+
+    /// Compare the generation of the database with the counter outside it and follow every commit from now on. A database
+    /// error here is logged and leaves the guard off (a store that does not open is worse than a store without the guard); the
+    /// SQL is the same for every install, so a test finds such an error long before a user does.
+    fileprivate func attachRollbackGuard(counter: RollbackCounterStore) {
+        do {
+            let a = try RollbackGuard.attach(to: db, counter: counter)
+            rollbackVerdict = a.verdict
+            rollbackTracker = a.tracker
+            if a.verdict.isRegression {
+                storageLog.error("local state is older than this device's last commit: sessions will be renewed")
+            }
+        } catch {
+            storageLog.error("rollback guard not attached: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    /// The session refresh after a detected rollback is still owed (it is recorded in the database until it has run).
+    func rollbackTaskPending() -> Bool { (try? RollbackGuard.metaExists(db, RollbackGuard.taskKey)) ?? false }
+    func rollbackNoticePending() -> Bool { (try? RollbackGuard.metaExists(db, RollbackGuard.noticeKey)) ?? false }
+    func rollbackTaskDone() { try? RollbackGuard.deleteMeta(db, RollbackGuard.taskKey) }
+    func rollbackNoticeSeen() { try? RollbackGuard.deleteMeta(db, RollbackGuard.noticeKey) }
+
     /// Bootstrap outcomes that the host (`AppDelegate` / `ChatStore`)
     /// must treat as an explicit unrecoverable state rather than
     /// degrading silently into an `AppState()`-defaults session.
@@ -85,10 +116,11 @@ final class SQLiteStorage {
     /// Gated on `#if DEBUG` so the symbols are absent from release
     /// builds — an in-process attacker can't pivot through them.
     @discardableResult
-    static func _bootstrapForTesting(path: String, rawKey: Data) throws -> SQLiteStorage {
+    static func _bootstrapForTesting(path: String, rawKey: Data, rollbackCounter: RollbackCounterStore? = nil) throws -> SQLiteStorage {
         let db = try Database(path: path, rawKey: rawKey)
         try Migrator.run(on: db)
         let inst = SQLiteStorage(db: db, path: path)
+        if let rollbackCounter { inst.attachRollbackGuard(counter: rollbackCounter) }
         shared = inst
         return inst
     }
@@ -192,6 +224,8 @@ final class SQLiteStorage {
         try migrateOrRefuse(db)
         let inst = SQLiteStorage(db: db, path: path)
         shared = inst
+        // Before anything writes: the generation of the database against the counter in the Keychain.
+        inst.attachRollbackGuard(counter: KeychainRollbackCounter())
         // Re-assert file-protection + iCloud-backup-exclusion on the
         // database files themselves (not just the parent directory).
         // iOS inherits the directory's class for newly-created files,

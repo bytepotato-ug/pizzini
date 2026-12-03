@@ -13,8 +13,12 @@ import PizziniSQLCipher
 public final class Statement {
     @usableFromInline let stmt: OpaquePointer
 
-    init(stmt: OpaquePointer) {
+    /// The connection this statement belongs to, so a statement that finished a write can tell it (`Database.onCommitted`).
+    weak var database: Database?
+
+    init(stmt: OpaquePointer, database: Database? = nil) {
         self.stmt = stmt
+        self.database = database
     }
 
     deinit {
@@ -53,7 +57,9 @@ public final class Statement {
         let rc = sqlite3_step(stmt)
         switch rc {
         case SQLITE_ROW: return true
-        case SQLITE_DONE: return false
+        case SQLITE_DONE:
+            database?.settle()
+            return false
         default:
             throw DatabaseError.stepFailed(
                 code: rc,

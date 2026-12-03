@@ -142,6 +142,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzini contact QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini couldn't start"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini for Android has no push notifications yet. Messages arrive while Pizzini is open or while Stay reachable is on. A message sent to you in between waits on the relays until it expires, or until you open Pizzini."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini is connected"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini needs camera access to scan a contact's QR code. Enable it in Settings, or add a contact without scanning: have them scan your QR code, or paste their contact card into Add Contact."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini removed location and camera info before sending. The pixels may still carry a unique sensor signature."</string>

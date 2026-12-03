@@ -15,7 +15,9 @@ import app.pizzini.android.service.WakeLimits
 import app.pizzini.android.service.WakeNotifier
 import app.pizzini.android.service.wakeSync
 import app.pizzini.android.storage.AppStorage
+import app.pizzini.android.security.KeystoreEpochKeys
 import app.pizzini.android.security.KeystoreKeyWrapper
+import app.pizzini.android.security.RollbackCounterFile
 import app.pizzini.android.storage.OpenedStorage
 import app.pizzini.android.storage.StorageMode
 import app.pizzini.android.storage.StorageOpener
@@ -75,6 +77,22 @@ class AppGraph(private val app: Application) {
     private var wrapper: KeystoreKeyWrapper? = null
     private var opened: OpenedStorage? = null
     private val storage: AppStorage? get() = opened?.storage
+
+    /** The counter outside the database (rollback detection, security/RollbackCounter.kt). */
+    private var rollbackCounter: RollbackCounterFile? = null
+    private val _rollbackNotice = MutableStateFlow(false)
+
+    /**
+     * True until the user has seen that the local data was found older than this phone's own last commit (an old copy was put back, or
+     * a restore of the app's files). The sessions were renewed already. The Home screen says so once, calmly.
+     */
+    val rollbackNotice: StateFlow<Boolean> = _rollbackNotice.asStateFlow()
+
+    /** The user dismissed the notice. */
+    fun acknowledgeRollbackNotice() {
+        _rollbackNotice.value = false
+        scope.launch { runCatching { storage?.database?.rollbackNoticeSeen() } }
+    }
 
     private val _storageNotice = MutableStateFlow(false)
 
@@ -217,8 +235,17 @@ class AppGraph(private val app: Application) {
         if (phase.value is Phase.Ready || phase.value is Phase.Onboarding) return
         try {
             val w = wrapper ?: KeystoreKeyWrapper(app.packageManager).also { wrapper = it }
-            val o = opened ?: StorageOpener.open(File(app.noBackupFilesDir, "pizzini"), w).also { opened = it }
+            val counter = rollbackCounter ?: RollbackCounterFile(
+                File(File(app.noBackupFilesDir, "pizzini-counter"), "rollback.cnt"),
+                KeystoreEpochKeys(),
+            ).also { rollbackCounter = it }
+            val o = opened ?: StorageOpener.open(File(app.noBackupFilesDir, "pizzini"), w, counter = counter).also {
+                opened = it
+                // The database is open and the counter holds its generation: from here on the counter belongs to a new epoch.
+                counter.rotate()
+            }
             val s = o.storage
+            _rollbackNotice.value = runCatching { s.database?.rollbackStatus()?.noticePending == true }.getOrDefault(false)
             _storageNotice.value = o.mode == StorageMode.INTERIM && o.importError != null
             trust = loadTrust()
             if (!s.hasIdentity()) {
@@ -279,6 +306,8 @@ class AppGraph(private val app: Application) {
                 _push.value = null
                 (phase.value as? Phase.Ready)?.engine?.close()
                 storage?.wipe()
+                rollbackCounter?.erase()
+                rollbackCounter = null
                 wrapper?.destroy()
                 opened = null
                 wrapper = null
@@ -308,7 +337,15 @@ class AppGraph(private val app: Application) {
         val e = engine ?: return
         // Off the main thread (stopping waits for the core to finish what it is doing and writes everything), and one at a
         // time, so a quick on and off cannot run the other way round. The decision is made when it runs, not when it was asked.
-        scope.launch(serial) { if (activityVisible || stayReachable || leases.get() > 0) e.start() else e.stop() }
+        scope.launch(serial) {
+            if (activityVisible || stayReachable || leases.get() > 0) {
+                e.start()
+            } else {
+                e.stop()
+                // Backgrounded: the epoch of the rollback counter ends here (an older copy of the data directory cannot be verified any more).
+                rollbackCounter?.rotate()
+            }
+        }
     }
 
     private fun loadTrust(): TransparencyLog = try {

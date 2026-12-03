@@ -292,3 +292,31 @@ fn a_restore_drops_every_session_in_the_database_and_marks_the_contacts() {
     store.invalidate_restored_sessions().unwrap();
     assert_eq!(store.load_device_store().unwrap().unwrap(), after);
 }
+
+#[test]
+fn a_restored_backup_is_not_a_rollback() {
+    // Rollback detection (storage-core `rollback.rs`): an import runs through the guarded connection, so it only raises the
+    // generation. The next open of the restored database is quiet, and a database that is really older is still caught.
+    use pizzini_storage::{FileCounter, RollbackVerdict};
+    let dir = tempfile::tempdir().unwrap();
+    let store = source_store(dir.path());
+    let root = attachment_root(dir.path(), 300);
+    let chunks = export_chunks(&store, &root, SnapshotKind::Backup, None);
+    let counter_path = dir.path().join("generation");
+    let path = dir.path().join("target.sqlite");
+    let open = || Store::open_guarded(&path, &[0x44; 32], Arc::new(FileCounter::new(&counter_path))).unwrap();
+    let target = open();
+    // The fresh install has some state of its own (settings, an identity), which an import replaces.
+    let before = target.generation().unwrap().unwrap();
+    exec(&target, "INSERT INTO device_store (id, blob, updated_at) VALUES (1, x'0102', 1);");
+    import(&target, chunks, dir.path(), false).unwrap();
+    target.invalidate_restored_sessions().ok();
+    let after = target.generation().unwrap().unwrap();
+    assert!(after > before, "the import raised the generation");
+    assert_eq!(std::fs::read_to_string(&counter_path).unwrap().trim(), after.to_string(), "and the counter followed");
+    drop(target);
+    let again = open();
+    let st = again.rollback_status().unwrap();
+    assert_eq!(st.verdict, RollbackVerdict::InSync, "a restore is not a rollback");
+    assert!(!st.notice_pending && !st.task_pending);
+}

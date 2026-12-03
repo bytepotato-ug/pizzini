@@ -13,9 +13,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pizzini_client_core::state::StateView;
-use pizzini_storage::{Error as StorageError, Store};
+use pizzini_storage::{CounterRead, CounterStore, Error as StorageError, RollbackVerdict, Store};
 use zeroize::Zeroize;
 
+use crate::backup::HostError;
 use crate::messaging::{contact_from_state, ContactStateRecord};
 use crate::{invalid, persist, PizziniError};
 
@@ -69,6 +70,70 @@ pub struct LegacyImportReport {
 
 const LEGACY_MARK: &str = "pizzini.legacy_import.android.v1";
 
+// ───── Rollback detection (storage-core `rollback.rs`) ─────────────────
+
+/// What the host's counter holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RollbackCounterRead {
+    /// Nothing was stored yet.
+    Missing,
+    Value { generation: u64 },
+    /// Something is there that cannot be authenticated (a changed file, a Keystore key that is gone).
+    Invalid,
+}
+
+/// The number the host keeps OUTSIDE the database, where a copy of the database does not reach (on Android a file signed with a
+/// Keystore key). `store` is called after each commit that changed something, on the thread that committed.
+#[uniffi::export(with_foreign)]
+pub trait RollbackCounterHost: Send + Sync {
+    fn load(&self) -> Result<RollbackCounterRead, HostError>;
+    /// Durable when it returns. May lower the value (after a detected rollback the database is the new baseline).
+    fn store(&self, generation: u64) -> Result<(), HostError>;
+}
+
+struct HostCounter(Arc<dyn RollbackCounterHost>);
+
+impl CounterStore for HostCounter {
+    fn load(&self) -> CounterRead {
+        match self.0.load() {
+            Ok(RollbackCounterRead::Missing) => CounterRead::Missing,
+            Ok(RollbackCounterRead::Value { generation }) => CounterRead::Value(generation),
+            // A host that cannot say is a host that cannot vouch: the same as a value that does not verify.
+            Ok(RollbackCounterRead::Invalid) | Err(_) => CounterRead::Invalid,
+        }
+    }
+    fn store(&self, generation: u64) -> Result<(), String> {
+        self.0.store(generation).map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RollbackVerdictRecord {
+    /// A new, wiped or older (pre guard) database: the counter now follows it.
+    Initialized,
+    InSync,
+    /// The database was ahead of the counter (a crash between commit and counter write). No alarm.
+    CaughtUp,
+    /// The database is older than what this device committed. Every session was dropped; a session refresh towards every contact is
+    /// owed (`post_import_run(Restore)`) and a notice is waiting.
+    Regressed,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RollbackStatusRecord {
+    pub verdict: RollbackVerdictRecord,
+    /// Generation of the database found at open (`None` = it had none), only set with `Regressed`.
+    pub database_generation: Option<u64>,
+    /// Generation the counter held (`None` = it held nothing readable), only set with `Regressed`.
+    pub seen_generation: Option<u64>,
+    /// The notice has not been shown yet (`rollback_notice_seen` clears it).
+    pub notice_pending: bool,
+    /// The session refresh towards every contact is still owed (`rollback_task_done` clears it).
+    pub task_pending: bool,
+    /// The last write to the counter failed: the protection is off until one works.
+    pub counter_failing: bool,
+}
+
 #[derive(uniffi::Object)]
 pub struct PizziniStorage {
     pub(crate) store: Arc<Store>,
@@ -85,6 +150,45 @@ impl PizziniStorage {
         let r = Store::open(Path::new(&path), &k);
         k.zeroize();
         Ok(Arc::new(Self { store: Arc::new(r.map_err(storage_error)?) }))
+    }
+
+    /// [`PizziniStorage::open`] with rollback detection: the generation of the database is compared with `counter` (kept outside
+    /// the data directory) and the counter follows every commit. When the database is older than what this device committed, every
+    /// session is dropped before this returns and `rollback_status` says what is owed.
+    #[uniffi::constructor]
+    pub fn open_guarded(path: String, key: Vec<u8>, counter: Arc<dyn RollbackCounterHost>) -> Result<Arc<Self>, PizziniError> {
+        let mut k = key32(key)?;
+        let r = Store::open_guarded(Path::new(&path), &k, Arc::new(HostCounter(counter)));
+        k.zeroize();
+        Ok(Arc::new(Self { store: Arc::new(r.map_err(storage_error)?) }))
+    }
+
+    pub fn rollback_status(&self) -> Result<RollbackStatusRecord, PizziniError> {
+        let st = self.store.rollback_status().map_err(storage_error)?;
+        let (verdict, database_generation, seen_generation) = match st.verdict {
+            RollbackVerdict::Initialized => (RollbackVerdictRecord::Initialized, None, None),
+            RollbackVerdict::InSync => (RollbackVerdictRecord::InSync, None, None),
+            RollbackVerdict::CaughtUp => (RollbackVerdictRecord::CaughtUp, None, None),
+            RollbackVerdict::Regressed { database, seen } => (RollbackVerdictRecord::Regressed, database, seen),
+        };
+        Ok(RollbackStatusRecord {
+            verdict,
+            database_generation,
+            seen_generation,
+            notice_pending: st.notice_pending,
+            task_pending: st.task_pending,
+            counter_failing: st.counter_failing,
+        })
+    }
+
+    /// The user has seen the notice.
+    pub fn rollback_notice_seen(&self) -> Result<(), PizziniError> {
+        self.store.rollback_notice_seen().map_err(storage_error)
+    }
+
+    /// The session refresh towards every contact is done (`post_import_run` returned true).
+    pub fn rollback_task_done(&self) -> Result<(), PizziniError> {
+        self.store.rollback_task_done().map_err(storage_error)
     }
 
     pub fn schema_version(&self) -> Result<i32, PizziniError> {
@@ -552,5 +656,46 @@ mod tests {
         drop(s);
         assert!(PizziniStorage::open(path.clone(), vec![5u8; 32]).is_err());
         assert!(PizziniStorage::open(path, vec![6u8; 32]).unwrap().integrity_ok().unwrap());
+    }
+
+    struct MemCounter(std::sync::Mutex<RollbackCounterRead>);
+
+    impl RollbackCounterHost for MemCounter {
+        fn load(&self) -> Result<RollbackCounterRead, HostError> {
+            Ok(*self.0.lock().unwrap())
+        }
+        fn store(&self, generation: u64) -> Result<(), HostError> {
+            *self.0.lock().unwrap() = RollbackCounterRead::Value { generation };
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_host_counter_follows_commits_and_a_rollback_comes_back_as_a_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.db").to_string_lossy().into_owned();
+        let counter = Arc::new(MemCounter(std::sync::Mutex::new(RollbackCounterRead::Missing)));
+        let s = PizziniStorage::open_guarded(path.clone(), vec![5u8; 32], counter.clone()).unwrap();
+        assert_eq!(s.rollback_status().unwrap().verdict, RollbackVerdictRecord::Initialized);
+        s.meta_put("a".into(), vec![1]).unwrap();
+        let image = dir.path().join("image.db");
+        s.store.with_db(|db| db.checkpoint_truncate()).unwrap();
+        std::fs::copy(&path, &image).unwrap();
+        s.meta_put("a".into(), vec![2]).unwrap();
+        let RollbackCounterRead::Value { generation } = *counter.0.lock().unwrap() else { panic!("no value") };
+        drop(s);
+        std::fs::copy(&image, &path).unwrap();
+        let _ = std::fs::remove_file(format!("{path}-wal"));
+        let _ = std::fs::remove_file(format!("{path}-shm"));
+        let s = PizziniStorage::open_guarded(path, vec![5u8; 32], counter.clone()).unwrap();
+        let st = s.rollback_status().unwrap();
+        assert_eq!(st.verdict, RollbackVerdictRecord::Regressed);
+        assert_eq!(st.seen_generation, Some(generation));
+        assert!(st.database_generation.unwrap() < generation);
+        assert!(st.notice_pending && st.task_pending);
+        s.rollback_task_done().unwrap();
+        s.rollback_notice_seen().unwrap();
+        let st = s.rollback_status().unwrap();
+        assert!(!st.notice_pending && !st.task_pending);
     }
 }

@@ -272,6 +272,22 @@ struct ContactsListView: View {
                 + "their list and re-scan your new QR card."
             )
         }
+        // The saved data went back to an older state (an old copy was put back): the sessions were renewed already.
+        .alert(
+            "Older saved data found",
+            isPresented: Binding(
+                get: { store.rollbackNoticePending },
+                set: { newValue in
+                    if !newValue { store.dismissRollbackNotice() }
+                },
+            ),
+        ) {
+            Button("OK", role: .cancel) {
+                store.dismissRollbackNotice()
+            }
+        } message: {
+            Text("Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.")
+        }
     }
 
     // ─── Custom search bar ─────────────────────────────────────────────

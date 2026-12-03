@@ -56,6 +56,8 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onNewGroup: () -> Unit = {},
     storageNotice: Boolean = false,
+    rollbackNotice: Boolean = false,
+    onRollbackNoticeSeen: () -> Unit = {},
 ) {
     val contacts by messaging.contacts.collectAsState()
     val groups by messaging.groups.collectAsState()
@@ -75,6 +77,17 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+            }
+            if (rollbackNotice) {
+                // The local data was older than this phone's own last commit; the sessions are being renewed (storage-core rollback.rs).
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text(
+                        stringResource(R.string.pizzini_found_that_the_saved_c07bd3),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onRollbackNoticeSeen) { Text(stringResource(R.string.dismiss_48845b)) }
+                }
             }
             connectionLabel(connection)?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

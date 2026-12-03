@@ -125,6 +125,10 @@ final class ChatStore: NSObject {
     func dismissIdentityResetBanner() {
         identityResetBannerPending = false
     }
+    /// The saved data was found older than this device's own last commit (RollbackGuard.swift): the sessions were renewed and the
+    /// user is told once. Persisted in the database (`rollback.notice`), cleared by `dismissRollbackNotice`.
+    var rollbackNoticePending: Bool = false
+
     /// Cached transparency-log entries loaded
     /// from disk on launch and refreshed in the background on
     /// every successful relay (re)connect. Reads pass through
@@ -627,6 +631,7 @@ final class ChatStore: NSObject {
         self.duressWipeIncomplete = UserDefaults.standard.bool(
             forKey: Self.duressWipeIncompleteDefaultsKey,
         )
+        self.rollbackNoticePending = Storage.rollbackNoticePending
         super.init()
         if UserDefaults.standard.string(forKey: Self.transferInDoubtDefaultsKey) != nil {
             relayHolds.insert(.inDoubt)
@@ -708,6 +713,11 @@ final class ChatStore: NSObject {
             let s = try Storage.loadOrCreateSession()
             self.session = s
             self.myIdentityPublicCached = try s.identityPublic()
+            // The local data may be older than this device's own last commit: drop every session before anything can use it.
+            if !recoverFromRollbackIfOwed() {
+                self.initError = String(localized: "Pizzini could not renew the secure sessions after the restore. Restart the app and try again.", comment: "Error shown after restoring a backup when the old secure sessions could not be removed")
+                return
+            }
             applyDeviceGates()
             ensureOwnDeviceList()
             startDeviceMaintenance()

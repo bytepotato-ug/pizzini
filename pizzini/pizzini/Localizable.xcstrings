@@ -63494,6 +63494,16 @@
         }
       }
     },
+    "Older saved data found" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older saved data found"
+          }
+        }
+      }
+    },
     "Older versions of the app cannot read a card that carries the device list key or the post-quantum fingerprint. Turn this on only for a contact who sees an error when scanning. That contact then gets no protection for your device list and no check of your post-quantum identity from the card." : {
       "comment" : "Explanation under the switch for a card for older apps in the QR code details. The post-quantum fingerprint names the account's post-quantum identity, which the scanning app checks from then on",
       "localizations" : {
@@ -70474,6 +70484,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pizzini 不會要求電話號碼。沒有註冊，沒有帳號，也沒有中央目錄。\n\n你的身分是在你手機上產生的隨機 ID。你當面互相掃描 QR Code，就能把它分享給朋友。整個配對流程就是這樣。\n\n這帶來的好處：\n\n• 電信業者手上沒有任何資料可供傳喚調閱。\n• 不可能對你的帳號進行 SIM 卡交換攻擊，因為沒有號碼可以被轉接。\n• 被回收再發的電話號碼，無法繼承別人的聊天。\n\n雙方必須互相掃描，聊天才會解鎖。單向掃描不會建立工作階段。"
+          }
+        }
+      }
+    },
+    "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing."
           }
         }
       }
