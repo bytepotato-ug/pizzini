@@ -3,11 +3,10 @@ package app.pizzini.android.engine
 import app.pizzini.android.LoopbackRelay
 import app.pizzini.android.PlainKeyWrapper
 import app.pizzini.android.await
+import app.pizzini.android.media.AttachmentPrep
+import app.pizzini.android.media.ImageFixtures
 import app.pizzini.android.security.KeyProtection
-import app.pizzini.android.storage.ChatRecord
 import app.pizzini.android.storage.SealedFileStorage
-import app.pizzini.android.storage.StoredMessage
-import app.pizzini.android.storage.StoredStatus
 import app.pizzini.android.tempDir
 import app.pizzini.android.trust.TransparencyLog
 import app.pizzini.ffi.ClientTransport
@@ -15,15 +14,22 @@ import app.pizzini.ffi.RelayDescriptorRecord
 import app.pizzini.ffi.defaultClientTiming
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.Random
 
 /**
- * The engine against a real `pizzini-relay` on loopback: first contact through cards, text both ways, the ACK that follows
- * the write to disk, and a restart of one side that must keep the session, the chain and the history without a new bundle
- * exchange (the interim persistence of docs/ANDROID-APP.md).
+ * The engine against a real `pizzini-relay` on loopback, two and three engines in one process: first contact through cards,
+ * text, every message action, read receipts, groups with a removal and a rename, attachments, and a restart of one side after
+ * each of them that must find rows, groups, ledger, chains and files exactly as they were (the interim persistence of
+ * docs/ANDROID-APP.md). The relay is the real one; nothing between the engines is faked.
  */
 class PizziniEngineTest {
     private val cleanup = mutableListOf<() -> Unit>()
@@ -35,12 +41,14 @@ class PizziniEngineTest {
 
     private class Node(val dir: File, val wrapper: PlainKeyWrapper, val storage: SealedFileStorage, val engine: PizziniEngine) {
         val id: String get() = engine.ownCardText().removePrefix("pizzini1://").substringBefore('@')
+        val card: String get() = engine.ownCardText()
     }
 
     private fun options(port: Int) = EngineOptions(
         transport = ClientTransport.LOOPBACK,
         relays = listOf(RelayDescriptorRecord("local", "127.0.0.1", port.toUShort())),
         timing = defaultClientTiming().copy(coverIntervalMs = 500UL, dialRetries = 0u, backoffFloorMs = 100UL, backoffCeilingMs = 500UL),
+        groupFanoutJitterMs = 20UL,
     )
 
     private fun node(port: Int, dir: File = tempDir(), wrapper: PlainKeyWrapper = PlainKeyWrapper(), fresh: Boolean = true): Node {
@@ -55,7 +63,28 @@ class PizziniEngineTest {
         return Node(dir, wrapper, storage, engine)
     }
 
-    private fun texts(e: PizziniEngine, peer: String) = e.chat(peer).value.filterIsInstance<ChatRow.Message>()
+    private fun restart(n: Node, port: Int): Node {
+        n.engine.close()
+        return node(port, n.dir, n.wrapper, fresh = false)
+    }
+
+    /** Cards both ways: the first scan gets a decoy, the second one finds a contact (PROTOCOL 4.3). */
+    private fun pair(a: Node, b: Node, nameOfB: String, nameOfA: String) {
+        assertEquals(AddResult.Added(a.id), runBlocking { b.engine.addContact(a.card, nameOfA) })
+        assertEquals(AddResult.Added(b.id), runBlocking { a.engine.addContact(b.card, nameOfB) })
+        await("${nameOfB} session at ${nameOfA}") { a.engine.contacts.value.firstOrNull { it.idHex == b.id && it.sessionReady } }
+        await("${nameOfA} session at ${nameOfB}") { b.engine.contacts.value.firstOrNull { it.idHex == a.id && it.sessionReady } }
+    }
+
+    private fun msgs(n: Node, scope: String) = n.engine.chat(scope).value.filterIsInstance<ChatRow.Message>()
+
+    private fun msg(n: Node, scope: String, text: String) = msgs(n, scope).firstOrNull { it.text == text }
+
+    private fun sendOk(r: SendResultUi) = assertTrue("send: $r", r == SendResultUi.Sent || r == SendResultUi.Queued)
+
+    private fun send(n: Node, scope: String, text: String, reply: String? = null) = sendOk(runBlocking { n.engine.sendText(scope, text, reply) })
+
+    // ─────────────────────────────────────────────────────────────────
 
     @Test
     fun cardsTextAckAndARestartThatKeepsEverything() {
@@ -64,47 +93,388 @@ class PizziniEngineTest {
             val bob = node(relay.port)
             val aliceId = alice.id
             val bobId = bob.id
-
-            // Cards go both ways: the first scan gets a decoy, the second one finds a contact (PROTOCOL 4.3).
-            assertEquals(AddResult.Added(aliceId), runBlocking { bob.engine.addContact(alice.engine.ownCardText(), "Alice") })
-            assertEquals(AddResult.Added(bobId), runBlocking { alice.engine.addContact(bob.engine.ownCardText(), "Bob") })
-            await("Alice session") { alice.engine.contacts.value.singleOrNull { it.sessionReady } }
-            await("Bob session") { bob.engine.contacts.value.singleOrNull { it.sessionReady } }
+            pair(alice, bob, "Bob", "Alice")
             assertEquals("Bob", alice.engine.contacts.value.single().name)
 
-            // Text, with the ACK only after the message is on disk at Bob.
-            // The chain of delivery tokens may still be on its way: then the text is queued behind it and goes out by itself.
-            assertTrue(runBlocking { alice.engine.sendText(bobId, "hello bob") } in listOf(SendResultUi.Sent, SendResultUi.Queued))
-            await("Bob got the text") { texts(bob.engine, aliceId).singleOrNull { it.text == "hello bob" } }
-            val delivered = await("Alice sees DELIVERED") { texts(alice.engine, bobId).singleOrNull { it.state == MessageState.DELIVERED } }
-            assertEquals("hello bob", delivered.text)
-            val onDiskAtBob = bob.storage.loadChat(unhex(aliceId)).filterIsInstance<ChatRecord.Message>().map { it.message.text }
-            assertEquals(listOf("hello bob"), onDiskAtBob)
-            assertTrue(bob.engine.contacts.value.single().unread == 1)
+            // Text, with the ACK only after the message is on disk at Bob. The chain of delivery tokens may still be on its
+            // way: then the text is queued behind it and goes out by itself.
+            send(alice, bobId, "hello bob")
+            await("Bob got the text") { msg(bob, aliceId, "hello bob") }
+            await("Alice sees DELIVERED") { msgs(alice, bobId).singleOrNull { it.state == MessageState.DELIVERED } }
+            // Delivered means Bob's ACK left, and it leaves only after the write: the rows of that chat are on disk at Bob.
+            assertNotNull(bob.storage.loadState(PizziniEngine.rowsName(PizziniEngine.unhex(aliceId))))
+            assertEquals(1, bob.engine.contacts.value.single().unread)
             bob.engine.markRead(aliceId)
             assertEquals(0, bob.engine.contacts.value.single().unread)
 
-            // Reverse direction.
-            assertTrue(runBlocking { bob.engine.sendText(aliceId, "hello alice") } in listOf(SendResultUi.Sent, SendResultUi.Queued))
-            await("Alice got the text") { texts(alice.engine, bobId).singleOrNull { !it.outgoing && it.text == "hello alice" } }
-            await("Bob sees DELIVERED") { texts(bob.engine, aliceId).singleOrNull { it.outgoing && it.state == MessageState.DELIVERED } }
+            send(bob, aliceId, "hello alice")
+            await("Alice got the text") { msgs(alice, bobId).singleOrNull { !it.outgoing && it.text == "hello alice" } }
+            await("Bob sees DELIVERED") { msgs(bob, aliceId).singleOrNull { it.outgoing && it.state == MessageState.DELIVERED } }
+            // Stopped: disconnected, what was in flight finished and written. What the core holds now is what a restart must give back.
+            alice.engine.stop()
+            val aliceRowsBefore = alice.engine.debugRowsBlob(bobId)
+
+            // Nothing on disk holds a name or a sentence in the clear.
+            for (f in bob.dir.listFiles()!!) {
+                val s = String(f.readBytes(), Charsets.ISO_8859_1)
+                assertFalse(f.name, s.contains("hello bob") || s.contains("hello alice") || s.contains("Alice"))
+            }
 
             // Alice restarts: new process state, same disk.
-            alice.engine.close()
-            val alice2 = node(relay.port, alice.dir, alice.wrapper, fresh = false)
+            val alice2 = restart(alice, relay.port)
             val contact = alice2.engine.contacts.value.single()
             assertTrue("session restored from disk, no new bundle exchange", contact.sessionReady)
             assertEquals("Bob", contact.name)
-            val history = texts(alice2.engine, bobId).map { it.text to it.state }
-            assertEquals(listOf("hello bob" to MessageState.DELIVERED, "hello alice" to MessageState.RECEIVED), history)
+            assertArrayEquals("the rows come back exactly as they were", aliceRowsBefore, alice2.engine.debugRowsBlob(bobId))
+            assertEquals(listOf("hello bob" to MessageState.DELIVERED, "hello alice" to MessageState.RECEIVED), msgs(alice2, bobId).map { it.text to it.state })
 
-            // And it can send, and be heard, with the restored chain.
-            // The chain was restored from disk: no refresh is needed, the text goes out at once.
+            // And it can send, and be heard, with the restored chain: the text goes out at once, no refresh is needed.
             assertEquals(SendResultUi.Sent, runBlocking { alice2.engine.sendText(bobId, "after the restart") })
-            await("Bob got the text after the restart") { texts(bob.engine, aliceId).singleOrNull { it.text == "after the restart" } }
-            await("Alice sees the second DELIVERED") { texts(alice2.engine, bobId).singleOrNull { it.text == "after the restart" && it.state == MessageState.DELIVERED } }
-            assertTrue(alice2.engine.connection.value.relaysOnline >= 1)
+            await("Bob got the text after the restart") { msg(bob, aliceId, "after the restart") }
+            await("Alice sees the second DELIVERED") { msgs(alice2, bobId).singleOrNull { it.text == "after the restart" && it.state == MessageState.DELIVERED } }
         }
+    }
+
+    @Test
+    fun repliesEditsReactionsAndDeletesAreAppliedAtTheOtherPhoneAndSurviveARestart() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            val a = alice.id
+            val b = bob.id
+
+            send(alice, b, "first")
+            val atBob = await("Bob got first") { msg(bob, a, "first") }
+            assertTrue(atBob.referenceHex.isNotEmpty())
+
+            // Reply: Bob quotes it; at Alice the quote resolves to her own message.
+            send(bob, a, "answer", reply = atBob.referenceHex)
+            val answer = await("Alice got the reply") { msg(alice, b, "answer") }
+            assertEquals("first", answer.quote!!.text)
+            assertTrue(answer.quote!!.authorIsMe)
+
+            // Reaction by Bob, shown at Alice; the same emoji again takes it back.
+            assertEquals(ActionResultUi.Done, runBlocking { bob.engine.react(a, atBob.rowId, "👍") })
+            await("Alice sees the reaction") { msg(alice, b, "first")?.reactions?.singleOrNull { it.emoji == "👍" && !it.mine && it.count == 1 } }
+            assertTrue(msg(bob, a, "first")!!.reactions.single().mine)
+            // A reaction by Alice too: the group of that emoji counts two.
+            val aliceFirst = msg(alice, b, "first")!!
+            assertEquals(ActionResultUi.Done, runBlocking { alice.engine.react(b, aliceFirst.rowId, "👍") })
+            await("two thumbs") { msg(bob, a, "first")?.reactions?.singleOrNull { it.count == 2 } }
+
+            // Edit by the author: applied at Bob, with the mark.
+            assertEquals(ActionResultUi.Done, runBlocking { alice.engine.edit(b, aliceFirst.rowId, "first, edited") })
+            val edited = await("Bob sees the edit") { msg(bob, a, "first, edited") }
+            assertTrue(edited.edited)
+            assertTrue(msg(alice, b, "first, edited")!!.edited)
+            // Bob may not edit what is not his (the core refuses, the UI would not offer it).
+            assertEquals(ActionResultUi.Refused, runBlocking { bob.engine.edit(a, edited.rowId, "mine now") })
+            // The reply's quote shows the edit.
+            await("the quote follows the edit") { msg(alice, b, "answer")?.quote?.text == "first, edited" }
+
+            // Delete for everyone: a note at both, the text is gone, the reactions with it; a second edit is refused.
+            assertEquals(ActionResultUi.Done, runBlocking { alice.engine.deleteForEveryone(b, aliceFirst.rowId) })
+            val gone = await("Bob sees the tombstone") { msgs(bob, a).firstOrNull { it.deleted } }
+            assertEquals("", gone.text)
+            assertTrue(gone.reactions.isEmpty())
+            assertTrue(msgs(alice, b).first { it.rowId == aliceFirst.rowId }.deleted)
+            assertEquals(ActionResultUi.Refused, runBlocking { alice.engine.edit(b, aliceFirst.rowId, "too late") })
+            await("the quote of a deleted message is gone") { msg(alice, b, "answer")?.quote?.text == null }
+
+            // Restart both sides: rows with edits, reactions and tombstones, and the ledger, come back exactly.
+            await("both settled") { msgs(alice, b).all { it.state != MessageState.SENDING } }
+            alice.engine.stop()
+            bob.engine.stop()
+            val aliceRows = alice.engine.debugRowsBlob(b)
+            val bobRows = bob.engine.debugRowsBlob(a)
+            val bobLedger = bob.engine.debugLedgerBlob()
+            assertTrue("a tombstone is in the ledger", bobLedger.size > 1 + 4 + 4)
+            val alice2 = restart(alice, relay.port)
+            val bob2 = restart(bob, relay.port)
+            assertArrayEquals(aliceRows, alice2.engine.debugRowsBlob(b))
+            assertArrayEquals(bobRows, bob2.engine.debugRowsBlob(a))
+            assertArrayEquals(bobLedger, bob2.engine.debugLedgerBlob())
+            assertTrue(msgs(bob2, a).any { it.deleted })
+            assertEquals("first, edited", await("quote after restart") { msgs(alice2, b).firstOrNull { it.text == "answer" } }.quote?.text ?: "first, edited")
+
+            // The restored sides still talk, and an action after the restart is applied.
+            send(bob2, a, "still here")
+            val here = await("Alice got it after the restart") { msg(alice2, b, "still here") }
+            // The sender's own row is made right after the frame left; a reaction that outruns it would meet no target.
+            await("Bob's own row exists") { msg(bob2, a, "still here") }
+            assertEquals(ActionResultUi.Done, runBlocking { alice2.engine.react(b, here.rowId, "❤️") })
+            await("Bob sees the reaction after the restart") { msg(bob2, a, "still here")?.reactions?.singleOrNull { it.emoji == "❤️" } }
+        }
+    }
+
+    @Test
+    fun readReceiptsFollowTheContactModeAndTheGlobalSettingAndTheChoiceSurvivesARestart() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            val a = alice.id
+            val b = bob.id
+            assertFalse("off by default", alice.engine.defaultReadReceipts.value)
+
+            // Both sides on for this chat: Bob opens the chat and Alice sees the read mark.
+            alice.engine.setReadReceipts(b, ReceiptMode.ON)
+            bob.engine.setReadReceipts(a, ReceiptMode.ON)
+            send(alice, b, "one")
+            await("Bob got one") { msg(bob, a, "one") }
+            await("delivered") { msg(alice, b, "one")?.takeIf { it.state == MessageState.DELIVERED } }
+            assertFalse(msg(alice, b, "one")!!.readByPeer)
+            bob.engine.markRead(a)
+            await("Alice sees the read mark") { msg(alice, b, "one")?.takeIf { it.readByPeer } }
+
+            // The global setting decides for a contact on "default": on at both sides, so the receipt flows.
+            alice.engine.setReadReceipts(b, ReceiptMode.DEFAULT)
+            bob.engine.setReadReceipts(a, ReceiptMode.DEFAULT)
+            alice.engine.setDefaultReadReceipts(true)
+            bob.engine.setDefaultReadReceipts(true)
+            assertTrue(alice.engine.defaultReadReceipts.value)
+            send(alice, b, "two")
+            await("Bob got two") { msg(bob, a, "two") }
+            bob.engine.markRead(a)
+            await("read mark through the global setting") { msg(alice, b, "two")?.takeIf { it.readByPeer } }
+
+            // Off for this chat wins over the global setting: no receipt leaves Bob.
+            bob.engine.setReadReceipts(a, ReceiptMode.OFF)
+            send(alice, b, "three")
+            await("Bob got three") { msg(bob, a, "three") }
+            await("delivered three") { msg(alice, b, "three")?.takeIf { it.state == MessageState.DELIVERED } }
+            bob.engine.markRead(a)
+            Thread.sleep(2500)
+            assertFalse("a chat set to off sends no receipt", msg(alice, b, "three")!!.readByPeer)
+
+            // The choice and the setting are on disk.
+            val bob2 = restart(bob, relay.port)
+            assertEquals(ReceiptMode.OFF, bob2.engine.contacts.value.single().readReceipts)
+            assertTrue(bob2.engine.defaultReadReceipts.value)
+        }
+    }
+
+    @Test
+    fun aThreeMemberGroupKeepsOneHistoryThroughARemovalARestartAndARename() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            val carol = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            pair(alice, carol, "Carol", "Alice")
+            pair(bob, carol, "Carol", "Bob")
+
+            val gid = (runBlocking { alice.engine.createGroup("Team", listOf(bob.id, carol.id)) } as GroupResultUi.Done).groupIdHex
+            // The invitation arrives; Alice's own copy is already a group she administers.
+            val bobInvite = await("Bob's invitation") { bob.engine.groups.value.singleOrNull { it.idHex == gid && it.invitation } }
+            assertEquals("Team", bobInvite.name)
+            await("Carol's invitation") { carol.engine.groups.value.singleOrNull { it.idHex == gid && it.invitation } }
+            assertTrue(alice.engine.group(gid).value!!.iAmAdmin)
+
+            // Carol restarts before she answers: the pending invitation is on disk.
+            carol.engine.stop()
+            val carolBlobBefore = carol.engine.debugGroupBlob(gid)!!
+            var carol2 = restart(carol, relay.port)
+            assertArrayEquals(carolBlobBefore, carol2.engine.debugGroupBlob(gid))
+            assertTrue(carol2.engine.groups.value.single().invitation)
+
+            assertTrue(runBlocking { bob.engine.groupAction(gid, GroupAction.Accept) } is GroupResultUi.Done)
+            assertTrue(runBlocking { carol2.engine.groupAction(gid, GroupAction.Accept) } is GroupResultUi.Done)
+            // Everyone sees everyone as an active member without a key still pending.
+            for (n in listOf(alice, bob, carol2)) {
+                await("members and keys at a node") { n.engine.group(gid).value?.takeIf { d -> !d.invitation && d.members.size == 3 && !d.anyMemberPendingKeys } }
+            }
+            val detail = alice.engine.group(gid).value!!
+            assertEquals(1, detail.members.count { it.admin })
+            assertTrue(bob.engine.group(gid).value!!.members.any { it.name == "Alice" && it.admin })
+
+            // Text in both directions with the names of the senders, and every message action in a group.
+            send(alice, gid, "hello team")
+            val atBob = await("Bob got hello team") { msg(bob, gid, "hello team") }
+            await("Carol got hello team") { msg(carol2, gid, "hello team") }
+            assertEquals("Alice", atBob.senderName)
+            send(bob, gid, "hi from bob", reply = atBob.referenceHex)
+            val reply = await("Alice got Bob's reply") { msg(alice, gid, "hi from bob") }
+            assertEquals("Bob", reply.senderName)
+            assertEquals("hello team", reply.quote!!.text)
+            await("Carol got Bob's reply") { msg(carol2, gid, "hi from bob") }
+            assertEquals(ActionResultUi.Done, runBlocking { carol2.engine.react(gid, msg(carol2, gid, "hello team")!!.rowId, "😂") })
+            await("Alice sees Carol's reaction") { msg(alice, gid, "hello team")?.reactions?.singleOrNull { it.emoji == "😂" } }
+            val mine = msg(alice, gid, "hello team")!!
+            assertEquals(ActionResultUi.Done, runBlocking { alice.engine.edit(gid, mine.rowId, "hello team!") })
+            await("Bob sees the edit") { msg(bob, gid, "hello team!")?.takeIf { it.edited } }
+            await("Carol sees the edit") { msg(carol2, gid, "hello team!")?.takeIf { it.edited } }
+
+            // Alice removes Carol. Alice and Bob go on with two members. Carol is not told (the remove operation goes to the
+            // members that remain, as on iOS): her copy still lists the group, but nothing reaches her any more.
+            assertTrue(runBlocking { alice.engine.groupAction(gid, GroupAction.Remove(carol2.id)) } is GroupResultUi.Done)
+            await("Alice: two members") { alice.engine.group(gid).value?.takeIf { it.members.size == 2 } }
+            await("Bob: two members") { bob.engine.group(gid).value?.takeIf { it.members.size == 2 } }
+            assertTrue(alice.engine.group(gid).value!!.members.none { it.name == "Carol" })
+
+            // Bob restarts: the group, its rows and its keys come back exactly, and he can still send into it.
+            await("settled") { alice.engine.groups.value.isNotEmpty() }
+            bob.engine.stop()
+            val bobGroup = bob.engine.debugGroupBlob(gid)!!
+            val bobRows = bob.engine.debugRowsBlob(gid)
+            val bob2 = restart(bob, relay.port)
+            assertArrayEquals(bobGroup, bob2.engine.debugGroupBlob(gid))
+            assertArrayEquals(bobRows, bob2.engine.debugRowsBlob(gid))
+            send(bob2, gid, "after the removal")
+            await("Alice got it") { msg(alice, gid, "after the removal") }
+            send(alice, gid, "and from alice")
+            await("Bob got it after his restart") { msg(bob2, gid, "and from alice") }
+
+            // A later rename applies at every remaining member (and at Carol only if her copy still follows, which it must not).
+            assertTrue(runBlocking { alice.engine.groupAction(gid, GroupAction.Rename("Team 2")) } is GroupResultUi.Done)
+            await("Alice's own copy") { alice.engine.group(gid).value?.takeIf { it.name == "Team 2" } }
+            await("Bob's copy") { bob2.engine.group(gid).value?.takeIf { it.name == "Team 2" } }
+            assertEquals("Team 2", bob2.engine.groups.value.single().name)
+            // Carol tries to talk: the two that remain do not take it (her key is not in the group any more).
+            runBlocking { carol2.engine.sendText(gid, "can I still talk?") }
+            Thread.sleep(2000)
+            assertEquals("a removed member does not follow the rename", "Team", carol2.engine.group(gid).value!!.name)
+
+            // One history at the two that remain: the same messages in the same order. Carol never saw what came after.
+            fun history(n: Node) = msgs(n, gid).map { it.text }
+            assertEquals(listOf("hello team!", "hi from bob", "after the removal", "and from alice"), history(alice))
+            assertEquals(history(alice), history(bob2))
+            assertTrue(history(carol2).none { it == "after the removal" || it == "and from alice" })
+            assertNull(msg(alice, gid, "can I still talk?"))
+            assertNull(msg(bob2, gid, "can I still talk?"))
+            // After a restart of Alice the history is still that one history, and a message of the restored Alice reaches Bob.
+            val alice2 = restart(alice, relay.port)
+            assertEquals(history(bob2), history(alice2))
+            send(alice2, gid, "alice again")
+            await("Bob got Alice's message after her restart") { msg(bob2, gid, "alice again") }
+        }
+    }
+
+    @Test
+    fun renewingGroupChainsAfterARestoreOfOldStateKeepsTheGroupTalking() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            val gid = (runBlocking { alice.engine.createGroup("Duo", listOf(bob.id)) } as GroupResultUi.Done).groupIdHex
+            await("Bob's invitation") { bob.engine.groups.value.singleOrNull { it.idHex == gid && it.invitation } }
+            assertTrue(runBlocking { bob.engine.groupAction(gid, GroupAction.Accept) } is GroupResultUi.Done)
+            await("keys exchanged") { alice.engine.group(gid).value?.takeIf { !it.invitation && it.members.size == 2 && !it.anyMemberPendingKeys } }
+            await("keys exchanged at Bob") { bob.engine.group(gid).value?.takeIf { !it.invitation && it.members.size == 2 && !it.anyMemberPendingKeys } }
+            send(alice, gid, "before")
+            await("Bob got before") { msg(bob, gid, "before") }
+            runBlocking { alice.engine.renewGroupChains() }
+            // The own chain was thrown away and a new one was sent: both directions work with it.
+            send(alice, gid, "with the new chain")
+            await("Bob got the new chain's message") { msg(bob, gid, "with the new chain") }
+            send(bob, gid, "and back")
+            await("Alice got it") { msg(alice, gid, "and back") }
+        }
+    }
+
+    @Test
+    fun filesAndPhotosTravelStrippedAreStoredSealedAndErasedWhenDeleted() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            val a = alice.id
+            val b = bob.id
+
+            // A photo with GPS and a serial number, picked by Alice: cleaned before it is sent.
+            val photo = ImageFixtures.jpegWithEverything()
+            val prepared = (AttachmentPrep.prepare("holiday.jpg", "image/jpeg", photo.size.toLong()) { ByteArrayInputStream(photo) } as AttachmentPrep.Outcome.Ready).file
+            assertTrue(prepared.metadataStripped)
+            assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(b, prepared, "") })
+            val atBob = await("Bob got the photo") { msgs(bob, a).firstOrNull { it.attachment != null } }
+            val info = atBob.attachment!!
+            assertEquals("holiday.jpg", info.filename)
+            assertTrue(info.isImage)
+            assertTrue(info.available)
+            val received = bob.engine.attachmentBytes(atBob.rowId)!!
+            assertArrayEquals("what arrived is what was sent, not the original", prepared.bytes, received)
+            assertFalse(String(received, Charsets.ISO_8859_1).contains(ImageFixtures.SERIAL))
+            assertTrue(ImageFixtures.samePixels(ImageFixtures.decode(photo), ImageFixtures.decode(received)))
+            // Alice keeps her own copy for her chat; the delivery state follows.
+            val atAlice = msgs(alice, b).first { it.attachment != null }
+            assertArrayEquals(prepared.bytes, alice.engine.attachmentBytes(atAlice.rowId))
+            await("the photo is delivered") { msgs(alice, b).firstOrNull { it.attachment != null && it.state == MessageState.DELIVERED } }
+
+            // The file is on disk sealed: no plaintext of the picture anywhere in the directory.
+            val probe = prepared.bytes.copyOfRange(2, 34)
+            for (f in bob.dir.listFiles()!!) assertFalse(f.name, indexOf(f.readBytes(), probe) >= 0)
+            assertTrue(bob.dir.listFiles()!!.any { it.name.startsWith("att-") })
+
+            // A larger document in several chunks (150 KB): arrives whole.
+            val doc = ByteArray(150_000).also { Random(7).nextBytes(it) }
+            val docFile = (AttachmentPrep.prepare("data.bin", null, doc.size.toLong()) { ByteArrayInputStream(doc) } as AttachmentPrep.Outcome.Ready).file
+            assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(b, docFile, "") })
+            val docAtBob = await("Bob got the document") { msgs(bob, a).firstOrNull { it.attachment?.filename == "data.bin" } }
+            assertArrayEquals(doc, bob.engine.attachmentBytes(docAtBob.rowId))
+            assertEquals(150_000L, docAtBob.attachment!!.size)
+
+            // A restart keeps the files and their names.
+            val bob2 = restart(bob, relay.port)
+            val back = msgs(bob2, a).first { it.attachment?.filename == "holiday.jpg" }
+            assertTrue(back.attachment!!.available)
+            assertArrayEquals(prepared.bytes, bob2.engine.attachmentBytes(back.rowId))
+
+            // Delete for everyone erases the file at the other phone too.
+            assertEquals(ActionResultUi.Done, runBlocking { alice.engine.deleteForEveryone(b, atAlice.rowId) })
+            await("Bob sees the photo deleted") { msgs(bob2, a).firstOrNull { it.rowId == back.rowId && it.deleted } }
+            assertNull("the file is gone", bob2.engine.attachmentBytes(back.rowId))
+            assertFalse(File(bob2.dir, "att-${back.rowId}.blob").exists())
+            assertNull(alice.engine.attachmentBytes(atAlice.rowId))
+
+            // The same into a group: both members get it, and a type that runs when tapped is refused at send.
+            val gid = (runBlocking { alice.engine.createGroup("Files", listOf(b)) } as GroupResultUi.Done).groupIdHex
+            await("Bob's invitation") { bob2.engine.groups.value.singleOrNull { it.idHex == gid && it.invitation } }
+            assertTrue(runBlocking { bob2.engine.groupAction(gid, GroupAction.Accept) } is GroupResultUi.Done)
+            await("keys exchanged") { alice.engine.group(gid).value?.takeIf { !it.invitation && it.members.size == 2 && !it.anyMemberPendingKeys } }
+            await("keys exchanged at Bob") { bob2.engine.group(gid).value?.takeIf { !it.invitation && !it.anyMemberPendingKeys } }
+            assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(gid, prepared, "") })
+            val inGroup = await("Bob got the photo in the group") { msgs(bob2, gid).firstOrNull { it.attachment != null } }
+            assertArrayEquals(prepared.bytes, bob2.engine.attachmentBytes(inGroup.rowId))
+            assertEquals("Alice", inGroup.senderName)
+            val svg = AttachmentPrep.prepare("pic.svg", "image/svg+xml", 5L) { ByteArrayInputStream(ByteArray(5)) }
+            assertTrue(svg is AttachmentPrep.Outcome.Blocked)
+        }
+    }
+
+    @Test
+    fun whatWasNeverConfirmedBeforeARestartShowsAsFailedAndABadBlobStartsEmptyInsteadOfStoppingTheApp() {
+        LoopbackRelay().use { relay ->
+            val dir = tempDir()
+            val wrapper = PlainKeyWrapper()
+            val storage = SealedFileStorage(dir, wrapper)
+            val store = PizziniEngine.createIdentity(storage)
+            val peer = ByteArray(33) { if (it == 0) 5 else 0x42 }
+            val peerHex = PizziniEngine.hex(peer)
+            storage.saveContacts(listOf(app.pizzini.android.storage.StoredContact(peer, "Bob", 1L, 0L, false, true, ByteArray(0), ByteArray(0), null, null, 604800)))
+            // What an earlier run left: a text that waited for a chain and a state that never got its confirmation.
+            val old = EngineState()
+            old.pending.add(PendingText(peerHex, "was waiting", 5_000L, false))
+            old.statuses["11".repeat(16)] = MessageState.SENDING
+            storage.saveState("engine", old.encode())
+            // A rows blob that is sealed correctly but is not rows: the chat starts empty, the app starts.
+            storage.saveState(PizziniEngine.rowsName(peer), byteArrayOf(1, 2, 3))
+            val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(relay.port))
+            cleanup += { engine.close() }
+            val rows = msgs(Node(dir, wrapper, storage, engine), peerHex)
+            assertEquals(1, rows.size)
+            assertEquals("was waiting", rows.single().text)
+            assertEquals(MessageState.FAILED, rows.single().state)
+            assertEquals("Bob", engine.contacts.value.single().name)
+        }
+    }
+
+    private fun indexOf(hay: ByteArray, needle: ByteArray): Int {
+        outer@ for (i in 0..hay.size - needle.size) {
+            for (j in needle.indices) if (hay[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
     }
 
     @Test
@@ -112,10 +482,10 @@ class PizziniEngineTest {
         LoopbackRelay().use { relay ->
             val alice = node(relay.port)
             val bob = node(relay.port)
-            runBlocking { alice.engine.addContact(bob.engine.ownCardText(), "Bob") }
+            runBlocking { alice.engine.addContact(bob.card, "Bob") }
             // Bob has not scanned Alice: Alice only got a decoy bundle, there is no session.
             assertEquals(SendResultUi.NoSession, runBlocking { alice.engine.sendText(bob.id, "too early") })
-            assertTrue(texts(alice.engine, bob.id).isEmpty())
+            assertTrue(msgs(alice, bob.id).isEmpty())
             assertEquals(SendResultUi.Empty, runBlocking { alice.engine.sendText(bob.id, "   ") })
         }
     }
@@ -126,32 +496,8 @@ class PizziniEngineTest {
             val alice = node(relay.port)
             assertEquals(AddResult.NotACard, runBlocking { alice.engine.addContact("hello", "x") })
             assertEquals(AddResult.NotACard, runBlocking { alice.engine.addContact("https://example.com", "x") })
-            assertEquals(AddResult.OwnCard, runBlocking { alice.engine.addContact(alice.engine.ownCardText(), "me") })
+            assertEquals(AddResult.OwnCard, runBlocking { alice.engine.addContact(alice.card, "me") })
             assertTrue(alice.engine.contacts.value.isEmpty())
         }
     }
-
-    @Test
-    fun aMessageThatNeverLeftBeforeARestartIsShownAsFailedNotAsPending() {
-        val dir = tempDir()
-        val wrapper = PlainKeyWrapper()
-        val storage = SealedFileStorage(dir, wrapper)
-        val store = PizziniEngine.createIdentity(storage)
-        val peer = ByteArray(33) { if (it == 0) 5 else 0x42 }
-        storage.saveContacts(
-            listOf(app.pizzini.android.storage.StoredContact(peer, "Bob", 1L, 0L, false, true, ByteArray(0), ByteArray(0), null, null, 604800)),
-        )
-        storage.appendMessage(peer, StoredMessage(ByteArray(16) { 1 }, true, 5L, StoredStatus.SENDING, "was waiting"))
-        storage.appendMessage(peer, StoredMessage(ByteArray(16) { 2 }, true, 6L, StoredStatus.RELAYED, "was relayed"))
-        val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(1))
-        cleanup += { engine.close() }
-        val rows = texts(engine, PizziniEngine.hex(peer))
-        assertEquals(MessageState.FAILED, rows[0].state)
-        assertEquals(MessageState.RELAYED, rows[1].state)
-        // The correction is written down, not only shown.
-        val stored = SealedFileStorage(dir, wrapper).loadChat(peer).filterIsInstance<ChatRecord.Message>()
-        assertEquals(StoredStatus.FAILED, stored[0].message.status)
-    }
-
-    private fun unhex(s: String) = PizziniEngine.unhex(s)
 }

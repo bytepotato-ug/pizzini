@@ -16,18 +16,77 @@ data class ConnectionState(
 
 enum class MessageState { SENDING, RELAYED, DELIVERED, FAILED, RECEIVED }
 
+/** How a contact's read receipts are decided (`ReadReceiptsMode`, Models.swift:240). */
+enum class ReceiptMode(val wire: String) {
+    DEFAULT("default"),
+    ON("on"),
+    OFF("off"),
+    ;
+
+    companion object {
+        fun of(wire: String): ReceiptMode = entries.firstOrNull { it.wire == wire } ?: DEFAULT
+    }
+}
+
+/** One emoji under a message: how many people used it and whether the local user is one of them. */
+data class ReactionGroup(val emoji: String, val count: Int, val mine: Boolean)
+
+/** What a reply shows above its text. [text] null: the quoted message is not available (never received, or deleted). */
+data class QuoteInfo(val authorIsMe: Boolean, val authorIdHex: String, val author: String, val text: String?, val edited: Boolean)
+
+/** Why a file carries a warning in the app (the tiers of `AttachmentTier`). */
+enum class FileWarning { NONE, AUTHOR_INFO, EXECUTABLE }
+
+/** The file of an attachment row. [available]: its bytes are stored on this phone. */
+data class AttachmentInfo(
+    val filename: String,
+    val mime: String,
+    val size: Long,
+    val tier: String,
+    val isImage: Boolean,
+    val available: Boolean,
+    val warning: FileWarning,
+)
+
 sealed interface ChatRow {
     val timeMillis: Long
 
+    /** Stable identity of the row in the list. */
+    val key: String
+
     data class Message(
-        val idHex: String,
+        /** The core's row id: what edits, deletes, reactions and attachment files are addressed by. */
+        val rowId: String,
+        /** Hex of the 16 byte reference id a reply to this row names; empty when the row cannot be replied to. */
+        val referenceHex: String,
         val outgoing: Boolean,
+        /** Group chats: who wrote it (never for the local user); [senderName] is blank when the user has no name for them. */
+        val senderIdHex: String?,
+        val senderName: String,
         val text: String,
         override val timeMillis: Long,
         val state: MessageState,
-    ) : ChatRow
+        val edited: Boolean = false,
+        val deleted: Boolean = false,
+        /** The contact's read receipt covers this row, and receipts are on for this chat. */
+        val readByPeer: Boolean = false,
+        val quote: QuoteInfo? = null,
+        val reactions: List<ReactionGroup> = emptyList(),
+        val attachment: AttachmentInfo? = null,
+        val canEdit: Boolean = false,
+        val canDeleteForEveryone: Boolean = false,
+    ) : ChatRow {
+        override val key: String get() = "m$rowId"
+    }
 
-    data class Session(val renewed: Boolean, override val timeMillis: Long) : ChatRow
+    data class Session(val renewed: Boolean, override val timeMillis: Long) : ChatRow {
+        override val key: String get() = "s$timeMillis$renewed"
+    }
+
+    /** A note of the core in the log ("Couldn't change this message ..."). [text] is the English text of the core. */
+    data class Note(val rowId: String, val text: String, override val timeMillis: Long) : ChatRow {
+        override val key: String get() = "n$rowId"
+    }
 }
 
 data class ContactInfo(
@@ -38,6 +97,49 @@ data class ContactInfo(
     val unread: Int,
     /** The libsignal session exists: sending works. */
     val sessionReady: Boolean,
+    val readReceipts: ReceiptMode = ReceiptMode.DEFAULT,
+)
+
+/** A group in the chat list. */
+data class GroupInfo(
+    val idHex: String,
+    val name: String,
+    val lastText: String?,
+    val lastTimeMillis: Long,
+    val unread: Int,
+    val memberCount: Int,
+    /** The group was created by someone else and the user has not said yes or no yet. */
+    val invitation: Boolean,
+)
+
+data class MemberInfo(
+    val idHex: String,
+    val name: String,
+    val admin: Boolean,
+    val isMe: Boolean,
+    /** Waiting for the sender key of this member (or ours reaching them). */
+    val pendingKeys: Boolean,
+    /** The user has a 1:1 contact with this member. */
+    val inContacts: Boolean,
+    /** Name of whoever added this member, when known ("" when unknown). */
+    val addedBy: String,
+    val addedByMe: Boolean,
+)
+
+data class GroupDetail(
+    val idHex: String,
+    val name: String,
+    val invitation: Boolean,
+    val createdMillis: Long,
+    val members: List<MemberInfo>,
+    val iAmAdmin: Boolean,
+    /** The user is among the active members (not removed while deciding). */
+    val iAmActive: Boolean,
+    val moreThanOneAdmin: Boolean,
+    val anyMemberPendingKeys: Boolean,
+    /** Contacts that can still be added. */
+    val addCandidates: List<ContactInfo>,
+    val invitedBy: String,
 )
 
 /** One relay of the bundled fleet: its English label ("Relay Germany 1") and its onion host. */
@@ -71,7 +173,65 @@ sealed interface SendResultUi {
     data object NoRelay : SendResultUi
     data object QueueFull : SendResultUi
     data object EncryptFailed : SendResultUi
+
+    /** Group: no sender key chain yet, waiting for the members' keys. */
+    data object GroupNotReady : SendResultUi
+
+    /** Group: the user is no longer a member. */
+    data object NotMember : SendResultUi
 }
+
+/** The result of an edit, a delete or a reaction. */
+sealed interface ActionResultUi {
+    data object Done : ActionResultUi
+
+    /** The rules of the core refused it: too old (48 hours), already deleted, or not the user's message. */
+    data object Refused : ActionResultUi
+    data object NoRelay : ActionResultUi
+    data object Failed : ActionResultUi
+}
+
+sealed interface FileResultUi {
+    data object Sent : FileResultUi
+    data object NoRelay : FileResultUi
+    data object NoSession : FileResultUi
+
+    /** The chain of delivery tokens is used up or missing: a refresh runs, send again in a moment. */
+    data object Refreshing : FileResultUi
+    data object TooLarge : FileResultUi
+    data object Blocked : FileResultUi
+    data object Failed : FileResultUi
+}
+
+sealed interface GroupResultUi {
+    data class Done(val groupIdHex: String) : GroupResultUi
+    data class Refused(val reason: String) : GroupResultUi
+    data object NoRelay : GroupResultUi
+}
+
+/** Something an admin or a member does to a group (GroupSettingsView.swift). */
+sealed interface GroupAction {
+    data class Invite(val contactHex: String) : GroupAction
+    data class Remove(val memberHex: String) : GroupAction
+    data class Promote(val memberHex: String) : GroupAction
+    data class Demote(val memberHex: String) : GroupAction
+    data class Rename(val name: String) : GroupAction
+    data object Accept : GroupAction
+    data object Decline : GroupAction
+    data object Leave : GroupAction
+    data object RotateKey : GroupAction
+    data object ResendKeys : GroupAction
+}
+
+/** A file ready to send: what goes on the wire (metadata already stripped), its name and the notes for the user. */
+class PreparedFile(
+    val filename: String,
+    val mime: String,
+    val bytes: ByteArray,
+    /** Container metadata was removed (images and videos). */
+    val metadataStripped: Boolean,
+    val warning: FileWarning,
+)
 
 /**
  * What the screens use. The one implementation is [PizziniEngine]; the view model tests use a fake.
@@ -80,20 +240,41 @@ sealed interface SendResultUi {
 interface Messaging {
     val connection: StateFlow<ConnectionState>
     val contacts: StateFlow<List<ContactInfo>>
+    val groups: StateFlow<List<GroupInfo>>
     val relayReports: StateFlow<List<RelayReport>>
     val relays: List<RelayRef>
     val keyProtection: KeyProtection
     val transparencyEntries: Int
 
-    /** A message was received from this contact (hex id); the service shows a content free notification. */
+    /** A message was received from this contact or group (hex id); the service shows a content free notification. */
     val incoming: SharedFlow<String>
 
-    fun chat(peerHex: String): StateFlow<List<ChatRow>>
+    /** The global "send read receipts" setting (off by default). */
+    val defaultReadReceipts: StateFlow<Boolean>
+
+    /** The rows of a conversation: [scopeHex] is a contact (66 hex digits) or a group (32). */
+    fun chat(scopeHex: String): StateFlow<List<ChatRow>>
+    fun group(groupHex: String): StateFlow<GroupDetail?>
     fun ownCardText(): String
     suspend fun addContact(cardText: String, name: String): AddResult
-    suspend fun sendText(peerHex: String, text: String): SendResultUi
+
+    /** Text to a contact or a group. [replyToHex]: the `referenceHex` of the quoted row. */
+    suspend fun sendText(scopeHex: String, text: String, replyToHex: String? = null): SendResultUi
+    suspend fun edit(scopeHex: String, rowId: String, newText: String): ActionResultUi
+    suspend fun deleteForEveryone(scopeHex: String, rowId: String): ActionResultUi
+
+    /** [emoji] empty removes the user's reaction. */
+    suspend fun react(scopeHex: String, rowId: String, emoji: String): ActionResultUi
+    suspend fun sendFile(scopeHex: String, file: PreparedFile, caption: String): FileResultUi
+
+    /** The bytes of an attachment row, or null. Blocking: decrypts a file, call it off the main thread. */
+    fun attachmentBytes(rowId: String): ByteArray?
+    suspend fun createGroup(name: String, memberHexes: List<String>): GroupResultUi
+    suspend fun groupAction(groupHex: String, action: GroupAction): GroupResultUi
+    fun setDefaultReadReceipts(on: Boolean)
+    fun setReadReceipts(peerHex: String, mode: ReceiptMode)
     fun rename(peerHex: String, name: String)
-    fun markRead(peerHex: String)
+    fun markRead(scopeHex: String)
     fun safetyNumber(peerHex: String): String?
     fun requestRelayStatus()
     fun reconnect()

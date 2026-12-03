@@ -43,6 +43,9 @@ sealed interface Phase {
 class AppGraph(private val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
+
+    /** Start and stop of the engine, one after the other. */
+    private val serial = Dispatchers.IO.limitedParallelism(1)
     private val _phase = MutableStateFlow<Phase>(Phase.Loading)
     val phase: StateFlow<Phase> = _phase.asStateFlow()
     private val prefs = app.getSharedPreferences("pizzini.ui", Context.MODE_PRIVATE)
@@ -154,7 +157,9 @@ class AppGraph(private val app: Application) {
     /** Run while the app is on screen or Stay reachable is on; otherwise stop Tor and the links to save the battery. */
     fun onVisibilityOrStayChanged() {
         val e = engine ?: return
-        if (activityVisible || stayReachable) e.start() else e.stop()
+        // Off the main thread (stopping waits for the core to finish what it is doing and writes everything), and one at a
+        // time, so a quick on and off cannot run the other way round. The decision is made when it runs, not when it was asked.
+        scope.launch(serial) { if (activityVisible || stayReachable) e.start() else e.stop() }
     }
 
     private fun loadTrust(): TransparencyLog = try {

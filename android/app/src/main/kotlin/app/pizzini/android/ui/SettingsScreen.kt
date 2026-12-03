@@ -43,6 +43,7 @@ import app.pizzini.android.service.ReachabilityService
 fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, onRelays: () -> Unit, onFaq: () -> Unit) {
     val context = LocalContext.current
     val connection by engine.connection.collectAsState()
+    val receipts by engine.defaultReadReceipts.collectAsState()
     var stay by remember { mutableStateOf(graph.stayReachable) }
     var confirmReset by remember { mutableStateOf(false) }
 
@@ -73,6 +74,13 @@ fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, o
                             if (needs) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else apply(on)
                         },
                     )
+                }
+            }
+            HorizontalDivider()
+            Section(stringResource(R.string.send_read_receipts_b03759)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.read_receipts_are_off_until_you_56b7a1), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Switch(checked = receipts, onCheckedChange = engine::setDefaultReadReceipts)
                 }
             }
             HorizontalDivider()

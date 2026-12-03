@@ -476,6 +476,19 @@ impl Messenger {
         self.st().outbox.get(id).map(|e| e.status())
     }
 
+    /// The rolled up delivery state of a group message (worst leg wins) and whether every leg is covered by a read
+    /// receipt (`groupMessageStatus`, `groupMessageReadByAll`, Outbox.swift:531-554). `None` once no leg is in the outbox.
+    pub fn group_message_status(&self, group_message_id: &[u8]) -> Option<(Status, bool)> {
+        let st = self.st();
+        st.outbox.group_message_status(group_message_id).map(|s| (s, st.outbox.group_message_read_by_all(group_message_id)))
+    }
+
+    /// The rolled up delivery state of a 1:1 attachment by its attachment id (`attachmentStatus`, Outbox.swift:517-523):
+    /// failed, then pending, then relayed, then delivered over its chunks. `None` once no chunk is in the outbox.
+    pub fn attachment_status(&self, attachment_id: &[u8]) -> Option<Status> {
+        self.st().outbox.attachment_status(attachment_id)
+    }
+
     pub fn outbox_entry(&self, id: &MessageId) -> Option<OutboxEntry> {
         self.st().outbox.get(id).cloned()
     }

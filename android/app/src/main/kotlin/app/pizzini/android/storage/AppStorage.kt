@@ -20,68 +20,26 @@ interface AppStorage {
 
     fun saveContacts(contacts: List<StoredContact>)
 
-    /** The log of one chat, in order, with later records (status changes, re-keys) already applied. */
-    fun loadChat(peer: ByteArray): List<ChatRecord>
+    /**
+     * A named sealed blob of app state (the rows of a conversation, the groups, the ledger, the engine's own bookkeeping).
+     * The bytes are opaque to the storage; most of them come from the Rust core's `export_*` calls and go back through its
+     * `import_*` calls (docs/ANDROID-APP.md, persistence). [name] is lowercase letters, digits and dashes, at most 80.
+     */
+    fun loadState(name: String): ByteArray?
 
-    fun appendMessage(peer: ByteArray, message: StoredMessage)
+    fun saveState(name: String, data: ByteArray)
 
-    fun updateStatus(peer: ByteArray, id: ByteArray, status: StoredStatus)
+    fun deleteState(name: String)
 
-    /** A queued message got its real message id from the relay layer. */
-    fun rekey(peer: ByteArray, oldId: ByteArray, newId: ByteArray)
+    /** The bytes of one received or sent file, sealed like everything else. [id] is the row id of the message. */
+    fun saveAttachment(id: String, data: ByteArray)
 
-    fun appendSystem(peer: ByteArray, timeMillis: Long, kind: SystemKind)
+    fun loadAttachment(id: String): ByteArray?
 
-    fun deleteChat(peer: ByteArray)
+    fun deleteAttachment(id: String)
 
     /** Remove everything this app stored. The caller also destroys the wrapping key. */
     fun wipe()
-}
-
-enum class StoredStatus(val code: Int) {
-    /** Outgoing, no relay took it yet. */
-    SENDING(0),
-
-    /** Outgoing, at least one relay took the bytes. */
-    RELAYED(1),
-
-    /** Outgoing, the contact's phone confirmed it. */
-    DELIVERED(2),
-
-    /** Outgoing, expired or could not be sent. */
-    FAILED(3),
-
-    /** Incoming. */
-    RECEIVED(4),
-    ;
-
-    companion object {
-        fun of(code: Int): StoredStatus = entries.firstOrNull { it.code == code } ?: FAILED
-    }
-}
-
-enum class SystemKind(val code: Int) {
-    SESSION_ESTABLISHED(1),
-    SESSION_RENEWED(2),
-    ;
-
-    companion object {
-        fun of(code: Int): SystemKind? = entries.firstOrNull { it.code == code }
-    }
-}
-
-class StoredMessage(
-    /** 16 bytes: the message id, or a local random id until the relay layer assigned one. */
-    val id: ByteArray,
-    val outgoing: Boolean,
-    val timeMillis: Long,
-    val status: StoredStatus,
-    val text: String,
-)
-
-sealed interface ChatRecord {
-    class Message(val message: StoredMessage) : ChatRecord
-    class System(val timeMillis: Long, val kind: SystemKind) : ChatRecord
 }
 
 /** A contact as the app stores it: what the user chose plus the state the Rust messenger exports for a restart. */
@@ -101,6 +59,8 @@ class StoredContact(
     val lastBundleServedAt: Double?,
     val lastChainServedAt: Double?,
     val ttlSeconds: Int,
+    /** "default", "on" or "off": the per contact choice for read receipts. */
+    val readReceipts: String = "default",
 )
 
 /** The stored data could not be read: wrong key, or damaged. The app shows an error, it never starts a new identity over it. */

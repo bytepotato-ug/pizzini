@@ -39,6 +39,7 @@ mod client;
 pub use client::*;
 pub use messaging::*;
 mod messaging;
+mod persist;
 mod store;
 
 uniffi::setup_scaffolding!();

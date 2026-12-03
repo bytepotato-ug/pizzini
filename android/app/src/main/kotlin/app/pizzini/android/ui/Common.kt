@@ -79,6 +79,45 @@ fun SecureAlertDialog(
     )
 }
 
+/** A dialog with content of its own (a list, a grid, a form), secure like [SecureAlertDialog]. [confirm] is the optional action button. */
+@Composable
+fun SecureDialog(
+    title: String?,
+    onDismiss: () -> Unit,
+    confirm: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = title?.let { { Text(it) } },
+        text = content,
+        confirmButton = { confirm?.invoke() },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel_19766e)) } },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    )
+}
+
+/** One entry of [SecureMenuDialog]. */
+class MenuEntry(val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
+
+/** A list of actions as a secure dialog (the app has no pop up menus: a pop up is a window that `FLAG_SECURE` would not cover). */
+@Composable
+fun SecureMenuDialog(title: String?, entries: List<MenuEntry>, onDismiss: () -> Unit) {
+    SecureDialog(title = title, onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth()) {
+            for (e in entries) {
+                TextButton(onClick = { onDismiss(); e.onClick() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        e.label,
+                        color = if (e.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun CenteredMessage(title: String, body: String? = null, content: @Composable () -> Unit = {}) {
     Column(

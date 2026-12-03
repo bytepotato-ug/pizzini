@@ -429,6 +429,16 @@ decision, not changed); (e) group state, rows and the ledger are held in memory,
 equivalent of `MetadataStripper` needs its own test corpus); (g) group file transfers do not retry a lost chunk
 (PROTOCOL 12, same as Swift).
 
+**Android host, 2026-12-03 (docs/ANDROID-APP.md):** the first Android app uses all of the stage 2 API. For (e) the FFI crate now
+has a serialized form for hosts: `ffi-uniffi/src/persist.rs` encodes rows, a `ChatGroup` and the ledger as versioned opaque blobs
+(`export_rows`, `export_group`, `export_ledger` and their `import_*`), with decoders that check every count against the bytes
+left (4 Rust tests: round trips, every cut, hostile counts, flipped bytes); it is a host seam, not the stage 3 storage. For (f)
+the Android `MetadataStripper` has its own corpus (JPEG, PNG, WebP, GIF, HEIF, MP4 with GPS, maker data, serial numbers, XMP,
+thumbnails and motion photo data; generated in the test). Found while doing it: a removed member is not sent the remove
+operation (the broadcast goes to the members that remain, as in Swift), so she is not told; and group operations, sender keys
+and invitations travel on the token chain of each contact without a retry, so a host should wait for the chains before it
+creates or changes a group (a group created right after pairing lost its invitation in a test).
+
 ## 4. Android security mapping
 
 ### 4.1 Database key wrap: Keystore and StrongBox

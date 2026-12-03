@@ -9,8 +9,6 @@ import app.pizzini.android.security.KeystoreKeyWrapper
 import app.pizzini.android.security.SealException
 import app.pizzini.android.security.Sealer
 import app.pizzini.android.storage.SealedFileStorage
-import app.pizzini.android.storage.StoredMessage
-import app.pizzini.android.storage.StoredStatus
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,11 +53,12 @@ class PostureTest {
         try {
             val a = SealedFileStorage(dir, w)
             a.saveSnapshot(byteArrayOf(4, 5, 6))
-            val peer = ByteArray(33) { 9 }
-            a.appendMessage(peer, StoredMessage(ByteArray(16) { 1 }, true, 5L, StoredStatus.RELAYED, "on device"))
+            a.saveState("rows-test", byteArrayOf(7, 8))
+            a.saveAttachment("file1", ByteArray(100_000) { it.toByte() })
             val b = SealedFileStorage(dir, KeystoreKeyWrapper(context.packageManager, alias))
             assertArrayEquals(byteArrayOf(4, 5, 6), b.loadSnapshot())
-            assertEquals(1, b.loadChat(peer).size)
+            assertArrayEquals(byteArrayOf(7, 8), b.loadState("rows-test"))
+            assertEquals(100_000, b.loadAttachment("file1")!!.size)
         } finally {
             w.destroy()
             dir.deleteRecursively()

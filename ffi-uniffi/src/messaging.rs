@@ -24,6 +24,7 @@ use pizzini_client_core::outbox::Status;
 use pizzini_client_core::refresh::Start;
 
 use crate::client::{ClientOptions, ClientTransport, ListenerError, RelayDescriptorRecord};
+use crate::persist;
 use crate::{invalid, PizziniError, PizziniStore};
 
 // ───── Records ─────────────────────────────────────────────────────────
@@ -102,10 +103,14 @@ pub struct RowRecord {
     /// The id an edit, delete, reaction or reply names (empty when the row cannot be named).
     pub reference_id: Vec<u8>,
     pub edited: bool,
+    /// Unix seconds of the last edit, 0 when never edited.
+    pub edited_at: f64,
     pub deleted: bool,
     pub read: bool,
     pub reactions: Vec<ReactionRecord>,
     pub attachment_id: Option<Vec<u8>>,
+    /// Group rows: stamped on every pairwise leg of the message; names it for `group_row_status`.
+    pub group_message_id: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -115,6 +120,16 @@ pub struct GroupMemberRecord {
     pub admin: bool,
     /// `active`, `pending_keys` or `removed`.
     pub status: String,
+    /// The 33 byte identity of whoever added this member, or empty when unknown.
+    pub added_by: Vec<u8>,
+}
+
+/// The rolled up delivery state of a group message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct GroupRowStatus {
+    pub status: MessageStatus,
+    /// Every leg is covered by a read receipt.
+    pub read_by_all: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -125,6 +140,8 @@ pub struct GroupRecord {
     pub epoch: u64,
     pub has_own_chain: bool,
     pub members: Vec<GroupMemberRecord>,
+    /// Unix seconds.
+    pub created_at: f64,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -270,10 +287,12 @@ fn row_record(r: &cc::actions::Row) -> RowRecord {
         reply_to: r.reply_to.clone(),
         reference_id: cc::actions::reference_id(r).unwrap_or_default(),
         edited: r.edited_at.is_some(),
+        edited_at: r.edited_at.unwrap_or(0.0),
         deleted: r.deleted_at.is_some(),
         read: r.read_at.is_some(),
         reactions: r.reactions.iter().filter(|x| !x.emoji.is_empty()).map(|x| ReactionRecord { reactor: x.reactor.clone(), emoji: x.emoji.clone() }).collect(),
         attachment_id: r.attachment.as_ref().map(|a| a.attachment_id.clone()),
+        group_message_id: r.group_message_id.clone(),
     }
 }
 
@@ -298,8 +317,10 @@ fn group_record(g: &cc::group::ChatGroup) -> GroupRecord {
                     MemberStatus::Removed => "removed",
                 }
                 .into(),
+                added_by: m.added_by.map(|a| a.to_vec()).unwrap_or_default(),
             })
             .collect(),
+        created_at: g.created_at,
     }
 }
 
@@ -435,6 +456,36 @@ pub fn contact_card_encode(identity: Vec<u8>, list_fingerprint: Vec<u8>, for_old
     };
     let card = ContactCard::own(id, fp);
     Ok(if for_older_apps { card.for_older_apps().encode() } else { card.encode() })
+}
+
+/// The file name rule of the core (`FilenameSanitizer`): what a receiver will see for `raw`.
+#[uniffi::export]
+pub fn attachment_sanitize_filename(raw: String) -> String {
+    cc::attachment::sanitize_filename(&raw)
+}
+
+/// The tier of a file by its (sanitized) name: `textFamily`, `archive`, `mediaStripAndWarn`, `authorLeakingDoc` or `codeOnTap`.
+#[uniffi::export]
+pub fn attachment_tier(filename: String) -> String {
+    cc::attachment::tier_for_filename(&filename).as_str().to_string()
+}
+
+/// Types that are refused at send (they run when tapped on iOS).
+#[uniffi::export]
+pub fn attachment_blocked_at_send(filename: String) -> bool {
+    cc::attachment::is_blocked_at_send(&cc::attachment::sanitize_filename(&filename))
+}
+
+/// Types that are executable on a desktop: the receiver shows a red warning.
+#[uniffi::export]
+pub fn attachment_is_desktop_executable(filename: String) -> bool {
+    cc::attachment::is_desktop_executable(&filename)
+}
+
+/// The largest file the protocol carries, in bytes (1024 chunks of 64 KiB).
+#[uniffi::export]
+pub fn attachment_max_bytes() -> u64 {
+    cc::attachment::limits::MAX_TOTAL_SIZE
 }
 
 // ───── The object ──────────────────────────────────────────────────────
@@ -760,12 +811,89 @@ impl PizziniMessenger {
         let _ = self.handle.spawn(async move { m.mark_group_read(&group_id).await }).await;
     }
 
+    /// `mode`: "default" (follow the global setting), "on" or "off".
+    pub fn set_read_receipts_mode(&self, contact: Vec<u8>, mode: String) -> Result<bool, PizziniError> {
+        let m = match mode.as_str() {
+            "default" => cc::messenger::ReadReceiptsMode::FollowDefault,
+            "on" => cc::messenger::ReadReceiptsMode::AlwaysOn,
+            "off" => cc::messenger::ReadReceiptsMode::AlwaysOff,
+            _ => return Err(invalid("read receipt mode must be default, on or off")),
+        };
+        Ok(self.messenger.set_read_receipts_mode(&contact, m))
+    }
+
     pub fn set_display_name(&self, contact: Vec<u8>, name: String) -> bool {
         self.messenger.set_display_name(&contact, &name)
     }
 
     pub fn set_default_read_receipts(&self, on: bool) {
         self.messenger.set_default_read_receipts(on);
+    }
+
+    /// The delivery state of a group message by the `group_message_id` of its row, as long as its legs are in the
+    /// outbox (in memory: unknown after a restart).
+    pub fn group_row_status(&self, group_message_id: Vec<u8>) -> Option<GroupRowStatus> {
+        self.messenger.group_message_status(&group_message_id).map(|(s, read_by_all)| GroupRowStatus {
+            status: match s {
+                Status::Pending => MessageStatus::Pending,
+                Status::Relayed => MessageStatus::Relayed,
+                Status::Delivered => MessageStatus::Delivered,
+                Status::Failed => MessageStatus::Failed,
+            },
+            read_by_all,
+        })
+    }
+
+    /// The delivery state of a file sent to one contact, by `attachment_id` of its row (a group file is named by its
+    /// `group_message_id` instead). Known while its chunks are in the outbox (in memory: unknown after a restart).
+    pub fn attachment_delivery(&self, attachment_id: Vec<u8>) -> Option<MessageStatus> {
+        self.messenger.attachment_status(&attachment_id).map(|s| match s {
+            Status::Pending => MessageStatus::Pending,
+            Status::Relayed => MessageStatus::Relayed,
+            Status::Delivered => MessageStatus::Delivered,
+            Status::Failed => MessageStatus::Failed,
+        })
+    }
+
+    // ───── persistence for the host (until stage 3), see persist.rs ────
+
+    /// The rows of one conversation as an opaque blob (`import_rows` takes it back).
+    pub fn export_rows(&self, scope: Vec<u8>) -> Vec<u8> {
+        persist::encode_rows(&self.messenger.rows(&scope))
+    }
+
+    /// Replace the log of `scope` with a blob from `export_rows`. Nothing is sent.
+    pub fn import_rows(&self, scope: Vec<u8>, blob: Vec<u8>) -> Result<(), PizziniError> {
+        let rows = persist::decode_rows(&blob).map_err(|e| invalid(e.0))?;
+        self.messenger.import_rows(&scope, rows);
+        Ok(())
+    }
+
+    /// One group as an opaque blob, or `None` for an unknown id.
+    pub fn export_group(&self, group_id: Vec<u8>) -> Option<Vec<u8>> {
+        self.messenger.group(&group_id).as_ref().map(persist::encode_group)
+    }
+
+    pub fn import_group(&self, blob: Vec<u8>) -> Result<(), PizziniError> {
+        let g = persist::decode_group(&blob).map_err(|e| invalid(e.0))?;
+        self.messenger.import_group(g);
+        Ok(())
+    }
+
+    /// The ledger of tombstones and waiting message actions as an opaque blob.
+    pub fn export_ledger(&self) -> Vec<u8> {
+        persist::encode_ledger(&self.messenger.ledger())
+    }
+
+    pub fn import_ledger(&self, blob: Vec<u8>) -> Result<(), PizziniError> {
+        let l = persist::decode_ledger(&blob).map_err(|e| invalid(e.0))?;
+        self.messenger.import_ledger(l);
+        Ok(())
+    }
+
+    /// After a restore of OLD state: every group forgets its own sender key chain (it moved on at the members).
+    pub fn invalidate_restored_chains(&self) {
+        self.messenger.invalidate_restored_chains();
     }
 
     // ───── attachments ─────────────────────────────────────────────────

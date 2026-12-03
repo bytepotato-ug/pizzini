@@ -3,11 +3,19 @@ package app.pizzini.android.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.pizzini.android.engine.ActionResultUi
 import app.pizzini.android.engine.AddResult
 import app.pizzini.android.engine.ChatRow
 import app.pizzini.android.engine.ConnectionState
 import app.pizzini.android.engine.ContactInfo
+import app.pizzini.android.engine.FileResultUi
+import app.pizzini.android.engine.FileWarning
+import app.pizzini.android.engine.GroupAction
+import app.pizzini.android.engine.GroupDetail
+import app.pizzini.android.engine.GroupResultUi
 import app.pizzini.android.engine.Messaging
+import app.pizzini.android.engine.PreparedFile
+import app.pizzini.android.engine.ReceiptMode
 import app.pizzini.android.engine.RelayReport
 import app.pizzini.android.engine.SendResultUi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,23 +28,76 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Why a send did not go through, for the one line under the composer. */
-enum class SendProblem { NO_SESSION, NO_RELAY, QUEUE_FULL, ENCRYPT_FAILED }
+enum class SendProblem { NO_SESSION, NO_RELAY, QUEUE_FULL, ENCRYPT_FAILED, GROUP_NOT_READY, NOT_MEMBER, EDIT_REFUSED }
 
-class ChatViewModel(private val messaging: Messaging, val peerHex: String) : ViewModel() {
-    val rows: StateFlow<List<ChatRow>> = messaging.chat(peerHex)
+/** Why a file was not sent, for the line under the composer. */
+sealed interface FileIssue {
+    data class Blocked(val name: String) : FileIssue
+    data class TooLarge(val name: String, val size: Long, val max: Long) : FileIssue
+    data class CouldNotProcess(val name: String) : FileIssue
+
+    /** The delivery token chain is being refreshed: send again in a moment. */
+    data object Refreshing : FileIssue
+}
+
+/** What the banner above the composer says the next send is. */
+sealed interface Banner {
+    /** Quoting [row]. */
+    data class Reply(val row: ChatRow.Message) : Banner
+
+    /** Editing [row]: the composer holds its text. */
+    data class Edit(val row: ChatRow.Message) : Banner
+}
+
+/** A file that was read and cleaned and waits for the user's yes (it carries a warning, or metadata was removed). */
+class FileConfirm(val file: PreparedFile)
+
+/** One chat screen, for a contact or a group: [scopeHex] has 66 hex digits for a contact, 32 for a group. */
+class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : ViewModel() {
+    val peerHex: String get() = scopeHex
+    val isGroup: Boolean = scopeHex.length == 32
+    val rows: StateFlow<List<ChatRow>> = messaging.chat(scopeHex)
     val contact: StateFlow<ContactInfo?> = messaging.contacts
-        .map { list -> list.firstOrNull { it.idHex == peerHex } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, messaging.contacts.value.firstOrNull { it.idHex == peerHex })
+        .map { list -> list.firstOrNull { it.idHex == scopeHex } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, messaging.contacts.value.firstOrNull { it.idHex == scopeHex })
+    val group: StateFlow<GroupDetail?> = if (isGroup) messaging.group(scopeHex) else MutableStateFlow(null)
     val connection: StateFlow<ConnectionState> = messaging.connection
+    val defaultReceipts: StateFlow<Boolean> = messaging.defaultReadReceipts
 
     private val _problem = MutableStateFlow<SendProblem?>(null)
     val problem: StateFlow<SendProblem?> = _problem.asStateFlow()
+    private val _banner = MutableStateFlow<Banner?>(null)
+    val banner: StateFlow<Banner?> = _banner.asStateFlow()
+    private val _fileIssue = MutableStateFlow<FileIssue?>(null)
+    val fileIssue: StateFlow<FileIssue?> = _fileIssue.asStateFlow()
+    private val _confirm = MutableStateFlow<FileConfirm?>(null)
+    val confirm: StateFlow<FileConfirm?> = _confirm.asStateFlow()
+
+    /** The text the composer should hold after [startEdit]; the screen copies it into the field once. */
+    private val _editText = MutableStateFlow<String?>(null)
+    val editText: StateFlow<String?> = _editText.asStateFlow()
 
     /** Send [text]; [onAccepted] runs when the text left the composer (sent or queued), so the field can be cleared. */
     fun send(text: String, onAccepted: () -> Unit) {
+        val b = _banner.value
         viewModelScope.launch {
-            _problem.value = when (messaging.sendText(peerHex, text)) {
+            if (b is Banner.Edit) {
+                _problem.value = when (messaging.edit(scopeHex, b.row.rowId, text)) {
+                    ActionResultUi.Done -> {
+                        _banner.value = null
+                        onAccepted()
+                        null
+                    }
+                    ActionResultUi.Refused -> SendProblem.EDIT_REFUSED
+                    ActionResultUi.NoRelay -> SendProblem.NO_RELAY
+                    ActionResultUi.Failed -> SendProblem.ENCRYPT_FAILED
+                }
+                return@launch
+            }
+            val reply = (b as? Banner.Reply)?.row?.referenceHex
+            _problem.value = when (messaging.sendText(scopeHex, text, reply)) {
                 SendResultUi.Sent, SendResultUi.Queued -> {
+                    _banner.value = null
                     onAccepted()
                     null
                 }
@@ -45,16 +106,180 @@ class ChatViewModel(private val messaging: Messaging, val peerHex: String) : Vie
                 SendResultUi.NoRelay -> SendProblem.NO_RELAY
                 SendResultUi.QueueFull -> SendProblem.QUEUE_FULL
                 SendResultUi.EncryptFailed -> SendProblem.ENCRYPT_FAILED
+                SendResultUi.GroupNotReady -> SendProblem.GROUP_NOT_READY
+                SendResultUi.NotMember -> SendProblem.NOT_MEMBER
             }
         }
     }
 
-    fun opened() = messaging.markRead(peerHex)
+    fun startReply(row: ChatRow.Message) {
+        _banner.value = if (row.deleted || row.referenceHex.isEmpty()) null else Banner.Reply(row)
+        _editText.value = null
+    }
 
-    fun rename(name: String) = messaging.rename(peerHex, name)
+    fun startEdit(row: ChatRow.Message) {
+        if (!row.canEdit) return
+        _banner.value = Banner.Edit(row)
+        _editText.value = row.text
+    }
 
-    fun safetyNumber(): String? = messaging.safetyNumber(peerHex)
+    fun editTextShown() {
+        _editText.value = null
+    }
+
+    fun cancelBanner() {
+        _banner.value = null
+        _editText.value = null
+    }
+
+    fun react(row: ChatRow.Message, emoji: String) {
+        viewModelScope.launch {
+            val mine = row.reactions.firstOrNull { it.mine }?.emoji
+            // Tapping the emoji you already used takes the reaction back (MessageContextMenu).
+            val r = messaging.react(scopeHex, row.rowId, if (mine == emoji) "" else emoji)
+            _problem.value = when (r) {
+                ActionResultUi.Refused -> SendProblem.EDIT_REFUSED
+                ActionResultUi.NoRelay -> SendProblem.NO_RELAY
+                else -> null
+            }
+        }
+    }
+
+    fun deleteForEveryone(row: ChatRow.Message) {
+        viewModelScope.launch {
+            _problem.value = when (messaging.deleteForEveryone(scopeHex, row.rowId)) {
+                ActionResultUi.Done -> null
+                ActionResultUi.Refused -> SendProblem.EDIT_REFUSED
+                ActionResultUi.NoRelay -> SendProblem.NO_RELAY
+                ActionResultUi.Failed -> SendProblem.ENCRYPT_FAILED
+            }
+        }
+    }
+
+    /** A prepared file: sent at once when nothing needs saying, otherwise [confirm] asks first. */
+    fun fileReady(file: PreparedFile) {
+        if (file.metadataStripped || file.warning != FileWarning.NONE) _confirm.value = FileConfirm(file) else sendFile(file)
+    }
+
+    fun confirmFile() {
+        val f = _confirm.value?.file ?: return
+        _confirm.value = null
+        sendFile(f)
+    }
+
+    fun dismissFile() {
+        _confirm.value = null
+    }
+
+    /** The picked file was refused before it could be prepared; the screen shows the reason. */
+    fun fileRefused(issue: FileIssue) {
+        _fileIssue.value = issue
+        _problem.value = null
+    }
+
+    private fun sendFile(file: PreparedFile) {
+        viewModelScope.launch {
+            _fileIssue.value = null
+            _problem.value = null
+            when (messaging.sendFile(scopeHex, file, "")) {
+                FileResultUi.Sent -> Unit
+                FileResultUi.NoRelay -> _problem.value = SendProblem.NO_RELAY
+                FileResultUi.NoSession -> _problem.value = SendProblem.NO_SESSION
+                FileResultUi.Refreshing -> _fileIssue.value = FileIssue.Refreshing
+                FileResultUi.TooLarge -> _fileIssue.value = FileIssue.TooLarge(file.filename, file.bytes.size.toLong(), 0L)
+                FileResultUi.Blocked -> _fileIssue.value = FileIssue.Blocked(file.filename)
+                FileResultUi.Failed -> _fileIssue.value = FileIssue.CouldNotProcess(file.filename)
+            }
+        }
+    }
+
+    fun clearProblem() {
+        _problem.value = null
+        _fileIssue.value = null
+    }
+
+    fun attachmentBytes(rowId: String): ByteArray? = messaging.attachmentBytes(rowId)
+
+    fun opened() = messaging.markRead(scopeHex)
+
+    fun rename(name: String) = messaging.rename(scopeHex, name)
+
+    fun setReadReceipts(mode: ReceiptMode) = messaging.setReadReceipts(scopeHex, mode)
+
+    fun safetyNumber(): String? = messaging.safetyNumber(scopeHex)
 }
+
+/** Choosing the members of a new group. */
+class NewGroupViewModel(private val messaging: Messaging) : ViewModel() {
+    val contacts: StateFlow<List<ContactInfo>> = messaging.contacts
+    private val _selected = MutableStateFlow<Set<String>>(emptySet())
+    val selected: StateFlow<Set<String>> = _selected.asStateFlow()
+    private val _state = MutableStateFlow<GroupFormState>(GroupFormState.Idle)
+    val state: StateFlow<GroupFormState> = _state.asStateFlow()
+
+    fun toggle(idHex: String) {
+        _selected.value = if (idHex in _selected.value) _selected.value - idHex else _selected.value + idHex
+    }
+
+    /** A name, somebody chosen, and the creator on top of them not more than [MAX_MEMBERS] (NewGroupSheet.swift). */
+    fun canCreate(name: String): Boolean = name.isNotBlank() && _selected.value.isNotEmpty() && _selected.value.size + 1 <= MAX_MEMBERS
+
+    fun create(name: String) {
+        if (!canCreate(name) || _state.value == GroupFormState.Working) return
+        _state.value = GroupFormState.Working
+        viewModelScope.launch {
+            _state.value = when (val r = messaging.createGroup(name, contacts.value.map { it.idHex }.filter { it in _selected.value })) {
+                is GroupResultUi.Done -> GroupFormState.Created(r.groupIdHex)
+                is GroupResultUi.Refused -> GroupFormState.Failed
+                GroupResultUi.NoRelay -> GroupFormState.NoRelay
+            }
+        }
+    }
+
+    companion object {
+        /** `ChatGroup.maxMembers`. */
+        const val MAX_MEMBERS = 50
+    }
+}
+
+sealed interface GroupFormState {
+    data object Idle : GroupFormState
+    data object Working : GroupFormState
+    data class Created(val groupHex: String) : GroupFormState
+    data object Failed : GroupFormState
+    data object NoRelay : GroupFormState
+}
+
+/** The group settings and invitation screens. */
+class GroupViewModel(private val messaging: Messaging, val groupHex: String) : ViewModel() {
+    val group: StateFlow<GroupDetail?> = messaging.group(groupHex)
+    val connection: StateFlow<ConnectionState> = messaging.connection
+    private val _error = MutableStateFlow<GroupError?>(null)
+    val error: StateFlow<GroupError?> = _error.asStateFlow()
+
+    /** Run [action]; [onDone] runs when it went through. A refusal shows the matching line. */
+    fun run(action: GroupAction, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            when (messaging.groupAction(groupHex, action)) {
+                is GroupResultUi.Done -> {
+                    _error.value = null
+                    onDone()
+                }
+                is GroupResultUi.Refused -> _error.value = GroupError(action)
+                GroupResultUi.NoRelay -> _error.value = GroupError(action, offline = true)
+            }
+        }
+    }
+
+    fun opened() = messaging.markRead(groupHex)
+
+    fun clearError() {
+        _error.value = null
+    }
+}
+
+/** A group action that did not go through; the screen picks its line by [action]. */
+data class GroupError(val action: GroupAction, val offline: Boolean = false)
 
 sealed interface AddState {
     data object Idle : AddState
@@ -122,6 +347,8 @@ class PizziniViewModelFactory(private val messaging: Messaging, private val peer
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
         ChatViewModel::class.java -> ChatViewModel(messaging, requireNotNull(peerHex))
+        GroupViewModel::class.java -> GroupViewModel(messaging, requireNotNull(peerHex))
+        NewGroupViewModel::class.java -> NewGroupViewModel(messaging)
         AddContactViewModel::class.java -> AddContactViewModel(messaging)
         RelayStatusViewModel::class.java -> RelayStatusViewModel(messaging)
         else -> error("unknown view model ${modelClass.name}")

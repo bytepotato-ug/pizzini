@@ -25,12 +25,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pizzini.android.R
 import app.pizzini.android.engine.ConnectionState
 import app.pizzini.android.engine.ContactInfo
+import app.pizzini.android.engine.GroupInfo
 import app.pizzini.android.engine.Messaging
 
 /** The line under the title that says how far the connection is. Null when nothing is running. */
@@ -52,8 +54,13 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onMyCard: () -> Unit,
     onSettings: () -> Unit,
+    onNewGroup: () -> Unit = {},
 ) {
     val contacts by messaging.contacts.collectAsState()
+    val groups by messaging.groups.collectAsState()
+    // One list, newest first: groups and contacts mixed; invitations on top (Pending invitations, ContactsListView.swift).
+    val invitations = groups.filter { it.invitation }
+    val chats = (contacts.map { it.lastTimeMillis to (it as Any) } + groups.filter { !it.invitation }.map { it.lastTimeMillis to (it as Any) }).sortedByDescending { it.first }.map { it.second }
     val connection by messaging.connection.collectAsState()
     ScreenFrame(
         title = stringResource(R.string.chats_ef5b40),
@@ -64,7 +71,7 @@ fun HomeScreen(
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (contacts.isEmpty()) {
+                if (contacts.isEmpty() && groups.isEmpty()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.no_contacts_yet_645a0f), style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -76,8 +83,17 @@ fun HomeScreen(
                     }
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(contacts, key = { it.idHex }) { c ->
-                            ContactRow(c, onClick = { onOpenChat(c.idHex) })
+                        if (invitations.isNotEmpty()) {
+                            item(key = "invitations") {
+                                Text(stringResource(R.string.invitations_14210e), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                            items(invitations, key = { "i" + it.idHex }) { g ->
+                                GroupRow(g, onClick = { onOpenChat(g.idHex) })
+                                HorizontalDivider()
+                            }
+                        }
+                        items(chats, key = { if (it is ContactInfo) it.idHex else (it as GroupInfo).idHex }) { item ->
+                            if (item is ContactInfo) ContactRow(item, onClick = { onOpenChat(item.idHex) }) else GroupRow(item as GroupInfo, onClick = { onOpenChat(item.idHex) })
                             HorizontalDivider()
                         }
                     }
@@ -86,6 +102,9 @@ fun HomeScreen(
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.add_contact_a02ce0)) }
                 OutlinedButton(onClick = onMyCard, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.show_my_qr_b3e12f)) }
+            }
+            if (contacts.isNotEmpty()) {
+                TextButton(onClick = onNewGroup, modifier = Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.new_group_ce58c1)) }
             }
         }
     }
@@ -110,6 +129,27 @@ private fun ContactRow(c: ContactInfo, onClick: () -> Unit) {
         if (c.unread > 0) {
             Box(Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
                 Text(c.unread.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupRow(g: GroupInfo, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            val sub = when {
+                g.invitation -> stringResource(R.string.group_invitation_373387)
+                g.lastText != null -> g.lastText
+                else -> pluralStringResource(R.plurals.lld_members_52eea2, g.memberCount, g.memberCount)
+            }
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (g.unread > 0) {
+            Box(Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(g.unread.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium)
             }
         }
     }

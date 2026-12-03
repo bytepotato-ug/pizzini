@@ -1,16 +1,35 @@
 package app.pizzini.android.ui
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.text.format.DateFormat
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,50 +46,120 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.R
+import app.pizzini.android.engine.AttachmentInfo
 import app.pizzini.android.engine.ChatRow
-import app.pizzini.android.engine.Messaging
+import app.pizzini.android.engine.FileWarning
 import app.pizzini.android.engine.MessageState
+import app.pizzini.android.engine.Messaging
+import app.pizzini.android.engine.QuoteInfo
+import app.pizzini.android.engine.ReactionGroup
+import app.pizzini.android.media.AttachmentPrep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Date
+
+/** The emoji of the quick row and of "More emoji" (`QuickReactions`, MessageActionViews.swift): the same set as on iOS. */
+object ReactionEmoji {
+    val quick = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+    val more = listOf(
+        "🔥", "🎉", "👏", "🙌", "💯", "✅", "👀", "🤔",
+        "😍", "😅", "🥹", "😡", "👎", "💔", "🤝", "🫡",
+        "😊", "😎", "🤣", "😭", "🥳", "😴", "🤷", "🙈",
+        "💪", "🌟", "☕️", "🍕", "🎶", "🌈", "⚡️", "🫶",
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit, onInfo: (String) -> Unit) {
-    val vm: ChatViewModel = viewModel(key = "chat-$peerHex", factory = PizziniViewModelFactory(messaging, peerHex))
+fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInfo: (String) -> Unit) {
+    val vm: ChatViewModel = viewModel(key = "chat-$scopeHex", factory = PizziniViewModelFactory(messaging, scopeHex))
     val rows by vm.rows.collectAsState()
     val contact by vm.contact.collectAsState()
+    val group by vm.group.collectAsState()
     val problem by vm.problem.collectAsState()
+    val fileIssue by vm.fileIssue.collectAsState()
+    val banner by vm.banner.collectAsState()
+    val editText by vm.editText.collectAsState()
+    val confirm by vm.confirm.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
+    var menuRow by remember { mutableStateOf<ChatRow.Message?>(null) }
+    var emojiRow by remember { mutableStateOf<ChatRow.Message?>(null) }
+    var deleteRow by remember { mutableStateOf<ChatRow.Message?>(null) }
+    var fileRow by remember { mutableStateOf<ChatRow.Message?>(null) }
+    var attachMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // The picked file is read, checked and cleaned off the main thread; the user is asked only when something needs saying.
+    fun picked(uri: Uri?) {
+        if (uri == null) return
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) { prepareFromUri(context, uri) }
+            when (outcome) {
+                is AttachmentPrep.Outcome.Ready -> vm.fileReady(outcome.file)
+                is AttachmentPrep.Outcome.Blocked -> vm.fileRefused(FileIssue.Blocked(outcome.filename))
+                is AttachmentPrep.Outcome.TooLarge -> vm.fileRefused(FileIssue.TooLarge(outcome.filename, outcome.size, outcome.max))
+                is AttachmentPrep.Outcome.CouldNotProcess -> vm.fileRefused(FileIssue.CouldNotProcess(outcome.filename))
+            }
+        }
+    }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked(it) }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked(it) }
 
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty()) listState.animateScrollToItem(rows.lastIndex)
         vm.opened()
     }
+    LaunchedEffect(editText) {
+        editText?.let {
+            draft = it
+            vm.editTextShown()
+        }
+    }
 
-    val title = contact?.let { displayName(it) } ?: ""
+    if (vm.isGroup && group?.invitation == true) {
+        GroupInvitationScreen(messaging, scopeHex, onBack = onBack, onDone = {})
+        return
+    }
+
+    val title = if (vm.isGroup) group?.name.orEmpty() else contact?.let { displayName(it) }.orEmpty()
     ScreenFrame(
         title = title,
         onBack = onBack,
-        actions = { TextButton(onClick = { onInfo(peerHex) }) { Text(stringResource(R.string.safety_number_97a2aa)) } },
+        actions = {
+            TextButton(onClick = { onInfo(scopeHex) }) {
+                Text(if (vm.isGroup) stringResource(R.string.group_settings_ba4062) else stringResource(R.string.safety_number_97a2aa))
+            }
+        },
     ) {
         Column(Modifier.fillMaxSize().imePadding()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (rows.isEmpty()) {
-                    val waiting = contact?.sessionReady == false
+                    val waiting = !vm.isGroup && contact?.sessionReady == false
                     Text(
                         if (waiting) stringResource(R.string.session_not_established_yet_37766f) else stringResource(R.string.say_hi_e276e5),
                         style = MaterialTheme.typography.bodyMedium,
@@ -79,36 +169,45 @@ fun ChatScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit, onInfo
                     )
                 } else {
                     val lastOutgoing = rows.lastOrNull { it is ChatRow.Message && it.outgoing } as? ChatRow.Message
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
-                        items(rows, key = { rowKey(it) }) { row ->
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(12.dp),
+                    ) {
+                        items(rows, key = { it.key }) { row ->
                             when (row) {
-                                is ChatRow.Message -> Bubble(row, showStatus = row === lastOutgoing || row.state == MessageState.FAILED)
-                                is ChatRow.Session -> Text(
-                                    if (row.renewed) stringResource(R.string.the_secure_session_was_renewed_80a521) else stringResource(R.string.secure_session_established_22bf6f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                is ChatRow.Message -> Bubble(
+                                    row,
+                                    showStatus = row === lastOutgoing || row.state == MessageState.FAILED,
+                                    group = vm.isGroup,
+                                    onMenu = { if (!row.rowId.startsWith("pending")) menuRow = row },
+                                    onReact = { emoji -> vm.react(row, emoji) },
+                                    onFile = { fileRow = row },
+                                    bytes = vm::attachmentBytes,
                                 )
+                                is ChatRow.Session -> Note(
+                                    if (row.renewed) stringResource(R.string.the_secure_session_was_renewed_80a521) else stringResource(R.string.secure_session_established_22bf6f),
+                                )
+                                is ChatRow.Note -> Note(noteText(row.text))
                             }
                         }
                     }
                 }
             }
-            problem?.let {
-                Text(
-                    when (it) {
-                        SendProblem.NO_SESSION -> stringResource(R.string.session_not_established_yet_37766f)
-                        SendProblem.NO_RELAY -> stringResource(R.string.couldn_t_send_this_right_now_try_44d595)
-                        SendProblem.QUEUE_FULL -> stringResource(R.string.too_many_messages_queued_while_0960b9)
-                        SendProblem.ENCRYPT_FAILED -> stringResource(R.string.couldn_t_encrypt_this_message_18b495)
-                    },
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+            sendProblemText(problem)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            fileIssueText(fileIssue)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            banner?.let { b ->
+                BannerView(b, authorOf = { r -> if (r.outgoing) stringResource(R.string.you_08b041) else (r.senderName.ifBlank { contact?.let { displayName(it) } ?: stringResource(R.string.contact_d3347e, (r.senderIdHex ?: "").take(10).drop(2)) }) }, onCancel = {
+                    vm.cancelBanner()
+                    if (b is Banner.Edit) draft = ""
+                })
             }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (banner !is Banner.Edit) {
+                    val attachLabel = stringResource(R.string.attach_a_file_21298c)
+                    OutlinedButton(onClick = { attachMenu = true }, modifier = Modifier.semantics { contentDescription = attachLabel }) { Text("+") }
+                }
                 NoKeyboardLearning {
                     OutlinedTextField(
                         value = draft,
@@ -119,44 +218,193 @@ fun ChatScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit, onInfo
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
                     )
                 }
-                val sendLabel = stringResource(R.string.send_message_93a26b)
+                val sendLabel = if (banner is Banner.Edit) stringResource(R.string.save_edit_a7fde1) else stringResource(R.string.send_message_93a26b)
                 Button(
                     onClick = { vm.send(draft) { draft = "" } },
                     enabled = draft.isNotBlank(),
                     modifier = Modifier.semantics { contentDescription = sendLabel },
-                ) { Text("↑") }
+                ) { Text(if (banner is Banner.Edit) "✓" else "↑") }
             }
         }
     }
+
+    // ───── dialogs: every one of them secure ─────
+    menuRow?.let { r ->
+        val entries = buildList {
+            if (!r.deleted) {
+                if (r.referenceHex.isNotEmpty()) add(MenuEntry(stringResource(R.string.reply_c253f4)) { vm.startReply(r) })
+                add(MenuEntry(stringResource(R.string.react_01fad9)) { emojiRow = r })
+                if (r.canEdit) add(MenuEntry(stringResource(R.string.edit_464c4f)) { vm.startEdit(r) })
+            }
+            if (!r.deleted && r.canDeleteForEveryone) add(MenuEntry(stringResource(R.string.delete_for_everyone_c8ff94), destructive = true) { deleteRow = r })
+        }
+        if (entries.isEmpty()) menuRow = null else SecureMenuDialog(null, entries, onDismiss = { menuRow = null })
+    }
+    emojiRow?.let { r ->
+        EmojiDialog(selected = r.reactions.firstOrNull { it.mine }?.emoji, onPick = { emojiRow = null; vm.react(r, it) }, onDismiss = { emojiRow = null })
+    }
+    deleteRow?.let { r ->
+        SecureAlertDialog(
+            title = stringResource(R.string.delete_this_message_for_everyone_fc9f59),
+            text = stringResource(R.string.it_is_replaced_by_a_note_that_it_7874ee),
+            confirm = stringResource(R.string.delete_for_everyone_c8ff94),
+            onConfirm = { deleteRow = null; vm.deleteForEveryone(r) },
+            onDismiss = { deleteRow = null },
+        )
+    }
+    if (attachMenu) {
+        SecureMenuDialog(
+            stringResource(R.string.attach_a_file_21298c),
+            listOf(
+                MenuEntry(stringResource(R.string.photo_or_video_4e9145)) { pickMedia.launch(arrayOf("image/*", "video/*")) },
+                MenuEntry(stringResource(R.string.file_50009c)) { pickFile.launch(arrayOf("*/*")) },
+            ),
+            onDismiss = { attachMenu = false },
+        )
+    }
+    confirm?.let { c ->
+        val f = c.file
+        SecureAlertDialog(
+            title = f.filename,
+            text = buildString {
+                if (f.metadataStripped) appendLine(stringResource(R.string.pizzini_removed_location_and_40dec8))
+                when (f.warning) {
+                    FileWarning.AUTHOR_INFO -> appendLine(stringResource(R.string.this_file_may_contain_hidden_4b2f91))
+                    FileWarning.EXECUTABLE -> appendLine(stringResource(R.string.this_file_is_executable_do_not_801f8e))
+                    FileWarning.NONE -> Unit
+                }
+            }.trim(),
+            confirm = stringResource(R.string.send_message_93a26b),
+            onConfirm = { vm.confirmFile() },
+            onDismiss = { vm.dismissFile() },
+        )
+    }
+    fileRow?.let { r -> FileDialog(r, vm, onDismiss = { fileRow = null }) }
 }
 
-private fun rowKey(r: ChatRow): String = when (r) {
-    is ChatRow.Message -> "m${r.idHex}"
-    is ChatRow.Session -> "s${r.timeMillis}${r.renewed}"
+/** Name, size and type of the picked file, then the whole prepare step ([AttachmentPrep]). No storage permission: the system picker hands over one file. */
+private fun prepareFromUri(context: Context, uri: Uri): AttachmentPrep.Outcome {
+    var name = "file"
+    var size: Long? = null
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+            c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
+            c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+        }
+    }
+    return AttachmentPrep.prepare(name, context.contentResolver.getType(uri), size) { context.contentResolver.openInputStream(uri) }
 }
 
 @Composable
-private fun Bubble(m: ChatRow.Message, showStatus: Boolean) {
+private fun sendProblemText(p: SendProblem?): String? = when (p) {
+    null -> null
+    SendProblem.NO_SESSION -> stringResource(R.string.session_not_established_yet_37766f)
+    SendProblem.NO_RELAY -> stringResource(R.string.couldn_t_send_this_right_now_try_44d595)
+    SendProblem.QUEUE_FULL -> stringResource(R.string.too_many_messages_queued_while_0960b9)
+    SendProblem.ENCRYPT_FAILED -> stringResource(R.string.couldn_t_encrypt_this_message_18b495)
+    SendProblem.GROUP_NOT_READY -> stringResource(R.string.group_encryption_isn_t_ready_yet_53ce14)
+    SendProblem.NOT_MEMBER -> stringResource(R.string.you_are_no_longer_a_member_of_6071d9)
+    SendProblem.EDIT_REFUSED -> stringResource(R.string.couldn_t_change_this_message_it_24839a)
+}
+
+@Composable
+private fun fileIssueText(i: FileIssue?): String? = when (i) {
+    null -> null
+    is FileIssue.Blocked -> stringResource(R.string.can_t_send_files_of_this_type_7c0af4, i.name)
+    is FileIssue.TooLarge -> stringResource(R.string.is_too_large_lld_bytes_max_lld_deb873, i.name, i.size, i.max)
+    is FileIssue.CouldNotProcess -> stringResource(R.string.couldn_t_process_before_sending_77964d, i.name)
+    FileIssue.Refreshing -> stringResource(R.string.refreshing_connection_re_attach_62cca0)
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun BannerView(b: Banner, authorOf: @Composable (ChatRow.Message) -> String, onCancel: () -> Unit) {
+    val row = when (b) {
+        is Banner.Reply -> b.row
+        is Banner.Edit -> b.row
+    }
+    val title = when (b) {
+        is Banner.Reply -> stringResource(R.string.replying_to_9f6129, authorOf(row))
+        is Banner.Edit -> stringResource(R.string.editing_message_7dbfd4)
+    }
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            Text(row.attachment?.filename ?: row.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val cancel = if (b is Banner.Reply) stringResource(R.string.cancel_reply_2355f7) else stringResource(R.string.cancel_editing_d07a5a)
+        TextButton(onClick = onCancel, modifier = Modifier.semantics { contentDescription = cancel }) { Text("✕") }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun Bubble(
+    m: ChatRow.Message,
+    showStatus: Boolean,
+    group: Boolean,
+    onMenu: () -> Unit,
+    onReact: (String) -> Unit,
+    onFile: () -> Unit,
+    bytes: (String) -> ByteArray?,
+) {
     val context = LocalContext.current
     val time = remember(m.timeMillis) { DateFormat.getTimeFormat(context).format(Date(m.timeMillis)) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+        if (group && !m.outgoing) {
+            val name = m.senderName.ifBlank { stringResource(R.string.contact_d3347e, (m.senderIdHex ?: "").take(10).drop(2)) }
+            Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+        }
         Box(
             Modifier
-                .background(if (m.outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                .widthIn(max = 320.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (m.outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                .combinedClickable(onClick = {}, onLongClick = onMenu)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Column {
-                Text(m.text, style = MaterialTheme.typography.bodyLarge)
-                Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
+                m.quote?.let { QuoteView(it) }
+                if (m.deleted) {
+                    Text(
+                        if (m.outgoing) stringResource(R.string.you_deleted_this_message_531e1c) else stringResource(R.string.this_message_was_deleted_877be1),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    m.attachment?.let { AttachmentTile(m.rowId, it, onClick = onFile, bytes = bytes) }
+                    if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge)
+                }
+                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (m.edited && !m.deleted) Text(stringResource(R.string.edited_1fb9f4), style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (m.reactions.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                for (g in m.reactions) ReactionChip(g, onClick = { onReact(g.emoji) })
             }
         }
         if (m.outgoing && showStatus) {
-            val (glyph, text) = when (m.state) {
-                MessageState.SENDING -> "…" to stringResource(R.string.sending_b8ed52)
-                MessageState.RELAYED -> "✓" to stringResource(R.string.sent_to_the_relay_af2efe)
-                MessageState.DELIVERED -> "✓✓" to stringResource(R.string.delivered_to_their_phone_086abe)
-                MessageState.FAILED -> "!" to stringResource(R.string.expired_before_reaching_them_2b5970)
-                MessageState.RECEIVED -> "" to ""
+            val (glyph, text) = when {
+                m.readByPeer -> "👁" to stringResource(R.string.read_9b9a8d)
+                m.state == MessageState.SENDING -> "…" to stringResource(R.string.sending_b8ed52)
+                m.state == MessageState.RELAYED -> "✓" to stringResource(R.string.sent_to_the_relay_af2efe)
+                m.state == MessageState.DELIVERED -> "✓✓" to stringResource(R.string.delivered_to_their_phone_086abe)
+                m.state == MessageState.FAILED -> "!" to stringResource(R.string.expired_before_reaching_them_2b5970)
+                else -> "" to ""
             }
             Text(
                 "$glyph $text",
@@ -166,4 +414,191 @@ private fun Bubble(m: ChatRow.Message, showStatus: Boolean) {
             )
         }
     }
+}
+
+@Composable
+private fun ReactionChip(g: ReactionGroup, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (g.mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, if (g.mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(g.emoji, style = MaterialTheme.typography.bodyMedium)
+        if (g.count > 1) Text(g.count.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun QuoteView(q: QuoteInfo) {
+    Row(Modifier.padding(bottom = 6.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.width(3.dp).fillMaxSize().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+        Column {
+            if (q.text == null) {
+                Text(stringResource(R.string.original_message_not_available_b86ef4), style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val who = when {
+                        q.authorIsMe -> stringResource(R.string.you_08b041)
+                        q.author.isBlank() -> stringResource(R.string.contact_d3347e, q.authorIdHex.take(10).drop(2))
+                        else -> q.author
+                    }
+                    Text(who, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    if (q.edited) Text(stringResource(R.string.edited_1fb9f4), style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(q.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+// ───── attachments ───────────────────────────────────────────────────
+
+/** Decoded thumbnails, in memory only, bounded. A thumbnail is made from the sealed file by an explicit load of the row on screen. */
+private object ThumbnailCache {
+    private val cache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 24
+    }
+
+    @Synchronized
+    fun get(key: String): Bitmap? = cache[key]
+
+    @Synchronized
+    fun put(key: String, b: Bitmap) {
+        cache[key] = b
+    }
+}
+
+/** Largest file a thumbnail is decoded from: a hostile image should not be able to cost much memory. */
+private const val THUMBNAIL_MAX_BYTES = 16L * 1024 * 1024
+private const val THUMBNAIL_EDGE = 512
+
+private fun decodeThumbnail(data: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 100_000_000L) return null
+    var sample = 1
+    while (bounds.outWidth / sample > THUMBNAIL_EDGE * 2 || bounds.outHeight / sample > THUMBNAIL_EDGE * 2) sample *= 2
+    return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
+@Composable
+private fun AttachmentTile(rowId: String, a: AttachmentInfo, onClick: () -> Unit, bytes: (String) -> ByteArray?) {
+    val context = LocalContext.current
+    val thumb by produceState<Bitmap?>(initialValue = ThumbnailCache.get(rowId), rowId, a.available) {
+        if (value != null || !a.isImage || !a.available || a.size > THUMBNAIL_MAX_BYTES) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val data = bytes(rowId) ?: return@withContext null
+            decodeThumbnail(data)?.also { ThumbnailCache.put(rowId, it) }
+        }
+    }
+    Column(Modifier.clickable(onClick = onClick).padding(bottom = 4.dp)) {
+        val t = thumb
+        if (t != null) {
+            Image(
+                t.asImageBitmap(),
+                contentDescription = a.filename,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(width = 220.dp, height = 160.dp).clip(RoundedCornerShape(10.dp)),
+            )
+        } else {
+            Column(Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).padding(10.dp)) {
+                Text(a.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        Text(
+            Formatter.formatShortFileSize(context, a.size),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        when (a.warning) {
+            FileWarning.EXECUTABLE -> Text(stringResource(R.string.this_file_is_executable_do_not_801f8e), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            FileWarning.AUTHOR_INFO -> Text(stringResource(R.string.this_file_may_contain_hidden_4b2f91), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FileWarning.NONE -> Unit
+        }
+    }
+}
+
+/**
+ * What a tap on a file does: nothing opens by itself. The dialog names the file and offers "Save a copy", which writes the
+ * decrypted bytes to a place the user picks with the system file picker. Pizzini never hands a file to another app on its own.
+ */
+@Composable
+private fun FileDialog(row: ChatRow.Message, vm: ChatViewModel, onDismiss: () -> Unit) {
+    val a = row.attachment ?: run { onDismiss(); return }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(a.mime.ifBlank { "application/octet-stream" })) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val data = vm.attachmentBytes(row.rowId) ?: return@withContext false
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(data) } != null
+                } catch (e: java.io.IOException) {
+                    false
+                } catch (e: SecurityException) {
+                    false
+                }
+            }
+            if (ok) onDismiss() else failed = true
+        }
+    }
+    SecureDialog(
+        title = a.filename,
+        onDismiss = onDismiss,
+        confirm = if (a.available) ({ TextButton(onClick = { save.launch(a.filename) }) { Text(stringResource(R.string.save_a_copy_2c2a76)) } }) else null,
+    ) {
+        Column {
+            Text(Formatter.formatShortFileSize(context, a.size), style = MaterialTheme.typography.bodyMedium)
+            when (a.warning) {
+                FileWarning.EXECUTABLE -> Text(stringResource(R.string.this_file_is_executable_do_not_801f8e), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                FileWarning.AUTHOR_INFO -> Text(stringResource(R.string.this_file_may_contain_hidden_4b2f91), modifier = Modifier.padding(top = 8.dp))
+                FileWarning.NONE -> Unit
+            }
+            if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            if (failed) Text(stringResource(R.string.couldn_t_save_this_file_940df9), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+// ───── emoji ─────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmojiDialog(selected: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var more by remember { mutableStateOf(false) }
+    SecureDialog(title = stringResource(R.string.react_01fad9), onDismiss = onDismiss) {
+        Column {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (e in ReactionEmoji.quick) EmojiButton(e, e == selected) { onPick(e) }
+            }
+            if (!more) {
+                TextButton(onClick = { more = true }) { Text(stringResource(R.string.more_emoji_28d6ab)) }
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    for (e in ReactionEmoji.more) EmojiButton(e, e == selected) { onPick(e) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = emoji },
+        contentAlignment = Alignment.Center,
+    ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
 }

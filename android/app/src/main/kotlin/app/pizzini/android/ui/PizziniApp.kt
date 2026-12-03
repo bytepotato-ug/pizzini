@@ -63,9 +63,18 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             onAdd = { push("add") },
             onMyCard = { push("card") },
             onSettings = { push("settings") },
+            onNewGroup = { push("newgroup") },
         )
-        route.startsWith("chat/") -> ChatScreen(engine, route.removePrefix("chat/"), onBack = ::pop, onInfo = { push("info/$it") })
+        route.startsWith("chat/") -> ChatScreen(
+            engine,
+            route.removePrefix("chat/"),
+            onBack = ::pop,
+            // A group has its settings, a contact its safety number.
+            onInfo = { push(if (it.length == 32) "groupinfo/$it" else "info/$it") },
+        )
         route.startsWith("info/") -> ContactInfoScreen(engine, route.removePrefix("info/"), onBack = ::pop)
+        route.startsWith("groupinfo/") -> GroupSettingsScreen(engine, route.removePrefix("groupinfo/"), onBack = ::pop, onLeft = { stack = listOf("home") })
+        route == "newgroup" -> NewGroupScreen(engine, onBack = ::pop, onCreated = { stack = listOf("home", "chat/$it") })
         route == "card" -> MyCardScreen(engine, onBack = ::pop)
         route == "add" -> AddContactScreen(engine, onBack = ::pop, onAdded = { stack = listOf("home", "chat/$it") })
         route == "settings" -> SettingsScreen(graph, engine, onBack = ::pop, onRelays = { push("relays") }, onFaq = { push("faq") })

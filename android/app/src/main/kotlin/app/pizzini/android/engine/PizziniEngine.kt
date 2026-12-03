@@ -2,24 +2,22 @@ package app.pizzini.android.engine
 
 import app.pizzini.android.security.KeyProtection
 import app.pizzini.android.storage.AppStorage
-import app.pizzini.android.storage.ChatRecord
-import app.pizzini.android.storage.SealedFileStorage
 import app.pizzini.android.storage.StoredContact
-import app.pizzini.android.storage.StoredMessage
-import app.pizzini.android.storage.StoredStatus
-import app.pizzini.android.storage.SystemKind
 import app.pizzini.android.trust.TransparencyLog
 import app.pizzini.ffi.ClientOptions
 import app.pizzini.ffi.ClientTiming
 import app.pizzini.ffi.ClientTransport
 import app.pizzini.ffi.ContactStateRecord
+import app.pizzini.ffi.GroupRecord
 import app.pizzini.ffi.MessengerEventRecord
 import app.pizzini.ffi.MessengerListener
 import app.pizzini.ffi.PizziniException
 import app.pizzini.ffi.PizziniMessenger
 import app.pizzini.ffi.PizziniStore
 import app.pizzini.ffi.RelayDescriptorRecord
+import app.pizzini.ffi.RowRecord
 import app.pizzini.ffi.StatePersister
+import app.pizzini.ffi.attachmentTier
 import app.pizzini.ffi.contactCardEncode
 import app.pizzini.ffi.contactCardParse
 import app.pizzini.ffi.defaultClientTiming
@@ -40,7 +38,11 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.security.SecureRandom
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.security.MessageDigest
 
 /** How the engine reaches relays. The app uses the defaults (Arti, the bundled fleet); tests point it at a loopback relay. */
 class EngineOptions(
@@ -49,19 +51,26 @@ class EngineOptions(
     val relays: List<RelayDescriptorRecord> = emptyList(),
     val timing: ClientTiming? = null,
     val helloVersion: UByte = 3u,
+    /** Tests shorten the random delay before each leg of a group send (the core's default is 25 seconds). */
+    val groupFanoutJitterMs: ULong? = null,
 )
 
 /**
- * The application core: the Rust messenger, Tor, and the storage, joined. It owns the persistence rules of the protocol:
+ * The application core: the Rust messenger, Tor, and the storage, joined. The Rust core owns the rules (rows, message
+ * actions, groups, attachments); the engine owns what the platform has to do:
  *
  *  1. the libsignal snapshot is written (synced) BEFORE a ciphertext that advanced a ratchet leaves, and before the event
  *     that carries a received message ([StatePersister]);
- *  2. a received message is written to the chat log BEFORE its ACK is sent (`confirmReceived` follows the write);
- *  3. an outgoing text is written to the chat log BEFORE it is handed to the messenger.
+ *  2. the rows of the conversation, the groups and the ledger of the core are exported and written (synced) BEFORE the ACK
+ *     of a received message is sent (`confirmReceived` follows [flush]); a received file is written before its row is shown;
+ *  3. every change event of the core (`StateChanged`) writes what changed, so a restart finds the groups, the rows and the
+ *     contact state again (docs/ANDROID-APP.md, persistence; stage 3 of the plan moves this into the core).
  *
- * Threading: the Rust listener calls [onEvent] on a blocking thread, one event at a time, in order. Everything that mutates
- * chats or contacts runs under [lock]. Calls back into the messenger that suspend are launched on [scope], never made from
- * the listener thread.
+ * The messenger object lives as long as the engine: [start] and [stop] only connect and disconnect it, so the history is
+ * readable (and a received message can be shown) while Tor is not running.
+ *
+ * Threading: the Rust listener calls [onEvent] on a blocking thread, one event at a time, in order. Kotlin state is guarded
+ * by [lock]; calls into the messenger are never made while holding it. Suspending messenger calls run on [scope].
  */
 class PizziniEngine(
     private val store: PizziniStore,
@@ -74,31 +83,35 @@ class PizziniEngine(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : Messaging {
     private val ownId: ByteArray = store.identityPublic()
+    private val ownHex = hex(ownId)
     private val lock = Any()
-    private val random = SecureRandom()
+    private val flushLock = Any()
 
     private class Meta(var name: String, val added: Long, var readUpTo: Long)
 
-    private class Chat(val peer: ByteArray) {
-        var rows: List<ChatRow> = emptyList()
+    private class Chat(val scopeBytes: ByteArray) {
+        var raw: List<RowRecord> = emptyList()
         val flow = MutableStateFlow<List<ChatRow>>(emptyList())
     }
 
     private val metas = LinkedHashMap<String, Meta>()
     private var states = HashMap<String, ContactStateRecord>()
     private val chats = HashMap<String, Chat>()
+    private var groupRecords = LinkedHashMap<String, GroupRecord>()
+    private val groupFlows = HashMap<String, MutableStateFlow<GroupDetail?>>()
+    private val state: EngineState = loadEngineState()
 
-    /** Outgoing message id (hex) -> contact (hex), so a status event that only carries the id finds its chat. */
-    private val outgoing = HashMap<String, String>()
+    /** Message id (hex) of an own message -> the conversation it is in, so a status event finds its rows. */
+    private val msgScope = HashMap<String, String>()
 
-    /** A status that arrived before the local message was re-keyed to its relay id. */
-    private val earlyStatus = HashMap<String, MessageState>()
+    /** Group messages every member has read (the core knows it only while the legs are in its outbox). */
+    private val readByAllGroups = HashSet<String>()
 
-    /** Messages queued behind a chain refresh: local ids, oldest first, per contact. */
-    private val queued = HashMap<String, ArrayDeque<String>>()
+    /** Conversations whose rows changed since they were written. */
+    private val dirty = LinkedHashSet<String>()
 
-    /** A queued text went out (QueuedSent) before `sendText` returned and registered its local id: the relay id waits here. */
-    private val earlyQueued = HashMap<String, ArrayDeque<String>>()
+    /** SHA-256 of the last bytes written per blob name, so an unchanged blob is not written again. */
+    private val written = HashMap<String, String>()
 
     /** When the bundle request of a contact without a session was last sent (clock millis). */
     private val lastAttempt = HashMap<String, Long>()
@@ -107,41 +120,102 @@ class PizziniEngine(
     override val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
     private val _contacts = MutableStateFlow<List<ContactInfo>>(emptyList())
     override val contacts: StateFlow<List<ContactInfo>> = _contacts.asStateFlow()
+    private val _groups = MutableStateFlow<List<GroupInfo>>(emptyList())
+    override val groups: StateFlow<List<GroupInfo>> = _groups.asStateFlow()
     private val _reports = MutableStateFlow<List<RelayReport>>(emptyList())
     override val relayReports: StateFlow<List<RelayReport>> = _reports.asStateFlow()
     private val _incoming = MutableSharedFlow<String>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val incoming: SharedFlow<String> = _incoming.asSharedFlow()
+    private val _defaultReceipts = MutableStateFlow(state.defaultReceipts)
+    override val defaultReadReceipts: StateFlow<Boolean> = _defaultReceipts.asStateFlow()
     override val relays: List<RelayRef> = fleet().map { RelayRef(it.label, it.host) }
     override val transparencyEntries: Int get() = trust.verifiedCount
 
-    @Volatile
-    private var messenger: PizziniMessenger? = null
     private var runJob: Job? = null
+
+    @Volatile
+    private var closed = false
     private val persistSignal = Channel<Unit>(Channel.CONFLATED)
+    private val rebuildSignal = Channel<Unit>(Channel.CONFLATED)
+    private val m: PizziniMessenger = buildMessenger()
 
     private fun fleet(): List<RelayDescriptorRecord> = options.relays.ifEmpty { trustedRelays() }
 
+    private fun loadEngineState(): EngineState = try {
+        EngineState.decode(storage.loadState(ENGINE_BLOB))
+    } catch (e: IllegalStateException) {
+        // Bookkeeping only (delivery states, file names); the rows themselves are in their own blobs.
+        EngineState()
+    }
+
     init {
-        for (c in storage.loadContacts()) {
+        val contactsOnDisk = storage.loadContacts()
+        for (c in contactsOnDisk) {
             val h = hex(c.identity)
             metas[h] = Meta(c.name, c.addedMillis, c.readUpToMillis)
             states[h] = ContactStateRecord(
                 c.identity, c.blocked, c.sessionEstablished, c.outboundChain, c.peerVerifyKey,
-                c.lastBundleServedAt, c.lastChainServedAt, c.ttlSeconds.toUInt(),
-                // The app keeps the name itself (Meta); read receipt modes per contact are not in this version.
-                c.name, "default",
+                c.lastBundleServedAt, c.lastChainServedAt, c.ttlSeconds.toUInt(), c.name, c.readReceipts,
             )
-            loadChat(h, c.identity, markStuckAsFailed = true)
         }
-        publishContacts()
+        m.setDefaultReadReceipts(state.defaultReceipts)
+        options.groupFanoutJitterMs?.let { m.setGroupFanoutJitterMs(it) }
+        // Restore the core: contacts with their chains, then groups, the ledger and every conversation.
+        for (s in states.values) {
+            try {
+                m.importContactState(s)
+            } catch (e: PizziniException) {
+                // A contact whose state does not load is skipped; the user sees it as "no session" and can re-scan.
+            }
+        }
+        for (blob in decodeGroups(storage.loadState(GROUPS_BLOB))) {
+            try {
+                m.importGroup(blob)
+            } catch (e: PizziniException) {
+                // A group that does not load is dropped; the members' next message of that group is refused as unknown.
+            }
+        }
+        storage.loadState(LEDGER_BLOB)?.let {
+            try {
+                m.importLedger(it)
+            } catch (e: PizziniException) {
+                // Without the ledger a retried message that was deleted could come back once; nothing else depends on it.
+            }
+        }
+        for (g in m.groups()) groupRecords[hex(g.id)] = g
+        for (h in metas.keys) restoreRows(h)
+        for (h in groupRecords.keys) restoreRows(h)
+        // The outbox of the messenger is in memory: what was not confirmed before the process died is not coming.
+        for ((k, v) in state.statuses.entries.toList()) if (v == MessageState.SENDING) state.statuses[k] = MessageState.FAILED
+        for (p in state.pending) p.failed = true
+        rebuildAll()
+        scope.launch {
+            for (u in rebuildSignal) {
+                delay(150)
+                try {
+                    rebuildAll()
+                } catch (e: Exception) {
+                    // The next event rebuilds again.
+                }
+            }
+        }
         scope.launch {
             for (u in persistSignal) {
                 try {
-                    writeContacts()
+                    flush()
                 } catch (e: Exception) {
-                    // Retried on the next change; the previous file is intact (atomic replace).
+                    // Retried on the next change; the previous files are intact (atomic replace).
                 }
             }
+        }
+    }
+
+    private fun restoreRows(scopeHex: String) {
+        val blob = storage.loadState(rowsName(unhex(scopeHex))) ?: return
+        try {
+            m.importRows(unhex(scopeHex), blob)
+        } catch (e: PizziniException) {
+            // A conversation that does not load starts empty; the sealed blob is left in place.
         }
     }
 
@@ -150,30 +224,29 @@ class PizziniEngine(
     /** Start Tor and the relay links. Idempotent. */
     fun start() {
         synchronized(lock) {
-            if (runJob?.isActive == true) return
+            if (closed || runJob?.isActive == true) return
             runJob = scope.launch { run() }
         }
     }
 
     /** Disconnect and stop Tor; chats and contacts stay. */
     fun stop() {
+        if (closed) return
         val job: Job?
-        val m: PizziniMessenger?
         synchronized(lock) {
             job = runJob
             runJob = null
-            m = messenger
-            messenger = null
         }
         job?.cancel()
-        if (m != null) {
-            try {
-                writeContacts(m)
-            } catch (e: Exception) {
-                // Best effort; the last StateChanged already wrote them.
-            }
-            m.shutdown()
-            m.close()
+        // No new frames from now on; what the core is still working on (an event in flight can carry a sender key or a
+        // group operation) is allowed to finish, so that the last write below is not older than the ratchet snapshot.
+        m.disconnect()
+        awaitQuiet()
+        try {
+            markAllDirty()
+            flush()
+        } catch (e: Exception) {
+            // Best effort; the last StateChanged already wrote them.
         }
         tor.stop()
         _connection.update { it.copy(running = false, torReady = false, relaysOnline = 0, torPercent = 0) }
@@ -182,14 +255,17 @@ class PizziniEngine(
     /** Stop everything and release the Rust store. The engine cannot be used afterwards. */
     fun close() {
         stop()
+        closed = true
         persistSignal.close()
+        rebuildSignal.close()
         scope.coroutineContext[Job]?.cancel()
+        m.shutdown()
+        m.close()
         store.close()
     }
 
     override fun reconnect() {
         tor.retireCircuits()
-        val m = messenger ?: return
         m.disconnect()
         m.connect()
     }
@@ -202,15 +278,6 @@ class PizziniEngine(
         } catch (e: Exception) {
             failed = true
             _connection.update { it.copy(torFailed = true) }
-        }
-        val m = buildMessenger()
-        synchronized(lock) { messenger = m }
-        for (s in states.values) {
-            try {
-                m.importContactState(s)
-            } catch (e: PizziniException) {
-                // A contact whose state does not load is skipped; the user sees it as "no session" and can re-scan.
-            }
         }
         var connected = false
         var polls = 0
@@ -227,8 +294,13 @@ class PizziniEngine(
                 statusAsked = true
                 m.requestRelayStatus()
             }
-            if (polls % TICK_EVERY_POLLS == 0) m.tick()
-            if (online > 0) retryBundleRequests(m)
+            if (polls % TICK_EVERY_POLLS == 0) {
+                m.tick()
+                // A sweep as a safety net: nothing that changed without an event stays unwritten for long.
+                markAllDirty()
+                persistSignal.trySend(Unit)
+            }
+            if (online > 0) retryBundleRequests()
             publishContacts()
             polls++
             delay(POLL_MILLIS)
@@ -240,7 +312,7 @@ class PizziniEngine(
      * our first request with a decoy (PROTOCOL 4.3). Ask again: every minute for the first 15 minutes after adding, then every
      * ten minutes. `add_contact_card` on an existing contact is exactly such a retry.
      */
-    private suspend fun retryBundleRequests(m: PizziniMessenger) {
+    private suspend fun retryBundleRequests() {
         val now = clock()
         val due = synchronized(lock) {
             metas.filter { (h, meta) ->
@@ -288,74 +360,109 @@ class PizziniEngine(
 
     // ───── events (Rust listener thread) ──────────────────────────────
 
+    @Volatile
+    private var lastEventNanos = System.nanoTime()
+
+    /** Wait until the core has delivered no event for [QUIET_MILLIS] (at most [QUIET_MAX_MILLIS]). */
+    private fun awaitQuiet() {
+        val deadline = System.nanoTime() + QUIET_MAX_MILLIS * 1_000_000L
+        while (System.nanoTime() < deadline && System.nanoTime() - lastEventNanos < QUIET_MILLIS * 1_000_000L) Thread.sleep(25)
+    }
+
     private fun handle(ev: MessengerEventRecord) {
+        lastEventNanos = System.nanoTime()
         when (ev) {
             is MessengerEventRecord.Received -> onReceived(ev)
             is MessengerEventRecord.Delivered -> setState(hex(ev.messageId), MessageState.DELIVERED)
             is MessengerEventRecord.Relayed -> setState(hex(ev.messageId), MessageState.RELAYED)
             is MessengerEventRecord.Failed -> setState(hex(ev.messageId), MessageState.FAILED)
-            is MessengerEventRecord.SessionEstablished -> systemRow(hex(ev.peer), SystemKind.SESSION_ESTABLISHED)
-            is MessengerEventRecord.SessionRenewed -> if (ev.showRow) systemRow(hex(ev.peer), SystemKind.SESSION_RENEWED)
+            is MessengerEventRecord.SessionEstablished -> sessionNote(hex(ev.peer), renewed = false)
+            is MessengerEventRecord.SessionRenewed -> if (ev.showRow) sessionNote(hex(ev.peer), renewed = true)
             is MessengerEventRecord.QueuedSent -> onQueuedSent(ev)
             is MessengerEventRecord.StateChanged -> {
                 refreshStates()
-                persistSignal.trySend(Unit)
+                refreshGroups()
+                flush()
             }
             is MessengerEventRecord.RelayStatus -> onRelayStatus(ev)
+            is MessengerEventRecord.RowAdded -> onRowAdded(ev)
+            is MessengerEventRecord.ActionApplied -> onActionApplied(ev)
+            is MessengerEventRecord.System -> touch(hex(ev.scope))
+            is MessengerEventRecord.ReadReceipt -> touch(hex(ev.peer))
+            is MessengerEventRecord.AttachmentComplete -> onAttachment(ev)
+            is MessengerEventRecord.GroupInvitation, is MessengerEventRecord.GroupChanged, is MessengerEventRecord.GroupRemoved -> {
+                refreshGroups()
+                persistSignal.trySend(Unit)
+            }
             else -> Unit
         }
     }
 
     private fun onReceived(ev: MessengerEventRecord.Received) {
-        val m = messenger
-        val peerHex = hex(ev.from)
-        val text = ev.text
-        val isText = (ev.kind.toInt() == KIND_CHAT || ev.kind.toInt() == KIND_REPLY) && text != null && text.isNotBlank()
-        synchronized(lock) {
-            if (isText && peerHex in metas) {
-                val idHex = hex(ev.messageId)
-                val chat = chats.getValue(peerHex)
-                val known = chat.rows.any { it is ChatRow.Message && it.idHex == idHex }
-                if (!known) {
-                    val msg = StoredMessage(ev.messageId, false, clock(), StoredStatus.RECEIVED, text!!)
-                    // Persist BEFORE the ACK: if this throws, nothing is confirmed and the sender's retry settles it.
-                    storage.appendMessage(chat.peer, msg)
-                    addRow(peerHex, msg)
-                    _incoming.tryEmit(peerHex)
-                }
+        if (!ev.needsAck) return
+        // Rows, groups and the ledger of this message are in the core by now; write them BEFORE the ACK leaves. If writing
+        // fails nothing is confirmed, and the sender's retry settles it.
+        val written = try {
+            flush()
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (!written) return
+        val receipt = ev.receipt
+        scope.launch {
+            try {
+                m.confirmReceived(receipt)
+            } catch (e: Exception) {
+                // Unknown or already confirmed receipt, or the messenger was shut down: nothing to do.
             }
         }
-        if (ev.needsAck && m != null) {
-            val receipt = ev.receipt
-            scope.launch {
-                try {
-                    m.confirmReceived(receipt)
-                } catch (e: Exception) {
-                    // Unknown or already confirmed receipt, or the messenger was shut down: nothing to do.
-                }
-            }
+    }
+
+    private fun onRowAdded(ev: MessengerEventRecord.RowAdded) {
+        val h = hex(ev.scope)
+        touch(h)
+        val incomingRow = chats[h]?.raw?.lastOrNull { it.id == ev.rowId }?.let { !it.fromMe && it.kind != "system" } == true
+        if (incomingRow) _incoming.tryEmit(h)
+    }
+
+    private fun onActionApplied(ev: MessengerEventRecord.ActionApplied) {
+        val h = hex(ev.scope)
+        ev.changedRow?.let { rid ->
+            val row = m.rows(ev.scope).firstOrNull { it.id == rid }
+            // A row that was deleted for everyone loses its file (the core cleared the attachment of the row).
+            if (row != null && row.deleted) eraseFile(rid)
         }
+        touch(h)
+    }
+
+    private fun onAttachment(ev: MessengerEventRecord.AttachmentComplete) {
+        val rid = ev.rowId
+        // No row: the message was deleted for everyone before the file arrived. The file is not kept.
+        if (rid != null) {
+            storage.saveAttachment(rid, ev.data)
+            synchronized(lock) { state.attachments[rid] = AttachmentMeta(ev.filename, ev.mime, ev.totalSize.toLong(), ev.tier) }
+            persistSignal.trySend(Unit)
+        }
+        touch(hex(ev.scope))
     }
 
     private fun onQueuedSent(ev: MessengerEventRecord.QueuedSent) {
         val peerHex = hex(ev.peer)
         synchronized(lock) {
+            val p = state.pending.firstOrNull { it.scopeHex == peerHex && !it.failed } ?: return@synchronized
             val wire = ev.messageId
-            val local = queued[peerHex]?.removeFirstOrNull()
-            if (local == null) {
-                // The event outran the return of `sendText`, which has not registered its local id yet.
-                if (wire != null) earlyQueued.getOrPut(peerHex) { ArrayDeque() }.addLast(hex(wire))
-                return
-            }
-            if (wire != null) {
-                rekey(peerHex, local, hex(wire))
-            } else if (ev.error != null) {
-                setStateLocked(local, MessageState.FAILED)
-            } else {
-                // Still waiting (sent again behind another refresh): keep it at the front.
-                queued.getOrPut(peerHex) { ArrayDeque() }.addFirst(local)
+            when {
+                wire != null -> {
+                    state.pending.remove(p)
+                    state.statuses[hex(wire)] = MessageState.SENDING
+                    msgScope[hex(wire)] = peerHex
+                }
+                ev.error != null -> p.failed = true
+                // Still waiting (sent again behind another refresh): keep it.
             }
         }
+        touch(peerHex)
     }
 
     private fun onRelayStatus(ev: MessengerEventRecord.RelayStatus) {
@@ -372,101 +479,135 @@ class PizziniEngine(
         _reports.update { list -> list.filter { it.host != r.host } + r }
     }
 
-    // ───── chats ──────────────────────────────────────────────────────
-
-    private fun loadChat(peerHex: String, peer: ByteArray, markStuckAsFailed: Boolean = false): Chat {
-        chats[peerHex]?.let { return it }
-        val chat = Chat(peer)
-        val rows = ArrayList<ChatRow>()
-        for (r in storage.loadChat(peer)) {
-            when (r) {
-                is ChatRecord.Message -> {
-                    var st = r.message.status
-                    val idHex = hex(r.message.id)
-                    if (r.message.outgoing) {
-                        outgoing[idHex] = peerHex
-                        // The outbox of the messenger lives in memory: a message that never got a relay after a restart
-                        // is not coming. Say so instead of showing a clock forever.
-                        if (markStuckAsFailed && st == StoredStatus.SENDING) {
-                            st = StoredStatus.FAILED
-                            storage.updateStatus(peer, r.message.id, st)
-                        }
-                    }
-                    rows.add(ChatRow.Message(idHex, r.message.outgoing, r.message.text, r.message.timeMillis, st.toUi()))
-                }
-                is ChatRecord.System -> rows.add(ChatRow.Session(r.kind == SystemKind.SESSION_RENEWED, r.timeMillis))
-            }
-        }
-        chat.rows = rows
-        chat.flow.value = rows
-        chats[peerHex] = chat
-        return chat
+    private fun sessionNote(peerHex: String, renewed: Boolean) {
+        if (peerHex !in metas) return
+        synchronized(lock) { state.notes.add(SessionNote(peerHex, clock(), renewed)) }
+        touch(peerHex)
+        persistSignal.trySend(Unit)
     }
 
-    override fun chat(peerHex: String): StateFlow<List<ChatRow>> = synchronized(lock) {
-        chats[peerHex]?.flow ?: Chat(unhex(peerHex)).flow
-    }
-
-    /** Caller holds [lock]. Appends an already persisted message to the in-memory chat. */
-    private fun addRow(peerHex: String, m: StoredMessage) {
-        val chat = chats.getValue(peerHex)
-        val idHex = hex(m.id)
-        if (m.outgoing) outgoing[idHex] = peerHex
-        chat.rows = chat.rows + ChatRow.Message(idHex, m.outgoing, m.text, m.timeMillis, m.status.toUi())
-        chat.flow.value = chat.rows
-        publishContacts()
-    }
-
-    private fun systemRow(peerHex: String, kind: SystemKind) {
+    private fun setState(idHex: String, new: MessageState) {
+        val scopeHex: String?
         synchronized(lock) {
-            val chat = chats[peerHex] ?: return
-            val now = clock()
-            storage.appendSystem(chat.peer, now, kind)
-            chat.rows = chat.rows + ChatRow.Session(kind == SystemKind.SESSION_RENEWED, now)
-            chat.flow.value = chat.rows
+            val merged = mergeState(state.statuses[idHex], new)
+            if (state.statuses[idHex] == merged) return
+            state.statuses[idHex] = merged
+            scopeHex = msgScope[idHex]
         }
+        // An id the engine does not know (a chunk of a file): one rebuild for a burst of them, not one per event.
+        if (scopeHex != null) touch(scopeHex, rowsChanged = false) else rebuildSignal.trySend(Unit)
+        persistSignal.trySend(Unit)
     }
 
-    private fun setState(idHex: String, state: MessageState) = synchronized(lock) { setStateLocked(idHex, state) }
+    /** Rows of [scopeHex] changed: write them at the next flush and show them. */
+    private fun touch(scopeHex: String, rowsChanged: Boolean = true) {
+        if (rowsChanged) synchronized(lock) { dirty.add(scopeHex) }
+        rebuild(scopeHex)
+    }
 
-    private fun setStateLocked(idHex: String, state: MessageState) {
-        val peerHex = outgoing[idHex]
-        if (peerHex == null) {
-            earlyStatus[idHex] = mergeState(earlyStatus[idHex], state)
-            return
-        }
-        val chat = chats[peerHex] ?: return
-        var changed: StoredStatus? = null
-        chat.rows = chat.rows.map { row ->
-            if (row is ChatRow.Message && row.idHex == idHex) {
-                val merged = mergeState(row.state, state)
-                if (merged != row.state) {
-                    changed = merged.toStored()
-                    row.copy(state = merged)
-                } else {
-                    row
+    private fun markAllDirty() = synchronized(lock) {
+        dirty.addAll(metas.keys)
+        dirty.addAll(groupRecords.keys)
+    }
+
+    // ───── showing conversations ──────────────────────────────────────
+
+    private fun chatFor(scopeHex: String): Chat = synchronized(lock) { chats.getOrPut(scopeHex) { Chat(unhex(scopeHex)) } }
+
+    private fun rebuildAll() {
+        val all = synchronized(lock) { metas.keys + groupRecords.keys }
+        for (h in all) rebuild(h, publish = false)
+        publishContacts()
+        publishGroups()
+    }
+
+    private fun rebuild(scopeHex: String, publish: Boolean = true) {
+        val chat = chatFor(scopeHex)
+        val raw = m.rows(chat.scopeBytes)
+        // Own group messages and own files: the rolled up delivery state lives in the outbox of the core while their legs
+        // or chunks are in it.
+        for (r in raw) {
+            if (!r.fromMe) continue
+            val gm = r.groupMessageId
+            val aid = r.attachmentId
+            if (gm != null) {
+                m.groupRowStatus(gm)?.let { gs ->
+                    val key = hex(gm)
+                    synchronized(lock) {
+                        state.statuses[key] = mergeState(state.statuses[key], gs.status.toUi())
+                        if (gs.readByAll) readByAllGroups.add(key)
+                    }
                 }
-            } else {
-                row
+            } else if (aid != null && r.messageId == null) {
+                m.attachmentDelivery(aid)?.let { st ->
+                    val key = hex(aid)
+                    synchronized(lock) { state.statuses[key] = mergeState(state.statuses[key], st.toUi()) }
+                }
             }
         }
-        changed?.let {
-            chat.flow.value = chat.rows
-            storage.updateStatus(chat.peer, unhex(idHex), it)
+        val isGroup = scopeHex.length == GROUP_HEX
+        val rows: List<ChatRow>
+        synchronized(lock) {
+            chat.raw = raw
+            for (r in raw) {
+                val id = (r.groupMessageId ?: r.messageId) ?: continue
+                if (r.fromMe) msgScope[hex(id)] = scopeHex
+            }
+            val group = groupRecords[scopeHex]
+            val receiptsShown = if (isGroup) state.defaultReceipts else receiptsOn(scopeHex)
+            val ctx = MapContext(
+                peerId = if (isGroup) ByteArray(0) else chat.scopeBytes,
+                ownId = ownId,
+                nameOf = { peer -> nameFor(peer, group) },
+                stateOf = { r -> (r.groupMessageId ?: r.messageId ?: r.attachmentId)?.let { state.statuses[hex(it)] } ?: MessageState.RELAYED },
+                attachmentOf = { state.attachments[it] },
+                fileAvailable = { state.attachments.containsKey(it) },
+                receiptsShown = receiptsShown,
+                readByAll = { r -> r.groupMessageId?.let { hex(it) in readByAllGroups } == true },
+                nowMillis = clock(),
+                sessionNotes = state.notes.filter { it.scopeHex == scopeHex },
+            )
+            val mapped = RowMapping.map(raw, ctx).toMutableList()
+            for ((i, p) in state.pending.withIndex()) {
+                if (p.scopeHex != scopeHex) continue
+                mapped.add(
+                    ChatRow.Message(
+                        rowId = "pending$i${p.timeMillis}", referenceHex = "", outgoing = true, senderIdHex = null, senderName = "",
+                        text = p.text, timeMillis = p.timeMillis, state = if (p.failed) MessageState.FAILED else MessageState.SENDING,
+                    ),
+                )
+            }
+            rows = mapped.sortedBy { it.timeMillis }
+        }
+        chat.flow.value = rows
+        if (publish) {
+            if (isGroup) publishGroups() else publishContacts()
         }
     }
 
-    private fun rekey(peerHex: String, oldHex: String, newHex: String) {
-        val chat = chats[peerHex] ?: return
-        storage.rekey(chat.peer, unhex(oldHex), unhex(newHex))
-        outgoing.remove(oldHex)
-        outgoing[newHex] = peerHex
-        chat.rows = chat.rows.map { if (it is ChatRow.Message && it.idHex == oldHex) it.copy(idHex = newHex) else it }
-        chat.flow.value = chat.rows
-        earlyStatus.remove(newHex)?.let { setStateLocked(newHex, it) }
+    private fun receiptsOn(peerHex: String): Boolean = when (ReceiptMode.of(states[peerHex]?.readReceipts ?: "default")) {
+        ReceiptMode.ON -> true
+        ReceiptMode.OFF -> false
+        ReceiptMode.DEFAULT -> state.defaultReceipts
     }
 
-    // ───── Messaging ──────────────────────────────────────────────────
+    /** Caller holds [lock]. The name the user knows [peer] by; blank when there is none ("Contact xxxx" is the screen's job). */
+    private fun nameFor(peer: ByteArray, group: GroupRecord?): String {
+        val h = hex(peer)
+        metas[h]?.name?.takeIf { it.isNotBlank() }?.let { return it }
+        group?.members?.firstOrNull { it.peerId.contentEquals(peer) }?.displayName?.takeIf { it.isNotBlank() }?.let { return it }
+        return ""
+    }
+
+    override fun chat(scopeHex: String): StateFlow<List<ChatRow>> = synchronized(lock) {
+        chats[scopeHex]?.flow ?: MutableStateFlow<List<ChatRow>>(emptyList())
+    }
+
+    override fun group(groupHex: String): StateFlow<GroupDetail?> = synchronized(lock) {
+        groupFlows.getOrPut(groupHex) { MutableStateFlow(groupDetail(groupHex)) }
+    }
+
+    // ───── Messaging: text and actions ────────────────────────────────
 
     override fun ownCardText(): String = contactCardEncode(ownId, store.ownListFingerprint() ?: ByteArray(0), false)
 
@@ -478,88 +619,395 @@ class PizziniEngine(
         }
         if (card.peerId.contentEquals(ownId)) return AddResult.OwnCard
         val peerHex = hex(card.peerId)
-        val m = messenger
         synchronized(lock) {
             if (peerHex !in metas) {
                 metas[peerHex] = Meta(name.trim(), clock(), clock())
-                loadChat(peerHex, card.peerId)
+                chats.getOrPut(peerHex) { Chat(card.peerId) }
             } else if (name.isNotBlank()) {
                 metas[peerHex]?.name = name.trim()
             }
+            lastAttempt[peerHex] = clock()
         }
-        synchronized(lock) { lastAttempt[peerHex] = clock() }
         return try {
-            if (m != null) {
-                m.addContactCard(cardText.trim())
-            } else {
-                // Not connected (the app is closing): remember the contact, the bundle request happens on the next start.
-                synchronized(lock) { states.putIfAbsent(peerHex, newState(card.peerId)) }
-            }
+            m.addContactCard(cardText.trim())
             refreshStates()
-            writeContacts()
-            publishContacts()
+            flush()
+            rebuild(peerHex)
             AddResult.Added(peerHex)
         } catch (e: PizziniException) {
             AddResult.Failed(e.message ?: "failed")
         }
     }
 
-    private fun newState(identity: ByteArray) = ContactStateRecord(identity, false, false, ByteArray(0), ByteArray(0), null, null, 7u * 24u * 3600u, "", "default")
-
-    override suspend fun sendText(peerHex: String, text: String): SendResultUi {
+    override suspend fun sendText(scopeHex: String, text: String, replyToHex: String?): SendResultUi {
         val t = text.trim()
         if (t.isEmpty()) return SendResultUi.Empty
-        val m = messenger ?: return SendResultUi.NoRelay
-        val peer = unhex(peerHex)
-        val state = states[peerHex]
-        if (state == null || !state.sessionEstablished) return SendResultUi.NoSession
         if (_connection.value.relaysOnline == 0) return SendResultUi.NoRelay
-        val local = ByteArray(16).also(random::nextBytes)
-        val localHex = hex(local)
-        synchronized(lock) {
-            val msg = StoredMessage(local, true, clock(), StoredStatus.SENDING, t)
-            storage.appendMessage(peer, msg)
-            addRow(peerHex, msg)
+        val target = scopeHex
+        val reply = replyToHex?.takeIf { it.isNotEmpty() }?.let { unhex(it) }
+        return if (scopeHex.length == GROUP_HEX) sendGroupText(target, t, reply) else sendOneToOne(target, t, reply)
+    }
+
+    private suspend fun sendOneToOne(peerHex: String, t: String, reply: ByteArray?): SendResultUi {
+        val peer = unhex(peerHex)
+        val st = synchronized(lock) { states[peerHex] }
+        if (st == null || !st.sessionEstablished) return SendResultUi.NoSession
+        if (reply != null) {
+            // A reply needs a token at once (only plain text is queued behind a chain refresh).
+            awaitChains(listOf(peerHex), CHAIN_WAIT_MILLIS)
+            return try {
+                m.sendReply(peer, reply, t)
+                afterSend(peerHex)
+                SendResultUi.Sent
+            } catch (e: PizziniException) {
+                mapSendError(e)
+            }
         }
+        // Shown at once as "sending"; the row of the core replaces it when the text went out (or the queue releases it).
+        val pending = PendingText(peerHex, t, clock(), false)
+        synchronized(lock) { state.pending.add(pending) }
+        rebuild(peerHex)
         return try {
             val r = m.sendText(peer, t)
             synchronized(lock) {
-                if (r.queued) {
-                    val early = earlyQueued[peerHex]?.removeFirstOrNull()
-                    if (early != null) rekey(peerHex, localHex, early) else queued.getOrPut(peerHex) { ArrayDeque() }.addLast(localHex)
-                } else {
-                    val wire = hex(r.messageId)
-                    rekey(peerHex, localHex, wire)
-                    if (r.relayed) setStateLocked(wire, MessageState.RELAYED)
+                if (!r.queued) {
+                    state.pending.remove(pending)
+                    val id = hex(r.messageId)
+                    state.statuses[id] = if (r.relayed) MessageState.RELAYED else MessageState.SENDING
+                    msgScope[id] = peerHex
                 }
             }
+            afterSend(peerHex)
             if (r.queued) SendResultUi.Queued else SendResultUi.Sent
         } catch (e: PizziniException) {
-            synchronized(lock) { setStateLocked(localHex, MessageState.FAILED) }
+            synchronized(lock) { state.pending.remove(pending) }
+            rebuild(peerHex)
+            mapSendError(e)
+        }
+    }
+
+    private suspend fun sendGroupText(groupHex: String, t: String, reply: ByteArray?): SendResultUi {
+        val g = synchronized(lock) { groupRecords[groupHex] } ?: return SendResultUi.NotMember
+        if (g.pendingInvitation) return SendResultUi.NotMember
+        return try {
+            val r = m.sendGroupText(unhex(groupHex), t, reply ?: ByteArray(0))
+            synchronized(lock) {
+                state.statuses[hex(r.groupMessageId)] = MessageState.SENDING
+                msgScope[hex(r.groupMessageId)] = groupHex
+            }
+            afterSend(groupHex)
+            SendResultUi.Sent
+        } catch (e: PizziniException) {
+            afterSend(groupHex)
+            mapSendError(e)
+        }
+    }
+
+    private fun afterSend(scopeHex: String) {
+        touch(scopeHex)
+        persistSignal.trySend(Unit)
+    }
+
+    private fun mapSendError(e: PizziniException): SendResultUi {
+        val msg = e.message.orEmpty()
+        return when {
+            "queued" in msg -> SendResultUi.QueueFull
+            "not a member" in msg || "no such group" in msg -> SendResultUi.NotMember
+            "no own chain" in msg || "pending invitation" in msg -> SendResultUi.GroupNotReady
+            "session" in msg -> SendResultUi.NoSession
+            "relay" in msg -> SendResultUi.NoRelay
+            "delivery token chain" in msg -> SendResultUi.NoRelay
+            else -> SendResultUi.EncryptFailed
+        }
+    }
+
+    override suspend fun edit(scopeHex: String, rowId: String, newText: String): ActionResultUi =
+        action(scopeHex) { m.sendEdit(unhex(scopeHex), rowId, newText.trim()) }
+
+    override suspend fun deleteForEveryone(scopeHex: String, rowId: String): ActionResultUi {
+        val r = action(scopeHex) { m.sendDelete(unhex(scopeHex), rowId) }
+        // The core cleared the attachment of the deleted row: the file goes with it.
+        if (r == ActionResultUi.Done) eraseFile(rowId)
+        return r
+    }
+
+    override suspend fun react(scopeHex: String, rowId: String, emoji: String): ActionResultUi =
+        action(scopeHex) { m.sendReaction(unhex(scopeHex), rowId, emoji) }
+
+    private suspend fun action(scopeHex: String, block: suspend () -> Unit): ActionResultUi {
+        if (_connection.value.relaysOnline == 0) return ActionResultUi.NoRelay
+        if (scopeHex.length != GROUP_HEX) awaitChains(listOf(scopeHex), CHAIN_WAIT_MILLIS)
+        return try {
+            block()
+            afterSend(scopeHex)
+            ActionResultUi.Done
+        } catch (e: PizziniException) {
+            afterSend(scopeHex)
             val msg = e.message.orEmpty()
             when {
-                "queued" in msg -> SendResultUi.QueueFull
-                "session" in msg -> SendResultUi.NoSession
-                "relay" in msg -> SendResultUi.NoRelay
-                else -> SendResultUi.EncryptFailed
+                "cannot be changed" in msg -> ActionResultUi.Refused
+                "relay" in msg -> ActionResultUi.NoRelay
+                else -> ActionResultUi.Failed
             }
         }
     }
+
+    // ───── attachments ────────────────────────────────────────────────
+
+    override suspend fun sendFile(scopeHex: String, file: PreparedFile, caption: String): FileResultUi {
+        if (_connection.value.relaysOnline == 0) return FileResultUi.NoRelay
+        if (scopeHex.length != GROUP_HEX) {
+            if (synchronized(lock) { states[scopeHex]?.sessionEstablished } != true) return FileResultUi.NoSession
+            // Right after pairing the chain of tokens may still be on its way; a file needs one token per chunk at once.
+            awaitChains(listOf(scopeHex), CHAIN_WAIT_MILLIS)
+        }
+        return try {
+            val r = m.sendFile(unhex(scopeHex), file.filename, file.mime, file.bytes, caption)
+            val rowId = r.rowId
+            // The sender keeps its own copy, sealed like a received one, so the chat can show it.
+            storage.saveAttachment(rowId, file.bytes)
+            synchronized(lock) {
+                state.attachments[rowId] = AttachmentMeta(r.sanitizedFilename, file.mime, file.bytes.size.toLong(), attachmentTier(r.sanitizedFilename))
+            }
+            afterSend(scopeHex)
+            FileResultUi.Sent
+        } catch (e: PizziniException) {
+            afterSend(scopeHex)
+            val msg = e.message.orEmpty()
+            when {
+                "blocked type" in msg -> FileResultUi.Blocked
+                "too large" in msg -> FileResultUi.TooLarge
+                "delivery token chain" in msg -> FileResultUi.Refreshing
+                "relay" in msg -> FileResultUi.NoRelay
+                "session" in msg -> FileResultUi.NoSession
+                else -> FileResultUi.Failed
+            }
+        }
+    }
+
+    override fun attachmentBytes(rowId: String): ByteArray? = storage.loadAttachment(rowId)
+
+    private fun eraseFile(rowId: String) {
+        storage.deleteAttachment(rowId)
+        synchronized(lock) { state.attachments.remove(rowId) }
+        persistSignal.trySend(Unit)
+    }
+
+    // ───── groups ─────────────────────────────────────────────────────
+
+    override suspend fun createGroup(name: String, memberHexes: List<String>): GroupResultUi {
+        if (_connection.value.relaysOnline == 0) return GroupResultUi.NoRelay
+        awaitChains(memberHexes)
+        return try {
+            val id = m.createGroup(name.trim(), memberHexes.map { unhex(it) })
+            refreshGroups()
+            touch(hex(id))
+            flush()
+            GroupResultUi.Done(hex(id))
+        } catch (e: PizziniException) {
+            GroupResultUi.Refused(e.message.orEmpty())
+        }
+    }
+
+    override suspend fun groupAction(groupHex: String, action: GroupAction): GroupResultUi {
+        val id = unhex(groupHex)
+        val online = _connection.value.relaysOnline > 0
+        if (online) {
+            // Group operations and keys travel to each member on that member's token chain and are not retried: wait for the chains.
+            when (action) {
+                is GroupAction.Invite -> awaitChains(listOf(action.contactHex))
+                GroupAction.Accept, GroupAction.RotateKey, GroupAction.ResendKeys, is GroupAction.Rename, is GroupAction.Remove, is GroupAction.Promote, is GroupAction.Demote ->
+                    awaitChains(synchronized(lock) { groupRecords[groupHex]?.members.orEmpty() }.filter { it.status != "removed" && !it.peerId.contentEquals(ownId) }.map { hex(it.peerId) }.filter { it in metas })
+                else -> Unit
+            }
+        }
+        return try {
+            when (action) {
+                is GroupAction.Invite -> { if (!online) return GroupResultUi.NoRelay; m.inviteToGroup(id, unhex(action.contactHex)) }
+                is GroupAction.Remove -> { if (!online) return GroupResultUi.NoRelay; m.removeFromGroup(id, unhex(action.memberHex)) }
+                is GroupAction.Promote -> { if (!online) return GroupResultUi.NoRelay; m.promoteToAdmin(id, unhex(action.memberHex)) }
+                is GroupAction.Demote -> { if (!online) return GroupResultUi.NoRelay; m.demoteFromAdmin(id, unhex(action.memberHex)) }
+                is GroupAction.Rename -> { if (!online) return GroupResultUi.NoRelay; m.renameGroup(id, action.name.trim()) }
+                GroupAction.Accept -> { if (!online) return GroupResultUi.NoRelay; m.acceptGroupInvitation(id) }
+                GroupAction.Decline -> { m.declineGroupInvitation(id); dropGroup(groupHex) }
+                GroupAction.Leave -> { m.leaveGroup(id); dropGroup(groupHex) }
+                GroupAction.RotateKey -> { if (!online) return GroupResultUi.NoRelay; m.rotateGroupChain(id) }
+                GroupAction.ResendKeys -> { if (!online) return GroupResultUi.NoRelay; m.resendGroupKeys(id) }
+            }
+            refreshGroups()
+            if (action != GroupAction.Leave && action != GroupAction.Decline) touch(groupHex)
+            flush()
+            GroupResultUi.Done(groupHex)
+        } catch (e: PizziniException) {
+            refreshGroups()
+            GroupResultUi.Refused(e.message.orEmpty())
+        }
+    }
+
+    /** Wait (at most [maxMillis]) until every contact in [peers] has a chain of delivery tokens; then go on whatever the answer. */
+    private suspend fun awaitChains(peers: List<String>, maxMillis: Long = 20_000L) {
+        val deadline = clock() + maxMillis
+        while (clock() < deadline) {
+            val have = m.contacts().filter { it.hasChain && it.tokensRemaining > 0u }.map { hex(it.identity) }.toSet()
+            if (peers.all { it in have }) return
+            delay(200)
+        }
+    }
+
+    /**
+     * After a restore of OLD state (a backup, a copy of the files): every group forgets its own sender key chain, which moved
+     * on at the members, and mints a new one at once (docs/ANDROID.md 3.5, `invalidate_restored_chains`).
+     */
+    suspend fun renewGroupChains() {
+        m.invalidateRestoredChains()
+        for (g in m.groups()) if (!g.pendingInvitation) m.rotateGroupChain(g.id)
+        refreshGroups()
+        flush()
+    }
+
+    /** The group is gone from this device (left, declined, or removed): its rows and files go with it. */
+    private fun dropGroup(groupHex: String) {
+        val rowIds = synchronized(lock) { chats.remove(groupHex)?.raw?.map { it.id }.orEmpty() }
+        for (rid in rowIds) eraseFile(rid)
+        storage.deleteState(rowsName(unhex(groupHex)))
+        synchronized(lock) {
+            groupRecords.remove(groupHex)
+            dirty.remove(groupHex)
+            state.groupRead.remove(groupHex)
+            written.remove(rowsName(unhex(groupHex)))
+        }
+        groupFlows[groupHex]?.value = null
+        publishGroups()
+    }
+
+    private fun refreshGroups() {
+        val fresh = LinkedHashMap<String, GroupRecord>()
+        for (g in m.groups()) fresh[hex(g.id)] = g
+        val gone: List<String>
+        val added: List<String>
+        synchronized(lock) {
+            gone = groupRecords.keys.filter { it !in fresh }
+            added = fresh.keys.filter { it !in groupRecords }
+            groupRecords = fresh
+        }
+        for (h in gone) dropGroup(h)
+        for (h in added) {
+            chatFor(h)
+            rebuild(h, publish = false)
+        }
+        publishGroups()
+    }
+
+    private fun groupDetail(groupHex: String): GroupDetail? {
+        val g = groupRecords[groupHex] ?: return null
+        val active = g.members.filter { it.status != "removed" }
+        val me = active.firstOrNull { it.peerId.contentEquals(ownId) }
+        val contactsList = _contacts.value
+        val members = active.map { mem ->
+            val h = hex(mem.peerId)
+            val isMe = mem.peerId.contentEquals(ownId)
+            val adder = mem.addedBy
+            MemberInfo(
+                idHex = h,
+                name = if (isMe) "" else nameFor(mem.peerId, g),
+                admin = mem.admin,
+                isMe = isMe,
+                pendingKeys = mem.status == "pending_keys",
+                inContacts = h in metas,
+                addedBy = if (adder.isEmpty() || adder.contentEquals(ownId)) "" else nameFor(adder, g),
+                addedByMe = adder.contentEquals(ownId),
+            )
+        }
+        val inGroup = active.map { hex(it.peerId) }.toSet()
+        val myRow = g.members.firstOrNull { it.peerId.contentEquals(ownId) }
+        return GroupDetail(
+            idHex = groupHex,
+            name = g.displayName,
+            invitation = g.pendingInvitation,
+            createdMillis = (g.createdAt * 1000.0).toLong(),
+            members = members,
+            iAmAdmin = me?.admin == true,
+            iAmActive = me != null,
+            moreThanOneAdmin = active.count { it.admin } > 1,
+            anyMemberPendingKeys = active.any { !it.peerId.contentEquals(ownId) && it.status == "pending_keys" },
+            addCandidates = contactsList.filter { it.idHex !in inGroup },
+            invitedBy = myRow?.addedBy?.takeIf { it.isNotEmpty() && !it.contentEquals(ownId) }?.let { nameFor(it, g) }.orEmpty(),
+        )
+    }
+
+    private fun publishGroups() {
+        val list: List<GroupInfo>
+        synchronized(lock) {
+            list = groupRecords.map { (h, g) ->
+                val rows = chats[h]?.raw.orEmpty()
+                val readUp = state.groupRead[h] ?: 0L
+                val last = rows.lastOrNull { it.kind != "system" && !it.deleted }
+                GroupInfo(
+                    idHex = h,
+                    name = g.displayName,
+                    lastText = last?.let { it.text.ifEmpty { state.attachments[it.id]?.filename } },
+                    lastTimeMillis = rows.lastOrNull()?.let { (it.timestamp * 1000.0).toLong() } ?: (g.createdAt * 1000.0).toLong(),
+                    unread = rows.count { !it.fromMe && it.kind != "system" && (it.timestamp * 1000.0).toLong() > readUp },
+                    memberCount = g.members.count { it.status != "removed" },
+                    invitation = g.pendingInvitation,
+                )
+            }.sortedByDescending { it.lastTimeMillis }
+        }
+        _groups.value = list
+        val flows = synchronized(lock) { groupFlows.toMap() }
+        for ((h, f) in flows) f.value = synchronized(lock) { groupDetail(h) }
+    }
+
+    // ───── contacts and settings ──────────────────────────────────────
 
     override fun rename(peerHex: String, name: String) {
         synchronized(lock) { metas[peerHex]?.name = name.trim() }
         publishContacts()
+        rebuild(peerHex)
         persistSignal.trySend(Unit)
     }
 
-    override fun markRead(peerHex: String) {
+    override fun markRead(scopeHex: String) {
+        val isGroup = scopeHex.length == GROUP_HEX
         synchronized(lock) {
-            val meta = metas[peerHex] ?: return
-            val last = chats[peerHex]?.rows?.lastOrNull()?.timeMillis ?: return
-            if (last <= meta.readUpTo) return
-            meta.readUpTo = last
+            val last = chats[scopeHex]?.raw?.lastOrNull { !it.fromMe && it.kind != "system" }?.let { (it.timestamp * 1000.0).toLong() }
+            if (last != null) {
+                if (isGroup) {
+                    if (last > (state.groupRead[scopeHex] ?: 0L)) state.groupRead[scopeHex] = last
+                } else {
+                    val meta = metas[scopeHex]
+                    if (meta != null && last > meta.readUpTo) meta.readUpTo = last
+                }
+            }
         }
-        publishContacts()
+        if (isGroup) publishGroups() else publishContacts()
+        persistSignal.trySend(Unit)
+        // The core decides whether a read receipt leaves (per contact mode, global default); it also marks the rows read.
+        scope.launch {
+            try {
+                if (isGroup) m.markGroupRead(unhex(scopeHex)) else m.markRead(unhex(scopeHex))
+            } catch (e: Exception) {
+                // Receipts are best effort.
+            }
+        }
+    }
+
+    override fun setDefaultReadReceipts(on: Boolean) {
+        synchronized(lock) { state.defaultReceipts = on }
+        _defaultReceipts.value = on
+        m.setDefaultReadReceipts(on)
+        rebuildAll()
+        persistSignal.trySend(Unit)
+    }
+
+    override fun setReadReceipts(peerHex: String, mode: ReceiptMode) {
+        try {
+            m.setReadReceiptsMode(unhex(peerHex), mode.wire)
+        } catch (e: PizziniException) {
+            return
+        }
+        refreshStates()
+        rebuild(peerHex)
         persistSignal.trySend(Unit)
     }
 
@@ -570,14 +1018,10 @@ class PizziniEngine(
     }
 
     override fun requestRelayStatus() {
-        val m = messenger ?: return
         scope.launch { m.requestRelayStatus() }
     }
 
-    // ───── contacts ───────────────────────────────────────────────────
-
     private fun refreshStates() {
-        val m = messenger ?: return
         val fresh = HashMap<String, ContactStateRecord>()
         for (s in m.contactStates()) fresh[hex(s.identity)] = s
         synchronized(lock) {
@@ -586,80 +1030,169 @@ class PizziniEngine(
                 if (h !in metas) {
                     // The messenger learned a contact the app did not name (cannot happen today; keep the data anyway).
                     metas[h] = Meta("", clock(), clock())
-                    loadChat(h, s.identity)
+                    chats.getOrPut(h) { Chat(s.identity) }
                 }
             }
         }
         publishContacts()
     }
 
-    private fun writeContacts(m: PizziniMessenger? = messenger) {
-        val fresh = m?.contactStates()
-        val list: List<StoredContact> = synchronized(lock) {
-            if (fresh != null) states = HashMap<String, ContactStateRecord>().also { map -> fresh.forEach { map[hex(it.identity)] = it } }
-            metas.map { (h, meta) ->
-                val s = states[h] ?: newState(unhex(h))
-                StoredContact(
-                    s.identity, meta.name, meta.added, meta.readUpTo, s.blocked, s.sessionEstablished, s.outboundChain, s.peerVerifyKey,
-                    s.lastBundleServedAt, s.lastChainServedAt, s.ttlSeconds.toInt(),
-                )
-            }
-        }
-        storage.saveContacts(list)
-    }
-
     private fun publishContacts() {
         val list = synchronized(lock) {
             metas.map { (h, meta) ->
-                val rows = chats[h]?.rows.orEmpty()
-                val lastMsg = rows.lastOrNull { it is ChatRow.Message } as? ChatRow.Message
+                val raw = chats[h]?.raw.orEmpty()
+                val last = raw.lastOrNull { it.kind != "system" && !it.deleted }
                 ContactInfo(
                     idHex = h,
                     name = meta.name,
-                    lastText = lastMsg?.text,
-                    lastTimeMillis = rows.lastOrNull()?.timeMillis ?: meta.added,
-                    unread = rows.count { it is ChatRow.Message && !it.outgoing && it.timeMillis > meta.readUpTo },
+                    lastText = last?.let { it.text.ifEmpty { state.attachments[it.id]?.filename } },
+                    lastTimeMillis = raw.lastOrNull()?.let { (it.timestamp * 1000.0).toLong() } ?: meta.added,
+                    unread = raw.count { !it.fromMe && it.kind != "system" && (it.timestamp * 1000.0).toLong() > meta.readUpTo },
                     sessionReady = states[h]?.sessionEstablished == true,
+                    readReceipts = ReceiptMode.of(states[h]?.readReceipts ?: "default"),
                 )
             }.sortedByDescending { it.lastTimeMillis }
         }
         _contacts.value = list
     }
 
+    // ───── what tests compare after a restart ─────────────────────────
+
+    /** The opaque blobs of the core as they would be written now: a restart must give back exactly these. */
+    internal fun debugRowsBlob(scopeHex: String): ByteArray = m.exportRows(unhex(scopeHex))
+
+    internal fun debugGroupBlob(groupHex: String): ByteArray? = m.exportGroup(unhex(groupHex))
+
+    internal fun debugLedgerBlob(): ByteArray = m.exportLedger()
+
+    // ───── persistence ────────────────────────────────────────────────
+
+    /**
+     * Write what changed since the last call: contacts, groups, the ledger, the engine's own state and the rows of every
+     * conversation marked dirty. Synchronous; an unchanged blob is not written again. Throws when the disk refuses, so a
+     * caller that must not go on (the ACK of a received message) does not.
+     */
+    private fun flush() = synchronized(flushLock) {
+        val dirtyNow: List<String> = synchronized(lock) { dirty.toList().also { dirty.clear() } }
+        try {
+            refreshStatesQuiet()
+            writeContacts()
+            val groupBlobs = m.groups().mapNotNull { m.exportGroup(it.id) }
+            writeIfChanged(GROUPS_BLOB, encodeGroups(groupBlobs))
+            writeIfChanged(LEDGER_BLOB, m.exportLedger())
+            for (h in dirtyNow) {
+                val scopeBytes = unhex(h)
+                if (h !in metas && h !in groupRecords) continue
+                writeIfChanged(rowsName(scopeBytes), m.exportRows(scopeBytes))
+            }
+            val engineBlob = synchronized(lock) { state.encode() }
+            writeIfChanged(ENGINE_BLOB, engineBlob)
+        } catch (e: Exception) {
+            synchronized(lock) { dirty.addAll(dirtyNow) }
+            throw e
+        }
+    }
+
+    private fun refreshStatesQuiet() {
+        val fresh = HashMap<String, ContactStateRecord>()
+        for (s in m.contactStates()) fresh[hex(s.identity)] = s
+        synchronized(lock) { states = fresh }
+    }
+
+    private fun writeContacts() {
+        val list: List<StoredContact> = synchronized(lock) {
+            metas.map { (h, meta) ->
+                val s = states[h] ?: newState(unhex(h))
+                StoredContact(
+                    s.identity, meta.name, meta.added, meta.readUpTo, s.blocked, s.sessionEstablished, s.outboundChain, s.peerVerifyKey,
+                    s.lastBundleServedAt, s.lastChainServedAt, s.ttlSeconds.toInt(), s.readReceipts,
+                )
+            }
+        }
+        val digest = digestOf(list.joinToString("|") { c ->
+            listOf(hex(c.identity), c.name, c.addedMillis, c.readUpToMillis, c.blocked, c.sessionEstablished, hex(c.outboundChain), hex(c.peerVerifyKey), c.lastBundleServedAt, c.lastChainServedAt, c.ttlSeconds, c.readReceipts).joinToString(",")
+        }.toByteArray())
+        if (written[CONTACTS_KEY] == digest) return
+        storage.saveContacts(list)
+        written[CONTACTS_KEY] = digest
+    }
+
+    private fun writeIfChanged(name: String, bytes: ByteArray) {
+        val digest = digestOf(bytes)
+        if (written[name] == digest) return
+        storage.saveState(name, bytes)
+        written[name] = digest
+    }
+
+    private fun newState(identity: ByteArray) = ContactStateRecord(identity, false, false, ByteArray(0), ByteArray(0), null, null, 7u * 24u * 3600u, "", "default")
+
     // ───── helpers ────────────────────────────────────────────────────
 
-    private fun StoredStatus.toUi(): MessageState = when (this) {
-        StoredStatus.SENDING -> MessageState.SENDING
-        StoredStatus.RELAYED -> MessageState.RELAYED
-        StoredStatus.DELIVERED -> MessageState.DELIVERED
-        StoredStatus.FAILED -> MessageState.FAILED
-        StoredStatus.RECEIVED -> MessageState.RECEIVED
-    }
-
-    private fun MessageState.toStored(): StoredStatus = when (this) {
-        MessageState.SENDING -> StoredStatus.SENDING
-        MessageState.RELAYED -> StoredStatus.RELAYED
-        MessageState.DELIVERED -> StoredStatus.DELIVERED
-        MessageState.FAILED -> StoredStatus.FAILED
-        MessageState.RECEIVED -> StoredStatus.RECEIVED
-    }
-
-    private fun mergeState(old: MessageState?, new: MessageState): MessageState {
-        if (old == null) return new
-        return SealedFileStorage.mergeStatus(old.toStored(), new.toStored()).toUi()
+    private fun app.pizzini.ffi.MessageStatus.toUi(): MessageState = when (this) {
+        app.pizzini.ffi.MessageStatus.PENDING -> MessageState.SENDING
+        app.pizzini.ffi.MessageStatus.RELAYED -> MessageState.RELAYED
+        app.pizzini.ffi.MessageStatus.DELIVERED -> MessageState.DELIVERED
+        app.pizzini.ffi.MessageStatus.FAILED -> MessageState.FAILED
     }
 
     companion object {
-        private const val KIND_CHAT = 0x01
-        private const val KIND_REPLY = 0x0D
         private const val POLL_MILLIS = 1000L
         private const val BOOTSTRAP_WAIT_POLLS = 180
         private const val STATUS_EVERY_POLLS = 300
         private const val TICK_EVERY_POLLS = 30
+        private const val QUIET_MILLIS = 150L
+        private const val CHAIN_WAIT_MILLIS = 8_000L
+        private const val QUIET_MAX_MILLIS = 3000L
+        private const val GROUP_HEX = 32
+        private const val ENGINE_BLOB = "engine"
+        private const val GROUPS_BLOB = "groups"
+        private const val LEDGER_BLOB = "ledger"
+        private const val CONTACTS_KEY = "contacts"
 
         fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }
 
         fun unhex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+
+        /** The name of the state blob that holds the rows of a conversation ([scope]: contact identity or group id). */
+        fun rowsName(scope: ByteArray): String = "rows-" + hex(MessageDigest.getInstance("SHA-256").digest(scope)).take(32)
+
+        private fun digestOf(b: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(b))
+
+        /** A delivery state never goes backwards: delivered stays delivered, a late "relayed" changes nothing. */
+        fun mergeState(old: MessageState?, new: MessageState): MessageState = when {
+            old == null -> new
+            old == MessageState.RECEIVED || old == MessageState.DELIVERED -> old
+            new == MessageState.DELIVERED -> new
+            old == MessageState.FAILED -> old
+            new == MessageState.FAILED -> new
+            new.ordinal > old.ordinal -> new
+            else -> old
+        }
+
+        internal fun encodeGroups(blobs: List<ByteArray>): ByteArray {
+            val bos = ByteArrayOutputStream()
+            DataOutputStream(bos).use { o ->
+                o.writeInt(blobs.size)
+                for (b in blobs) {
+                    o.writeInt(b.size)
+                    o.write(b)
+                }
+            }
+            return bos.toByteArray()
+        }
+
+        internal fun decodeGroups(b: ByteArray?): List<ByteArray> {
+            if (b == null) return emptyList()
+            return DataInputStream(ByteArrayInputStream(b)).use { i ->
+                val n = i.readInt()
+                check(n in 0..10_000) { "group count out of range" }
+                List(n) {
+                    val len = i.readInt()
+                    check(len in 0..(64 shl 20)) { "group size out of range" }
+                    ByteArray(len).also(i::readFully)
+                }
+            }
+        }
 
         /** First start: a new identity, saved before anything else happens. */
         fun createIdentity(storage: AppStorage): PizziniStore {
