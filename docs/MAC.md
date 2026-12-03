@@ -90,7 +90,40 @@ identifier, which the provisioning profile supplies.
 
 `DBKey` creates and finds the Secure Enclave key with `kSecUseDataProtectionKeychain`. All Macs that run macOS 15 have a
 Secure Enclave (Apple silicon, or an Intel Mac with a T2 chip), so there is no software fallback and none is added.
-The wrapping flow (ECIES to a 32 byte seed, Argon2id, SQLCipher key) is unchanged.
+The chain is: random 32 byte seed, wrapped to the device, then Argon2id, then the SQLCipher key. The Argon2id and SQLCipher
+steps and the weekly salt rotation (`PRAGMA rekey`) did not change; only how the seed is wrapped did.
+
+### Hybrid seed wrap (iOS 26 / macOS 26 and later)
+
+The seed used to be wrapped with the Secure Enclave P-256 key only (ECIES). Someone who images a seized device and later has a
+quantum computer could recover the P-256 private key from its public key and open that wrap. On OS versions where CryptoKit
+has `SecureEnclave.MLKEM1024` (iOS 26.0, macOS 26.0, the SDK says so in `CryptoKit.swiftinterface`) the seed is now wrapped
+to two keys at once (`DBKeyHybridWrap.swift`, format version 2):
+
+- Key: HKDF-SHA256 over `ecdhSecret (32) || mlkemSecret (32)`, with the recipient public keys, the ephemeral key and the KEM
+  ciphertext in the info string. Changing either secret changes the key, so the wrap is at least as strong as the stronger
+  scheme. The seed is sealed with AES-256-GCM, header and ciphertexts as AAD.
+- ECDH is an ephemeral software P-256 key against the existing Secure Enclave P-256 key (`app.pizzini.db-wrap-key`).
+  ML-KEM-1024 encapsulation uses the public key; decapsulation runs in the Secure Enclave. The ML-KEM handle (an opaque blob,
+  useless off this device) is the Keychain row `db-key-wrap-kem`, after first unlock, this device only, like every other row.
+- Item: the row `db-key-wrap` holds `"PZDBW" || version 2 || suite 1 || ephemeral P-256 (65) || ML-KEM ciphertext (1568) ||
+  AES-GCM box (60)`, 1700 bytes. A legacy row is a bare ECIES blob and starts with 0x04, so the two cannot be confused. A
+  magic with a version or suite this build does not know is never touched and reported as unrecoverable, not overwritten.
+- Older OS: no ML-KEM, so the P-256 ECIES wrap is written and read exactly as before, and `db-key-wrap-kem` is never created.
+  If the Secure Enclave refuses an ML-KEM key on a capable OS, the legacy wrap is kept and the next launch tries again.
+- Migration: the first launch on a capable OS rewraps an existing seed. Steps: persist the ML-KEM handle, build the hybrid
+  item in memory and open it again through the real keys, replace `db-key-wrap` in one Keychain update, read it back and open
+  it once more (on mismatch the legacy item is put back). The database key does not change, so no rekey. The old item is
+  REPLACED, not deleted: if `db-key-wrap` were missing, an older build would find a database without key material and unlink it
+  (`SQLiteStorage.bootstrap`, orphan check 1).
+- One way: after the update an older build cannot read the item. It fails the unwrap, shows the "key material unavailable"
+  screen and deletes nothing; installing the current version again opens the database. The legacy ciphertext is deliberately not
+  kept, since it would be the quantum-breakable copy. Nothing else reads the row: the Notification Service Extension does not
+  link `DBKey` and never touches the seed, the Argon2id salt or the database key.
+- Erasure: `eraseKeyMaterial` deletes `db-key-wrap`, then `db-key-wrap-kem`, then the rest. Without either handle the seed is gone.
+
+Tested with software keys on the simulator and in the macOS CI job (combiner, format round trip, tampering, migration at every
+crash point, rollback, older OS path); the Secure Enclave ML-KEM key itself can only be exercised on a device.
 
 ## Tests
 

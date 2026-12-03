@@ -23,7 +23,7 @@ Signal is the reference. Pizzini diverges where Signal made compromises we don't
 | Crypto core | Rust, `libsignal` directly |
 | iOS app | Swift + SwiftUI, native only |
 | FFI | Rust to Swift via C ABI (cbindgen) |
-| Storage | SQLCipher v4.6.1 (vendored amalgamation). Key derivation: Secure-Enclave-resident P-256 → ECIES → 32-byte seed in Keychain → Argon2id (M=64 MiB, T=3, P=1) → raw SQLCipher key |
+| Storage | SQLCipher v4.6.1 (vendored amalgamation). Key derivation: 32-byte seed in Keychain, wrapped to a Secure-Enclave-resident P-256 key (ECIES) and, on iOS 26 / macOS 26 and later, hybrid to P-256 plus a Secure Enclave ML-KEM-1024 key → Argon2id (M=64 MiB, T=3, P=1) → raw SQLCipher key |
 | Transport | Tor via Arti (arti-client 0.48.0, the Rust Tor client) running inside the app, pinned in `Cargo.lock`, see `docs/ARTI-BINARY-PROVENANCE.md`. The previous embedded C tor (iCepa Tor.framework v409.8.1) stays selectable for one release with `PIZZINI_C_TOR=1` |
 | Relay | Rust, stateless. Three onion services on one host in Germany |
 | License | AGPL-3.0-or-later |

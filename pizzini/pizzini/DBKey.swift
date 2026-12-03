@@ -18,10 +18,17 @@ private let dbKeyLog = Logger(subsystem: "app.pizzini", category: "dbkey")
 /// Threefold chain, in order:
 ///
 /// 1. **Secure Enclave wrap.** A 32-byte random `seed` is generated on
-///    first launch and encrypted with a SE-resident P-256 key whose
-///    private half never leaves the chip. The ciphertext lives in
-///    Keychain under `Self.wrapAccount`; the SE key handle lives under
-///    `Self.enclaveTag`. Both are tagged
+///    first launch and encrypted to a SE-resident P-256 key whose
+///    private half never leaves the chip. On iOS 26 / macOS 26 and later
+///    the wrap is HYBRID (`DBKeyHybridWrap`, format v2): the seed is
+///    encrypted under a key derived from BOTH a P-256 ECDH secret and a
+///    Secure Enclave ML-KEM-1024 secret, so a quantum break of P-256
+///    alone does not open it. Older OS versions keep the P-256-only ECIES
+///    wrap; an existing legacy wrap is rewrapped on the first launch of a
+///    capable OS (`DBKeyWrapManager.migrateToHybridBestEffort`). The
+///    ciphertext lives in Keychain under `Self.wrapAccount`; the SE key
+///    handles live under `Self.enclaveTag` (P-256) and
+///    `Self.kemAccount` (ML-KEM). All are tagged
 ///    `AfterFirstUnlockThisDeviceOnly` so the existing offline-push
 ///    pipeline (notification service extension wakes up to update the
 ///    badge while the app is force-quit) keeps working without
@@ -57,6 +64,11 @@ enum DBKey {
     /// so a `Storage.resetEverything` doesn't blow away the wrap by
     /// accident.
     static let wrapAccount = "db-key-wrap"
+    /// Keychain account for the opaque handle (`dataRepresentation`) of the
+    /// Secure Enclave ML-KEM-1024 key used by the hybrid seed wrap (format
+    /// v2, `DBKeyHybridWrap`). Absent while the wrap is still the legacy
+    /// P-256-only ECIES item. The handle is useless off this device.
+    static let kemAccount = "db-key-wrap-kem"
     /// Keychain account for the per-install Argon2id salt.
     static let saltAccount = "db-kdf-salt"
     /// Staging slot for the at-rest key rotation. `rotateKeyMaterial`
@@ -167,6 +179,8 @@ enum DBKey {
         // re-introducing that window for the sake of a best-effort
         // overwrite (see `secureDeleteKeychainSlot`) is not worth it.
         ok = Keychain.delete(account: wrapAccount) && ok
+        // The ML-KEM handle: without it a hybrid wrap cannot be opened.
+        ok = secureDeleteKeychainSlot(account: kemAccount) && ok
         ok = secureDeleteKeychainSlot(account: saltAccount) && ok
         ok = secureDeleteKeychainSlot(account: paramsAccount) && ok
         // The rotation timestamp lives in Keychain too — if
@@ -218,68 +232,30 @@ enum DBKey {
 
     // MARK: - SE-backed seed wrap
 
+    /// The production wrap manager: Keychain rows, the Secure Enclave
+    /// P-256 key, and the Secure Enclave ML-KEM-1024 factory where the OS
+    /// has one (iOS 26 / macOS 26). Below that the factory is nil and the
+    /// manager keeps the P-256-only ECIES wrap, exactly as before.
+    static func wrapManager() -> DBKeyWrapManager {
+        var factory: DBKeyKEMFactory?
+        if #available(iOS 26.0, macOS 26.0, *) {
+            factory = SecureEnclaveMLKEM1024Factory()
+        }
+        return DBKeyWrapManager(
+            store: KeychainItemStore(),
+            wrapAccount: wrapAccount,
+            kemAccount: kemAccount,
+            p256: enclavePrivateKey,
+            kemFactory: factory,
+        )
+    }
+
+    /// Which format the seed wrap currently has. For diagnostics and tests.
+    static var wrapFormat: DBKeyWrapManager.Format { wrapManager().format() }
+
     private static func unwrapOrCreateSeed() throws -> Data {
-        if let wrapped = Keychain.read(account: wrapAccount) {
-            return try unwrapSeed(wrapped)
-        }
-        // First-launch path: generate a 32-byte seed, wrap it,
-        // write the ciphertext into Keychain. The returned `Data` is
-        // a fresh copy of the seed bytes; the `seedBytes` array we
-        // generated into is no longer needed after the wrap and is
-        // explicitly wiped (PZ-M9) — leaving a 32-byte plaintext seed
-        // in heap memory would defeat the rest of the at-rest
-        // protection.
-        var seedBytes = [UInt8](repeating: 0, count: 32)
-        defer {
-            seedBytes.withUnsafeMutableBufferPointer { buf in
-                if let base = buf.baseAddress {
-                    _ = memset(base, 0, buf.count)
-                }
-            }
-        }
-        let rc = SecRandomCopyBytes(kSecRandomDefault, seedBytes.count, &seedBytes)
-        guard rc == errSecSuccess else {
-            throw DBKeyError.wrapFailed
-        }
-        let seed = Data(seedBytes)
-        let wrapped = try wrapSeed(seed)
-        guard Keychain.write(wrapped, account: wrapAccount) else {
-            throw DBKeyError.keychainWriteFailed
-        }
-        return seed
-    }
-
-    private static func wrapSeed(_ seed: Data) throws -> Data {
-        let pub = try enclavePublicKey()
-        var cfError: Unmanaged<CFError>?
-        guard let wrapped = SecKeyCreateEncryptedData(
-            pub,
-            // ECIES + AES-GCM. The variant baked into iOS is
-            // standardized; `eciesEncryptionStandardX963SHA256AESGCM`
-            // hashes the ECDH shared secret through SHA-256 (X9.63
-            // KDF) and uses AES-GCM for the symmetric leg — exactly
-            // the construction we want for a small fixed-size seed.
-            .eciesEncryptionStandardX963SHA256AESGCM,
-            seed as CFData,
-            &cfError,
-        ) else {
-            throw DBKeyError.wrapFailed
-        }
-        return wrapped as Data
-    }
-
-    private static func unwrapSeed(_ wrapped: Data) throws -> Data {
-        let priv = try enclavePrivateKey()
-        var cfError: Unmanaged<CFError>?
-        guard let plain = SecKeyCreateDecryptedData(
-            priv,
-            .eciesEncryptionStandardX963SHA256AESGCM,
-            wrapped as CFData,
-            &cfError,
-        ) else {
-            throw DBKeyError.unwrapFailed
-        }
-        return plain as Data
+        // PZ-M9: the returned seed is wiped by the caller (`deriveKey`).
+        try wrapManager().unwrapOrCreateSeed()
     }
 
     private static func enclavePrivateKey() throws -> SecKey {
