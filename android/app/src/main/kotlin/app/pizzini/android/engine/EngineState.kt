@@ -16,9 +16,17 @@ class PendingText(val scopeHex: String, val text: String, val timeMillis: Long, 
 class SessionNote(val scopeHex: String, val timeMillis: Long, val renewed: Boolean)
 
 /**
+ * What the app knows about a contact beside the core's `contacts` row: the name the user gave (a second copy: the core takes the
+ * name only once the contact exists in it, and the app must not lose a name in that window), when it was added and what was read.
+ */
+class ContactMeta(var name: String, val added: Long, var readUpTo: Long)
+
+/**
  * What the engine keeps beside the rows, groups and ledger of the core (which are exported by the core itself): delivery
  * states of own messages, the files of attachment rows, session lines, texts waiting for a chain, when each group was last
- * read and the global read receipt switch. One sealed blob (`engine`); the engine rewrites it when anything changed.
+ * read and the global read receipt switch. One blob (`engine`: a sealed file of the interim storage, a `meta` row of the database); the engine rewrites it when
+ * anything changed. Version 2 adds [contactMeta], which only the database mode uses (the interim storage keeps it in
+ * `contacts.blob`).
  *
  * Delivery states are kept by message id and bounded: the oldest are forgotten first, a row without a state counts as sent.
  */
@@ -31,6 +39,9 @@ class EngineState {
     val pending = ArrayList<PendingText>()
     val groupRead = HashMap<String, Long>()
     var defaultReceipts = false
+
+    /** By contact identity (hex). */
+    val contactMeta = HashMap<String, ContactMeta>()
 
     fun encode(): ByteArray {
         val bos = ByteArrayOutputStream()
@@ -58,12 +69,16 @@ class EngineState {
             for ((k, v) in groupRead) {
                 o.str(k); o.writeLong(v)
             }
+            o.writeInt(contactMeta.size)
+            for ((k, v) in contactMeta) {
+                o.str(k); o.str(v.name); o.writeLong(v.added); o.writeLong(v.readUpTo)
+            }
         }
         return bos.toByteArray()
     }
 
     companion object {
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val MAX_STATUSES = 4000
         private const val MAX_ITEMS = 100_000
 
@@ -73,7 +88,8 @@ class EngineState {
             if (b == null) return st
             try {
                 DataInputStream(ByteArrayInputStream(b)).use { i ->
-                    check(i.readUnsignedByte() == VERSION) { "unknown engine state version" }
+                    val version = i.readUnsignedByte()
+                    check(version in 1..VERSION) { "unknown engine state version" }
                     st.defaultReceipts = i.readBoolean()
                     repeat(i.count()) {
                         val k = i.str()
@@ -84,6 +100,7 @@ class EngineState {
                     repeat(i.count()) { st.notes.add(SessionNote(i.str(), i.readLong(), i.readBoolean())) }
                     repeat(i.count()) { st.pending.add(PendingText(i.str(), i.str(), i.readLong(), i.readBoolean())) }
                     repeat(i.count()) { st.groupRead[i.str()] = i.readLong() }
+                    if (version >= 2) repeat(i.count()) { st.contactMeta[i.str()] = ContactMeta(i.str(), i.readLong(), i.readLong()) }
                 }
             } catch (e: EOFException) {
                 throw IllegalStateException("engine state is cut", e)

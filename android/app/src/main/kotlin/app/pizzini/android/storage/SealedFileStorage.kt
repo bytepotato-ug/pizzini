@@ -1,5 +1,6 @@
 package app.pizzini.android.storage
 
+import app.pizzini.android.security.DatabaseKey
 import app.pizzini.android.security.KeyWrapper
 import app.pizzini.android.security.SealException
 import app.pizzini.android.security.Sealer
@@ -35,7 +36,7 @@ import java.nio.file.StandardOpenOption
  *
  * Writes are synced (`FileDescriptor.sync`) before the call returns. The directory entry sync after a rename is best effort.
  */
-class SealedFileStorage(private val dir: File, wrapper: KeyWrapper) : AppStorage {
+class SealedFileStorage(private val dir: File, private val wrapper: KeyWrapper) : AppStorage {
     private val sealer: Sealer
     private val lock = Any()
 
@@ -63,6 +64,29 @@ class SealedFileStorage(private val dir: File, wrapper: KeyWrapper) : AppStorage
             }
         }
     }
+
+    /**
+     * The SQLCipher key (docs/ANDROID.md 3.6): HKDF of the master key this storage seals its files with. The master key
+     * is unwrapped for the moment of the derivation and wiped; the caller wipes the result after opening the database.
+     * Throws [app.pizzini.android.security.KeyUnavailableException] when the Keystore cannot be used now (locked device).
+     */
+    fun databaseKey(): ByteArray {
+        val master = try {
+            wrapper.unwrap(File(dir, KEY_FILE).readBytes())
+        } catch (e: SealException) {
+            throw StorageCorruptException("the database key does not open", e)
+        }
+        try {
+            return DatabaseKey.derive(master)
+        } finally {
+            master.fill(0)
+        }
+    }
+
+    /** The files of the interim persistence that the database replaces (`snapshot`, `contacts`, every `state-*`). */
+    fun legacyFiles(): List<File> =
+        dir.listFiles { f -> f.isFile && (f.name == SNAPSHOT || f.name == CONTACTS || (f.name.startsWith("state-") && f.name.endsWith(".blob"))) }
+            .orEmpty().sortedBy { it.name }
 
     // ───── identity ───────────────────────────────────────────────────
 
@@ -147,10 +171,21 @@ class SealedFileStorage(private val dir: File, wrapper: KeyWrapper) : AppStorage
 
     override fun saveAttachment(id: String, data: ByteArray) = synchronized(lock) { writeBlob(attachmentFile(id), data) }
 
-    override fun loadAttachment(id: String): ByteArray? = synchronized(lock) { readBlob(attachmentFile(id)) }
+    /**
+     * A row id of the interim persistence has 24 hex digits, the database keeps 16 bytes and the core appends four zero bytes
+     * to it (32 digits). The sealed file of such an attachment keeps its old name (its name is part of what authenticates
+     * it), so a 32 digit id that ends in eight zeros also looks under the 24 digit name.
+     */
+    private fun oldAttachmentFile(id: String): String? =
+        if (id.length == 32 && id.endsWith("00000000")) attachmentFile(id.dropLast(8)) else null
+
+    override fun loadAttachment(id: String): ByteArray? = synchronized(lock) {
+        readBlob(attachmentFile(id)) ?: oldAttachmentFile(id)?.let { readBlob(it) }
+    }
 
     override fun deleteAttachment(id: String) = synchronized(lock) {
         File(dir, attachmentFile(id)).delete()
+        oldAttachmentFile(id)?.let { File(dir, it).delete() }
         Unit
     }
 

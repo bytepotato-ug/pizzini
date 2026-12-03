@@ -1,8 +1,9 @@
 # Pizzini for Android: the app (module `android/app`)
 
-Status: stage 2 features (2026-12-03). Chats with an iPhone running Pizzini over Tor (Arti in process) to the three production
+Status: stage 2 features on the stage 3 database (2026-12-03). Chats with an iPhone running Pizzini over Tor (Arti in process) to the three production
 relays: text, replies, edits, delete for everyone, reactions, read receipts, groups, files and photos. Built on the shared Rust
-client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes, linked devices and backup are not in this version.
+client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes, linked devices and backup are not in this version. Data lives in the
+SQLCipher database of the Rust core (the same file format as the iOS app); installs of the earlier releases are moved into it once.
 
 ## What the app does
 
@@ -113,41 +114,83 @@ right, the HEIF has the same size and untouched image bytes (also with the XMP i
 nothing, and about 4,000 damaged variants (every third cut of every file, 600 random byte changes per file) give either a
 deterministic result or `StripException`, never another exception.
 
-## Persistence (interim until stage 3)
+## Persistence (stage 3: the SQLCipher database of the Rust core)
 
-The Rust messenger keeps contacts, rows, groups and the ledger in memory. The host writes them through the calls of
-`ffi-uniffi/src/persist.rs` (opaque, versioned blobs with bounds checked decoders) into the sealed storage:
+Since 2026-12-03 the app keeps its data in one SQLCipher database, `pizzini.db` in `noBackupFilesDir/pizzini/`, the file format and
+schema of the iOS app (docs/ANDROID.md 3.6). The Rust core owns it: `PizziniMessenger.with_storage` loads everything when the
+engine is built and commits the libsignal snapshot, the outbox, and every changed contact, row, group and ledger entry in ONE
+transaction before a ciphertext leaves and before a received message is announced.
 
-| What | Blob | Written |
+| What | Where | Written by |
 |---|---|---|
-| libsignal state | `snapshot.blob` | before any ciphertext that advanced a ratchet leaves, and before the event of a received message (`StatePersister`) |
-| contacts, chains, read receipt mode | `contacts.blob` | every `StateChanged`, and before an ACK |
-| groups (`export_group`) | `state-groups.blob` | same |
-| ledger (`export_ledger`) | `state-ledger.blob` | same |
-| rows of one conversation (`export_rows`) | `state-rows-<sha256 of the scope>.blob` | when that conversation changed, and before an ACK |
-| delivery states of own messages, file names, session lines, texts waiting for a chain, group read marks, the global receipt switch | `state-engine.blob` | every change |
-| one file | `att-<row id>.blob` | when it completes (received) or is sent, before the ACK of its last chunk |
+| libsignal state (identity, sessions, ratchets) | `device_store` | the core, in the same transaction as the outbox entry or the row it belongs to |
+| contacts (name, chain of delivery tokens, session, block, read receipt mode) | `contacts`, `blocked_identities` | the core. The name goes in through `set_display_name` when the user adds or renames |
+| rows, reactions, edits, deletes, file metadata (name, size, type, tier) | `messages`, `message_reactions` | the core |
+| groups, members, sender key ids, ledger, outbox, refresh log | `groups*`, `action_*`, `outbox`, `session_refresh_log` | the core |
+| delivery state of own messages, session lines, texts waiting for a chain refresh, group read marks, the global receipt switch, when a contact was added and what was read | `meta` key `app.state.engine` (`EngineState`) | the engine, when it changed |
+| ACKs owed to senders | `meta` key `app.state.owed` (`OwedAcks`) | the engine, before each ACK may leave (below) |
+| push registration | `meta` key `app.state.push` | `PushController` |
+| files of attachments | `att-<row id>.blob`, sealed (AES-GCM, the file key, the file name is part of what authenticates it) | the engine |
 
-`PizziniEngine.flush()` writes only what changed (a SHA-256 of the last bytes per blob) and throws when the disk refuses; the ACK
-of a received message is sent only when it returned. On start the engine imports contact states, groups, the ledger and every
-conversation into the messenger BEFORE it connects, so the history is readable while Tor is down. `stop()` disconnects, waits until
-the core has delivered no event for 150 ms (an event in flight can carry a sender key or a group operation; without the wait a
-restart right after a membership change lost a sender key in testing) and then writes everything. After a restore of OLD
-state, `renewGroupChains()` calls `invalidate_restored_chains` and mints a new own chain in every group (tested).
+The attachment columns of `messages` hold the metadata only (`attachment_filename`, `attachment_byte_size`, `attachment_mime`,
+`attachment_tier`, `attachment_is_inbound`), as on iOS; the bytes stay in the sealed files. `attachment_sandbox_path` stays NULL:
+the file of a row is found by its row id, never by a stored path, so no path of a past install can point outside the app. The
+app still keeps the file name and size in its own blob because `RowRecord` does not carry them yet (see Open risks).
 
-Group operations and keys travel on the token chain of each member and are not retried by the core, so the engine waits (up to 20 s)
-for the chains of the people concerned before it creates a group, invites, accepts or changes a group (without it a group
-created right after pairing sometimes lost its invitation in testing).
+**The key** (`security/DatabaseKey.kt`). The random 32 byte master key of the app, wrapped by the Android Keystore key
+(StrongBox where present, `setUnlockedDeviceRequired(true)` where the platform accepts it), as before. The database key is
+`HKDF-SHA256(master, salt 32 zero bytes, info "pizzini-sqlcipher-key-v1")`; the sealed attachment files keep the master key
+itself, so the two keys differ. The master key is unwrapped for the moment of the derivation, the derived key is passed to
+`PizziniStorage.open` and both byte arrays are wiped (`fill(0)`) at once; Rust wipes its own copies. **No Argon2id**, and the
+reason is in `DatabaseKey.kt`: the input is a uniformly random 256 bit secret, so a memory hard function adds nothing to it (iOS
+uses Argon2id mainly for a per install salt that can be rotated weekly without touching the Secure Enclave key), and it would
+cost 64 MiB and a quarter of a second at every start and every push wake-up. When an app passcode becomes part of the key,
+Argon2id over passcode and master key goes in at that place and `PizziniStorage.rekey` moves the file.
+A wake-up before the first unlock after a restart still fails safe: the Keystore refuses the unwrap (`KeyUnavailableException`),
+`AppGraph` is in `Phase.Locked`, the wake-up shows the content free notification, nothing was opened or written (tested).
 
-After a restart the outbox of the core is empty: own messages that were not confirmed show as "expired before reaching them",
-and so do texts that waited for a token chain. The own row of a text is created by the core after the frame was written; a
-crash between the two leaves a sent message without a row at the sender.
+**The one time import** (`storage/StorageOpener.kt`). On the first start after the update the sealed files of the earlier
+releases (`snapshot.blob`, `contacts.blob`, `state-*.blob`) are moved into the database:
+
+1. open (a database left by an earlier attempt that never got its mark is deleted first), 2. read the old files (read only),
+3. `import_legacy` (one transaction: snapshot, contacts, rows, groups, ledger), 4. copy the engine and push blobs into `meta`
+(the row ids of attachments gain four zero bytes, as the core does; the "read up to" marks gain one millisecond so a row that was
+read does not show as unread after the core rounds row times to the millisecond), 5. close and OPEN AGAIN (a fresh connection:
+what is on the disk), `integrity_check`, row counts, `verify_legacy` (the snapshot byte for byte; every contact, group, row,
+reaction, edit and delete mark compared; times to the millisecond; the ledger sizes), the blobs read back, 6. write the mark
+(`app.migrated.v1` in the database) and the sidecar `migrated.v1`. Only then is the database the copy that counts.
+The old files are deleted by `OpenedStorage.finishMigration()`, which `AppGraph` calls after the engine on the database has run
+its first commit (`flushNow`), the snapshot file last. Attachment files and the key file stay.
+
+Failure handling, all tested (`StorageMigrationTest`): an exception at any step before the mark deletes the new database and
+returns the old files as the storage; the engine then runs on them as before (interim mode, the code that wrote them is still
+in the engine for one release), the Home screen says so calmly, and the next start tries again. A crash (an `Error` the app
+code does not catch) at each of the ten steps leaves either the old state (old files byte for byte, no mark) or the new one (mark
+and sidecar); the next start finishes the job from wherever it stopped, and the result equals a run without a crash. A marked
+database that does not open is an error, never a reason to start again from half deleted files (the sidecar remembers).
+A locked device stops before any file is touched.
+
+**ACK after persistence, and a kill in between.** A received message is committed first (the core flushes before it announces
+the event), then its ACK is written into the `owed` blob, then the ACK may leave (`confirm_received`, which flushes again before
+it sends). The entry is removed when `confirm_received` returned. If the process dies in between, the entry is still there at the
+next start and is sent as soon as a relay is up (`PizziniMessenger.send_ack(peer, message id)`). This is needed because the core
+drops a redelivered duplicate without an ACK (the Swift rule it ports), and the sender retries the same bytes: without the list
+the sender would never see "delivered" for a message that was stored. `AckAfterPersistenceTest` holds the ACK, kills the engine
+(no flush, no clean shutdown), starts a new one on the same files, and checks that the text is there once, that the sender sees
+it delivered, and that both directions go on with the restored ratchet. What is not covered is the few microseconds between the
+core's commit and the write of the owed entry.
+
+Group operations, sender keys and invitations still travel on the token chain of each contact and are not retried by the core, so
+the engine still waits for the chains before it creates or changes a group.
+
+After a restart the outbox is on disk: a message that was not confirmed is retried by the core's own timer and shows as sending until
+a relay takes it or the core expires it. Only texts that waited behind a chain refresh (memory only in the core) show as "expired
+before reaching them".
 
 ## Known limits (also in the app)
 
-* A hard kill (not `stop()`) between a ratchet snapshot and the next flush can leave the group state a few milliseconds older than
-  the snapshot: a sender key that arrived in that window is unknown to the group state, and that member's messages show as
-  undecryptable until the member uses "Resend my key". This is risk (a) of docs/ANDROID.md 3.5, narrowed and not closed.
+* Risk (a) of docs/ANDROID.md 3.5 (a kill between a ratchet snapshot and the next write of the group state) is closed on the
+  database: the snapshot and the group state are one transaction. It stays on an install that runs on the old files (interim mode).
 * The chat logs of the first version (`chat-*.log`) are not read any more and not converted; the files stay until Reset identity.
 * Push needs a UnifiedPush distributor app and a relay build that lists UnifiedPush (all three production relays since 2026-12-03).
   Without a distributor, messages arrive while the app is open or Stay reachable is on; in between they wait on the relays until
@@ -156,7 +199,8 @@ crash between the two leaves a sent message without a row at the sender.
   token cannot be checked), the next one after unlock works.
 * The relay's wake-up is not RFC 8291 encrypted although the UnifiedPush spec says messages are. Distributors forward the body
   as it is (ntfy does); a distributor that rejects unencrypted bodies would never deliver. Not tested against every distributor.
-* Delivery states of files and group messages come from the outbox of the core and are unknown after a restart (shown as sent).
+* Delivery states of files and group messages come from the outbox of the core; it is on disk now, so they are known after a restart
+  for as long as the core keeps the entry (an entry that has expired or was pruned shows as sent, as before).
 * Group messages show one rolled up state (the worst leg); receivers do not acknowledge group traffic, so it ends as "sent".
 * Tested against the Rust core and a loopback relay (and the production relays in the earlier version); not yet tested against a real
   iPhone in this change. The new screens (chat bubbles, menus, group screens) were built and checked through their view models,
@@ -168,8 +212,8 @@ crash between the two leaves a sent message without a row at the sender.
 
 | Item | What is done |
 |---|---|
-| Storage | `SealedFileStorage`: AES-256-GCM blobs (`javax.crypto`, no prebuilt crypto library, no SQLCipher), random 32 byte database key, wrapped by an AES-GCM key in the Android Keystore (StrongBox when present, else TEE; `setUnlockedDeviceRequired(true)` where the platform accepts it). Settings shows the level the key landed in and flags software only keys (the emulator is one). Each sealed unit carries its file name as associated data: a blob moved to another name, or changed, fails to open (also an attachment passed off as a state blob). Received and sent files are sealed the same way. Writes are synced before the call returns. Not covered: deleting a file or restoring an old copy of one (rollback); stage 3 is where that is solved. |
-| Replaceable | everything goes through `AppStorage` (one interface), stage 3 replaces the implementation |
+| Storage | SQLCipher (the iOS amalgamation, AES-256-CBC with an HMAC-SHA512 per page, raw key, `secure_delete`, WAL, `synchronous` FULL; the crypto provider is the CommonCrypto code of the amalgamation with a stand-in of four primitives from `ring` and RustCrypto, docs/ANDROID.md 3.6). The database key is derived (HKDF) from a random 32 byte master key wrapped by an AES-GCM key in the Android Keystore (StrongBox when present, else TEE; `setUnlockedDeviceRequired(true)` where the platform accepts it). Settings shows the level the key landed in and flags software only keys (the emulator is one). Attachment files stay sealed AES-256-GCM files with the master key and their file name as associated data. Every commit is durable before the call returns. A rollback of the whole directory to an older copy is not detected (the Keystore has no rollback protected counter on the target API levels). |
+| Replaceable | everything goes through `AppStorage` (one interface): `DatabaseAppStorage` (stage 3) and `SealedFileStorage` (the fallback of one release) |
 | Backup | `allowBackup=false`, `dataExtractionRules` and `fullBackupContent` exclude every domain; tested |
 | Screens | `FLAG_SECURE` on the activity, on every dialog (`SecureAlertDialog`, `SecureDialog`, `SecureMenuDialog`; no other dialog or popup is allowed by a test, there are no pop up menus), `setRecentsScreenshotEnabled(false)`, content sensitivity on API 35. `adb screencap` of the running app is black (checked). |
 | Files | picked through the system file picker only (no storage permission); cleaned before sending ([metadata stripping](#metadata-stripping-mediametadatastripperkt)); stored sealed; never opened by the app, only saved where the user says; no FileProvider, no receiver |
@@ -189,10 +233,12 @@ android/app/
   src/main/kotlin/app/pizzini/android/
     AppGraph.kt               start phases, one place that decides when Tor and the links run
     engine/                   PizziniEngine (messenger + storage rules), RowMapping (rows of the core to screen rows, pure),
-                              EngineState (the engine's own bookkeeping blob), TorRuntime (Arti), Messaging (what the UI sees)
+                              EngineState (the engine's own bookkeeping blob), OwedAcks (ACKs to send after a kill), TorRuntime (Arti),
+                              Messaging (what the UI sees)
     media/                    MetadataStripper (images, video containers), AttachmentPrep (limits, names, warnings, strip)
-    storage/                  AppStorage, SealedFileStorage
-    security/                 Sealer, KeyWrapper (Android Keystore)
+    storage/                  AppStorage, DatabaseAppStorage (stage 3), StorageOpener (open + one time import), SealedFileStorage (attachments,
+                              and the fallback), LegacyNames
+    security/                 Sealer, KeyWrapper (Android Keystore), DatabaseKey (HKDF)
     trust/                    TransparencyLog
     qr/                       QrCodes (ZXing)
     service/                  ReachabilityService (Stay reachable), WakeSyncService + WakeSync (push wake-up), Notifications
@@ -218,6 +264,10 @@ Stage stays "the shared core owns the rules"; the additions are the seams a host
   `attachment_max_bytes` (the Swift and Rust rules, one implementation).
 * `PizziniMessenger.register_push_unified(endpoint)` and `deregister_push()` (push, REGISTER_PUSH kind 3 and DEREGISTER_PUSH on every relay link; wrap the client core calls that already existed).
 * `client-core`: `Messenger::group_message_status()` and `Messenger::attachment_status()`, read only views of the outbox.
+* Stage 3 switch (each small): `PizziniStorage.verify_legacy(legacy)` (compares the database with the blobs that were imported, returns
+  what differs, never message text), `PizziniStorage.stored_counts()` (counts in the file), `legacy_group_id(blob)` (the id inside a
+  group blob, to find its rows), `PizziniMessenger.send_ack(peer, message id)` with `Messenger::send_ack` and `emit_ack` returning
+  whether a relay took the ACK. The import itself (`import_legacy`) is from the stage 3 storage work.
 
 ## Strings
 
@@ -299,6 +349,44 @@ Not added: SQLCipher, any HTTP client, any Google Play Services or Firebase arti
 * Earlier measurements of the first version (2026-12-02, same emulator): Tor bootstrap to 100 percent 4.1 s, first production relay
   connected 2.0 s later; two engines through the production relays over Tor: first contact 1.6 s, text 0.7 s, delivery 1.1 s.
 
+### Stage 3 switch to the database (2026-12-03)
+
+* JVM: `:core` 44 tests (1 skipped), `:app` 143, all green, strict dependency verification (nothing was added to
+  `verification-metadata.xml`). The 121 earlier app tests stay (the engine test now runs on the database; blob byte comparisons became
+  a view rounded to the millisecond, because the database keeps milliseconds). New: `StorageMigrationTest` 10 (a whole install made by
+  the interim engine against a real relay, with 24 digit row ids, a photo, a group, reactions, an edit, a delete and a waiting text;
+  a crash at each of the migration steps and at the first and third file deletion; an error at each step; a conversation that does
+  not decode; a stale database of an earlier attempt; a marked database that does not open; a locked device; a fresh install),
+  `DatabaseStorageTest` 7 (HKDF against RFC 5869 vectors 1 and 3, key, blobs, sealed files, the old attachment name, wipe, identity),
+  `AckAfterPersistenceTest` 3 (a kill between receive and ACK, a kill right after a send, and a reaction that waits at the relay
+  while its owner is stopped), `StoragePerformanceTest` 2. Rust: `cargo test --workspace --locked` 433 passed, 0 failed (430 before);
+  new: `verify_legacy` and `stored_counts` (`ffi-uniffi`), `commit_cost` (`storage-core`, prints the table of 3.6).
+* `PizziniEngineTest` plus the migration and ACK tests (22 tests) were run 10 times in a row after the last fix: 9 of 9 green (run 1 was
+  killed from outside by a Gradle stop). Before the fix of the constructor race 3 of 9 runs failed once each. Two real races were found by that loop and fixed: a first event of the core refreshed the contact list
+  while the constructor was still filling it (the contact kept an empty name and "read up to now"); the constructor now fills under
+  the same lock, and the app keeps the name a second time in its own blob. A contact named before it exists in the core keeps its name.
+* Emulator (`android-35 google_apis arm64-v8a`, headless, killed afterwards), `-PrustProfile=release -PrustArti=true`:
+  `StorageOnDeviceTest` 2 of 2: SQLCipher opens, encrypts (no SQLite header), keeps data and rejects another key through the Keystore
+  key (software only on the emulator); an install of the old format (contact, 20 rows, an attachment file) moves into the database,
+  the unread count and the file survive, and the old files are deleted after the first commit. The Tor test over the production relays
+  was started on the database but did not finish within the time given (no result, not a failure): treat it as not run.
+* Reproducibility: `:app:assembleRelease` from two copies of the working tree at different paths with two Cargo target directories,
+  strict dependency verification: both unsigned APKs 65,512,830 bytes, SHA-256
+  1166201129a73211ef91e0c582ffca5e5e0360d4009a61a05cb2ce610c790d56 (same machine only; CI repeats it on Linux).
+* Numbers (JVM on a workstation, debug library; compare with each other): start on 10,002 messages in 51 chats 0.2 s (median of 5),
+  the one time import with verification 1.4 s; showing a conversation per received message 1.2 ms at 100 rows, 17 ms at 2,000,
+  68 ms at 8,000; the commit itself (release library) 2.7 ms at 10,000 rows, 12.6 ms at 50,000 (docs/ANDROID.md 3.6).
+
+**Ordering rule (connect only after everything is loaded).** The engine refuses to connect before its state is loaded (`restored`,
+checked in `start`, `reconnect` and `run`); every path that connects (the screen, Stay reachable, the push wake-up sync) goes through
+`start`. In database mode the core loads contacts, rows, groups, ledger, outbox and refresh log inside `PizziniMessenger.with_storage`
+before the engine object exists. The interim persistence did not have a gap of this kind in the engine (it also imported everything in
+the constructor, before `start`) and filled its contact list before it imported anything into the core, so the constructor race
+found for the database mode (see above) was never seen there. `AckAfterPersistenceTest.aReactionThatWaitsAtTheRelay...` restarts the owner of a message while a reaction to it waits at the
+relay and checks that it is applied; it passes on the Mac and could not be made to fail by changing only the order, so the CI failure of
+`repliesEditsReactions...` (Linux, 60 s) is not explained by an ordering gap in the engine; the likelier cause was the unsynchronized
+constructor race (an empty contact name and a contact list rebuilt from a half filled map), now closed.
+
 ## Open risks
 
 * Not run against an iPhone yet; the wire behavior is that of the Rust core, which replays the Swift golden vectors (stage 2: groups,
@@ -311,6 +399,11 @@ Not added: SQLCipher, any HTTP client, any Google Play Services or Firebase arti
   rule and was not tested separately. Video containers other than MP4/MOV, and all audio, pass through.
 * Process death while a token chain advanced but before `StateChanged` was written would reuse token indexes; the window is
   milliseconds, but what the relay does with a reused index (and whether a chain refresh then repairs it) was not tested.
+* Stage 3: the database mode ran on an emulator, not on a phone; StrongBox and TEE are untested on hardware. `RowRecord` does not carry the
+  file name, size and type of an attachment, so the app keeps them in its own blob although the database has the columns (a small FFI
+  change, and then the blob can go). Every event rebuilds the whole conversation (`m.rows` mapped): 68 ms at 8,000 rows; a page of the
+  newest rows needs a range query in the FFI. The few microseconds between the core's commit and the write of the owed ACK are not
+  covered. The interim engine code and `persist.rs` stay for one release and then go.
 * Tor and the links stop when the app leaves the screen and Stay reachable is off; there is no Doze handling beyond the foreground service.
 * The push path was tested with fakes (state machine, registrar, wake-up sync on virtual time) and by the manifest test; it was not run against a real distributor app or an emulator, and no engine test registered with a loopback relay (the relay accepts only public HTTPS endpoints outside its own tests).
 * `compileSdk 37` is required by the current AndroidX releases; CI installs `platforms;android-37.0`.

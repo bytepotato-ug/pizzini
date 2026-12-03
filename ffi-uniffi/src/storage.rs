@@ -130,35 +130,215 @@ impl PizziniStorage {
         if self.store.meta_get(LEGACY_MARK).map_err(storage_error)?.is_some() {
             return Ok(LegacyImportReport { imported: false, contacts: 0, groups: 0, conversations: 0, rows: 0 });
         }
-        let mut view = StateView::default();
-        for c in legacy.contacts {
-            view.contacts.push(contact_from_state(c)?);
-        }
-        let mut groups = Vec::new();
-        for g in &legacy.groups {
-            groups.push(persist::decode_group(g).map_err(|e| invalid(e.0))?);
-        }
-        let mut rows_total = 0u32;
-        for r in &legacy.rows {
-            let rows = persist::decode_rows(&r.blob).map_err(|e| invalid(e.0))?;
-            rows_total += rows.len() as u32;
-            view.logs.push((r.scope.clone(), Some(pizzini_client_core::actions::ChatLog { rows })));
-        }
-        if !legacy.ledger.is_empty() {
-            view.ledger = Some(persist::decode_ledger(&legacy.ledger).map_err(|e| invalid(e.0))?);
-        }
+        let decoded = decode_legacy(&legacy)?;
         let report = LegacyImportReport {
             imported: true,
-            contacts: view.contacts.len() as u32,
-            groups: groups.len() as u32,
-            conversations: view.logs.len() as u32,
-            rows: rows_total,
+            contacts: decoded.view.contacts.len() as u32,
+            groups: decoded.groups.len() as u32,
+            conversations: decoded.view.logs.len() as u32,
+            rows: decoded.rows,
         };
-        view.groups = Some(groups);
+        let mut view = decoded.view;
+        view.groups = Some(decoded.groups);
         let snapshot = if legacy.snapshot.is_empty() { None } else { Some(legacy.snapshot.as_slice()) };
         self.store.commit_with_mark(snapshot, &view, LEGACY_MARK, b"1").map_err(storage_error)?;
         Ok(report)
     }
+
+    /// How many items of each kind the database holds, counted in the file (the host calls it on a freshly opened
+    /// connection to see what really reached the disk).
+    pub fn stored_counts(&self) -> Result<StoredCounts, PizziniError> {
+        self.store
+            .with_db(|db| {
+                let n = |sql: &str| -> pizzini_storage::Result<u32> { Ok(db.conn().query_row(sql, [], |r| r.get::<_, i64>(0))? as u32) };
+                Ok(StoredCounts {
+                    contacts: n("SELECT COUNT(*) FROM contacts")?,
+                    groups: n("SELECT COUNT(*) FROM groups")?,
+                    conversations: n(
+                        "SELECT COUNT(*) FROM (SELECT contact_id FROM messages WHERE contact_id IS NOT NULL GROUP BY contact_id
+                                               UNION ALL SELECT group_id FROM messages WHERE group_id IS NOT NULL GROUP BY group_id)",
+                    )?,
+                    messages: n("SELECT COUNT(*) FROM messages")?,
+                    reactions: n("SELECT COUNT(*) FROM message_reactions")?,
+                    outbox: n("SELECT COUNT(*) FROM outbox")?,
+                })
+            })
+            .map_err(storage_error)
+    }
+
+    /// Read the database back through the loaders the messenger uses and compare it with `legacy` (the blobs that went into
+    /// `import_legacy`): the snapshot byte for byte, every contact, every group, every row of every conversation (id, text,
+    /// time to the millisecond, message ids, edit and delete marks, reactions, attachment id) and the size of the ledger.
+    /// Returns what differs, an empty list when the import is complete. The strings name counts, never message text.
+    pub fn verify_legacy(&self, legacy: LegacyState) -> Result<Vec<String>, PizziniError> {
+        let decoded = decode_legacy(&legacy)?;
+        let loaded = self.store.load_all().map_err(storage_error)?;
+        let mut bad = Vec::new();
+        if !legacy.snapshot.is_empty() && loaded.device_store.as_deref() != Some(legacy.snapshot.as_slice()) {
+            bad.push("the libsignal snapshot differs".to_string());
+        }
+        // The database keeps times to the millisecond (and the device-only member set in memory): compare what it can hold.
+        let ms = |t: f64| (t * 1000.0).round() as i64;
+        let to_ms = |t: f64| ms(t) as f64 / 1000.0;
+        let norm_contact = |c: &pizzini_client_core::messenger::Contact| {
+            let mut c = c.clone();
+            c.last_bundle_served_at = c.last_bundle_served_at.map(to_ms);
+            c.last_chain_served_at = c.last_chain_served_at.map(to_ms);
+            c
+        };
+        let norm_group = |g: &pizzini_client_core::group::ChatGroup| {
+            let mut g = g.clone();
+            g.created_at = to_ms(g.created_at);
+            g.last_rotated_at = to_ms(g.last_rotated_at);
+            g.skdm_device_recipients.clear();
+            // The members are a set: the database lists them by identity, the interim blob in the order they were added.
+            g.members.sort_by_key(|m| m.peer_id);
+            g
+        };
+        if loaded.contacts.len() != decoded.view.contacts.len() {
+            bad.push(format!("contacts: {} stored, {} expected", loaded.contacts.len(), decoded.view.contacts.len()));
+        }
+        for c in &decoded.view.contacts {
+            match loaded.contacts.iter().find(|l| l.identity == c.identity) {
+                None => bad.push("a contact is missing".to_string()),
+                Some(l) if norm_contact(l) != norm_contact(c) => bad.push("a contact differs".to_string()),
+                Some(_) => {}
+            }
+        }
+        let mut want_groups: Vec<_> = decoded.groups.iter().map(norm_group).collect();
+        want_groups.sort_by_key(|g| g.id);
+        let mut have_groups: Vec<_> = loaded.groups.iter().map(norm_group).collect();
+        have_groups.sort_by_key(|g| g.id);
+        if want_groups.len() != have_groups.len() {
+            bad.push(format!("groups: {} stored, {} expected", have_groups.len(), want_groups.len()));
+        } else {
+            for (w, h) in want_groups.iter().zip(&have_groups) {
+                let fields = group_diff(w, h);
+                if !fields.is_empty() {
+                    bad.push(format!("a group differs in {}", fields.join(", ")));
+                }
+            }
+        }
+        let want_ledger = decoded.view.ledger.clone().unwrap_or_default();
+        if loaded.ledger.tombstones().len() != want_ledger.tombstones().len() || loaded.ledger.pending().len() != want_ledger.pending().len() {
+            bad.push("the ledger has another size".to_string());
+        }
+        for (scope, log) in &decoded.view.logs {
+            let Some(want) = log else { continue };
+            let Some((_, have)) = loaded.logs.iter().find(|(s, _)| s == scope) else {
+                if !want.rows.is_empty() {
+                    bad.push(format!("a conversation of {} rows is missing", want.rows.len()));
+                }
+                continue;
+            };
+            if have.rows.len() != want.rows.len() {
+                bad.push(format!("a conversation has {} rows stored, {} expected", have.rows.len(), want.rows.len()));
+                continue;
+            }
+            for w in &want.rows {
+                // A row id of the interim persistence has 24 hex digits; the database keeps 16 bytes (four zero bytes added).
+                let id = if w.id.len() == 24 { format!("{}00000000", w.id) } else { w.id.clone() };
+                let Some(h) = have.rows.iter().find(|h| h.id == id) else {
+                    bad.push("a row is missing".to_string());
+                    continue;
+                };
+                let same = h.text == w.text
+                    && ms(h.timestamp) == ms(w.timestamp)
+                    && h.side == w.side
+                    && h.kind == w.kind
+                    && h.message_id == w.message_id
+                    && h.sender_peer_id == w.sender_peer_id
+                    && h.group_message_id == w.group_message_id
+                    && h.reply_to == w.reply_to
+                    && h.ref_id == w.ref_id
+                    && h.edited_at.map(ms) == w.edited_at.map(ms)
+                    && h.deleted_at.map(ms) == w.deleted_at.map(ms)
+                    && h.reactions.len() == w.reactions.len()
+                    && h.reactions.iter().zip(&w.reactions).all(|(a, b)| a.reactor == b.reactor && a.emoji == b.emoji)
+                    && h.attachment.as_ref().map(|a| &a.attachment_id) == w.attachment.as_ref().map(|a| &a.attachment_id);
+                if !same {
+                    bad.push("a row differs".to_string());
+                }
+            }
+        }
+        Ok(bad)
+    }
+}
+
+/// The id of the group a blob of `export_group` holds (the host needs it to find the rows of that group).
+#[uniffi::export]
+pub fn legacy_group_id(blob: Vec<u8>) -> Result<Vec<u8>, PizziniError> {
+    persist::decode_group(&blob).map(|g| g.id.to_vec()).map_err(|e| invalid(e.0))
+}
+
+/// The names of the fields in which two groups differ (never their content).
+fn group_diff(w: &pizzini_client_core::group::ChatGroup, h: &pizzini_client_core::group::ChatGroup) -> Vec<&'static str> {
+    let mut d = Vec::new();
+    macro_rules! field {
+        ($f:ident) => {
+            if w.$f != h.$f {
+                d.push(stringify!($f));
+            }
+        };
+    }
+    field!(id);
+    field!(display_name);
+    field!(members);
+    field!(created_at);
+    field!(current_epoch);
+    field!(last_op_digest);
+    field!(pending_ops);
+    field!(my_current_distribution_id);
+    field!(member_distribution_ids);
+    field!(device_distribution_ids);
+    field!(skdm_device_recipients);
+    field!(previous_member_distribution_ids);
+    field!(sent_since_rotation);
+    field!(last_rotated_at);
+    field!(my_skdm_recipients);
+    field!(pending_invitation);
+    field!(recent_op_digests);
+    d
+}
+
+/// What the database holds, by kind.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StoredCounts {
+    pub contacts: u32,
+    pub groups: u32,
+    /// Conversations with at least one message.
+    pub conversations: u32,
+    pub messages: u32,
+    pub reactions: u32,
+    pub outbox: u32,
+}
+
+struct DecodedLegacy {
+    view: StateView,
+    groups: Vec<pizzini_client_core::group::ChatGroup>,
+    rows: u32,
+}
+
+/// The blobs of the interim persistence as typed values (the one decoder the import and its verification share).
+fn decode_legacy(legacy: &LegacyState) -> Result<DecodedLegacy, PizziniError> {
+    let mut view = StateView::default();
+    for c in &legacy.contacts {
+        view.contacts.push(contact_from_state(c.clone())?);
+    }
+    let mut groups = Vec::new();
+    for g in &legacy.groups {
+        groups.push(persist::decode_group(g).map_err(|e| invalid(e.0))?);
+    }
+    let mut rows = 0u32;
+    for r in &legacy.rows {
+        let decoded = persist::decode_rows(&r.blob).map_err(|e| invalid(e.0))?;
+        rows += decoded.len() as u32;
+        view.logs.push((r.scope.clone(), Some(pizzini_client_core::actions::ChatLog { rows: decoded })));
+    }
+    if !legacy.ledger.is_empty() {
+        view.ledger = Some(persist::decode_ledger(&legacy.ledger).map_err(|e| invalid(e.0))?);
+    }
+    Ok(DecodedLegacy { view, groups, rows })
 }
 
 #[cfg(test)]
@@ -189,7 +369,7 @@ mod tests {
             })
             .to_vec(),
             peer_verify_key: vec![b; 33],
-            last_bundle_served_at: Some(1_700_000_000.0),
+            last_bundle_served_at: Some(1_700_000_000.123_456),
             last_chain_served_at: None,
             ttl_seconds: 86_400,
             display_name: format!("Legacy {b}"),
@@ -201,7 +381,7 @@ mod tests {
     fn legacy_rows(scope_group: bool) -> Vec<Row> {
         (1..=4u8)
             .map(|n| Row {
-                id: format!("{n:02x}").repeat(12),
+                id: format!("{:02x}", if scope_group { n + 16 } else { n }).repeat(12),
                 side: if n % 2 == 0 { Side::Me } else { Side::Peer },
                 kind: if n == 3 { RowKind::Attachment } else { RowKind::Text },
                 text: format!("old {n}"),
@@ -222,7 +402,7 @@ mod tests {
             id: [7; 16],
             display_name: "Old group".into(),
             members: vec![GroupMember { peer_id: me, display_name: "me".into(), role: GroupRole::Admin, joined_at_epoch: 0, status: MemberStatus::Active, added_by: None }],
-            created_at: 1_698_000_000.0,
+            created_at: 1_698_000_000.000_7,
             current_epoch: 3,
             last_op_digest: [9; 32],
             pending_ops: Vec::new(),
@@ -276,7 +456,10 @@ mod tests {
         assert_eq!(l.contacts.len(), 2);
         assert!(l.contacts.iter().any(|c| c.identity == id33(2) && c.blocked));
         assert!(l.contacts.iter().all(|c| c.outbound_chain.is_some() && c.read_receipts == pizzini_client_core::messenger::ReadReceiptsMode::AlwaysOn));
-        assert_eq!(l.groups, vec![legacy_group()]);
+        // Times are kept to the millisecond.
+        let mut want = legacy_group();
+        want.created_at = 1_698_000_000.001;
+        assert_eq!(l.groups, vec![want]);
         assert_eq!(l.ledger.tombstones().len(), 1);
         assert_eq!(l.ledger.pending().len(), 1);
         let log = l.logs.iter().find(|(sc, _)| *sc == id33(1)).unwrap();
@@ -295,6 +478,43 @@ mod tests {
         let again = s.import_legacy(legacy()).unwrap();
         assert!(!again.imported);
         assert_eq!(s.store.with_db(|db| Ok(db.conn().total_changes())).unwrap(), before);
+    }
+
+    #[test]
+    fn a_verified_import_is_complete_and_a_changed_one_is_caught() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = open(&dir);
+        assert!(s.import_legacy(legacy()).unwrap().imported);
+        drop(s);
+        // A fresh connection, as the host does it: what is on disk equals what went in.
+        let s = open(&dir);
+        let c = s.stored_counts().unwrap();
+        assert_eq!((c.contacts, c.groups, c.conversations, c.messages, c.reactions, c.outbox), (2, 1, 2, 8, 8, 0));
+        assert_eq!(s.verify_legacy(legacy()).unwrap(), Vec::<String>::new());
+        assert_eq!(legacy_group_id(persist::encode_group(&legacy_group())).unwrap(), vec![7u8; 16]);
+        assert!(legacy_group_id(vec![1, 2, 3]).is_err());
+        // Another snapshot, another text, a lost row and another group are each reported, without the text itself.
+        let mut other = legacy();
+        other.snapshot = b"another snapshot".to_vec();
+        assert!(s.verify_legacy(other).unwrap().iter().any(|m| m.contains("snapshot")));
+        let mut other = legacy();
+        let mut rows = legacy_rows(false);
+        rows[1].text = "SECRET changed".into();
+        other.rows[0].blob = persist::encode_rows(&rows);
+        let bad = s.verify_legacy(other).unwrap();
+        assert_eq!(bad, vec!["a row differs".to_string()]);
+        let mut other = legacy();
+        let mut rows = legacy_rows(false);
+        rows.pop();
+        other.rows[0].blob = persist::encode_rows(&rows);
+        assert!(s.verify_legacy(other).unwrap().iter().any(|m| m.contains("rows stored")));
+        let mut other = legacy();
+        other.groups.clear();
+        assert!(s.verify_legacy(other).unwrap().iter().any(|m| m.contains("groups")));
+        // A database that was never imported fails the check.
+        let empty = tempfile::tempdir().unwrap();
+        let e = open(&empty);
+        assert!(!e.verify_legacy(legacy()).unwrap().is_empty());
     }
 
     #[test]

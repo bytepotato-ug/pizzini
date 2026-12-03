@@ -1,29 +1,41 @@
 package app.pizzini.android.storage
 
 /**
- * Everything the app keeps on the phone, behind one interface (docs/ANDROID.md stage 3 moves storage into the Rust core:
- * that stage replaces the implementation, not the callers). Interim implementation: [SealedFileStorage].
+ * Everything the app keeps on the phone, behind one interface. Two implementations (docs/ANDROID-APP.md, persistence):
+ *
+ *  * [DatabaseAppStorage]: the stage 3 store. The Rust core owns the SQLCipher database (contacts, rows, groups, ledger,
+ *    outbox, ratchet) and the app keeps only its small blobs (`loadState`) in the `meta` table of it; the files of
+ *    attachments stay sealed files. [database] is not null.
+ *  * [SealedFileStorage]: the interim storage of earlier versions, kept for one release as the fallback when the one time
+ *    import into the database did not complete ([database] is null, the engine then persists as it did before).
  *
  * All methods are safe to call from any thread. A method that returns normally has made its data durable (written, synced,
  * renamed into place); `saveSnapshot` returning true is what lets the Rust messenger put a ciphertext on the wire.
  */
 interface AppStorage {
+    /** The open SQLCipher database, or null for the interim file storage. Decides how the engine persists. */
+    val database: app.pizzini.ffi.PizziniStorage? get() = null
+
+    /** Release what is open (the database). Idempotent. */
+    fun close() {}
+
     /** A snapshot exists: this install has an identity. */
     fun hasIdentity(): Boolean
 
-    /** The libsignal state of the Rust store (`PizziniStore.snapshot()`), or null on a fresh install. */
+    /** The libsignal state of the Rust store (`PizziniStore.snapshot()`), or null on a fresh install. In the database it is the `device_store` row. */
     fun loadSnapshot(): ByteArray?
 
     fun saveSnapshot(snapshot: ByteArray): Boolean
 
+    /** Interim storage only: with a database the core keeps the contacts and this is never called. */
     fun loadContacts(): List<StoredContact>
 
     fun saveContacts(contacts: List<StoredContact>)
 
     /**
      * A named sealed blob of app state (the rows of a conversation, the groups, the ledger, the engine's own bookkeeping).
-     * The bytes are opaque to the storage; most of them come from the Rust core's `export_*` calls and go back through its
-     * `import_*` calls (docs/ANDROID-APP.md, persistence). [name] is lowercase letters, digits and dashes, at most 80.
+     * The bytes are opaque to the storage. With the database these are the app's own blobs (`engine`, `push`); in the
+     * interim storage also the `export_*` blobs of the core. [name] is lowercase letters, digits and dashes, at most 80.
      */
     fun loadState(name: String): ByteArray?
 

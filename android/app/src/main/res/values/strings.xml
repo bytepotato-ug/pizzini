@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"You're added as admin automatically. Maximum %1$d members per group."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"You were added to this group by an admin you've QR-paired with. Joining mints a sender-key chain on this device and broadcasts it to the other members so they can decrypt your messages."</string>
     <string name="your_clipboard_is_empty_7939cd">"Your clipboard is empty."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start."</string>
     <string name="your_qr_code_38dfcd">"Your QR code"</string>
 </resources>

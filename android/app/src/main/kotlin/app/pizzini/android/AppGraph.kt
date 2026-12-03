@@ -16,7 +16,9 @@ import app.pizzini.android.service.WakeNotifier
 import app.pizzini.android.service.wakeSync
 import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.security.KeystoreKeyWrapper
-import app.pizzini.android.storage.SealedFileStorage
+import app.pizzini.android.storage.OpenedStorage
+import app.pizzini.android.storage.StorageMode
+import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.storage.StorageCorruptException
 import app.pizzini.android.trust.TransparencyLog
 import kotlinx.coroutines.CoroutineScope
@@ -71,7 +73,16 @@ class AppGraph(private val app: Application) {
     private val prefs = app.getSharedPreferences("pizzini.ui", Context.MODE_PRIVATE)
 
     private var wrapper: KeystoreKeyWrapper? = null
-    private var storage: SealedFileStorage? = null
+    private var opened: OpenedStorage? = null
+    private val storage: AppStorage? get() = opened?.storage
+
+    private val _storageNotice = MutableStateFlow(false)
+
+    /**
+     * True when the one time move of the stored data into the database did not complete and the app runs on the old files
+     * (nothing is lost; the move is tried again at the next start). The Home screen says so, calmly.
+     */
+    val storageNotice: StateFlow<Boolean> = _storageNotice.asStateFlow()
     private var trust: TransparencyLog = TransparencyLog.EMPTY
 
     @Volatile
@@ -206,13 +217,17 @@ class AppGraph(private val app: Application) {
         if (phase.value is Phase.Ready || phase.value is Phase.Onboarding) return
         try {
             val w = wrapper ?: KeystoreKeyWrapper(app.packageManager).also { wrapper = it }
-            val s = storage ?: SealedFileStorage(File(app.noBackupFilesDir, "pizzini"), w).also { storage = it }
+            val o = opened ?: StorageOpener.open(File(app.noBackupFilesDir, "pizzini"), w).also { opened = it }
+            val s = o.storage
+            _storageNotice.value = o.mode == StorageMode.INTERIM && o.importError != null
             trust = loadTrust()
             if (!s.hasIdentity()) {
                 _phase.value = Phase.Onboarding
                 return
             }
             val engine = openEngine(PizziniEngine.restoreIdentity(s), s, w)
+            // The old files of an upgraded install go only now: the database has run its first commit.
+            if (o.cleanupPending && engine.flushNow()) runCatching { o.finishMigration() }
             _phase.value = Phase.Ready(engine)
             attachPush(engine, s)
             onVisibilityOrStayChanged()
@@ -225,7 +240,7 @@ class AppGraph(private val app: Application) {
         }
     }
 
-    private fun openEngine(store: app.pizzini.ffi.PizziniStore, s: SealedFileStorage, w: KeystoreKeyWrapper): PizziniEngine {
+    private fun openEngine(store: app.pizzini.ffi.PizziniStore, s: AppStorage, w: KeystoreKeyWrapper): PizziniEngine {
         val torBase = File(app.noBackupFilesDir, "tor")
         return PizziniEngine(
             store = store,
@@ -265,7 +280,7 @@ class AppGraph(private val app: Application) {
                 (phase.value as? Phase.Ready)?.engine?.close()
                 storage?.wipe()
                 wrapper?.destroy()
-                storage = null
+                opened = null
                 wrapper = null
                 stayReachable = false
                 File(app.noBackupFilesDir, "tor").deleteRecursively()

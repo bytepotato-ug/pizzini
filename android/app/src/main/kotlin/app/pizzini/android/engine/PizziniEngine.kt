@@ -2,6 +2,7 @@ package app.pizzini.android.engine
 
 import app.pizzini.android.security.KeyProtection
 import app.pizzini.android.storage.AppStorage
+import app.pizzini.android.storage.LegacyNames
 import app.pizzini.android.storage.StoredContact
 import app.pizzini.android.trust.TransparencyLog
 import app.pizzini.ffi.ClientOptions
@@ -13,6 +14,7 @@ import app.pizzini.ffi.MessengerEventRecord
 import app.pizzini.ffi.MessengerListener
 import app.pizzini.ffi.PizziniException
 import app.pizzini.ffi.PizziniMessenger
+import app.pizzini.ffi.PizziniStorage
 import app.pizzini.ffi.PizziniStore
 import app.pizzini.ffi.RelayDescriptorRecord
 import app.pizzini.ffi.RowRecord
@@ -38,10 +40,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.security.MessageDigest
 
 /** How the engine reaches relays. The app uses the defaults (Arti, the bundled fleet); tests point it at a loopback relay. */
@@ -53,6 +51,8 @@ class EngineOptions(
     val helloVersion: UByte = 3u,
     /** Tests shorten the random delay before each leg of a group send (the core's default is 25 seconds). */
     val groupFanoutJitterMs: ULong? = null,
+    /** Tests only: runs before the ACK of a received message leaves, so a test can hold it back and "kill" the engine meanwhile. */
+    val ackGate: (suspend () -> Unit)? = null,
 )
 
 /**
@@ -64,7 +64,17 @@ class EngineOptions(
  *  2. the rows of the conversation, the groups and the ledger of the core are exported and written (synced) BEFORE the ACK
  *     of a received message is sent (`confirmReceived` follows [flush]); a received file is written before its row is shown;
  *  3. every change event of the core (`StateChanged`) writes what changed, so a restart finds the groups, the rows and the
- *     contact state again (docs/ANDROID-APP.md, persistence; stage 3 of the plan moves this into the core).
+ *     contact state again (docs/ANDROID-APP.md, persistence).
+ *
+ * Two persistence modes, decided by [AppStorage.database]:
+ *
+ *  * **Database** (stage 3): the core is built with `PizziniMessenger.withStorage`. It loads everything itself and commits
+ *    the ratchet, the outbox and every changed row, group and contact in one transaction before a ciphertext leaves and
+ *    before a received message is announced; rules 1 and 2 are the core's. The engine's [flush] is `flush()` of the core
+ *    plus the one small blob the app owns ([EngineState]: delivery states of own messages, file names, session lines, texts
+ *    waiting behind a chain refresh, read marks, when a contact was added).
+ *  * **Interim** (the fallback for one release when the one time import did not complete): the earlier behaviour, rows,
+ *    groups and the ledger as sealed blobs. Kept so that a failed upgrade leaves the app working on its old files.
  *
  * The messenger object lives as long as the engine: [start] and [stop] only connect and disconnect it, so the history is
  * readable (and a received message can be shown) while Tor is not running.
@@ -82,12 +92,20 @@ class PizziniEngine(
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : Messaging {
+    /** The database of stage 3, or null in the interim mode. */
+    private val db: PizziniStorage? = storage.database
     private val ownId: ByteArray = store.identityPublic()
     private val ownHex = hex(ownId)
     private val lock = Any()
     private val flushLock = Any()
 
     private class Meta(var name: String, val added: Long, var readUpTo: Long)
+
+    /** Database mode: the app's view of a contact the core holds. Caller holds [lock] or is the constructor. */
+    private fun metaOf(c: ContactStateRecord): Meta {
+        val saved = state.contactMeta[hex(c.identity)]
+        return Meta(c.displayName.ifBlank { saved?.name.orEmpty() }, saved?.added ?: clock(), saved?.readUpTo ?: 0L)
+    }
 
     private class Chat(val scopeBytes: ByteArray) {
         var raw: List<RowRecord> = emptyList()
@@ -135,9 +153,37 @@ class PizziniEngine(
 
     @Volatile
     private var closed = false
+
+    /**
+     * Hard rule: the messenger is connected only after ALL persisted state (contacts, rows, groups, ledger, outbox) is loaded into
+     * it, on every path that connects (start, reconnect, the wake-up sync, the foreground service: all go through [start]). A
+     * frame that waits at a relay is processed the moment a link is up, and a reaction whose target row is not loaded yet would be
+     * dropped (the core holds only edits and deletes as pending). Set at the end of the constructor; the database mode loads
+     * everything inside `PizziniMessenger.withStorage`, the interim mode in `restoreFromBlobs`, both before this is set.
+     */
+    @Volatile
+    private var restored = false
     private val persistSignal = Channel<Unit>(Channel.CONFLATED)
     private val rebuildSignal = Channel<Unit>(Channel.CONFLATED)
     private val m: PizziniMessenger = buildMessenger()
+
+    /** Tests and measurements: how often the database mode committed through [flush] and how long it took (nanoseconds). */
+    internal class FlushStats {
+        @Volatile var count = 0L
+        @Volatile var totalNanos = 0L
+        @Volatile var maxNanos = 0L
+    }
+
+    internal val flushStats = FlushStats()
+
+    /** The same for showing a conversation (`rebuild`: rows from the core, mapped for the screen): linear in the conversation. */
+    internal val rebuildStats = FlushStats()
+
+    /** Owed ACKs (key `peerHex:idHex`) that a coroutine of this process is sending right now. */
+    private val ackInFlight = HashSet<String>()
+
+    /** ACKs owed to senders (database mode): written down before the ACK may leave, see [onReceived]. */
+    private val owedAcks: OwedAcks = if (db != null) OwedAcks.decode(storage.loadState(OWED_BLOB)) else OwedAcks()
 
     /** Receipts handed to the core whose ACK has not been confirmed yet; a wake-up sync waits for zero before it disconnects. */
     private val acksInFlight = java.util.concurrent.atomic.AtomicInteger()
@@ -162,44 +208,8 @@ class PizziniEngine(
     }
 
     init {
-        val contactsOnDisk = storage.loadContacts()
-        for (c in contactsOnDisk) {
-            val h = hex(c.identity)
-            metas[h] = Meta(c.name, c.addedMillis, c.readUpToMillis)
-            states[h] = ContactStateRecord(
-                c.identity, c.blocked, c.sessionEstablished, c.outboundChain, c.peerVerifyKey,
-                c.lastBundleServedAt, c.lastChainServedAt, c.ttlSeconds.toUInt(), c.name, c.readReceipts,
-            )
-        }
-        m.setDefaultReadReceipts(state.defaultReceipts)
-        options.groupFanoutJitterMs?.let { m.setGroupFanoutJitterMs(it) }
-        // Restore the core: contacts with their chains, then groups, the ledger and every conversation.
-        for (s in states.values) {
-            try {
-                m.importContactState(s)
-            } catch (e: PizziniException) {
-                // A contact whose state does not load is skipped; the user sees it as "no session" and can re-scan.
-            }
-        }
-        for (blob in decodeGroups(storage.loadState(GROUPS_BLOB))) {
-            try {
-                m.importGroup(blob)
-            } catch (e: PizziniException) {
-                // A group that does not load is dropped; the members' next message of that group is refused as unknown.
-            }
-        }
-        storage.loadState(LEDGER_BLOB)?.let {
-            try {
-                m.importLedger(it)
-            } catch (e: PizziniException) {
-                // Without the ledger a retried message that was deleted could come back once; nothing else depends on it.
-            }
-        }
-        for (g in m.groups()) groupRecords[hex(g.id)] = g
-        for (h in metas.keys) restoreRows(h)
-        for (h in groupRecords.keys) restoreRows(h)
-        // The outbox of the messenger is in memory: what was not confirmed before the process died is not coming.
-        for ((k, v) in state.statuses.entries.toList()) if (v == MessageState.SENDING) state.statuses[k] = MessageState.FAILED
+        if (db == null) restoreFromBlobs() else restoreFromDatabase()
+        restored = true
         for (p in state.pending) p.failed = true
         rebuildAll()
         scope.launch {
@@ -223,6 +233,82 @@ class PizziniEngine(
         }
     }
 
+    /** Interim mode: contacts from `contacts.blob`, then the core is filled from the blobs. */
+    private fun restoreFromBlobs() {
+        val contactsOnDisk = storage.loadContacts()
+        for (c in contactsOnDisk) {
+            val h = hex(c.identity)
+            metas[h] = Meta(c.name, c.addedMillis, c.readUpToMillis)
+            states[h] = ContactStateRecord(
+                c.identity, c.blocked, c.sessionEstablished, c.outboundChain, c.peerVerifyKey,
+                c.lastBundleServedAt, c.lastChainServedAt, c.ttlSeconds.toUInt(), c.name, c.readReceipts,
+            )
+        }
+        m.setDefaultReadReceipts(state.defaultReceipts)
+        options.groupFanoutJitterMs?.let { m.setGroupFanoutJitterMs(it) }
+        // Restore the core: contacts with their chains, then groups, the ledger and every conversation.
+        for (s in states.values) {
+            try {
+                m.importContactState(s)
+            } catch (e: PizziniException) {
+                // A contact whose state does not load is skipped; the user sees it as "no session" and can re-scan.
+            }
+        }
+        for (blob in LegacyNames.decodeGroups(storage.loadState(GROUPS_BLOB))) {
+            try {
+                m.importGroup(blob)
+            } catch (e: PizziniException) {
+                // A group that does not load is dropped; the members' next message of that group is refused as unknown.
+            }
+        }
+        storage.loadState(LEDGER_BLOB)?.let {
+            try {
+                m.importLedger(it)
+            } catch (e: PizziniException) {
+                // Without the ledger a retried message that was deleted could come back once; nothing else depends on it.
+            }
+        }
+        for (g in m.groups()) groupRecords[hex(g.id)] = g
+        for (h in metas.keys) restoreRows(h)
+        for (h in groupRecords.keys) restoreRows(h)
+        // The outbox of the messenger is in memory: what was not confirmed before the process died is not coming.
+        for ((k, v) in state.statuses.entries.toList()) if (v == MessageState.SENDING) state.statuses[k] = MessageState.FAILED
+    }
+
+    /**
+     * Database mode: the core loaded contacts, groups, rows, ledger, outbox and refresh log when it was built. What is left
+     * is the app's own: names (the core keeps them in `contacts.display_name`), when a contact was added and what was read.
+     */
+    private fun restoreFromDatabase() {
+        // Under the lock: the event pump of the core is already running and its first events call refreshStates().
+        synchronized(lock) {
+            for (c in m.contactStates()) {
+                val h = hex(c.identity)
+                states[h] = c
+                metas[h] = metaOf(c)
+            }
+            for (g in m.groups()) groupRecords[hex(g.id)] = g
+        }
+        m.setDefaultReadReceipts(state.defaultReceipts)
+        options.groupFanoutJitterMs?.let { m.setGroupFanoutJitterMs(it) }
+        // A name the user gave that the core does not have (it was added before the contact existed in the core) is given to it now.
+        for (c in m.contactStates()) {
+            val name = synchronized(lock) { metas[hex(c.identity)]?.name }.orEmpty()
+            if (c.displayName.isBlank() && name.isNotBlank()) m.setDisplayName(c.identity, name)
+        }
+        // The outbox is on disk now: what the core still holds has its own state, the rest was not confirmed before the stop.
+        for ((k, v) in state.statuses.entries.toList()) {
+            if (v != MessageState.SENDING) continue
+            val known = try {
+                val id = unhex(k)
+                m.messageStatus(id)?.toUi() ?: m.groupRowStatus(id)?.status?.toUi() ?: m.attachmentDelivery(id)?.toUi()
+            } catch (e: Exception) {
+                null // a key that is not a message id of this core: it was never confirmed
+            }
+            state.statuses[k] = known ?: MessageState.FAILED
+        }
+    }
+
     private fun restoreRows(scopeHex: String) {
         val blob = storage.loadState(rowsName(unhex(scopeHex))) ?: return
         try {
@@ -238,6 +324,7 @@ class PizziniEngine(
     fun start() {
         synchronized(lock) {
             if (closed || runJob?.isActive == true) return
+            check(restored) { "connect before the state was loaded" }
             runJob = scope.launch { run() }
         }
     }
@@ -275,6 +362,31 @@ class PizziniEngine(
         m.shutdown()
         m.close()
         store.close()
+        storage.close()
+    }
+
+    /**
+     * Commit everything now. True when it is durable. The upgrade from the sealed files waits for this before it deletes them.
+     */
+    fun flushNow(): Boolean = try {
+        markAllDirty()
+        flush()
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+
+    /** Simulates a hard kill: no flush, no clean shutdown. Only what already reached the disk is left. */
+    internal fun killForTest() {
+        closed = true
+        persistSignal.close()
+        rebuildSignal.close()
+        scope.coroutineContext[Job]?.cancel()
+        m.disconnect()
+        m.close()
+        store.close()
+        storage.close()
     }
 
     /** Wait (at most [maxMillis]) until every received message has been acknowledged to its relay. True when none is left. */
@@ -285,6 +397,7 @@ class PizziniEngine(
     }
 
     override fun reconnect() {
+        check(restored) { "connect before the state was loaded" }
         tor.retireCircuits()
         m.disconnect()
         m.connect()
@@ -305,6 +418,7 @@ class PizziniEngine(
         while (true) {
             val t = if (failed) TorState(0, false, true, "failed") else tor.status()
             if (!connected && (t.ready || t.blocked || polls > BOOTSTRAP_WAIT_POLLS)) {
+                check(restored) { "connect before the state was loaded" }
                 m.connect()
                 connected = true
             }
@@ -322,6 +436,7 @@ class PizziniEngine(
             }
             push.sync(online)
             if (online > 0) retryBundleRequests()
+            if (online > 0 && db != null) sendOwedAcks()
             publishContacts()
             polls++
             delay(POLL_MILLIS)
@@ -351,6 +466,28 @@ class PizziniEngine(
         }
     }
 
+    /** ACKs of messages a previous run stored but never acknowledged (it was killed in between): send them now that a relay is up. */
+    private suspend fun sendOwedAcks() {
+        val due = synchronized(lock) {
+            if (owedAcks.isEmpty()) return
+            owedAcks.all().filter { it.key !in ackInFlight }.map { it.key to it }.also { for ((k, _) in it) ackInFlight.add(k) }
+        }
+        for ((key, owed) in due) {
+            var done = false
+            try {
+                done = m.sendAck(unhex(owed.peerHex), unhex(owed.idHex))
+            } catch (e: Exception) {
+                // Try again at the next poll.
+            }
+            synchronized(lock) {
+                ackInFlight.remove(key)
+                // An ACK that cannot leave for a week is dropped: the sender's own message expired long before.
+                if (done || clock() - owed.atMillis > OWED_ACK_MILLIS) owedAcks.remove(key)
+            }
+            if (done) try { writeOwed() } catch (e: Exception) { /* sent again at most once: a duplicate ACK is harmless */ }
+        }
+    }
+
     private fun buildMessenger(): PizziniMessenger {
         val timing = options.timing ?: defaultClientTiming()
         val persister = object : StatePersister {
@@ -365,18 +502,15 @@ class PizziniEngine(
                 }
             }
         }
-        return PizziniMessenger(
-            store,
-            ClientOptions(
-                relays = options.relays,
-                deviceId = 1u,
-                helloVersion = options.helloVersion,
-                transport = options.transport,
-                timing = timing,
-            ),
-            persister,
-            listener,
+        val clientOptions = ClientOptions(
+            relays = options.relays,
+            deviceId = 1u,
+            helloVersion = options.helloVersion,
+            transport = options.transport,
+            timing = timing,
         )
+        // With the database the core persists (and loads) everything itself; the host's snapshot callback is not used.
+        return if (db != null) PizziniMessenger.withStorage(store, db, clientOptions, listener) else PizziniMessenger(store, clientOptions, persister, listener)
     }
 
     // ───── events (Rust listener thread) ──────────────────────────────
@@ -431,13 +565,40 @@ class PizziniEngine(
         }
         if (!written) return
         val receipt = ev.receipt
+        // Database mode: the message is committed, and the ACK is OWED from this moment until a relay took it. That debt is
+        // written down (durably) before the ACK may leave, so a kill in between does not lose it: the core drops a redelivered
+        // duplicate without an ACK, the sender's retry would never settle it (docs/ANDROID-APP.md, persistence).
+        val owed = if (db != null) OwedAck(hex(ev.from), hex(ev.messageId), clock()) else null
+        val owedKey = owed?.key
+        if (owed != null) {
+            synchronized(lock) {
+                owedAcks.add(owed)
+                ackInFlight.add(owed.key)
+            }
+            try {
+                writeOwed()
+            } catch (e: Exception) {
+                synchronized(lock) { owedAcks.remove(owed.key); ackInFlight.remove(owed.key) }
+                return
+            }
+        }
         acksInFlight.incrementAndGet()
         scope.launch {
+            var sent = false
             try {
+                options.ackGate?.invoke()
                 m.confirmReceived(receipt)
+                sent = true
             } catch (e: Exception) {
-                // Unknown or already confirmed receipt, or the messenger was shut down: nothing to do.
+                // Unknown or already confirmed receipt, or the messenger was shut down: the owed entry stays (next connection).
             } finally {
+                if (owedKey != null) {
+                    synchronized(lock) {
+                        ackInFlight.remove(owedKey)
+                        if (sent) owedAcks.remove(owedKey)
+                    }
+                    if (sent) try { writeOwed() } catch (e: Exception) { /* the entry is sent again at most once more: a duplicate ACK is harmless */ }
+                }
                 acksInFlight.decrementAndGet()
             }
         }
@@ -546,6 +707,18 @@ class PizziniEngine(
     }
 
     private fun rebuild(scopeHex: String, publish: Boolean = true) {
+        val t0 = System.nanoTime()
+        try {
+            rebuildInner(scopeHex, publish)
+        } finally {
+            val took = System.nanoTime() - t0
+            rebuildStats.count++
+            rebuildStats.totalNanos += took
+            if (took > rebuildStats.maxNanos) rebuildStats.maxNanos = took
+        }
+    }
+
+    private fun rebuildInner(scopeHex: String, publish: Boolean) {
         val chat = chatFor(scopeHex)
         val raw = m.rows(chat.scopeBytes)
         // Own group messages and own files: the rolled up delivery state lives in the outbox of the core while their legs
@@ -654,6 +827,7 @@ class PizziniEngine(
         }
         return try {
             m.addContactCard(cardText.trim())
+            if (db != null && name.isNotBlank()) m.setDisplayName(card.peerId, name.trim())
             refreshStates()
             flush()
             rebuild(peerHex)
@@ -893,7 +1067,7 @@ class PizziniEngine(
     private fun dropGroup(groupHex: String) {
         val rowIds = synchronized(lock) { chats.remove(groupHex)?.raw?.map { it.id }.orEmpty() }
         for (rid in rowIds) eraseFile(rid)
-        storage.deleteState(rowsName(unhex(groupHex)))
+        if (db == null) storage.deleteState(rowsName(unhex(groupHex)))
         synchronized(lock) {
             groupRecords.remove(groupHex)
             dirty.remove(groupHex)
@@ -948,7 +1122,7 @@ class PizziniEngine(
             idHex = groupHex,
             name = g.displayName,
             invitation = g.pendingInvitation,
-            createdMillis = (g.createdAt * 1000.0).toLong(),
+            createdMillis = millis(g.createdAt),
             members = members,
             iAmAdmin = me?.admin == true,
             iAmActive = me != null,
@@ -970,8 +1144,8 @@ class PizziniEngine(
                     idHex = h,
                     name = g.displayName,
                     lastText = last?.let { it.text.ifEmpty { state.attachments[it.id]?.filename } },
-                    lastTimeMillis = rows.lastOrNull()?.let { (it.timestamp * 1000.0).toLong() } ?: (g.createdAt * 1000.0).toLong(),
-                    unread = rows.count { !it.fromMe && it.kind != "system" && (it.timestamp * 1000.0).toLong() > readUp },
+                    lastTimeMillis = rows.lastOrNull()?.let { millis(it.timestamp) } ?: millis(g.createdAt),
+                    unread = rows.count { !it.fromMe && it.kind != "system" && millis(it.timestamp) > readUp },
                     memberCount = g.members.count { it.status != "removed" },
                     invitation = g.pendingInvitation,
                 )
@@ -986,6 +1160,7 @@ class PizziniEngine(
 
     override fun rename(peerHex: String, name: String) {
         synchronized(lock) { metas[peerHex]?.name = name.trim() }
+        if (db != null) m.setDisplayName(unhex(peerHex), name.trim())
         publishContacts()
         rebuild(peerHex)
         persistSignal.trySend(Unit)
@@ -994,7 +1169,7 @@ class PizziniEngine(
     override fun markRead(scopeHex: String) {
         val isGroup = scopeHex.length == GROUP_HEX
         synchronized(lock) {
-            val last = chats[scopeHex]?.raw?.lastOrNull { !it.fromMe && it.kind != "system" }?.let { (it.timestamp * 1000.0).toLong() }
+            val last = chats[scopeHex]?.raw?.lastOrNull { !it.fromMe && it.kind != "system" }?.let { millis(it.timestamp) }
             if (last != null) {
                 if (isGroup) {
                     if (last > (state.groupRead[scopeHex] ?: 0L)) state.groupRead[scopeHex] = last
@@ -1048,16 +1223,21 @@ class PizziniEngine(
     private fun refreshStates() {
         val fresh = HashMap<String, ContactStateRecord>()
         for (s in m.contactStates()) fresh[hex(s.identity)] = s
+        val toName = ArrayList<Pair<String, String>>()
         synchronized(lock) {
             states = fresh
             for ((h, s) in fresh) {
                 if (h !in metas) {
-                    // The messenger learned a contact the app did not name (cannot happen today; keep the data anyway).
-                    metas[h] = Meta("", clock(), clock())
+                    // The messenger learned a contact the app did not name (database mode: it was loaded or imported just now).
+                    metas[h] = if (db != null) metaOf(s) else Meta("", clock(), clock())
                     chats.getOrPut(h) { Chat(s.identity) }
+                } else if (db != null && s.displayName.isBlank() && metas[h]?.name.orEmpty().isNotBlank()) {
+                    // The contact has reached the core after the user named it: the core gets the name now.
+                    toName.add(h to metas.getValue(h).name)
                 }
             }
         }
+        for ((h, name) in toName) m.setDisplayName(unhex(h), name)
         publishContacts()
     }
 
@@ -1070,8 +1250,8 @@ class PizziniEngine(
                     idHex = h,
                     name = meta.name,
                     lastText = last?.let { it.text.ifEmpty { state.attachments[it.id]?.filename } },
-                    lastTimeMillis = raw.lastOrNull()?.let { (it.timestamp * 1000.0).toLong() } ?: meta.added,
-                    unread = raw.count { !it.fromMe && it.kind != "system" && (it.timestamp * 1000.0).toLong() > meta.readUpTo },
+                    lastTimeMillis = raw.lastOrNull()?.let { millis(it.timestamp) } ?: meta.added,
+                    unread = raw.count { !it.fromMe && it.kind != "system" && millis(it.timestamp) > meta.readUpTo },
                     sessionReady = states[h]?.sessionEstablished == true,
                     readReceipts = ReceiptMode.of(states[h]?.readReceipts ?: "default"),
                 )
@@ -1089,6 +1269,23 @@ class PizziniEngine(
 
     internal fun debugLedgerBlob(): ByteArray = m.exportLedger()
 
+    /**
+     * The rows of a conversation as text, times rounded to the millisecond (what the database keeps): two views are equal when
+     * a restart lost nothing the database can hold.
+     */
+    internal fun debugRowsView(scopeHex: String): List<String> = m.rows(unhex(scopeHex)).map { r ->
+        fun ms(t: Double) = Math.round(t * 1000.0)
+        listOf(
+            r.id, r.fromMe, r.kind, r.text, ms(r.timestamp), r.messageId?.let(::hex), r.sender?.let(::hex), r.replyTo?.let(::hex),
+            r.referenceId.let(::hex), r.edited, ms(r.editedAt), r.deleted, r.read, r.attachmentId?.let(::hex), r.groupMessageId?.let(::hex),
+            r.reactions.joinToString(",") { hex(it.reactor) + it.emoji },
+        ).joinToString("|")
+    }
+
+    internal fun debugGroupView(groupHex: String): String? = m.group(unhex(groupHex))?.let { g ->
+        listOf(hex(g.id), g.displayName, Math.round(g.createdAt * 1000.0), g.pendingInvitation, g.members.sortedBy { hex(it.peerId) }.joinToString(",") { hex(it.peerId) + it.status + it.admin + it.displayName + hex(it.addedBy) }).joinToString("|")
+    }
+
     // ───── persistence ────────────────────────────────────────────────
 
     /**
@@ -1097,6 +1294,10 @@ class PizziniEngine(
      * caller that must not go on (the ACK of a received message) does not.
      */
     private fun flush() = synchronized(flushLock) {
+        if (db != null) {
+            flushDatabase()
+            return@synchronized
+        }
         val dirtyNow: List<String> = synchronized(lock) { dirty.toList().also { dirty.clear() } }
         try {
             refreshStatesQuiet()
@@ -1115,6 +1316,34 @@ class PizziniEngine(
             synchronized(lock) { dirty.addAll(dirtyNow) }
             throw e
         }
+    }
+
+    /** Database mode: the core commits its state (one transaction), then the app's own blob is written if it changed. */
+    private fun flushDatabase() {
+        val t0 = System.nanoTime()
+        if (!m.flush()) throw java.io.IOException("the database refused the commit")
+        refreshStatesQuiet()
+        writeAppBlob()
+        val took = System.nanoTime() - t0
+        flushStats.count++
+        flushStats.totalNanos += took
+        if (took > flushStats.maxNanos) flushStats.maxNanos = took
+    }
+
+    /** Database mode: the list of owed ACKs, written at once. Throws when the database refuses. */
+    private fun writeOwed() {
+        val bytes = synchronized(lock) { owedAcks.encode() }
+        storage.saveState(OWED_BLOB, bytes)
+    }
+
+    /** Database mode: the app's own blob (`engine`), written when it changed. Throws when the database refuses. */
+    private fun writeAppBlob() = synchronized(flushLock) {
+        val blob = synchronized(lock) {
+            state.contactMeta.clear()
+            for ((h, meta) in metas) state.contactMeta[h] = ContactMeta(meta.name, meta.added, meta.readUpTo)
+            state.encode()
+        }
+        writeIfChanged(ENGINE_BLOB, blob)
     }
 
     private fun refreshStatesQuiet() {
@@ -1164,21 +1393,26 @@ class PizziniEngine(
         private const val BOOTSTRAP_WAIT_POLLS = 180
         private const val STATUS_EVERY_POLLS = 300
         private const val TICK_EVERY_POLLS = 30
+        private const val OWED_ACK_MILLIS = 7L * 24 * 3600 * 1000
         private const val QUIET_MILLIS = 150L
         private const val CHAIN_WAIT_MILLIS = 8_000L
         private const val QUIET_MAX_MILLIS = 3000L
         private const val GROUP_HEX = 32
         private const val ENGINE_BLOB = "engine"
+        private const val OWED_BLOB = "owed"
         private const val GROUPS_BLOB = "groups"
         private const val LEDGER_BLOB = "ledger"
         private const val CONTACTS_KEY = "contacts"
 
         fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }
 
+        /** Unix seconds as milliseconds, rounded: the database keeps milliseconds, and "read up to" marks compare against them. */
+        fun millis(seconds: Double): Long = Math.round(seconds * 1000.0)
+
         fun unhex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
         /** The name of the state blob that holds the rows of a conversation ([scope]: contact identity or group id). */
-        fun rowsName(scope: ByteArray): String = "rows-" + hex(MessageDigest.getInstance("SHA-256").digest(scope)).take(32)
+        fun rowsName(scope: ByteArray): String = LegacyNames.rowsName(scope)
 
         private fun digestOf(b: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(b))
 
@@ -1193,30 +1427,9 @@ class PizziniEngine(
             else -> old
         }
 
-        internal fun encodeGroups(blobs: List<ByteArray>): ByteArray {
-            val bos = ByteArrayOutputStream()
-            DataOutputStream(bos).use { o ->
-                o.writeInt(blobs.size)
-                for (b in blobs) {
-                    o.writeInt(b.size)
-                    o.write(b)
-                }
-            }
-            return bos.toByteArray()
-        }
+        internal fun encodeGroups(blobs: List<ByteArray>): ByteArray = LegacyNames.encodeGroups(blobs)
 
-        internal fun decodeGroups(b: ByteArray?): List<ByteArray> {
-            if (b == null) return emptyList()
-            return DataInputStream(ByteArrayInputStream(b)).use { i ->
-                val n = i.readInt()
-                check(n in 0..10_000) { "group count out of range" }
-                List(n) {
-                    val len = i.readInt()
-                    check(len in 0..(64 shl 20)) { "group size out of range" }
-                    ByteArray(len).also(i::readFully)
-                }
-            }
-        }
+        internal fun decodeGroups(b: ByteArray?): List<ByteArray> = LegacyNames.decodeGroups(b)
 
         /** First start: a new identity, saved before anything else happens. */
         fun createIdentity(storage: AppStorage): PizziniStore {

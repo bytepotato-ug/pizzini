@@ -56,9 +56,11 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     BackHandler(enabled = stack.size > 1) { pop() }
 
+    val storageNotice by graph.storageNotice.collectAsState()
     when {
         route == "home" -> HomeScreen(
             engine,
+            storageNotice = storageNotice,
             onOpenChat = { push("chat/$it") },
             onAdd = { push("add") },
             onMyCard = { push("card") },

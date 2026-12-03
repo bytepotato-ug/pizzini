@@ -700,6 +700,15 @@ impl PizziniMessenger {
         })
     }
 
+    /// Send the ACK of a message an earlier run stored but did not acknowledge (the app keeps such a list). Same ACK as
+    /// `confirm_received`, addressed by sender and message id instead of by a receipt that died with the process. True when a
+    /// relay took it.
+    pub async fn send_ack(&self, peer: Vec<u8>, message_id: Vec<u8>) -> Result<bool, PizziniError> {
+        let id = self::message_id(&message_id)?;
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.send_ack(&peer, &id).await }).await.map_err(|_| PizziniError::Internal)
+    }
+
     /// The host persisted the message of `receipt`: send its ACK now.
     pub async fn confirm_received(&self, receipt: u64) -> Result<(), PizziniError> {
         let m = self.messenger.clone();

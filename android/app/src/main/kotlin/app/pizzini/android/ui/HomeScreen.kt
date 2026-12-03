@@ -55,6 +55,7 @@ fun HomeScreen(
     onMyCard: () -> Unit,
     onSettings: () -> Unit,
     onNewGroup: () -> Unit = {},
+    storageNotice: Boolean = false,
 ) {
     val contacts by messaging.contacts.collectAsState()
     val groups by messaging.groups.collectAsState()
@@ -67,6 +68,14 @@ fun HomeScreen(
         actions = { TextButton(onClick = onSettings) { Text(stringResource(R.string.settings_74a883)) } },
     ) {
         Column(Modifier.fillMaxSize()) {
+            if (storageNotice) {
+                Text(
+                    stringResource(R.string.your_messages_are_kept_the_old_9b7f3e),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             connectionLabel(connection)?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }

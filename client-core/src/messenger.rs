@@ -867,16 +867,27 @@ impl Messenger {
         Ok(())
     }
 
-    /// Open receipts the app has not confirmed (a crash loses them with the process; the sender's retry or the TTL settles it).
+    /// The ACK of a message that an earlier run of the app stored but did not get to acknowledge. The host keeps a list of
+    /// those: the core drops a redelivered duplicate without an ACK (:5010-5036), so the sender's retry of the same bytes
+    /// never settles it. True when a relay took the ACK (or when nobody is owed one any more); false when it could not
+    /// leave (no chain, no relay): the host keeps the entry for the next connection.
+    pub async fn send_ack(&self, peer: &[u8], message_id: &MessageId) -> bool {
+        if !self.contact(peer).is_some_and(|c| !c.blocked) {
+            return true;
+        }
+        self.emit_ack(peer, message_id).await
+    }
+
+    /// Open receipts the app has not confirmed (a crash loses them with the process; the host's owed list settles it).
     pub fn unconfirmed_receipts(&self) -> usize {
         self.st().receipts.len()
     }
 
-    async fn emit_ack(&self, peer: &[u8], message_id: &MessageId) {
+    async fn emit_ack(&self, peer: &[u8], message_id: &MessageId) -> bool {
         let Some(tok) = self.mint(peer) else {
             self.diag("cannot emit ACK: chain missing or exhausted");
             self.recover_chain_after_exhaustion(peer).await;
-            return;
+            return false;
         };
         let mut inner = vec![InnerKind::Ack.byte()];
         inner.extend_from_slice(message_id);
@@ -885,18 +896,20 @@ impl Messenger {
             Err(e) => {
                 self.diag(format!("failed to emit ACK: {e}"));
                 self.rollback(peer, tok.index);
-                return;
+                return false;
             }
         };
         if !self.persist() {
             self.diag("ACK ABORTED: session persist failed, no ciphertext on wire");
             self.rollback(peer, tok.index);
-            return;
+            return false;
         }
         let r = self.0.client.fanout_ack(peer, 1, &sealed, DEFAULT_TTL_SECONDS, &self.scoped(&tok)).await;
         if !r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack) {
             self.rollback(peer, tok.index);
+            return false;
         }
+        true
     }
 
     /// `recoverChainAfterExhaustion` (ChatStore.swift:5583-5596): a bundle request, at most once an hour per contact.
