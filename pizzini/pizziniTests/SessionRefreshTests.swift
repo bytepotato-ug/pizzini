@@ -71,6 +71,9 @@ struct SessionRefreshTests {
         let lost = try alice.encryptSealed(peer: bobId, messageId: Data(repeating: 3, count: 16), plaintext: Data("lost".utf8))
 
         let bob2 = try Session(serialized: bobBeforeSession)
+        // The backup was made after the pair key existed (PROTOCOL 11.10): Alice already requires it from Bob. A backup from
+        // before it would need a QR scan, see ChatStorePairKeyTests.
+        try bob.sharePairState(with: bob2)
         do {
             _ = try bob2.decryptSealed(lost)
             Issue.record("decrypt must fail")

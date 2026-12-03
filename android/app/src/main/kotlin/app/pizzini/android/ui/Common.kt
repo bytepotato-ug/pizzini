@@ -61,6 +61,25 @@ fun ScreenFrame(
  * A dialog that cannot be screenshotted either: a dialog is a window of its own, and `FLAG_SECURE` of the activity does not
  * cover it (docs/ANDROID.md 4.2: every window, including dialogs and bottom sheets).
  */
+/** A secure dialog (not captured by screenshots or the recents view) with a free content slot, for a QR code or a camera. */
+@Composable
+fun SecureContentDialog(
+    title: String?,
+    onDismiss: () -> Unit,
+    confirm: (@Composable () -> Unit)?,
+    dismiss: (@Composable () -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = title?.let { t -> { Text(t) } },
+        text = content,
+        confirmButton = confirm ?: {},
+        dismissButton = dismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    )
+}
+
 @Composable
 fun SecureAlertDialog(
     title: String,

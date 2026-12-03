@@ -113,13 +113,16 @@ class PizziniFfiTest {
         PizziniStore.create().use { alice ->
             PizziniStore.create().use { bob ->
                 bob.registerPeer(alice.identityPublic())
-                val bobBeforeAnySession = bob.snapshot()
                 alice.initiateSession(bob.identityPublic(), bob.publishBundle())
                 assertTrue(send(alice, bob, "one").wasPrekey)
                 send(bob, alice, "reply")
                 val second = alice.sealSend(bob.identityPublic(), randomId(), "two".toByteArray())
-                // Bob came back from an older backup: the outer layer verifies, the ratchet does not.
-                PizziniStore.fromSnapshot(bobBeforeAnySession).use { bob2 ->
+                // Bob came back from a backup that has the pair key (PROTOCOL 11.10) but no session: the outer layer
+                // verifies, the ratchet does not. (A backup from before the key existed needs a QR scan instead.)
+                val backup = bob.snapshotExport()
+                PizziniStore.fromSnapshot(backup).use { bob2 ->
+                    bob2.forgetPeer(alice.identityPublic())
+                    bob2.registerPeer(alice.identityPublic())
                     val e = assertThrows(PizziniException.Ratchet::class.java) { bob2.sealReceive(second) }
                     assertArrayEquals(alice.identityPublic(), e.sender)
                     // Session refresh: Bob starts a new session from Alice's bundle and the pair talks again.
@@ -147,11 +150,67 @@ class PizziniFfiTest {
                     val frame = evil.sealSend(bob.identityPublic(), randomId(), "new session".toByteArray())
                     val e = assertThrows(PizziniException.SessionReplacement::class.java) { bob.sealReceive(frame) }
                     assertArrayEquals(alice.identityPublic(), e.sender)
-                    // Nothing changed: the real session still works.
-                    send(alice, bob, "still me")
+                    // Held again on a second delivery: nothing was consumed. (No "still me" message here: from the first
+                    // envelope on, Alice's records carry her key confirmation, after which Bob would require the pair key,
+                    // and the user's accept would no longer be enough, see the next test.)
+                    assertThrows(PizziniException.SessionReplacement::class.java) { bob.sealReceive(frame) }
                     bob.acceptSessionReplacement(alice.identityPublic())
                     assertEquals("new session", String(bob.sealReceive(frame).plaintext))
                 }
+            }
+        }
+    }
+
+    @Test
+    fun aContactThatProvedThePairKeyCannotBeReplacedEvenWithABundleWeServed() {
+        PizziniStore.create().use { alice ->
+            PizziniStore.create().use { bob ->
+                bob.registerPeer(alice.identityPublic())
+                alice.registerPeer(bob.identityPublic())
+                alice.initiateSession(bob.identityPublic(), bob.publishBundleFor(alice.identityPublic()))
+                assertTrue(send(alice, bob, "one").wasPrekey)
+                // A few envelopes each way: contributions cross, then the key confirmations (PROTOCOL 11.10).
+                for (i in 0 until 4) {
+                    send(bob, alice, "r$i")
+                    send(alice, bob, "m$i")
+                }
+                assertEquals(2, bob.pairStatus(alice.identityPublic()).toInt())
+                assertEquals(2, alice.pairStatus(bob.identityPublic()).toInt())
+                // Variant b: the attacker holds Alice's identity key and takes over her route, so Bob serves it a bundle.
+                val served = bob.publishBundleFor(alice.identityPublic())
+                PizziniStore.fromIdentity(alice.identityKeypair()).use { evil ->
+                    evil.registerPeer(bob.identityPublic())
+                    evil.initiateSession(bob.identityPublic(), served)
+                    val frame = evil.sealSend(bob.identityPublic(), randomId(), "take over".toByteArray())
+                    assertThrows(PizziniException.SessionReplacement::class.java) { bob.sealReceive(frame) }
+                    // The user's accept does not help: no tag. The old session still works.
+                    bob.acceptSessionReplacement(alice.identityPublic())
+                    assertThrows(PizziniException.SessionReplacement::class.java) { bob.sealReceive(frame) }
+                    send(alice, bob, "still me")
+                    // Scanned again in person: the key is forgotten and the frame goes through.
+                    bob.pairReset(alice.identityPublic())
+                    bob.acceptSessionReplacement(alice.identityPublic())
+                    assertEquals("take over", String(bob.sealReceive(frame).plaintext))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aBundleWithoutThePairTagFromAConfirmedContactIsRefused() {
+        PizziniStore.create().use { alice ->
+            PizziniStore.create().use { bob ->
+                bob.registerPeer(alice.identityPublic())
+                alice.registerPeer(bob.identityPublic())
+                alice.initiateSession(bob.identityPublic(), bob.publishBundleFor(alice.identityPublic()))
+                assertTrue(send(alice, bob, "one").wasPrekey)
+                for (i in 0 until 4) {
+                    send(bob, alice, "r$i")
+                    send(alice, bob, "m$i")
+                }
+                assertEquals(2, alice.pairStatus(bob.identityPublic()).toInt())
+                assertThrows(PizziniException.PairAuth::class.java) { alice.initiateSession(bob.identityPublic(), bob.publishBundle()) }
+                alice.initiateSession(bob.identityPublic(), bob.publishBundleFor(alice.identityPublic()))
             }
         }
     }

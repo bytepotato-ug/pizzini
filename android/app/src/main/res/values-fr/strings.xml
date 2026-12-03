@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Modifié (version de développement : ne pas déployer)"</string>
     <string name="dismiss_48845b">"Ignorer"</string>
     <string name="distributor_8ab054">"Distributeur : %1$s"</string>
+    <string name="done_11a676">"Terminé"</string>
     <string name="edit_464c4f">"Modifier"</string>
     <string name="edited_1fb9f4">"modifié"</string>
     <string name="editing_message_7dbfd4">"Modification du message"</string>

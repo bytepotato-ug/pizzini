@@ -249,9 +249,11 @@ struct ContactCardDecodeError: Error, Equatable, Sendable {
 struct ContactQRImage: View {
     let card: ContactCard
     var sideLength: CGFloat = 180
+    /// A pairing code (PROTOCOL 11.10) instead of the plain card.
+    var text: String? = nil
 
     var body: some View {
-        if let image = qrImage(for: card.encoded) {
+        if let image = qrImage(for: text ?? card.encoded) {
             Image(uiImage: image)
                 .interpolation(.none)
                 .resizable()

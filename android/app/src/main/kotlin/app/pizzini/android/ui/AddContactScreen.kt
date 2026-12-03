@@ -67,7 +67,7 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(stringResource(R.string.scan_a_contact_s_qr_code_272a3d), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            CameraPart(enabled = state == AddState.Idle, onCode = { vm.submit(it, name) })
+            CameraPart(enabled = state == AddState.Idle, onCode = { vm.submit(it, name, inPerson = true) })
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = name,
@@ -116,7 +116,7 @@ private fun readClipboard(context: Context): String? {
 }
 
 @Composable
-private fun CameraPart(enabled: Boolean, onCode: (String) -> Unit) {
+internal fun CameraPart(enabled: Boolean, onCode: (String) -> Unit) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var refused by rememberSaveable { mutableStateOf(false) }

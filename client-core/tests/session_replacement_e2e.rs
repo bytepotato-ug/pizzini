@@ -9,8 +9,8 @@
 //! - `removed_device_...`: a removed linked device (device 2) holds the identity key and obtained a bundle the contact
 //!   served to ITS device (2). It claims device 1 in the sealed sender certificate. No window exists for device 1.
 //! - `impersonator_who_asks_for_a_bundle_...`: the attacker also takes over the victim's relay route and asks the
-//!   contact for a bundle as the victim. The contact serves it, so a window exists: this is the residual that only
-//!   the continuity key of phase 1 closes. The test records that it is still open.
+//!   contact for a bundle as the victim. The contact serves it, so a window exists. Phase 0 alone committed the attacker's
+//!   session here (the test used to assert that damage); the pair key of phase 1 (PROTOCOL 11.10, `pair_key_e2e.rs`) holds it.
 //!
 //! Timing sensitive: run it in a loop (the report counts runs).
 
@@ -185,8 +185,21 @@ async fn pair(a: &mut Peer, b: &mut Peer) {
 
 /// A victim A and a contact B with an acknowledged session in both directions (texts went both ways).
 async fn established() -> (Relay, Relay, Vec<(String, u16)>, Peer, Peer) {
+    established_with(false).await
+}
+
+/// The same, with a victim whose app predates the pair key (PROTOCOL 11.10), so that the contact never requires it: what
+/// phase 0 alone guards. The tests of the user's accept (11.8) need such a pair, because for a contact that proved the pair
+/// key "accept" does not help without the initiation tag (`pair_key_e2e.rs`).
+async fn established_without_pair_key() -> (Relay, Relay, Vec<(String, u16)>, Peer, Peer) {
+    established_with(true).await
+}
+
+async fn established_with(victim_without_pair_key: bool) -> (Relay, Relay, Vec<(String, u16)>, Peer, Peer) {
     let (r1, r2, relays) = two_relays();
-    let mut a = make_peer(&relays, DeviceStore::fresh().unwrap());
+    let mut victim = DeviceStore::fresh().unwrap();
+    victim.emulate_app_without_pair_key(victim_without_pair_key);
+    let mut a = make_peer(&relays, victim);
     let mut b = make_peer(&relays, DeviceStore::fresh().unwrap());
     pair(&mut a, &mut b).await;
     a.say(&mut b, "hello bob").await;
@@ -241,7 +254,7 @@ async fn removed_device_cannot_replace_the_acknowledged_session() {
 
 #[tokio::test]
 async fn accepting_a_held_session_commits_it_and_ignoring_it_drops_it() {
-    let (_r1, _r2, relays, a, mut b) = established().await;
+    let (_r1, _r2, relays, a, mut b) = established_without_pair_key().await;
     let bundle = b.store.lock().unwrap().publish_bundle_for(&peer_ref(&a.id, 2)).unwrap();
     let mut e = attacker_store(&a, &b.id);
     e.initiate_session(&b.id, &bundle).unwrap();
@@ -270,8 +283,11 @@ async fn accepting_a_held_session_commits_it_and_ignoring_it_drops_it() {
 }
 
 #[tokio::test]
-async fn impersonator_who_asks_for_a_bundle_as_the_victim_is_the_residual_of_phase_0() {
+async fn impersonator_who_asks_for_a_bundle_as_the_victim_is_held_by_the_pair_key() {
     let (_r1, _r2, relays, mut a, mut b) = established().await;
+    // `established()` exchanged texts both ways, so both sides hold the pair key and require it (PROTOCOL 11.10).
+    let aid = a.id.clone();
+    assert_eq!((a.m.pair_status(&b.id), b.m.pair_status(&aid)), (2, 2));
     // The attacker takes over the victim's route (HELLO as the victim) and asks Bob for a bundle. Bob's 6 hour cooldown
     // from the pairing would hide it, so Bob's clock moves ahead.
     b.clock.fetch_add(7 * 3600, Ordering::SeqCst);
@@ -281,29 +297,28 @@ async fn impersonator_who_asks_for_a_bundle_as_the_victim_is_the_residual_of_pha
     e.m.restore_contact(&b.id).unwrap();
     let r = e.m.start_session_refresh(&b.id, false).await;
     assert_eq!(r, pizzini_client_core::refresh::Start::Started);
+    // Bob served a bundle to "Alice", so the phase 0 window exists; before the pair key the attacker's PreKey message was
+    // committed here (measured: Bob's next message went into the attacker's session, the victim could not read it). Now it
+    // carries no initiation tag and is held.
     let aid = a.id.clone();
-    // Bob served a bundle to "Alice", so the window exists and the attacker's PreKey message is committed.
-    let renewed = b
-        .wait(30, "B: session renewed by the impersonator", move |ev| {
-            matches!(ev, MessengerEvent::SessionRenewed { peer, .. } if *peer == aid).then_some(())
-        })
-        .await;
-    let _ = renewed;
-    // The measured damage (before and after phase 0, because here the window exists): Bob's next message to Alice goes
-    // into the attacker's session. The attacker reads it, the victim's own app cannot (its ratchet fails). The
-    // victim's own next message to Bob is still readable (libsignal keeps the old session as an archived state).
-    let out = b.m.send_text(&a.id, "secret for alice").await;
-    assert!(out.is_ok());
-    let bid = b.id.clone();
-    e.expect_text(&bid, "secret for alice").await;
+    b.wait(30, "B: the forged session is held", move |ev| {
+        matches!(ev, MessengerEvent::SessionReplacementHeld { peer, device: 1, .. } if *peer == aid)
+            .then_some(())
+    })
+    .await;
+    assert!(b.m.needs_pair_again(&a.id));
+    let aid = a.id.clone();
+    assert!(b.none_within(300, move |ev| matches!(ev, MessengerEvent::SessionRenewed { peer, .. } if *peer == aid)).await, "the session was not replaced");
+    // Bob's next message goes into the old session, not into the attacker's: the attacker (who holds the route now) cannot
+    // read it. (The victim's own route is contested by the attacker here; `pair_key_e2e.rs` checks the old session with the
+    // victim offline.)
+    assert!(b.m.send_text(&a.id, "secret for alice").await.is_ok());
     let bid = b.id.clone();
     assert!(
-        a.none_within(3000, move |ev| matches!(ev, MessengerEvent::Received { from, inner: Inner::Chat { .. }, .. } if *from == bid)).await,
-        "the victim could not read Bob's message"
+        e.none_within(2500, move |ev| matches!(ev, MessengerEvent::Received { from, inner: Inner::Chat { .. }, .. } if *from == bid)).await,
+        "the attacker could not read it"
     );
-    let out = a.m.send_text(&b.id, "from the real alice").await;
-    assert!(out.is_ok());
-    b.expect_text(&a.id.clone(), "from the real alice").await;
+    let _ = &mut a;
 }
 
 /// The length of the first BUNDLE_RESPONSE from `from` a raw wire client receives, measured on the wire after the relay.
@@ -343,7 +358,7 @@ async fn decoy_and_real_bundle_responses_have_the_same_length_on_the_wire() {
 
 #[tokio::test]
 async fn held_frames_and_a_served_bundle_survive_a_restart() {
-    let (_r1, _r2, relays, a, mut b) = established().await;
+    let (_r1, _r2, relays, a, mut b) = established_without_pair_key().await;
     // A refresh the real contact started while B was away: B served the bundle, then the app was stopped before the
     // PreKey message arrived. B's snapshot is what the next launch loads.
     let served = b.store.lock().unwrap().publish_bundle_for(&a.id).unwrap();

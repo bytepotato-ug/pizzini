@@ -17,6 +17,22 @@ pub const CAPACITY: usize = 32;
 pub const MAX_PERSISTED_FRAME: usize = 32 * 1024;
 pub const MAX_PERSISTED_BLOB: usize = 500 * 1024;
 
+/// A refused bundle keeps the pair-again banner up this long (`PairKeyPolicy.refusalLifetime`).
+pub const REFUSAL_LIFETIME: f64 = HOLD_LIFETIME;
+
+/// `PairKeyPolicy.needsPairAgain` (PROTOCOL 11.10): `status` is `DeviceStore::pair_status` (2: the contact proved it holds
+/// the pair key). The user is sent to the QR scan, and not offered "accept", when a new session of that contact is held or a
+/// bundle of it was refused lately (`last_refusal`).
+pub fn needs_pair_again(status: u8, has_held_session: bool, last_refusal: Option<f64>, now: f64) -> bool {
+    if status != 2 {
+        return false;
+    }
+    if has_held_session {
+        return true;
+    }
+    last_refusal.is_some_and(|t| now - t < REFUSAL_LIFETIME)
+}
+
 /// `SessionReplacementPolicy.mayShowNotice`: `last_notice` is when the previous notice for this contact device was shown.
 pub fn may_show_notice(last_notice: Option<f64>, now: f64) -> bool {
     match last_notice {

@@ -225,6 +225,11 @@ struct ContentView: View {
                     // consistently. Malformed-QR feedback isn't
                     // surfaced here — the scanner shows its own
                     // "couldn't read" UI before this even fires.
+                    // A pairing code (PROTOCOL 11.10, "Re-pairing") of a contact we already have.
+                    if RepairCode.parse(value) != nil {
+                        store.pairAgain(withCode: value)
+                        return
+                    }
                     if case .ready(let card) = store.evaluatePastedContact(value) {
                         promptForName(card: card, source: .qrScan)
                     }

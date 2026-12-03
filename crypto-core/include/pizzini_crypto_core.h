@@ -75,6 +75,13 @@
 #define PIZZINI_ERR_SESSION_REPLACEMENT -11
 
 /**
+ * `pizzini_store_initiate_session` only: the bundle comes from a contact that proved it holds the pair key (PROTOCOL
+ * 11.10) and carries no valid bundle tag. Nothing changed. The host does not retry; the contact either lost its pair key
+ * (a reinstall, an old backup) and must be paired again by QR, or someone else is serving bundles in its name.
+ */
+#define PIZZINI_ERR_PAIR_AUTH -12
+
+/**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
  * mints per message and the relay never sees (it rides inside the
  * USMC contents header).
@@ -174,6 +181,45 @@
 #define HASHCASH_DEFAULT_BITS 22
 
 /**
+ * Tail records of the padded plaintext (after the real bytes): `u8 type || u16_be len || body`, a zero type ends them.
+ */
+#define TAIL_LIST 1
+
+#define TAIL_CONTRIBUTION 2
+
+#define TAIL_INIT_TAG 3
+
+#define TAIL_ROOT 4
+
+/**
+ * Between devices of one account: the key two accounts made by pairing again in person (PROTOCOL 11.10, "Re-pairing").
+ */
+#define TAIL_REPAIR 5
+
+#define CONTRIBUTION_LEN 32
+
+/**
+ * Body of a contribution record: `u8 version(1) || [32] contribution`, plus `[16] confirm` once the sender holds the key.
+ */
+#define CONTRIBUTION_BODY_LEN (1 + CONTRIBUTION_LEN)
+
+#define CONFIRM_LEN 16
+
+#define TAG_LEN 32
+
+/**
+ * Body of a root record (only between devices of one account): `u8 version(1) || [32] pair root`.
+ */
+#define ROOT_BODY_LEN (1 + 32)
+
+#define RECORD_VERSION 1
+
+/**
+ * Body of a repair record: `u8 version(1) || [33] contact identity || [32] repair key`.
+ */
+#define REPAIR_BODY_LEN ((1 + 33) + 32)
+
+/**
  * Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
  */
 #define MAX_DEVICES 5
@@ -189,6 +235,11 @@
  * What the proof of the device key adds: `u16 len(64) || signature`.
  */
 #define BUNDLE_PROOF_FIELD_LEN (2 + 64)
+
+/**
+ * What the pair tag adds to a bundle served to a contact that holds the pair key: `u16 len(32) || HMAC`.
+ */
+#define BUNDLE_TAG_FIELD_LEN (2 + 32)
 
 /**
  * Distribution-id wire size in our FFI: a 16-byte raw UUID (no hyphen
@@ -223,6 +274,11 @@
  * than a month can still use their stash without a refill round trip.
  */
 #define DELIVERY_TOKEN_TTL_SECS (((30 * 24) * 60) * 60)
+
+/**
+ * How long a shown pairing code stays valid.
+ */
+#define REPAIR_OFFER_MS ((10 * 60) * 1000)
 
 /**
  * How long a served bundle keeps the door open for the PreKey message that uses it (the peer may be offline in
@@ -1267,6 +1323,219 @@ int32_t pizzini_store_group_decrypt(struct DeviceStore *store,
                                     uint8_t *out_plaintext,
                                     uintptr_t out_plaintext_cap,
                                     uintptr_t *out_plaintext_len);
+
+/**
+ * How a contact stands on the pair key: 0 nothing known yet, 1 exchanging (contributions crossed, the contact has not
+ * proven it holds the key), 2 enforced (its PreKey messages must carry the initiation tag, its bundles the bundle tag).
+ * `peer` is a 33 byte identity (a device qualified reference is accepted, the device is ignored).
+ *
+ * # Safety
+ * `store` live; `peer` readable for `peer_len` bytes.
+ */
+int32_t pizzini_store_pair_status(struct DeviceStore *store,
+                                  const uint8_t *peer,
+                                  uintptr_t peer_len);
+
+/**
+ * Forget the pair key state of a contact: the user paired with them again in person (a fresh QR scan) or deleted the
+ * contact. The next contribution they send is adopted as the first one.
+ *
+ * # Safety
+ * Same as `pizzini_store_pair_status`.
+ */
+int32_t pizzini_store_pair_reset(struct DeviceStore *store,
+                                 const uint8_t *peer,
+                                 uintptr_t peer_len);
+
+/**
+ * Give the store made for another device of this account (a linked device being provisioned) the pair root and what this
+ * device knows of each contact's contribution (PROTOCOL 11.10). The primary makes its root first if it has none.
+ *
+ * # Safety
+ * `source` and `target` live and different.
+ */
+int32_t pizzini_store_share_pair_state(struct DeviceStore *source,
+                                       struct DeviceStore *target);
+
+/**
+ * A pairing code is about to be shown (PROTOCOL 11.10, "Re-pairing"): makes a fresh 32 byte secret, valid ten minutes, and
+ * writes it to `out`. The code carries it.
+ *
+ * # Safety
+ * `store` live; `out` writable for 32 bytes.
+ */
+int32_t pizzini_store_new_repair_offer(struct DeviceStore *store,
+                                       uint8_t *out);
+
+/**
+ * The user scanned the pairing code of contact `peer` in person; `secret` is the 32 bytes in it. Makes the new pair key.
+ * Returns 1 when applied, 0 when `peer` is not a contact.
+ *
+ * # Safety
+ * `store` live; `peer` readable for `peer_len`; `secret` readable for 32 bytes.
+ */
+int32_t pizzini_store_accept_repair_secret(struct DeviceStore *store,
+                                           const uint8_t *peer,
+                                           uintptr_t peer_len,
+                                           const uint8_t *secret);
+
+/**
+ * 1 while a pairing code this device showed can still be scanned (the host answers a bundle request without the cooldown).
+ *
+ * # Safety
+ * `store` live.
+ */
+int32_t pizzini_store_has_live_repair_offer(struct DeviceStore *store);
+
+/**
+ * The pair key two accounts hold after pairing again in person, from the secret of the code. 32 bytes to `out`.
+ *
+ * # Safety
+ * Identities readable for their lengths; `secret` for 32 bytes; `out` writable for 32 bytes.
+ */
+int32_t pizzini_pair_repair_key(const uint8_t *id_a,
+                                uintptr_t id_a_len,
+                                const uint8_t *id_b,
+                                uintptr_t id_b_len,
+                                const uint8_t *secret,
+                                uint8_t *out);
+
+/**
+ * Contacts that scanned a pairing code of ours since the last call (33 byte identities, back to back): what the host held
+ * from them is stale. Clears the list.
+ *
+ * # Safety
+ * `store` live; out buffer as usual.
+ */
+int32_t pizzini_store_take_repair_adopted(struct DeviceStore *store,
+                                          uint8_t *out,
+                                          uintptr_t out_cap,
+                                          uintptr_t *out_len);
+
+/**
+ * HMAC-SHA-256 (RFC 2104), writes 32 bytes to `out`. Exposed for the golden vectors of the pair key.
+ *
+ * # Safety
+ * `key`, `msg` readable for their lengths; `out` writable for 32 bytes.
+ */
+int32_t pizzini_pair_hmac_sha256(const uint8_t *key,
+                                 uintptr_t key_len,
+                                 const uint8_t *msg,
+                                 uintptr_t msg_len,
+                                 uint8_t *out);
+
+/**
+ * `HMAC(pair_root, label || peer id)`: what an account contributes toward `peer_id`. 32 bytes to `out`.
+ *
+ * # Safety
+ * `root` readable for 32 bytes; `peer_id` for its length; `out` writable for 32 bytes.
+ */
+int32_t pizzini_pair_contribution(const uint8_t *root,
+                                  const uint8_t *peer_id,
+                                  uintptr_t peer_id_len,
+                                  uint8_t *out);
+
+/**
+ * `K_pair` from both identities and both contributions (the order of the arguments does not matter, the key is
+ * derived over the identities in byte order). 32 bytes to `out`.
+ *
+ * # Safety
+ * Identities readable for their lengths; contributions for 32 bytes; `out` writable for 32 bytes.
+ */
+int32_t pizzini_pair_derive_key(const uint8_t *own_id,
+                                uintptr_t own_id_len,
+                                const uint8_t *own_contribution,
+                                const uint8_t *peer_id,
+                                uintptr_t peer_id_len,
+                                const uint8_t *peer_contribution,
+                                uint8_t *out);
+
+/**
+ * The 16 byte key confirmation a contribution record carries once its sender holds the key. 16 bytes to `out`.
+ *
+ * # Safety
+ * `key` readable for 32 bytes; identities for their lengths; `out` writable for 16 bytes.
+ */
+int32_t pizzini_pair_confirm_mac(const uint8_t *key,
+                                 const uint8_t *sender_id,
+                                 uintptr_t sender_id_len,
+                                 const uint8_t *recipient_id,
+                                 uintptr_t recipient_id_len,
+                                 uint8_t *out);
+
+/**
+ * The bytes the initiation tag is computed over (PROTOCOL 11.10). `pre_key_id` and `kyber_pre_key_id` are the ids, or
+ * -1 for "none". `PIZZINI_ERR_BUFFER_TOO_SMALL` writes the needed size to `out_len`.
+ *
+ * # Safety
+ * Pointers readable/writable for the lengths given.
+ */
+int32_t pizzini_pair_init_tag_input(const uint8_t *sender_id,
+                                    uintptr_t sender_id_len,
+                                    uint8_t sender_device,
+                                    const uint8_t *recipient_id,
+                                    uintptr_t recipient_id_len,
+                                    uint8_t recipient_device,
+                                    int64_t pre_key_id,
+                                    uint32_t signed_pre_key_id,
+                                    int64_t kyber_pre_key_id,
+                                    const uint8_t *kyber_ciphertext,
+                                    uintptr_t kyber_ciphertext_len,
+                                    const uint8_t *base_key,
+                                    uintptr_t base_key_len,
+                                    uint8_t *out,
+                                    uintptr_t out_cap,
+                                    uintptr_t *out_len);
+
+/**
+ * `HMAC(K, label || bundle)`: the tag a bundle carries toward a contact that holds the pair key. 32 bytes to `out`.
+ *
+ * # Safety
+ * `key` readable for 32 bytes; `bundle` for its length; `out` writable for 32 bytes.
+ */
+int32_t pizzini_pair_bundle_tag(const uint8_t *key,
+                                const uint8_t *bundle,
+                                uintptr_t bundle_len,
+                                uint8_t *out);
+
+/**
+ * Decode the tail records of a padded plaintext (everything after the real bytes) and write them back in a flat
+ * canonical form: `u8 mask || [u16 len || list] || [u16 len || contribution body] || [32 tag] || [32 root]`, each part
+ * present when its bit is set (1 list, 2 contribution, 4 tag, 8 root). For the golden vectors.
+ *
+ * # Safety
+ * `tail` readable for `tail_len`; out buffer as usual.
+ */
+int32_t pizzini_pair_tail_decode(const uint8_t *tail,
+                                 uintptr_t tail_len,
+                                 uint8_t *out,
+                                 uintptr_t out_cap,
+                                 uintptr_t *out_len);
+
+/**
+ * Encode tail records in wire order (list, contribution, root, repair, then the tag), each only if its pointer is non-null.
+ * `contribution` is a record body (`u8 version || 32 || optional 16`), `tag` 32 bytes, `root` the 32 bytes of the root.
+ *
+ * # Safety
+ * Pointers readable for the lengths given (or null for "absent"); out buffer as usual.
+ */
+int32_t pizzini_pair_tail_encode(const uint8_t *list,
+                                 uintptr_t list_len,
+                                 const uint8_t *contribution,
+                                 uintptr_t contribution_len,
+                                 const uint8_t *root,
+                                 const uint8_t *tag,
+                                 const uint8_t *repair,
+                                 uint8_t *out,
+                                 uintptr_t out_cap,
+                                 uintptr_t *out_len);
+
+/**
+ * Must a PreKey message carry a valid initiation tag? 1 yes, 0 no. The three flags are 0 or 1.
+ */
+int32_t pizzini_pair_tag_required(uint8_t pair_enforced,
+                                  uint8_t is_prekey,
+                                  uint8_t installs_session);
 
 /**
  * Starts the in-process Tor client (Arti) and its SOCKS5 server on a Unix

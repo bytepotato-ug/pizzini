@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"未提交變更（開發版，請勿部署）"</string>
     <string name="dismiss_48845b">"關閉"</string>
     <string name="distributor_8ab054">"分發器：%1$s"</string>
+    <string name="done_11a676">"完成"</string>
     <string name="edit_464c4f">"編輯"</string>
     <string name="edited_1fb9f4">"已編輯"</string>
     <string name="editing_message_7dbfd4">"編輯訊息"</string>

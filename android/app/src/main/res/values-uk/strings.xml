@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"З незафіксованими змінами (збірка розробки, не розгортати)"</string>
     <string name="dismiss_48845b">"Закрити"</string>
     <string name="distributor_8ab054">"Дистриб’ютор: %1$s"</string>
+    <string name="done_11a676">"Готово"</string>
     <string name="edit_464c4f">"Редагувати"</string>
     <string name="edited_1fb9f4">"відредаговано"</string>
     <string name="editing_message_7dbfd4">"Редагування повідомлення"</string>

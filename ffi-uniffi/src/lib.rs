@@ -74,6 +74,9 @@ pub enum PizziniError {
     /// The envelope is a PreKey message that would replace a session the peer has acknowledged, outside every window
     /// that allows it (docs/PROTOCOL.md 11.8, "Session replacement"). Nothing was decrypted and nothing changed.
     SessionReplacement { sender: Vec<u8> },
+    /// A bundle from a contact that proved it holds the pair key (docs/PROTOCOL.md 11.10) carried no valid bundle tag.
+    /// Nothing changed; the contact must be paired again in person.
+    PairAuth,
     /// A device list that is not newer than the accepted one.
     ListStale,
     /// A device list signed by a list key other than the pinned one.
@@ -101,6 +104,7 @@ impl fmt::Display for PizziniError {
             Self::Ratchet { .. } => f.write_str("ratchet could not decrypt"),
             Self::DeviceGate => f.write_str("device gate"),
             Self::SessionReplacement { .. } => f.write_str("session replacement held"),
+            Self::PairAuth => f.write_str("bundle without a valid pair tag"),
             Self::ListStale => f.write_str("device list is stale"),
             Self::ListKeyMismatch => f.write_str("device list key mismatch"),
             Self::ListFuture => f.write_str("device list counter too far ahead"),
@@ -121,8 +125,11 @@ fn invalid(reason: &str) -> PizziniError {
 }
 
 impl From<SignalProtocolError> for PizziniError {
-    fn from(_: SignalProtocolError) -> Self {
-        PizziniError::Protocol
+    fn from(e: SignalProtocolError) -> Self {
+        match e {
+            SignalProtocolError::InvalidArgument(m) if m == pizzini_crypto_core::PAIR_AUTH_ERROR => PizziniError::PairAuth,
+            _ => PizziniError::Protocol,
+        }
     }
 }
 

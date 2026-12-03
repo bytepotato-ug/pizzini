@@ -443,6 +443,72 @@ public final class Session: @unchecked Sendable {
         try mapRC(rc)
     }
 
+    // MARK: pair key (docs/PROTOCOL.md 11.10)
+
+    /// How a contact stands on the pair key: 0 nothing known yet, 1 exchanging (a contribution crossed, the contact has not
+    /// proven it holds the key), 2 enforced (its PreKey messages must carry the initiation tag, its bundles the bundle tag).
+    public func pairStatus(peer: Data) -> Int {
+        guard let handle else { return 0 }
+        let rc = peer.withUnsafeBytes { ptr in
+            pizzini_store_pair_status(handle, ptr.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count))
+        }
+        return rc < 0 ? 0 : Int(rc)
+    }
+
+    /// Forget the pair key state of a contact: the user scanned their code again in person, or deleted the contact. The next
+    /// contribution they send is adopted as the first one.
+    public func pairReset(peer: Data) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let rc = peer.withUnsafeBytes { ptr in
+            pizzini_store_pair_reset(handle, ptr.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count))
+        }
+        try mapRC(rc)
+    }
+
+    /// A pairing code is about to be shown (docs/PROTOCOL.md 11.10, "Re-pairing"): a fresh 32 byte secret, valid ten minutes.
+    public func newRepairOffer() -> Data? {
+        guard let handle else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        return pizzini_store_new_repair_offer(handle, &out) == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// The user scanned the pairing code of a contact in person; `secret` is the 32 bytes in it. False for an unknown contact.
+    public func acceptRepairSecret(peer: Data, secret: Data) -> Bool {
+        guard let handle, secret.count == 32 else { return false }
+        let rc = peer.withUnsafeBytes { p in
+            secret.withUnsafeBytes { s in
+                pizzini_store_accept_repair_secret(
+                    handle, p.bindMemory(to: UInt8.self).baseAddress, UInt(peer.count), s.bindMemory(to: UInt8.self).baseAddress
+                )
+            }
+        }
+        return rc == 1
+    }
+
+    /// A pairing code we showed can still be scanned: a bundle request is answered without the usual cooldown.
+    public var hasLiveRepairOffer: Bool {
+        guard let handle else { return false }
+        return pizzini_store_has_live_repair_offer(handle) == 1
+    }
+
+    /// Contacts that scanned a code of ours since the last call; what the host held from them is stale.
+    public func takeRepairAdopted() -> [Data] {
+        guard let handle else { return [] }
+        var out = [UInt8](repeating: 0, count: 33 * 8)
+        var len: UInt = 0
+        guard pizzini_store_take_repair_adopted(handle, &out, UInt(out.count), &len) == PIZZINI_OK, len > 0 else { return [] }
+        let all = Data(out.prefix(Int(len)))
+        return stride(from: 0, to: all.count, by: 33).map { all.subdata(in: $0..<min($0 + 33, all.count)) }
+    }
+
+    /// Give the store made for another device of this account (a linked device being provisioned) the pair root and what this
+    /// device knows of each contact's contribution, so the new device's first sessions carry the initiation tag. The primary
+    /// makes its root first if it has none.
+    public func sharePairState(with other: Session) throws {
+        guard let handle, let otherHandle = other.handle else { throw CryptoCoreError.invalidArgument }
+        try mapRC(pizzini_store_share_pair_state(handle, otherHandle))
+    }
+
     /// The host's encoding of the frames it holds for the user (session replacement guard). Kept in the snapshot, so a
     /// restart, or any process that opens it, sees them. Over 600 KiB is refused.
     public func setHeldReplacements(_ blob: Data) throws {
@@ -1104,6 +1170,7 @@ public final class Session: @unchecked Sendable {
         case PIZZINI_ERR_BUFFER_TOO_SMALL: throw CryptoCoreError.bufferTooSmall(required: 0)
         case PIZZINI_ERR_INTERNAL: throw CryptoCoreError.internalError
         case PIZZINI_ERR_DEVICE_GATE: throw CryptoCoreError.deviceGate
+        case PIZZINI_ERR_PAIR_AUTH: throw CryptoCoreError.pairAuth
         case PIZZINI_ERR_LIST_STALE: throw CryptoCoreError.listStale
         case PIZZINI_ERR_LIST_KEY: throw CryptoCoreError.listKeyMismatch
         case PIZZINI_ERR_LIST_FUTURE: throw CryptoCoreError.listCounterTooFar
@@ -1258,6 +1325,177 @@ public enum SessionReplacement {
     }
 }
 
+/// The pair key ("continuity key") of two accounts, docs/PROTOCOL.md 11.10. The store applies every rule; these are the pure
+/// functions underneath, exposed so the golden vectors pin the Swift binding and the bytes against the Rust code.
+public enum PairKey {
+    public static let tagLength = 32
+    public static let confirmLength = 16
+
+    /// HMAC-SHA-256.
+    public static func hmac(key: Data, message: Data) -> Data? {
+        var out = [UInt8](repeating: 0, count: 32)
+        let rc = key.withUnsafeBytes { k in
+            message.withUnsafeBytes { m in
+                pizzini_pair_hmac_sha256(
+                    k.bindMemory(to: UInt8.self).baseAddress, UInt(key.count),
+                    m.bindMemory(to: UInt8.self).baseAddress, UInt(message.count), &out
+                )
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// What an account contributes toward `peerID`: `HMAC(pair root, label || peer id)`.
+    public static func contribution(root: Data, peerID: Data) -> Data? {
+        guard root.count == 32 else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        let rc = root.withUnsafeBytes { r in
+            peerID.withUnsafeBytes { p in
+                pizzini_pair_contribution(
+                    r.bindMemory(to: UInt8.self).baseAddress,
+                    p.bindMemory(to: UInt8.self).baseAddress, UInt(peerID.count), &out
+                )
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// `K_pair` from both identities and both contributions.
+    public static func deriveKey(ownID: Data, ownContribution: Data, peerID: Data, peerContribution: Data) -> Data? {
+        guard ownContribution.count == 32, peerContribution.count == 32 else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        let rc = ownID.withUnsafeBytes { a in
+            ownContribution.withUnsafeBytes { ca in
+                peerID.withUnsafeBytes { b in
+                    peerContribution.withUnsafeBytes { cb in
+                        pizzini_pair_derive_key(
+                            a.bindMemory(to: UInt8.self).baseAddress, UInt(ownID.count),
+                            ca.bindMemory(to: UInt8.self).baseAddress,
+                            b.bindMemory(to: UInt8.self).baseAddress, UInt(peerID.count),
+                            cb.bindMemory(to: UInt8.self).baseAddress, &out
+                        )
+                    }
+                }
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// The pair key two accounts hold after pairing again in person, from the secret of the shown code.
+    public static func repairKey(idA: Data, idB: Data, secret: Data) -> Data? {
+        guard secret.count == 32 else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        let rc = idA.withUnsafeBytes { a in
+            idB.withUnsafeBytes { b in
+                secret.withUnsafeBytes { s in
+                    pizzini_pair_repair_key(
+                        a.bindMemory(to: UInt8.self).baseAddress, UInt(idA.count),
+                        b.bindMemory(to: UInt8.self).baseAddress, UInt(idB.count),
+                        s.bindMemory(to: UInt8.self).baseAddress, &out
+                    )
+                }
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// The 16 byte key confirmation a contribution record carries once its sender holds the key.
+    public static func confirm(key: Data, senderID: Data, recipientID: Data) -> Data? {
+        guard key.count == 32 else { return nil }
+        var out = [UInt8](repeating: 0, count: 16)
+        let rc = key.withUnsafeBytes { k in
+            senderID.withUnsafeBytes { s in
+                recipientID.withUnsafeBytes { r in
+                    pizzini_pair_confirm_mac(
+                        k.bindMemory(to: UInt8.self).baseAddress,
+                        s.bindMemory(to: UInt8.self).baseAddress, UInt(senderID.count),
+                        r.bindMemory(to: UInt8.self).baseAddress, UInt(recipientID.count), &out
+                    )
+                }
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// The bytes the initiation tag is computed over. `nil` ids mean "none".
+    public static func initTagInput(
+        senderID: Data, senderDevice: UInt8, recipientID: Data, recipientDevice: UInt8,
+        preKeyID: UInt32?, signedPreKeyID: UInt32, kyberPreKeyID: UInt32?, kyberCiphertext: Data, baseKey: Data
+    ) -> Data? {
+        var out = [UInt8](repeating: 0, count: 2048)
+        var len: UInt = 0
+        let rc = senderID.withUnsafeBytes { s in
+            recipientID.withUnsafeBytes { r in
+                kyberCiphertext.withUnsafeBytes { ct in
+                    baseKey.withUnsafeBytes { b in
+                        pizzini_pair_init_tag_input(
+                            s.bindMemory(to: UInt8.self).baseAddress, UInt(senderID.count), senderDevice,
+                            r.bindMemory(to: UInt8.self).baseAddress, UInt(recipientID.count), recipientDevice,
+                            preKeyID.map(Int64.init) ?? -1, signedPreKeyID, kyberPreKeyID.map(Int64.init) ?? -1,
+                            ct.bindMemory(to: UInt8.self).baseAddress, UInt(kyberCiphertext.count),
+                            b.bindMemory(to: UInt8.self).baseAddress, UInt(baseKey.count),
+                            &out, UInt(out.count), &len
+                        )
+                    }
+                }
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out.prefix(Int(len))) : nil
+    }
+
+    /// `HMAC(K, label || bundle)`: the tag a bundle carries toward a contact that holds the pair key.
+    public static func bundleTag(key: Data, bundle: Data) -> Data? {
+        guard key.count == 32 else { return nil }
+        var out = [UInt8](repeating: 0, count: 32)
+        let rc = key.withUnsafeBytes { k in
+            bundle.withUnsafeBytes { b in
+                pizzini_pair_bundle_tag(k.bindMemory(to: UInt8.self).baseAddress, b.bindMemory(to: UInt8.self).baseAddress, UInt(bundle.count), &out)
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out) : nil
+    }
+
+    /// The tail records of a padded plaintext (after the real bytes), re-encoded flat: `u8 mask || [u16 len || list] ||
+    /// [u16 len || contribution body] || [32 tag] || [32 root] || [33 contact || 32 repair key]`, each part present when its
+    /// bit is set (1 list, 2 contribution, 4 tag, 8 root, 16 repair).
+    public static func decodeTail(_ tail: Data) -> Data? {
+        var out = [UInt8](repeating: 0, count: 4096)
+        var len: UInt = 0
+        let rc = tail.withUnsafeBytes { t in
+            pizzini_pair_tail_decode(t.bindMemory(to: UInt8.self).baseAddress ?? UnsafePointer(bitPattern: 1), UInt(tail.count), &out, UInt(out.count), &len)
+        }
+        return rc == PIZZINI_OK ? Data(out.prefix(Int(len))) : nil
+    }
+
+    /// Tail records in wire order (list, contribution, root, tag), each only when given.
+    public static func encodeTail(list: Data?, contribution: Data?, root: Data?, repair: Data? = nil, tag: Data?) -> Data? {
+        var out = [UInt8](repeating: 0, count: 4096)
+        var len: UInt = 0
+        func ptr(_ d: Data?, _ body: (UnsafePointer<UInt8>?, UInt) -> Int32) -> Int32 {
+            guard let d else { return body(nil, 0) }
+            return d.withUnsafeBytes { body($0.bindMemory(to: UInt8.self).baseAddress ?? UnsafePointer(bitPattern: 1), UInt(d.count)) }
+        }
+        let rc = ptr(list) { lp, ll in
+            ptr(contribution) { cp, cl in
+                ptr(root) { rp, _ in
+                    ptr(repair) { kp, _ in
+                        ptr(tag) { tp, _ in
+                            pizzini_pair_tail_encode(lp, ll, cp, cl, rp, tp, kp, &out, UInt(out.count), &len)
+                        }
+                    }
+                }
+            }
+        }
+        return rc == PIZZINI_OK ? Data(out.prefix(Int(len))) : nil
+    }
+
+    /// Must a PreKey message carry a valid initiation tag?
+    public static func tagRequired(pairEnforced: Bool, isPrekey: Bool, installsSession: Bool) -> Bool? {
+        let rc = pizzini_pair_tag_required(pairEnforced ? 1 : 0, isPrekey ? 1 : 0, installsSession ? 1 : 0)
+        return rc < 0 ? nil : rc == 1
+    }
+}
+
 /// BLAKE3 hashcash prover — used for first-contact BUNDLE_REQUEST anti-DoS.
 ///
 /// The relay's challenge layout is
@@ -1387,6 +1625,10 @@ public enum CryptoCoreError: Error, Sendable, Equatable {
     /// replacement"). Nothing was decrypted and no state changed: hold the sealed bytes, tell the user, and call
     /// `acceptSessionReplacement` if the user agrees.
     case sessionReplacement(peer: Data, device: UInt8)
+    /// `initiateSession`: the bundle comes from a contact that proved it holds the pair key (docs/PROTOCOL.md 11.10) and
+    /// carries no valid bundle tag. Nothing changed. Do not retry: the contact lost its pair key (a reinstall, an old
+    /// backup) and must be paired again by QR, or someone else is serving bundles in its name.
+    case pairAuth
     /// `applyDeviceList`: not newer than the list already accepted.
     case listStale
     /// `applyDeviceList`: signed by a list key other than the pinned one.

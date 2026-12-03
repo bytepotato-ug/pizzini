@@ -289,6 +289,25 @@ interface Messaging {
 
     /** The user refused: the held frames are dropped and the old session stays. */
     fun ignoreSessionReplacement(peerHex: String) {}
+
+    /**
+     * Contacts (hex id) whose new session or bundle is refused because they cannot prove the pair key (PROTOCOL 11.10): the
+     * chat strip offers no "accept" for them, only a pairing code shown by one and scanned by the other in person ([repairCode], [pairAgainWithCode]).
+     */
+    val pairAgain: StateFlow<Set<String>> get() = MutableStateFlow(emptySet())
+
+    /**
+     * The text of a pairing code (PROTOCOL 11.10, "Re-pairing"): our card behind a fresh secret, valid ten minutes. Shown as a
+     * QR code; the contact scans it in person. Null when there is no store.
+     */
+    fun repairCode(): String? = null
+
+    /**
+     * The camera read [text]. When it is the pairing code of a contact, a new pair key is made from its secret, whatever was held
+     * from that contact is dropped (a scan proves who stands in front of the user, not who made a held session) and a new session
+     * is asked for. True when [text] was such a code.
+     */
+    suspend fun pairAgainWithCode(text: String): Boolean = false
     fun requestRelayStatus()
     fun reconnect()
 }

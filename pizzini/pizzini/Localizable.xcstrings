@@ -134403,6 +134403,72 @@
           }
         }
       }
+    },
+    "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person." : {
+      "comment" : "System line shown in a one-to-one chat when the contact's app answered a request for a new secure session without the proof that only the real contact can give (for example after a reinstall), and the app refused it. The user is told the old session stays and to scan the contact's QR code again in person",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person."
+          }
+        }
+      }
+    },
+    "You paired with this contact again in person." : {
+      "comment" : "System line shown in a one-to-one chat after the user scanned the contact's QR code again in person to replace a secure session that could not be proven",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You paired with this contact again in person."
+          }
+        }
+      }
+    },
+    "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it." : {
+      "comment" : "Banner above a one-to-one chat when the contact's new secure session cannot be proven to come from the real contact (for example after they reinstalled the app). Their new messages wait; there is no accept button; the user is told to meet the contact in person and scan their QR code again",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it."
+          }
+        }
+      }
+    },
+    "Show my code" : {
+      "comment" : "Button in the strip above a chat: show a QR pairing code that the contact scans in person, to make a new shared secret",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show my code"
+          }
+        }
+      }
+    },
+    "Scan their code" : {
+      "comment" : "Button in the strip above a chat: scan the QR pairing code that the contact shows, in person, to make a new shared secret",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan their code"
+          }
+        }
+      }
+    },
+    "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes." : {
+      "comment" : "Hint above a QR code the user shows to a contact whose secure session could not be proven, so that both phones make a new shared secret in person",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

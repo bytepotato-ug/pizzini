@@ -200,6 +200,8 @@ pub enum MessengerEventRecord {
     /// A new secure session of `peer`'s `device` was held back (PROTOCOL 11.8, "Session replacement"). Show a row when
     /// `show_row`; offer `accept_session_replacement` / `discard_held_session_replacement`.
     SessionReplacementHeld { peer: Vec<u8>, device: u8, show_row: bool },
+    /// A bundle from a contact that holds the pair key carried no valid bundle tag and was refused (PROTOCOL 11.10).
+    PairAuthRefused { peer: Vec<u8>, show_row: bool },
     ChainInstalled { peer: Vec<u8> },
     QueuedSent { peer: Vec<u8>, message_id: Option<Vec<u8>>, error: Option<String> },
     /// Contacts, outbox or refresh log changed.
@@ -450,6 +452,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::SessionEstablished { peer } => MessengerEventRecord::SessionEstablished { peer },
         MessengerEvent::SessionRenewed { peer, show_row } => MessengerEventRecord::SessionRenewed { peer, show_row },
         MessengerEvent::SessionReplacementHeld { peer, device, show_row } => MessengerEventRecord::SessionReplacementHeld { peer, device, show_row },
+        MessengerEvent::PairAuthRefused { peer, show_row } => MessengerEventRecord::PairAuthRefused { peer, show_row },
         MessengerEvent::ChainInstalled { peer } => MessengerEventRecord::ChainInstalled { peer },
         MessengerEvent::QueuedSent { peer, outcome } => match outcome {
             Ok(SendOutcome::Sent { message_id, .. }) => MessengerEventRecord::QueuedSent { peer, message_id: Some(message_id.to_vec()), error: None },
@@ -742,6 +745,34 @@ impl PizziniMessenger {
     pub async fn accept_session_replacement(&self, peer: Vec<u8>, device: u8) -> u32 {
         let m = self.messenger.clone();
         self.handle.spawn(async move { m.accept_session_replacement(&peer, device).await as u32 }).await.unwrap_or(0)
+    }
+
+    /// 0 nothing known, 1 exchanging, 2 the contact proved it holds the pair key (docs/PROTOCOL.md 11.10).
+    pub fn pair_status(&self, peer: Vec<u8>) -> u8 {
+        self.messenger.pair_status(&peer)
+    }
+
+    /// The contact's new session or bundle is refused because it cannot prove the pair key; only an in person scan of
+    /// their code helps ([`pair_again`]).
+    pub fn needs_pair_again(&self, peer: Vec<u8>) -> bool {
+        self.messenger.needs_pair_again(&peer)
+    }
+
+    /// The user ignores a refused bundle (nothing was held): the banner ends.
+    pub fn dismiss_pair_refusal(&self, peer: Vec<u8>) {
+        self.messenger.dismiss_pair_refusal(&peer)
+    }
+
+    /// The text of a pairing code (docs/PROTOCOL.md 11.10, "Re-pairing") to show as a QR code: our card behind a fresh secret.
+    pub fn repair_code(&self) -> Option<String> {
+        self.messenger.repair_code()
+    }
+
+    /// The user scanned a contact's pairing code in person: a new pair key from its secret, held sessions of that contact are
+    /// dropped, a new session is asked for. False when the text is no pairing code of a contact.
+    pub async fn pair_again_with_code(&self, text: String) -> bool {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.pair_again_with_code(&text).await }).await.unwrap_or(false)
     }
 
     /// The user refused the held session: the frames are dropped and the old session stays.
