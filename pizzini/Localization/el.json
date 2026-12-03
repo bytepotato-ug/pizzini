@@ -917,5 +917,15 @@
  "Ignore": "Παράβλεψη",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Αυτή η επαφή ξεκίνησε μια νέα ασφαλή συνεδρία. Τα νέα μηνύματα κρατούνται σε αναμονή και η τρέχουσα συνεδρία σας παραμένει ως έχει. Ελέγξτε τον αριθμό ασφαλείας με την επαφή και έπειτα αποδεχτείτε ή παραβλέψτε τη νέα συνεδρία.",
  "You accepted the new secure session with this contact.": "Αποδεχτήκατε τη νέα ασφαλή συνεδρία με αυτή την επαφή.",
- "You ignored the new secure session. The current session stays in place.": "Παραβλέψατε τη νέα ασφαλή συνεδρία. Η τρέχουσα συνεδρία παραμένει ως έχει."
+ "You ignored the new secure session. The current session stays in place.": "Παραβλέψατε τη νέα ασφαλή συνεδρία. Η τρέχουσα συνεδρία παραμένει ως έχει.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Αυτή η επαφή δεν μπόρεσε να αποδείξει την ταυτότητά της. Η νέα ασφαλής συνεδρία της απορρίπτεται και η τρέχουσα συνεδρία σας παραμένει. Αν η εφαρμογή έχει εγκατασταθεί ξανά, σαρώστε πάλι τον κωδικό της επαφής αυτοπροσώπως.",
+ "You paired with this contact again in person.": "Πραγματοποιήσατε ξανά σύζευξη με αυτή την επαφή αυτοπροσώπως.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Αυτή η επαφή δεν μπόρεσε να αποδείξει την ταυτότητά της. Τα νέα μηνύματά της περιμένουν. Για να συνεχίσετε, συναντηθείτε αυτοπροσώπως: ο ένας εμφανίζει έναν κωδικό και ο άλλος τον σαρώνει.",
+ "Show my code": "Εμφάνιση του κωδικού μου",
+ "Scan their code": "Σάρωση του κωδικού της επαφής",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Δείξτε αυτόν τον κωδικό στην επαφή σας, αυτοπροσώπως. Η επαφή τον σαρώνει με το Pizzini. Ισχύει για δέκα λεπτά.",
+ "An admin resynchronised this group.": "Η ομάδα συγχρονίστηκε ξανά από διαχειριστή.",
+ "Couldn't resync members. Try again.": "Δεν ήταν δυνατός ο νέος συγχρονισμός των μελών. Δοκιμάστε ξανά.",
+ "Resync members": "Νέος συγχρονισμός μελών",
+ "Waiting for your main device to carry this out.": "Αναμονή για την εκτέλεση από την κύρια συσκευή σας."
 }

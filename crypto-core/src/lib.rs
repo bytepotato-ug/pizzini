@@ -17,6 +17,7 @@ use zeroize::Zeroize;
 
 pub mod device_list;
 mod hashcash;
+pub mod pair;
 mod store;
 mod tor_ffi;
 /// In-process Tor client (Arti) and its SOCKS5 server. Feature `arti`;
@@ -27,7 +28,7 @@ pub use hashcash::{hashcash_compute, hashcash_verify, HASHCASH_DEFAULT_BITS};
 pub use store::{
     extract_bundle_verify_key, peer_ref, split_peer, DeviceStore, SealReceiveError, SealReceived, MAX_DEVICES,
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
-    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, session_replacement_decision, ReplacementVerdict,
+    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, split_bundle_extras, BUNDLE_TAG_FIELD_LEN, PAIR_AUTH_ERROR, session_replacement_decision, ReplacementVerdict,
     SessionFacts, ACCEPTED_REPLACEMENT_WINDOW_MS, SERVED_BUNDLE_WINDOW_MS, BUNDLE_LEN, BUNDLE_PROOF_FIELD_LEN,
 };
 
@@ -74,6 +75,10 @@ pub const PIZZINI_ERR_LIST_FUTURE: i32 = -10;
 /// `pizzini_store_accept_session_replacement` if the user agrees, then feeds the held frames in again.
 /// `pizzini_store_seal_receive` maps it to `PIZZINI_ERR_INTERNAL`.
 pub const PIZZINI_ERR_SESSION_REPLACEMENT: i32 = -11;
+/// `pizzini_store_initiate_session` only: the bundle comes from a contact that proved it holds the pair key (PROTOCOL
+/// 11.10) and carries no valid bundle tag. Nothing changed. The host does not retry; the contact either lost its pair key
+/// (a reinstall, an old backup) and must be paired again by QR, or someone else is serving bundles in its name.
+pub const PIZZINI_ERR_PAIR_AUTH: i32 = -12;
 
 // ───── Version ─────────────────────────────────────────────────────────
 
@@ -286,6 +291,7 @@ pub unsafe extern "C" fn pizzini_store_initiate_session(
     let b = unsafe { std::slice::from_raw_parts(bundle, bundle_len) };
     match s.initiate_session(peer, b) {
         Ok(()) => PIZZINI_OK,
+        Err(libsignal_protocol::SignalProtocolError::InvalidArgument(m)) if m == PAIR_AUTH_ERROR => PIZZINI_ERR_PAIR_AUTH,
         Err(_) => PIZZINI_ERR_INTERNAL,
     }
 }
@@ -2429,6 +2435,411 @@ pub unsafe extern "C" fn pizzini_store_group_decrypt(
     rc
 }
 
+// ───── Pair key (docs/PROTOCOL.md 11.10) ───────────────────────────────
+
+/// How a contact stands on the pair key: 0 nothing known yet, 1 exchanging (contributions crossed, the contact has not
+/// proven it holds the key), 2 enforced (its PreKey messages must carry the initiation tag, its bundles the bundle tag).
+/// `peer` is a 33 byte identity (a device qualified reference is accepted, the device is ignored).
+///
+/// # Safety
+/// `store` live; `peer` readable for `peer_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pair_status(store: *mut DeviceStore, peer: *const u8, peer_len: usize) -> i32 {
+    if store.is_null() || peer.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &*store };
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    i32::from(s.pair_status(peer))
+}
+
+/// Forget the pair key state of a contact: the user paired with them again in person (a fresh QR scan) or deleted the
+/// contact. The next contribution they send is adopted as the first one.
+///
+/// # Safety
+/// Same as `pizzini_store_pair_status`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_pair_reset(store: *mut DeviceStore, peer: *const u8, peer_len: usize) -> i32 {
+    if store.is_null() || peer.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &mut *store };
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    s.pair_reset(peer);
+    PIZZINI_OK
+}
+
+/// Give the store made for another device of this account (a linked device being provisioned) the pair root and what this
+/// device knows of each contact's contribution (PROTOCOL 11.10). The primary makes its root first if it has none.
+///
+/// # Safety
+/// `source` and `target` live and different.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_share_pair_state(source: *mut DeviceStore, target: *mut DeviceStore) -> i32 {
+    if source.is_null() || target.is_null() || std::ptr::eq(source, target) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted, the two handles differ.
+    let (src, dst) = unsafe { (&mut *source, &mut *target) };
+    src.ensure_pair_root_for_sharing();
+    src.share_pair_state_with(dst);
+    PIZZINI_OK
+}
+
+/// A pairing code is about to be shown (PROTOCOL 11.10, "Re-pairing"): makes a fresh 32 byte secret, valid ten minutes, and
+/// writes it to `out`. The code carries it.
+///
+/// # Safety
+/// `store` live; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_new_repair_offer(store: *mut DeviceStore, out: *mut u8) -> i32 {
+    if store.is_null() || out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let secret = unsafe { &mut *store }.new_repair_offer();
+    unsafe { std::ptr::copy_nonoverlapping(secret.as_ptr(), out, 32) };
+    PIZZINI_OK
+}
+
+/// The user scanned the pairing code of contact `peer` in person; `secret` is the 32 bytes in it. Makes the new pair key.
+/// Returns 1 when applied, 0 when `peer` is not a contact.
+///
+/// # Safety
+/// `store` live; `peer` readable for `peer_len`; `secret` readable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_accept_repair_secret(store: *mut DeviceStore, peer: *const u8, peer_len: usize, secret: *const u8) -> i32 {
+    let (Some(p), Some(sec)) = (unsafe { slice_in(peer, peer_len) }, unsafe { array_in::<32>(secret) }) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    i32::from(unsafe { &mut *store }.accept_repair_secret(p, &sec))
+}
+
+/// 1 while a pairing code this device showed can still be scanned (the host answers a bundle request without the cooldown).
+///
+/// # Safety
+/// `store` live.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_has_live_repair_offer(store: *mut DeviceStore) -> i32 {
+    if store.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    i32::from(unsafe { &*store }.has_live_repair_offer())
+}
+
+/// The pair key two accounts hold after pairing again in person, from the secret of the code. 32 bytes to `out`.
+///
+/// # Safety
+/// Identities readable for their lengths; `secret` for 32 bytes; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_repair_key(
+    id_a: *const u8,
+    id_a_len: usize,
+    id_b: *const u8,
+    id_b_len: usize,
+    secret: *const u8,
+    out: *mut u8,
+) -> i32 {
+    let (Some(a), Some(b), Some(sec)) = (unsafe { slice_in(id_a, id_a_len) }, unsafe { slice_in(id_b, id_b_len) }, unsafe { array_in::<32>(secret) })
+    else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(pair::derive_repair_key(a, b, &sec).as_ptr(), out, 32) };
+    PIZZINI_OK
+}
+
+/// Contacts that scanned a pairing code of ours since the last call (33 byte identities, back to back): what the host held
+/// from them is stale. Clears the list.
+///
+/// # Safety
+/// `store` live; out buffer as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_take_repair_adopted(store: *mut DeviceStore, out: *mut u8, out_cap: usize, out_len: *mut usize) -> i32 {
+    if store.is_null() || out.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let ids = unsafe { &mut *store }.take_repair_adopted();
+    let flat: Vec<u8> = ids.concat();
+    unsafe { copy_or_size_out(&flat, out, out_cap, out_len) }
+}
+
+unsafe fn slice_in<'a>(p: *const u8, n: usize) -> Option<&'a [u8]> {
+    if p.is_null() {
+        return None;
+    }
+    // SAFETY: the caller asserts `p` is readable for `n` bytes.
+    Some(unsafe { std::slice::from_raw_parts(p, n) })
+}
+
+unsafe fn array_in<const N: usize>(p: *const u8) -> Option<[u8; N]> {
+    let s = unsafe { slice_in(p, N) }?;
+    s.try_into().ok()
+}
+
+/// HMAC-SHA-256 (RFC 2104), writes 32 bytes to `out`. Exposed for the golden vectors of the pair key.
+///
+/// # Safety
+/// `key`, `msg` readable for their lengths; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_hmac_sha256(
+    key: *const u8,
+    key_len: usize,
+    msg: *const u8,
+    msg_len: usize,
+    out: *mut u8,
+) -> i32 {
+    let (Some(k), Some(m)) = (unsafe { slice_in(key, key_len) }, unsafe { slice_in(msg, msg_len) }) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(pair::hmac_sha256(k, m).as_ptr(), out, 32) };
+    PIZZINI_OK
+}
+
+/// `HMAC(pair_root, label || peer id)`: what an account contributes toward `peer_id`. 32 bytes to `out`.
+///
+/// # Safety
+/// `root` readable for 32 bytes; `peer_id` for its length; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_contribution(root: *const u8, peer_id: *const u8, peer_id_len: usize, out: *mut u8) -> i32 {
+    let (Some(r), Some(p)) = (unsafe { array_in::<32>(root) }, unsafe { slice_in(peer_id, peer_id_len) }) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(pair::contribution(&r, p).as_ptr(), out, 32) };
+    PIZZINI_OK
+}
+
+/// `K_pair` from both identities and both contributions (the order of the arguments does not matter, the key is
+/// derived over the identities in byte order). 32 bytes to `out`.
+///
+/// # Safety
+/// Identities readable for their lengths; contributions for 32 bytes; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_derive_key(
+    own_id: *const u8,
+    own_id_len: usize,
+    own_contribution: *const u8,
+    peer_id: *const u8,
+    peer_id_len: usize,
+    peer_contribution: *const u8,
+    out: *mut u8,
+) -> i32 {
+    let (Some(a), Some(ca), Some(b), Some(cb)) = (
+        unsafe { slice_in(own_id, own_id_len) },
+        unsafe { array_in::<32>(own_contribution) },
+        unsafe { slice_in(peer_id, peer_id_len) },
+        unsafe { array_in::<32>(peer_contribution) },
+    ) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(pair::derive_key(a, &ca, b, &cb).as_ptr(), out, 32) };
+    PIZZINI_OK
+}
+
+/// The 16 byte key confirmation a contribution record carries once its sender holds the key. 16 bytes to `out`.
+///
+/// # Safety
+/// `key` readable for 32 bytes; identities for their lengths; `out` writable for 16 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_confirm_mac(
+    key: *const u8,
+    sender_id: *const u8,
+    sender_id_len: usize,
+    recipient_id: *const u8,
+    recipient_id_len: usize,
+    out: *mut u8,
+) -> i32 {
+    let (Some(k), Some(s), Some(r)) = (
+        unsafe { array_in::<32>(key) },
+        unsafe { slice_in(sender_id, sender_id_len) },
+        unsafe { slice_in(recipient_id, recipient_id_len) },
+    ) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(pair::confirm_mac(&k, s, r).as_ptr(), out, pair::CONFIRM_LEN) };
+    PIZZINI_OK
+}
+
+/// The bytes the initiation tag is computed over (PROTOCOL 11.10). `pre_key_id` and `kyber_pre_key_id` are the ids, or
+/// -1 for "none". `PIZZINI_ERR_BUFFER_TOO_SMALL` writes the needed size to `out_len`.
+///
+/// # Safety
+/// Pointers readable/writable for the lengths given.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_init_tag_input(
+    sender_id: *const u8,
+    sender_id_len: usize,
+    sender_device: u8,
+    recipient_id: *const u8,
+    recipient_id_len: usize,
+    recipient_device: u8,
+    pre_key_id: i64,
+    signed_pre_key_id: u32,
+    kyber_pre_key_id: i64,
+    kyber_ciphertext: *const u8,
+    kyber_ciphertext_len: usize,
+    base_key: *const u8,
+    base_key_len: usize,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    let (Some(s), Some(r), Some(ct), Some(base)) = (
+        unsafe { slice_in(sender_id, sender_id_len) },
+        unsafe { slice_in(recipient_id, recipient_id_len) },
+        unsafe { slice_in(kyber_ciphertext, kyber_ciphertext_len) },
+        unsafe { slice_in(base_key, base_key_len) },
+    ) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() || out_len.is_null() || pre_key_id < -1 || kyber_pre_key_id < -1 || pre_key_id > i64::from(u32::MAX) || kyber_pre_key_id > i64::from(u32::MAX) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let input = pair::init_tag_input(&pair::InitiationFacts {
+        sender_id: s,
+        sender_device,
+        recipient_id: r,
+        recipient_device,
+        pre_key_id: (pre_key_id >= 0).then_some(pre_key_id as u32),
+        signed_pre_key_id,
+        kyber_pre_key_id: (kyber_pre_key_id >= 0).then_some(kyber_pre_key_id as u32),
+        kyber_ciphertext: ct,
+        base_key: base,
+    });
+    unsafe { copy_or_size_out(&input, out, out_cap, out_len) }
+}
+
+/// `HMAC(K, label || bundle)`: the tag a bundle carries toward a contact that holds the pair key. 32 bytes to `out`.
+///
+/// # Safety
+/// `key` readable for 32 bytes; `bundle` for its length; `out` writable for 32 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_bundle_tag(key: *const u8, bundle: *const u8, bundle_len: usize, out: *mut u8) -> i32 {
+    let (Some(k), Some(b)) = (unsafe { array_in::<32>(key) }, unsafe { slice_in(bundle, bundle_len) }) else {
+        return PIZZINI_ERR_INVALID_ARG;
+    };
+    if out.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(pair::bundle_tag(&k, b).as_ptr(), out, 32) };
+    PIZZINI_OK
+}
+
+/// Decode the tail records of a padded plaintext (everything after the real bytes) and write them back in a flat
+/// canonical form: `u8 mask || [u16 len || list] || [u16 len || contribution body] || [32 tag] || [32 root]`, each part
+/// present when its bit is set (1 list, 2 contribution, 4 tag, 8 root). For the golden vectors.
+///
+/// # Safety
+/// `tail` readable for `tail_len`; out buffer as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_tail_decode(tail: *const u8, tail_len: usize, out: *mut u8, out_cap: usize, out_len: *mut usize) -> i32 {
+    let Some(t) = (unsafe { slice_in(tail, tail_len) }) else { return PIZZINI_ERR_INVALID_ARG };
+    if out.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let r = pair::decode_tail(t);
+    let mut flat = vec![0u8];
+    if let Some(l) = &r.list {
+        flat[0] |= 1;
+        flat.extend_from_slice(&(l.len() as u16).to_be_bytes());
+        flat.extend_from_slice(l);
+    }
+    if let Some(c) = &r.contribution {
+        flat[0] |= 2;
+        let body = c.encode_body();
+        flat.extend_from_slice(&(body.len() as u16).to_be_bytes());
+        flat.extend_from_slice(&body);
+    }
+    if let Some(tag) = &r.init_tag {
+        flat[0] |= 4;
+        flat.extend_from_slice(tag);
+    }
+    if let Some(root) = &r.root {
+        flat[0] |= 8;
+        flat.extend_from_slice(root);
+    }
+    if let Some((contact, key)) = &r.repair {
+        flat[0] |= 16;
+        flat.extend_from_slice(contact);
+        flat.extend_from_slice(key);
+    }
+    unsafe { copy_or_size_out(&flat, out, out_cap, out_len) }
+}
+
+/// Encode tail records in wire order (list, contribution, root, repair, then the tag), each only if its pointer is non-null.
+/// `contribution` is a record body (`u8 version || 32 || optional 16`), `tag` 32 bytes, `root` the 32 bytes of the root.
+///
+/// # Safety
+/// Pointers readable for the lengths given (or null for "absent"); out buffer as usual.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_pair_tail_encode(
+    list: *const u8,
+    list_len: usize,
+    contribution: *const u8,
+    contribution_len: usize,
+    root: *const u8,
+    tag: *const u8,
+    repair: *const u8,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if out.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let mut bytes = Vec::new();
+    if let Some(l) = unsafe { slice_in(list, list_len) } {
+        bytes.extend(pair::encode_record(pair::TAIL_LIST, l));
+    }
+    if let Some(c) = unsafe { slice_in(contribution, contribution_len) } {
+        bytes.extend(pair::encode_record(pair::TAIL_CONTRIBUTION, c));
+    }
+    if let Some(r) = unsafe { array_in::<32>(root) } {
+        let mut body = vec![pair::RECORD_VERSION];
+        body.extend_from_slice(&r);
+        bytes.extend(pair::encode_record(pair::TAIL_ROOT, &body));
+    }
+    if let Some(k) = unsafe { array_in::<65>(repair) } {
+        // `repair` is 33 bytes of contact identity then the 32 bytes of key.
+        let mut body = vec![pair::RECORD_VERSION];
+        body.extend_from_slice(&k);
+        bytes.extend(pair::encode_record(pair::TAIL_REPAIR, &body));
+    }
+    if let Some(t) = unsafe { array_in::<32>(tag) } {
+        bytes.extend(pair::encode_record(pair::TAIL_INIT_TAG, &t));
+    }
+    unsafe { copy_or_size_out(&bytes, out, out_cap, out_len) }
+}
+
+/// Must a PreKey message carry a valid initiation tag? 1 yes, 0 no. The three flags are 0 or 1.
+#[no_mangle]
+pub extern "C" fn pizzini_pair_tag_required(pair_enforced: u8, is_prekey: u8, installs_session: u8) -> i32 {
+    if pair_enforced > 1 || is_prekey > 1 || installs_session > 1 {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    i32::from(pair::init_tag_required(pair_enforced == 1, is_prekey == 1, installs_session == 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2607,7 +3018,9 @@ mod tests {
         alice.seal_receive(&reply).unwrap();
         let m2 = alice.seal_send(&bob_id, &[3u8; 16], b"two").unwrap();
 
-        let lost = Box::into_raw(Box::new(DeviceStore::from_serialized(&bob_old).unwrap()));
+        let mut lost_store = DeviceStore::from_serialized(&bob_old).unwrap();
+        lost_store.copy_pair_state_from(&bob);
+        let lost = Box::into_raw(Box::new(lost_store));
         let mut sender = vec![0u8; 64];
         let mut sender_len = 0usize;
         let mut id = [0u8; 16];

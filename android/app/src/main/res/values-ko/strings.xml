@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"수정됨(개발 빌드, 배포 금지)"</string>
     <string name="dismiss_48845b">"닫기"</string>
     <string name="distributor_8ab054">"배포자: %1$s"</string>
+    <string name="done_11a676">"완료"</string>
     <string name="edit_464c4f">"편집"</string>
     <string name="edited_1fb9f4">"편집됨"</string>
     <string name="editing_message_7dbfd4">"메시지 편집 중"</string>
@@ -177,6 +178,7 @@
     <string name="say_hi_e276e5">"인사를 건네 보세요."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"연락처의 QR 코드를 스캔해요"</string>
     <string name="scan_a_qr_1ab32b">"QR 스캔"</string>
+    <string name="scan_their_code_5d0587">"상대 코드 스캔"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"보안 하드웨어 칩(StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"보안 세션이 설정되었어요."</string>
     <string name="security_8f6fb4">"보안"</string>
@@ -191,7 +193,9 @@
     <string name="setting_up_the_network_8e0364">"네트워크 설정 중"</string>
     <string name="settings_74a883">"설정"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"내 코드 보기"</string>
     <string name="show_my_qr_b3e12f">"내 QR 보기"</string>
+    <string name="show_this_code_to_your_contact_07c686">"이 코드를 직접 만나 연락처에 보여 주세요. 상대가 Pizzini로 스캔해요. 10분 동안 유효해요."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"대화하려는 사람에게만 보여 주세요."</string>
     <string name="software_only_this_phone_does_1d8742">"소프트웨어만: 이 휴대전화는 데이터를 지키는 키를 하드웨어로 보호하지 않아요."</string>
     <string name="source_commit_08bcf7">"소스 커밋"</string>
@@ -206,6 +210,7 @@
     <string name="the_transparency_log_40b8c0">"투명성 로그"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"상대가 Pizzini로 이 코드를 스캔한 다음 상대의 코드를 보여 줘요. 양쪽이 모두 스캔하면 대화가 열려요."</string>
     <string name="this_build_carries_lld_verified_2b7384">"이 빌드에는 투명성 로그의 검증된 항목이 %1$d개 들어 있어요. 더 새로운 빌드를 실행하는 릴레이는 앱을 업데이트할 때까지 여기에 찾을 수 없음으로 표시돼요."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"이 연락처는 본인임을 증명하지 못했어요. 새 메시지는 대기 중이에요. 계속하려면 직접 만나세요. 한 사람은 코드를 보여 주고, 다른 사람은 스캔해요."</string>
     <string name="this_file_is_executable_do_not_801f8e">"이 파일은 실행 파일이에요. 열지 마세요."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"이 파일에는 숨겨진 작성자 정보가 있을 수 있어요."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"이 초대는 더 이상 유효하지 않아요. 결정하는 동안 관리자가 나를 그룹에서 삭제했어요."</string>

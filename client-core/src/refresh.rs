@@ -180,6 +180,18 @@ impl SessionRefresher {
         Start::Started
     }
 
+    /// A refresh the user asked for by pairing again in person (PROTOCOL 11.10): not held back by the budget, and it takes the
+    /// place of a pending one. The attempt is still recorded.
+    pub fn start_forced(&mut self, peer: &[u8], reship_chain: bool, now: f64, eligible: bool) -> Start {
+        if !eligible {
+            return Start::NotEligible;
+        }
+        self.pending.remove(peer);
+        self.log.push((peer.to_vec(), LogKind::Initiated, now));
+        self.pending.insert(peer.to_vec(), Pending { started_at: now, reship_chain });
+        Start::Started
+    }
+
     /// `consumePendingSessionRefresh` (:75-79): removed in every case, returned only while fresh.
     pub fn consume_pending(&mut self, peer: &[u8], now: f64) -> Option<Pending> {
         let p = self.pending.remove(peer)?;

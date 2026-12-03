@@ -80,6 +80,13 @@ Where the implementation differs from, or adds to, the design text below:
     `held_messages`, schema 5) and survive a relaunch. Group sender keys: the
     restored own chain is forgotten, a new chain is minted and distributed once a
     member session exists, group messages are held until then (PROTOCOL.md 11.8).
+    **The pair key is the exception that comes along** (PROTOCOL.md 11.10): it is
+    part of the libsignal store blob in the snapshot, so the restored phone still
+    holds the key it made with each contact, its first PreKey message carries the
+    initiation tag, and the contact accepts the refresh without a prompt. A backup
+    made before the key existed, or a reinstall without a backup, has no key: a
+    contact that holds one holds the refresh and tells its user to scan the code
+    of this phone again in person: one phone shows a pairing code, the other scans it (PROTOCOL.md 11.10, "Re-pairing in person").
 13. **Settings from a snapshot are checked** (relay host, auto-lock), the screenshot
     self-test cache is dropped, expired ledger entries are not restored, and a
     table added after a backup was written may be absent from that backup.
@@ -325,7 +332,11 @@ day ahead are refused). Edits and reactions use the stamp of the action as for a
    assigned before, the new device's key, counter from the clock, signed with
    identity key and list key) and sends over the local network (as in section 2)
    a provisioning: identity key pair, the list, contacts and settings, and, if
-   the user wants, recent history. No list key, no device key, no session.
+   the user wants, recent history. No list key, no device key, no session. The
+   store it receives carries the account's pair root and each contact's
+   contribution (PROTOCOL.md 11.10), so its first session with every contact can
+   carry the initiation tag. A device linked before the root existed gets the
+   root from the primary on the first envelopes between them.
 3. The new device imports, puts its own device key into the store it received and
    confirms. The primary publishes the list it already signed. Contacts start
    encrypting to the new device with their next message.

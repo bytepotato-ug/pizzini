@@ -917,5 +917,15 @@
  "Ignore": "Ignorar",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Este contacto iniciou uma nova sessão segura. As novas mensagens estão em espera e a sua sessão atual mantém-se. Verifique o número de segurança com o contacto e, depois, aceite ou ignore a nova sessão.",
  "You accepted the new secure session with this contact.": "Aceitou a nova sessão segura com este contacto.",
- "You ignored the new secure session. The current session stays in place.": "Ignorou a nova sessão segura. A sessão atual mantém-se."
+ "You ignored the new secure session. The current session stays in place.": "Ignorou a nova sessão segura. A sessão atual mantém-se.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Este contacto não conseguiu provar que é a mesma pessoa. A nova sessão segura é recusada e a sessão atual mantém-se. Se a app foi reinstalada, leia novamente o código do contacto, pessoalmente.",
+ "You paired with this contact again in person.": "Emparelhou novamente com este contacto, pessoalmente.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Este contacto não conseguiu provar quem é. As novas mensagens aguardam. Para continuar, encontrem-se pessoalmente: uma pessoa mostra um código e a outra lê-o.",
+ "Show my code": "Mostrar o meu código",
+ "Scan their code": "Ler o código do contacto",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Mostre este código ao seu contacto, pessoalmente. O contacto lê-o com o Pizzini. Funciona durante dez minutos.",
+ "An admin resynchronised this group.": "Um admin sincronizou o grupo novamente.",
+ "Couldn't resync members. Try again.": "Não foi possível sincronizar os membros novamente. Tente de novo.",
+ "Resync members": "Sincronizar membros novamente",
+ "Waiting for your main device to carry this out.": "A aguardar que o seu dispositivo principal execute isto."
 }

@@ -1,5 +1,12 @@
 package app.pizzini.android.ui
 
+import app.pizzini.android.qr.QrMatrix
+import app.pizzini.android.qr.QrCodes
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -103,6 +110,9 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     val fileIssue by vm.fileIssue.collectAsState()
     val banner by vm.banner.collectAsState()
     val sessionHeld by vm.sessionHeld.collectAsState()
+    val needsPairAgain by vm.needsPairAgain.collectAsState()
+    var repairCode by remember { mutableStateOf<String?>(null) }
+    var scanningCode by remember { mutableStateOf(false) }
     val editText by vm.editText.collectAsState()
     val confirm by vm.confirm.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
@@ -159,7 +169,23 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     ) {
         Column(Modifier.fillMaxSize().imePadding()) {
             if (sessionHeld) {
-                SessionHeldBanner(onSafetyNumber = { onInfo(scopeHex) }, onAccept = vm::acceptHeldSession, onIgnore = vm::ignoreHeldSession)
+                SessionHeldBanner(
+                    needsPairAgain = needsPairAgain,
+                    onShowCode = { repairCode = vm.repairCode() },
+                    onScan = { scanningCode = true },
+                    onSafetyNumber = { onInfo(scopeHex) },
+                    onAccept = vm::acceptHeldSession,
+                    onIgnore = vm::ignoreHeldSession,
+                )
+            }
+            repairCode?.let { code -> RepairCodeDialog(code) { repairCode = null } }
+            if (scanningCode) {
+                SecureContentDialog(
+                    title = null,
+                    onDismiss = { scanningCode = false },
+                    confirm = null,
+                    dismiss = { OutlinedButton(onClick = { scanningCode = false }) { Text(stringResource(R.string.cancel_19766e)) } },
+                ) { CameraPart(enabled = true, onCode = { scanningCode = false; vm.pairAgainWithCode(it) }) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (rows.isEmpty()) {
@@ -609,20 +635,53 @@ private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
 
 /** A new secure session of this contact is on hold (docs/PROTOCOL.md 11.8, "Session replacement"): compare, then decide. */
 @Composable
-internal fun SessionHeldBanner(onSafetyNumber: () -> Unit, onAccept: () -> Unit, onIgnore: () -> Unit) {
+internal fun SessionHeldBanner(needsPairAgain: Boolean, onShowCode: () -> Unit, onScan: () -> Unit, onSafetyNumber: () -> Unit, onAccept: () -> Unit, onIgnore: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // A contact that proved the pair key (PROTOCOL 11.10) gets no "accept": a thief of the identity key passes a safety
+        // number check. The way back is to scan their code again in person.
         Text(
-            stringResource(R.string.a_new_secure_session_from_this_ddf582),
+            if (needsPairAgain) stringResource(R.string.this_contact_could_not_prove_it_d2219d)
+            else stringResource(R.string.a_new_secure_session_from_this_ddf582),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onSafetyNumber) { Text(stringResource(R.string.safety_number_97a2aa)) }
-            Button(onClick = onAccept) { Text(stringResource(R.string.accept_new_session_555e4c)) }
+            if (needsPairAgain) {
+                Button(onClick = onShowCode) { Text(stringResource(R.string.show_my_code_e3a812)) }
+                Button(onClick = onScan) { Text(stringResource(R.string.scan_their_code_5d0587)) }
+            } else {
+                Button(onClick = onAccept) { Text(stringResource(R.string.accept_new_session_555e4c)) }
+            }
             OutlinedButton(onClick = onIgnore) { Text(stringResource(R.string.ignore_fce77c)) }
+        }
+    }
+}
+
+/** The pairing code as a QR code (PROTOCOL 11.10, "Re-pairing"): shown to the contact in person, who scans it. */
+@Composable
+internal fun RepairCodeDialog(code: String, onDone: () -> Unit) {
+    val matrix: QrMatrix? = remember(code) { runCatching { QrCodes.encode(code) }.getOrNull() }
+    SecureContentDialog(
+        title = stringResource(R.string.show_my_code_e3a812),
+        onDismiss = onDone,
+        confirm = { Button(onClick = onDone) { Text(stringResource(R.string.done_11a676)) } },
+        dismiss = null,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.show_this_code_to_your_contact_07c686), style = MaterialTheme.typography.bodyMedium)
+            if (matrix != null) {
+                // Always black on white with a quiet zone, also in dark mode: scanners need the contrast.
+                Canvas(Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).padding(16.dp)) {
+                    val cell = size.width / matrix.size
+                    for (y in 0 until matrix.size) for (x in 0 until matrix.size) {
+                        if (matrix[x, y]) drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
+                    }
+                }
+            }
         }
     }
 }

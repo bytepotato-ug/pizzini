@@ -54,6 +54,9 @@ extension ChatStore {
             }
             try fresh.registerPeer(peerIdentity: own)
             try fresh.applyDeviceList(owner: own, signed: signed.encode())
+            // The pair root and what this device knows of each contact's contribution (PROTOCOL 11.10): the new device's
+            // first session with every contact must carry the initiation tag.
+            try session.sharePairState(with: fresh)
             let blob = try fresh.serializeExport()
             var rows = devices.ownDevices
             if rows.isEmpty {

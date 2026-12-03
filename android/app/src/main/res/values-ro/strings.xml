@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Cu modificări locale (versiune de dezvoltare, a nu se instala)"</string>
     <string name="dismiss_48845b">"Închide"</string>
     <string name="distributor_8ab054">"Distribuitor: %1$s"</string>
+    <string name="done_11a676">"Gata"</string>
     <string name="edit_464c4f">"Editează"</string>
     <string name="edited_1fb9f4">"editat"</string>
     <string name="editing_message_7dbfd4">"Se editează mesajul"</string>
@@ -179,6 +180,7 @@
     <string name="say_hi_e276e5">"Începeți cu un salut."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scanați codul QR al unui contact"</string>
     <string name="scan_a_qr_1ab32b">"Scanează un cod QR"</string>
+    <string name="scan_their_code_5d0587">"Scanează codul contactului"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Cip hardware securizat (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sesiune securizată stabilită."</string>
     <string name="security_8f6fb4">"Securitate"</string>
@@ -193,7 +195,9 @@
     <string name="setting_up_the_network_8e0364">"Se configurează rețeaua"</string>
     <string name="settings_74a883">"Configurări"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Afișează codul meu"</string>
     <string name="show_my_qr_b3e12f">"Afișează codul meu QR"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Arătați acest cod contactului, în persoană. Contactul îl scanează cu Pizzini. Este valabil zece minute."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Arătați acest cod doar persoanei cu care doriți să conversați."</string>
     <string name="software_only_this_phone_does_1d8742">"Doar software: acest telefon nu protejează prin hardware cheia care vă păzește datele."</string>
     <string name="source_commit_08bcf7">"Commit sursă"</string>
@@ -208,6 +212,7 @@
     <string name="the_transparency_log_40b8c0">"Jurnalul de transparență"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Contactul îl scanează cu Pizzini, apoi vă arată codul propriu. Ambele scanări deblochează conversația."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Această versiune conține %1$d intrări verificate din jurnalul de transparență. Un releu care rulează o versiune mai nouă apare aici ca negăsit până la actualizarea aplicației."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Acest contact nu a putut dovedi cine este. Mesajele noi ale contactului așteaptă. Pentru a continua, întâlniți-vă în persoană: una dintre persoane afișează un cod, cealaltă îl scanează."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Acest fișier este executabil. Nu îl deschideți."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Acest fișier poate conține informații ascunse despre autor."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Această invitație nu mai este valabilă: administratorul v-a eliminat din grup cât timp vă hotărâți."</string>

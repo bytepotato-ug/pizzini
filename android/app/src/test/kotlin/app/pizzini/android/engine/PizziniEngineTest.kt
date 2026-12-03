@@ -158,12 +158,20 @@ class PizziniEngineTest {
             bob2.engine.ignoreSessionReplacement(alice.id)
             assertTrue(bob2.engine.heldSessions.value.isEmpty())
 
-            // Held again, accepted: the frame is replayed and the session is replaced.
+            // Held again. Alice and Bob exchanged envelopes, so Bob requires the pair key from her (PROTOCOL 11.10): the strip
+            // offers the QR scan and not "accept", and an accept does not help without the initiation tag.
             deliver(bob2, unservedFrame(bob2))
             await("held again") { bob2.engine.heldSessions.value.takeIf { alice.id in it } }
+            await("the strip asks for a scan") { bob2.engine.pairAgain.value.takeIf { alice.id in it } }
             runBlocking { bob2.engine.acceptSessionReplacement(alice.id) }
+            await("held once more after the accept") { bob2.engine.heldSessions.value.takeIf { alice.id in it } }
+            // The user meets Alice: her phone shows a pairing code, Bob's scans it. The scan adopts nothing that was held (it may
+            // be an attacker's): the held frame is dropped and a new session, tagged under the new key, is made.
+            val code = alice.engine.repairCode()!!
+            assertTrue(runBlocking { bob2.engine.pairAgainWithCode(code) })
             assertTrue(bob2.engine.heldSessions.value.isEmpty())
-            await("session renewed row after the accept") { bob2.engine.chat(alice.id).value.firstOrNull { it is ChatRow.Session && it.renewed } }
+            assertTrue(bob2.engine.pairAgain.value.isEmpty())
+            await("session renewed row after the scan") { bob2.engine.chat(alice.id).value.firstOrNull { it is ChatRow.Session && it.renewed } }
         }
     }
 

@@ -227,15 +227,18 @@ async fn first_contact_text_ack_dedup_refresh() {
     send_and_settle(&mut a, &mut b, "second").await;
     assert!(*a.snap.saved.lock().unwrap() > 3, "ratchet state was saved before frames left");
 
-    // ── B loses every session (reinstall with the identity restored) ──
-    // The host kept B's contact table (with the chain A minted for B) but every libsignal session is gone.
-    let identity = b.store.lock().unwrap().identity_keypair_bytes();
+    // ── B loses every session (restore from a backup: sessions dropped, identity and pair key kept) ──
+    // The host kept B's contact table (with the chain A minted for B) but every libsignal session is gone. The backup carries
+    // the pair key (PROTOCOL 11.10), so the refresh needs no prompt. A reinstall WITHOUT a backup, which has no pair key, is
+    // `pair_key_e2e.rs` (`a_reinstall_without_a_backup_needs_a_qr_scan_and_then_works`).
+    let backup = b.store.lock().unwrap().serialize_export().unwrap();
+    let backup = pizzini_client_core::backup::restore::drop_restored_sessions(&backup, std::slice::from_ref(&a.id)).unwrap();
     let mut kept = b.m.contact(&a.id).unwrap();
     assert!(kept.outbound_chain.is_some());
     kept.session_established = false;
     b.client.disconnect();
     drop(b);
-    let mut b2 = make_peer(&relays, DeviceStore::from_identity(&identity).unwrap(), None);
+    let mut b2 = make_peer(&relays, DeviceStore::from_serialized(&backup).unwrap(), None);
     b2.m.import_contact(kept).unwrap();
     b2.connected().await;
     // A's cooldowns (6 h per requester for bundles) would hide the refresh, so A's clock moves 7 hours ahead.

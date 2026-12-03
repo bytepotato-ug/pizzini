@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Nečisté (vývojové sestavení, nenasazovat)"</string>
     <string name="dismiss_48845b">"Zavřít"</string>
     <string name="distributor_8ab054">"Distributor: %1$s"</string>
+    <string name="done_11a676">"Hotovo"</string>
     <string name="edit_464c4f">"Upravit"</string>
     <string name="edited_1fb9f4">"upraveno"</string>
     <string name="editing_message_7dbfd4">"Úprava zprávy"</string>
@@ -180,6 +181,7 @@
     <string name="say_hi_e276e5">"Pozdravte."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Naskenujte QR kód kontaktu"</string>
     <string name="scan_a_qr_1ab32b">"Naskenovat QR kód"</string>
+    <string name="scan_their_code_5d0587">"Naskenovat kód kontaktu"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Zabezpečený hardwarový čip (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Zabezpečená relace navázána."</string>
     <string name="security_8f6fb4">"Zabezpečení"</string>
@@ -194,7 +196,9 @@
     <string name="setting_up_the_network_8e0364">"Nastavování sítě"</string>
     <string name="settings_74a883">"Nastavení"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Zobrazit můj kód"</string>
     <string name="show_my_qr_b3e12f">"Zobrazit můj QR kód"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Ukažte tento kód svému kontaktu osobně. Kontakt ho naskenuje v Pizzini. Platí deset minut."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Ukažte to jen osobě, s níž chcete komunikovat."</string>
     <string name="software_only_this_phone_does_1d8742">"Pouze software: tento telefon nechrání hardwarově klíč, který střeží vaše data."</string>
     <string name="source_commit_08bcf7">"Zdrojový commit"</string>
@@ -209,6 +213,7 @@
     <string name="the_transparency_log_40b8c0">"Protokol transparentnosti"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Druhá strana ho naskenuje v Pizzini a ukáže vám svůj. Teprve obě naskenování konverzaci odemknou."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Tato verze obsahuje %1$d ověřených záznamů protokolu transparentnosti. Relay s novější verzí se zde zobrazí jako nenalezený, dokud se aplikace neaktualizuje."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Tento kontakt nedokázal potvrdit svou totožnost. Jeho nové zprávy čekají. Chcete-li pokračovat, setkejte se osobně: jeden z vás zobrazí kód, druhý ho naskenuje."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tento soubor je spustitelný. Neotevírejte ho."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tento soubor může obsahovat skryté údaje o autorovi."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Tato pozvánka už není platná: během vašeho rozhodování vás správce ze skupiny odebral."</string>

@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Vuil (ontwikkelbuild, niet uitrollen)"</string>
     <string name="dismiss_48845b">"Sluit"</string>
     <string name="distributor_8ab054">"Distributeur: %1$s"</string>
+    <string name="done_11a676">"Gereed"</string>
     <string name="edit_464c4f">"Bewerk"</string>
     <string name="edited_1fb9f4">"bewerkt"</string>
     <string name="editing_message_7dbfd4">"Bericht bewerken"</string>
@@ -178,6 +179,7 @@
     <string name="say_hi_e276e5">"Zeg hallo."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Scan de QR-code van een contact"</string>
     <string name="scan_a_qr_1ab32b">"Scan een QR-code"</string>
+    <string name="scan_their_code_5d0587">"Scan hun code"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Beveiligde hardwarechip (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Beveiligde sessie tot stand gebracht."</string>
     <string name="security_8f6fb4">"Beveiliging"</string>
@@ -192,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"Netwerk instellen"</string>
     <string name="settings_74a883">"Instellingen"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Toon mijn code"</string>
     <string name="show_my_qr_b3e12f">"Toon mijn QR-code"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Toon deze code persoonlijk aan je contact. Je contact scant de code met Pizzini. Die is tien minuten geldig."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Toon dit alleen aan de persoon met wie je wilt chatten."</string>
     <string name="software_only_this_phone_does_1d8742">"Alleen software: deze telefoon beschermt de sleutel die je gegevens bewaakt niet met hardware."</string>
     <string name="source_commit_08bcf7">"Bron-commit"</string>
@@ -207,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Het transparantielogboek"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Ze scannen dit met Pizzini en laten jou daarna hun code zien. Pas na beide scans is de chat ontgrendeld."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Deze versie bevat %1$d geverifieerde items van het transparantielogboek. Een relay met een nieuwere versie wordt hier als niet gevonden getoond tot de app is bijgewerkt."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Dit contact kon niet bewijzen wie het is. De nieuwe berichten wachten. Om verder te gaan moeten jullie elkaar persoonlijk ontmoeten: de een toont een code, de ander scant die."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Dit bestand is uitvoerbaar. Niet openen."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Dit bestand kan verborgen informatie over de auteur bevatten."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Deze uitnodiging is niet meer geldig. De beheerder heeft je uit de groep verwijderd terwijl je nog aan het beslissen was."</string>

@@ -542,6 +542,11 @@ final class ChatStore: NSObject {
     var gatedFrames = GatedFrameBuffer()
     /// PreKey envelopes the session replacement guard refused, per contact device (PROTOCOL 11.8). In memory only.
     var heldSessionReplacements = HeldSessionReplacements()
+    /// When a bundle of a contact was last refused for want of the pair key (PROTOCOL 11.10). In memory only.
+    var pairBundleRefusals: [Data: Date] = [:]
+    /// When each contact last paired with us in person: for ten minutes a late untagged PreKey message of it (sent before the
+    /// scan) is dropped quietly instead of raising the banner again. In memory only.
+    var repairedAt: [Data: Date] = [:]
     /// Counter of our own list as last sent to each contact (this launch only).
     var ownListSentTo: [Data: UInt32] = [:]
     var deviceMaintenanceTask: Task<Void, Never>?
@@ -3548,6 +3553,9 @@ final class ChatStore: NSObject {
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
+        // A contact added again later is a new relationship: its pair key starts from nothing (PROTOCOL 11.10).
+        try? session?.pairReset(peer: contact.identityPub)
+        pairBundleRefusals[contact.identityPub] = nil
         heldSessionReplacements.forget(identity: contact.identityPub)
         keepHeldSessionReplacements()
         // All devices of the contact: lists, channels, backlog.
@@ -4811,6 +4819,7 @@ extension ChatStore: RelayClientDelegate {
         // libsignal's ratchet step happens during decrypt; persist
         // before any further work so a crash here doesn't desync.
         persistSession()
+        handleRepairAdopted()
         // The envelope may have carried a newer device list of its sender.
         syncDeviceListFromCore(owner: received.peer)
         // A relay-queue redelivery of a chainSeedDelivery we've
@@ -5657,7 +5666,9 @@ extension ChatStore: RelayClientDelegate {
             // burn one one-time prekey + one ML-KEM-1024 keygen per
             // request — a CPU/battery DoS amplified by the existing
             // F-402 ability for a malicious relay to inject requests.
-            if let last = self.state.contacts[idx].lastBundleServedAt,
+            // A pairing code of ours is showing and a contact scanned it: no cooldown (PROTOCOL 11.10, "Re-pairing").
+            if !session.hasLiveRepairOffer,
+               let last = self.state.contacts[idx].lastBundleServedAt,
                Date().timeIntervalSince(last) < Contact.chainServeCooldown
             {
                 pzLog(
@@ -5794,6 +5805,9 @@ extension ChatStore: RelayClientDelegate {
                 // chain serve that was deferred because the peer
                 // asked for our bundle before we had their bundle.
                 self.maybeServePendingChain(forContactAt: idx)
+            } catch CryptoCoreError.pairAuth {
+                // The contact holds the pair key and this bundle carries no valid tag (PROTOCOL 11.10): nothing changed.
+                self.notePairBundleRefusal(from: fromPeer)
             } catch {
                 // Include the peer's short id so a future QA capture
                 // pinpoints which contact's session init failed.

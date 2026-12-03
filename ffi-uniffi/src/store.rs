@@ -72,6 +72,17 @@ impl PizziniStore {
         Ok(self.lock()?.initiate_session(&peer, &bundle)?)
     }
 
+    /// How a contact stands on the pair key (docs/PROTOCOL.md 11.10): 0 nothing known, 1 exchanging, 2 enforced.
+    pub fn pair_status(&self, peer: Vec<u8>) -> Result<u8, PizziniError> {
+        Ok(self.lock()?.pair_status(&peer))
+    }
+
+    /// Forget the pair key state of a contact (paired again in person, or the contact was deleted).
+    pub fn pair_reset(&self, peer: Vec<u8>) -> Result<(), PizziniError> {
+        self.lock()?.pair_reset(&peer);
+        Ok(())
+    }
+
     /// Make `identity` a known contact (sealed-sender gate) without a session.
     pub fn register_peer(&self, identity: Vec<u8>) -> Result<(), PizziniError> {
         self.lock()?.register_peer(&identity);

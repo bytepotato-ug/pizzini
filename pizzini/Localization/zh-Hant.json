@@ -907,5 +907,15 @@
  "Ignore": "忽略",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "這個聯絡人開始了新的安全工作階段。對方的新訊息已暫時保留，你目前的工作階段維持不變。請先與對方確認安全碼，再接受或忽略新的工作階段。",
  "You accepted the new secure session with this contact.": "你已接受與這個聯絡人的新安全工作階段。",
- "You ignored the new secure session. The current session stays in place.": "你已忽略新的安全工作階段。目前的工作階段維持不變。"
+ "You ignored the new secure session. The current session stays in place.": "你已忽略新的安全工作階段。目前的工作階段維持不變。",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "這個聯絡人無法證明自己是同一個人。對方的新安全工作階段已被拒絕，你目前的工作階段維持不變。如果對方重新安裝了 App，請當面再掃描一次對方的代碼。",
+ "You paired with this contact again in person.": "你已與這個聯絡人當面重新配對。",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "這個聯絡人無法證明自己的身分。對方的新訊息先等候。要繼續，請當面見面：其中一人顯示代碼，另一人掃描。",
+ "Show my code": "顯示我的代碼",
+ "Scan their code": "掃描對方的代碼",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "請當面向你的聯絡人出示這個代碼。對方用 Pizzini 掃描即可。代碼有效十分鐘。",
+ "An admin resynchronised this group.": "管理員已重新同步此群組。",
+ "Couldn't resync members. Try again.": "無法重新同步成員。請再試一次。",
+ "Resync members": "重新同步成員",
+ "Waiting for your main device to carry this out.": "正在等待你的主要裝置執行。"
 }

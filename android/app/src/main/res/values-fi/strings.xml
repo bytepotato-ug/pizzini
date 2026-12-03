@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Likainen (kehitysversio, älä ota käyttöön)"</string>
     <string name="dismiss_48845b">"Sulje"</string>
     <string name="distributor_8ab054">"Jakelija: %1$s"</string>
+    <string name="done_11a676">"Valmis"</string>
     <string name="edit_464c4f">"Muokkaa"</string>
     <string name="edited_1fb9f4">"muokattu"</string>
     <string name="editing_message_7dbfd4">"Viestiä muokataan"</string>
@@ -178,6 +179,7 @@
     <string name="say_hi_e276e5">"Sano hei."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Skannaa yhteystiedon QR-koodi"</string>
     <string name="scan_a_qr_1ab32b">"Skannaa QR-koodi"</string>
+    <string name="scan_their_code_5d0587">"Skannaa yhteystiedon koodi"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Suojattu laitteistosiru (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Suojattu istunto muodostettu."</string>
     <string name="security_8f6fb4">"Turvallisuus"</string>
@@ -192,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"Verkon käyttöönotto"</string>
     <string name="settings_74a883">"Asetukset"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Näytä oma koodini"</string>
     <string name="show_my_qr_b3e12f">"Näytä oma QR-koodini"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Näytä tämä koodi yhteystiedollesi kasvokkain. Yhteystieto skannaa sen Pizzini-sovelluksella. Koodi toimii kymmenen minuuttia."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Näytä tämä vain sille, jonka kanssa haluat keskustella."</string>
     <string name="software_only_this_phone_does_1d8742">"Vain ohjelmisto: tämä puhelin ei suojaa tietosi lukitsevaa avainta laitteistolla."</string>
     <string name="source_commit_08bcf7">"Lähdekommit"</string>
@@ -207,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Läpinäkyvyysloki"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"Hän skannaa tämän Pizzinillä ja näyttää sitten omansa. Molemmat skannaukset avaavat keskustelun."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Tämä versio sisältää %1$d vahvistettua merkintää läpinäkyvyyslokista. Uudempaa versiota ajava välityspalvelin näkyy tässä ei löytyneenä, kunnes sovellus päivitetään."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Tämä yhteystieto ei pystynyt todistamaan henkilöllisyyttään. Yhteystiedon uudet viestit odottavat. Jatkaaksenne tavatkaa kasvokkain: toinen näyttää koodin ja toinen skannaa sen."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tämä tiedosto on suoritettava. Älä avaa."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tämä tiedosto voi sisältää piilotettuja tekijätietoja."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Tämä kutsu ei ole enää voimassa. Ylläpitäjä poisti sinut ryhmästä, kun harkitsit."</string>

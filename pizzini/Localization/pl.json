@@ -933,5 +933,15 @@
  "Ignore": "Zignoruj",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ten kontakt rozpoczął nową bezpieczną sesję. Nowe wiadomości są wstrzymane, a twoja obecna sesja pozostaje bez zmian. Sprawdź numer bezpieczeństwa z kontaktem, a potem zaakceptuj lub zignoruj nową sesję.",
  "You accepted the new secure session with this contact.": "Nowa bezpieczna sesja z tym kontaktem została zaakceptowana.",
- "You ignored the new secure session. The current session stays in place.": "Nowa bezpieczna sesja została zignorowana. Obecna sesja pozostaje bez zmian."
+ "You ignored the new secure session. The current session stays in place.": "Nowa bezpieczna sesja została zignorowana. Obecna sesja pozostaje bez zmian.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Nie udało się potwierdzić tożsamości tego kontaktu. Jego nowa bezpieczna sesja została odrzucona, a obecna sesja pozostaje bez zmian. Jeśli aplikacja została zainstalowana ponownie, zeskanuj kod kontaktu jeszcze raz, osobiście.",
+ "You paired with this contact again in person.": "Kontakt został ponownie sparowany osobiście.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Nie udało się potwierdzić tożsamości tego kontaktu. Jego nowe wiadomości czekają. Aby kontynuować, spotkajcie się osobiście: jedna osoba pokazuje kod, a druga go skanuje.",
+ "Show my code": "Pokaż mój kod",
+ "Scan their code": "Zeskanuj kod kontaktu",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Pokaż ten kod swojemu kontaktowi osobiście. Kontakt zeskanuje go w Pizzini. Działa przez dziesięć minut.",
+ "An admin resynchronised this group.": "Grupa została ponownie zsynchronizowana przez administratora.",
+ "Couldn't resync members. Try again.": "Nie udało się ponownie zsynchronizować członków. Spróbuj ponownie.",
+ "Resync members": "Zsynchronizuj członków ponownie",
+ "Waiting for your main device to carry this out.": "Oczekiwanie, aż twoje główne urządzenie to wykona."
 }

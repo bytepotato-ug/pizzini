@@ -38,6 +38,12 @@ extension ChatStore {
         )
         keepHeldSessionReplacements()
         diagLog("refresh", "a PreKey message from \(short(peer)) would replace an acknowledged session: held, the old session stays")
+        // A late message of a contact we just paired with in person (sent before the scan): stale, no banner, no row.
+        if let at = repairedAt[peer], Date().timeIntervalSince(at) < 600 {
+            _ = heldSessionReplacements.take(identity: peer, device: device, now: Date())
+            keepHeldSessionReplacements()
+            return
+        }
         if show {
             appendSystem(SessionReplacementPolicy.heldRowText(), to: idx)
         }
@@ -102,6 +108,8 @@ extension ChatStore {
     func ignoreHeldSessionReplacement(forContactAt idx: Int, now: Date = Date()) {
         guard idx >= 0, idx < state.contacts.count else { return }
         let peer = state.contacts[idx].identityPub
+        // A refused bundle (PROTOCOL 11.10) leaves no frame, only the banner: ignoring ends it.
+        pairBundleRefusals[peer] = nil
         let devices = heldSessionReplacements.devices(now: now).filter { $0.identity == peer }
         guard !devices.isEmpty else { return }
         for d in devices {

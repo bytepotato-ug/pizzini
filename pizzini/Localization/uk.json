@@ -933,5 +933,15 @@
  "Ignore": "Ігнорувати",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Цей контакт розпочав новий безпечний сеанс. Нові повідомлення утримуються, а ваш поточний сеанс залишається без змін. Звірте номер безпеки з контактом, а потім прийміть або проігноруйте новий сеанс.",
  "You accepted the new secure session with this contact.": "Новий безпечний сеанс із цим контактом прийнято.",
- "You ignored the new secure session. The current session stays in place.": "Новий безпечний сеанс проігноровано. Поточний сеанс залишається без змін."
+ "You ignored the new secure session. The current session stays in place.": "Новий безпечний сеанс проігноровано. Поточний сеанс залишається без змін.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Не вдалося підтвердити особу цього контакту. Новий безпечний сеанс від цього контакту відхилено, а ваш поточний сеанс залишається. Якщо застосунок перевстановлено, відскануйте код контакту знову, особисто.",
+ "You paired with this contact again in person.": "Ви знову додали цей контакт особисто.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Не вдалося підтвердити особу цього контакту. Нові повідомлення контакту чекають. Щоб продовжити, зустріньтеся особисто: одна людина показує код, інша сканує його.",
+ "Show my code": "Показати мій код",
+ "Scan their code": "Сканувати код контакту",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Покажіть цей код своєму контакту особисто. Контакт відсканує його в Pizzini. Він діє десять хвилин.",
+ "An admin resynchronised this group.": "Групу повторно синхронізовано адміністратором.",
+ "Couldn't resync members. Try again.": "Не вдалося повторно синхронізувати учасників. Спробуйте ще раз.",
+ "Resync members": "Повторно синхронізувати учасників",
+ "Waiting for your main device to carry this out.": "Очікування, поки ваш основний пристрій це виконає."
 }

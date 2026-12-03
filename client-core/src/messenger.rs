@@ -45,6 +45,23 @@ use crate::wire::Incoming;
 /// Seconds since 1970. A test substitutes its own.
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
+/// The text of a pairing code starts with this, then 64 hex digits of the secret, a colon and a contact card.
+pub const REPAIR_PREFIX: &str = "pizzini-repair1:";
+
+/// `(secret, card)` of a pairing code, or `None` for any other text.
+pub fn parse_repair_code(text: &str) -> Option<([u8; 32], crate::card::ContactCard)> {
+    let rest = text.trim().strip_prefix(REPAIR_PREFIX)?;
+    let (hex, card) = rest.split_once(':')?;
+    if hex.len() != 64 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut secret = [0u8; 32];
+    for (i, b) in secret.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some((secret, crate::card::ContactCard::validate(card).ok()?))
+}
+
 pub fn system_clock() -> Clock {
     Arc::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0))
 }
@@ -200,6 +217,10 @@ pub enum MessengerEvent {
     /// row: the contact started a new secure session, verify the safety number). The app then offers
     /// `accept_session_replacement` or `discard_held_session_replacement`.
     SessionReplacementHeld { peer: Vec<u8>, device: u8, show_row: bool },
+    /// A bundle from `peer`, a contact that proved it holds the pair key (PROTOCOL 11.10), carried no valid bundle tag and was
+    /// refused; nothing changed. The contact either lost its pair key (a reinstall, an old backup) or someone is serving
+    /// bundles in its name. `show_row`: tell the user now; the app offers `pair_again` after an in person QR scan.
+    PairAuthRefused { peer: Vec<u8>, show_row: bool },
     /// The peer's chain seed is installed: we can send.
     ChainInstalled { peer: Vec<u8> },
     /// A text that waited for a chain went out (or failed).
@@ -336,6 +357,11 @@ struct State {
     held_replacements: crate::replacement::HeldReplacements,
     /// Group operations a device other than 1 asked device 1 to sign, and the requests device 1 already served (memory only).
     group_requests: groups::GroupRequests,
+    /// `(contact, when)` of bundles refused for lack of the pair tag, in memory, newest per contact.
+    pair_refusals: Vec<(Vec<u8>, f64)>,
+    /// `(contact, when)` of the last pairing in person: for ten minutes a late untagged PreKey message of that contact (one it
+    /// sent before the scan) is dropped quietly instead of raising the banner again.
+    repaired_at: Vec<(Vec<u8>, f64)>,
 }
 
 struct Inner_ {
@@ -409,6 +435,8 @@ impl Messenger {
                 dev: devices::DeviceRuntime::new(),
                 held_replacements: crate::replacement::HeldReplacements::default(),
                 group_requests: groups::GroupRequests::default(),
+                pair_refusals: Vec::new(),
+                repaired_at: Vec::new(),
             }),
             events: etx,
         }));
@@ -1119,7 +1147,10 @@ impl Messenger {
             Err(_) => return None,
         };
         match res {
-            Ok(r) => Some(r),
+            Ok(r) => {
+                self.drop_held_after_repair();
+                Some(r)
+            }
             Err(SealReceiveError::Ratchet { sender, sender_device, .. }) => {
                 // Verified outer layer, broken inner ratchet: a lost or restored session (ChatStore.swift:4950-4961).
                 self.diag(format!("{pipe}: ratchet decrypt failed, session refresh candidate"));
@@ -1164,6 +1195,10 @@ impl Messenger {
             return;
         }
         let now = self.now();
+        if self.st().repaired_at.iter().any(|(p, t)| p.as_slice() == sender && now - t < 600.0) {
+            self.diag("a late untagged session of a contact paired again in person was dropped");
+            return;
+        }
         let show_row = self.st().held_replacements.hold(
             sender,
             device,
@@ -1208,6 +1243,112 @@ impl Messenger {
             }
         }
         n
+    }
+
+    // ───── pair key (PROTOCOL 11.10) ───────────────────────────────────────────────────────────────────────────────
+
+    async fn note_pair_refusal(&self, peer: &[u8]) {
+        let now = self.now();
+        let show_row = {
+            let mut st = self.st();
+            let last = st.pair_refusals.iter().find(|(p, _)| p.as_slice() == peer).map(|(_, t)| *t);
+            st.pair_refusals.retain(|(p, _)| p.as_slice() != peer);
+            st.pair_refusals.push((peer.to_vec(), now));
+            if st.pair_refusals.len() > 64 {
+                st.pair_refusals.remove(0);
+            }
+            crate::replacement::may_show_notice(last, now)
+        };
+        self.emit(MessengerEvent::PairAuthRefused { peer: peer.to_vec(), show_row }).await;
+    }
+
+    /// 0 nothing known, 1 exchanging, 2 the contact proved it holds the pair key (`DeviceStore::pair_status`).
+    pub fn pair_status(&self, peer: &[u8]) -> u8 {
+        self.with_store(|s| s.pair_status(peer)).unwrap_or(0)
+    }
+
+    /// The contact's new session or bundle is refused because it cannot prove the pair key, and only an in person scan of
+    /// their code helps (`pair_again`). The user is not offered "accept" for such a contact: a stolen identity key would
+    /// pass a safety number check.
+    pub fn needs_pair_again(&self, peer: &[u8]) -> bool {
+        let now = self.now();
+        let held = self.st().held_replacements.devices(now).iter().any(|(p, _)| p.as_slice() == peer);
+        let refused = self.st().pair_refusals.iter().find(|(p, _)| p.as_slice() == peer).map(|(_, t)| *t);
+        crate::replacement::needs_pair_again(self.pair_status(peer), held, refused, now)
+    }
+
+    /// The user ignores a refused bundle (no frame was held): the banner ends.
+    pub fn dismiss_pair_refusal(&self, peer: &[u8]) {
+        self.st().pair_refusals.retain(|(p, _)| p.as_slice() != peer);
+        self.changed();
+    }
+
+    /// A contact scanned a code of ours: what was held from it before is stale (a scan adopts nothing held).
+    fn drop_held_after_repair(&self) {
+        let adopted = self.with_store(|s| s.take_repair_adopted()).unwrap_or_default();
+        if adopted.is_empty() {
+            return;
+        }
+        let now = self.now();
+        for peer in adopted {
+            let devices: Vec<u8> = self.st().held_replacements.devices(now).into_iter().filter(|(p, _)| *p == peer).map(|(_, d)| d).collect();
+            for d in devices {
+                self.discard_held_session_replacement(&peer, d);
+            }
+            self.st().pair_refusals.retain(|(p, _)| *p != peer);
+            self.note_repaired(&peer);
+        }
+        self.changed();
+    }
+
+    fn note_repaired(&self, peer: &[u8]) {
+        let now = self.now();
+        let mut st = self.st();
+        st.repaired_at.retain(|(p, t)| p.as_slice() != peer && now - t < 600.0);
+        st.repaired_at.push((peer.to_vec(), now));
+    }
+
+    /// The text of a pairing code (PROTOCOL 11.10, "Re-pairing"): our contact card behind a fresh secret that only the person
+    /// who sees the screen learns. Valid ten minutes. Another contact scans it with `pair_again_with_code`.
+    pub fn repair_code(&self) -> Option<String> {
+        let (secret, fp) = self.with_store(|s| (s.new_repair_offer(), s.own_list_fingerprint()))?;
+        let id: [u8; 33] = self.0.own.as_slice().try_into().ok()?;
+        let card = crate::card::ContactCard::own(id, fp).encode();
+        let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+        let _ = self.persist();
+        Some(format!("{REPAIR_PREFIX}{hex}:{card}"))
+    }
+
+    /// The user scanned a pairing code of a contact, in person. What it proves is that the person who showed it stood in
+    /// front of the user; it does NOT vouch for any session that was held before. So: the secret in the code makes a new pair
+    /// key, everything held from that contact is dropped, and a new session is asked for, which must carry a tag under the
+    /// new key. Returns false for a code that is no code, an unknown contact or our own.
+    pub async fn pair_again_with_code(&self, text: &str) -> bool {
+        let Some((secret, card)) = parse_repair_code(text) else { return false };
+        let peer = card.peer_id.to_vec();
+        if peer == self.0.own || self.contact(&peer).is_none_or(|c| c.blocked) {
+            return false;
+        }
+        if self.with_store(|s| s.accept_repair_secret(&peer, &secret)) != Some(true) {
+            return false;
+        }
+        let now = self.now();
+        let devices: Vec<u8> = self.st().held_replacements.devices(now).into_iter().filter(|(p, _)| *p == peer).map(|(_, d)| d).collect();
+        for d in devices {
+            self.discard_held_session_replacement(&peer, d);
+        }
+        self.st().pair_refusals.retain(|(p, _)| *p != peer);
+        self.note_repaired(&peer);
+        let _ = self.persist();
+        let started = {
+            let now = self.now();
+            self.st().refresher.start_forced(&peer, false, now, true)
+        };
+        self.changed();
+        if started == RefreshStart::Started {
+            self.request_bundle(&peer).await;
+        }
+        true
     }
 
     /// The user does not want the new session: the held frames are dropped, the old session stays.
@@ -1414,7 +1555,9 @@ impl Messenger {
             return;
         }
         let now = self.now();
-        if self.contact(from).and_then(|c| c.last_bundle_served_at).is_some_and(|t| now - t < CHAIN_SERVE_COOLDOWN) {
+        // A pairing code of ours is showing and someone scanned it: no cooldown (PROTOCOL 11.10, "Re-pairing").
+        let code_showing = self.with_store(|s| s.has_live_repair_offer()).unwrap_or(false);
+        if !code_showing && self.contact(from).and_then(|c| c.last_bundle_served_at).is_some_and(|t| now - t < CHAIN_SERVE_COOLDOWN) {
             self.diag("BUNDLE_REQUEST rate limited (6 h per requester)");
             return;
         }
@@ -1577,6 +1720,11 @@ impl Messenger {
             Err(_) => return,
         };
         if let Err(e) = init {
+            if e.to_string().contains(pizzini_crypto_core::PAIR_AUTH_ERROR) {
+                self.diag("BUNDLE_RESPONSE without a valid pair tag from a contact that holds the pair key: refused");
+                self.note_pair_refusal(from).await;
+                return;
+            }
             self.diag(format!("initiateSession failed: {e}"));
             return;
         }

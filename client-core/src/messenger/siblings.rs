@@ -390,7 +390,10 @@ impl Messenger {
             st.dev.dir.delete_identity(identity);
             st.pending_sends.remove(identity);
         }
-        let _ = self.with_store(|s| s.forget_peer(identity));
+        let _ = self.with_store(|s| {
+            s.forget_peer(identity);
+            s.pair_reset(identity);
+        });
         let _ = self.persist();
         self.changed();
     }

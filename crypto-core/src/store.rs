@@ -212,41 +212,62 @@ fn pad_plaintext(plaintext: &[u8]) -> Result<Vec<u8>, SignalProtocolError> {
     Ok(out)
 }
 
-/// `pad_plaintext`, plus: if `list` is given and fits into the bucket the plaintext
-/// already needs, it is written after the real bytes (inside the padding, so
-/// the envelope has the size it would have had anyway). Returns whether it was
-/// attached. A list that would need a bigger bucket is NOT attached: a bucket
-/// that grows would tell the relay that a list is inside.
-fn pad_plaintext_with_list(
+/// `pad_plaintext`, plus the tail records (docs/PROTOCOL.md 11.9 and 11.10), written after the real bytes, inside the
+/// padding, so the envelope has the size it would have had anyway.
+///
+/// * `optional` records (the attached device list, the contribution to the pair key, the pair root between our own
+///   devices) are written, in the order given, only if they fit the bucket the plaintext already needs: a bucket that
+///   grows would tell the relay that something is inside. The device list stays first, so an app that predates the pair
+///   key (it reads only a record of type 1 at the start of the tail) still finds it.
+/// * `required` is the initiation tag of a PreKey message to a contact that holds a pair key. It is NOT optional: the
+///   receiver holds the message without it, so the bucket grows if it must.
+///
+/// Returns the padded bytes and which optional records were written (same order as `optional`).
+fn pad_plaintext_with_tail(
     plaintext: &[u8],
-    list: Option<&[u8]>,
-) -> Result<(Vec<u8>, bool), SignalProtocolError> {
-    let mut out = pad_plaintext(plaintext)?;
-    let Some(list) = list else { return Ok((out, false)) };
-    let start = PADDING_LEN_PREFIX + plaintext.len();
-    let need = 1 + 2 + list.len();
-    if list.is_empty() || list.len() > u16::MAX as usize || start + need > out.len() {
-        return Ok((out, false));
+    optional: &[(u8, Vec<u8>)],
+    required: Option<(u8, Vec<u8>)>,
+) -> Result<(Vec<u8>, Vec<bool>), SignalProtocolError> {
+    let required_len = required.as_ref().map_or(0, |(_, b)| 3 + b.len());
+    let mut out = if required_len == 0 {
+        pad_plaintext(plaintext)?
+    } else {
+        // The bucket that fits the real bytes plus the required record; then the real length prefix is restored.
+        let mut grown = pad_plaintext(&[plaintext, &vec![0u8; required_len]].concat())?;
+        grown[..PADDING_LEN_PREFIX].copy_from_slice(&(plaintext.len() as u32).to_be_bytes());
+        grown
+    };
+    let mut at = PADDING_LEN_PREFIX + plaintext.len();
+    let room = out.len().saturating_sub(at + required_len);
+    let mut used = 0usize;
+    let mut written = vec![false; optional.len()];
+    for (i, (ty, body)) in optional.iter().enumerate() {
+        let need = 3 + body.len();
+        if body.is_empty() || body.len() > u16::MAX as usize || used + need > room {
+            continue;
+        }
+        out[at] = *ty;
+        out[at + 1..at + 3].copy_from_slice(&(body.len() as u16).to_be_bytes());
+        out[at + 3..at + 3 + body.len()].copy_from_slice(body);
+        at += need;
+        used += need;
+        written[i] = true;
     }
-    out[start] = ATTACHED_LIST_MARKER;
-    out[start + 1..start + 3].copy_from_slice(&(list.len() as u16).to_be_bytes());
-    out[start + 3..start + 3 + list.len()].copy_from_slice(list);
-    Ok((out, true))
+    if let Some((ty, body)) = required {
+        out[at] = ty;
+        out[at + 1..at + 3].copy_from_slice(&(body.len() as u16).to_be_bytes());
+        out[at + 3..at + 3 + body.len()].copy_from_slice(&body);
+    }
+    Ok((out, written))
 }
 
-/// `unpad_plaintext` plus the device list attached after the real bytes, if any.
-/// A malformed or truncated attachment is ignored (it is only a hint).
-fn unpad_plaintext_with_tail(padded: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), SignalProtocolError> {
+/// `unpad_plaintext` plus the tail records after the real bytes. A malformed or truncated record is ignored (the tail
+/// is only a hint, except the initiation tag, which the receiver checks for itself).
+fn unpad_plaintext_with_tail(padded: &[u8]) -> Result<(Vec<u8>, crate::pair::TailRecords), SignalProtocolError> {
     let real = unpad_plaintext(padded)?;
     let start = PADDING_LEN_PREFIX + real.len();
-    let list = (|| {
-        if padded.get(start).copied()? != ATTACHED_LIST_MARKER {
-            return None;
-        }
-        let len = u16::from_be_bytes([*padded.get(start + 1)?, *padded.get(start + 2)?]) as usize;
-        padded.get(start + 3..start + 3 + len).filter(|l| !l.is_empty()).map(|l| l.to_vec())
-    })();
-    Ok((real, list))
+    let records = crate::pair::decode_tail(padded.get(start..).unwrap_or(&[]));
+    Ok((real, records))
 }
 
 /// Strip the length prefix + zero tail introduced by `pad_plaintext`.
@@ -297,17 +318,14 @@ const BUNDLE_PROOF_TAG: &[u8] = b"pizzini.bundle-proof.v1";
 pub const BUNDLE_LEN: usize = 1867;
 /// What the proof of the device key adds: `u16 len(64) || signature`.
 pub const BUNDLE_PROOF_FIELD_LEN: usize = 2 + 64;
+/// What the pair tag adds to a bundle served to a contact that holds the pair key: `u16 len(32) || HMAC`.
+pub const BUNDLE_TAG_FIELD_LEN: usize = 2 + 32;
 /// First byte of the envelope proof carried in the sealed-sender `group_id`
 /// field (which Pizzini does not otherwise use).
 const PROOF_VERSION: u8 = 1;
 /// Length of the envelope proof in the `group_id` field: always exactly this,
 /// so the size of that field never says anything (docs/PROTOCOL.md 11.9).
 const PROOF_LEN: usize = 1 + 64;
-/// Marker of a device list attached inside the padded plaintext, directly
-/// after the real bytes: `0x01 || u16_be len || signed list`. The zero tail
-/// of an ordinary envelope never starts with 0x01, and an app that predates
-/// the attachment reads only the `real_len` bytes and ignores everything after.
-const ATTACHED_LIST_MARKER: u8 = 1;
 /// Distribution-id wire size in our FFI: a 16-byte raw UUID (no hyphen
 /// formatting). Group ID derives directly from this — we feed the bytes
 /// straight into `Uuid::from_bytes`.
@@ -484,6 +502,85 @@ fn session_base_key(session: &[u8]) -> Option<Vec<u8>> {
     proto_fields(session)?.into_iter().find(|(f, _)| *f == 13).map(|(_, v)| v.to_vec())
 }
 
+/// What libsignal keeps of the PreKey message a session of ours will send until the peer answers
+/// (`SessionStructure.pending_pre_key = 9`: `pre_key_id = 1`, `base_key = 2`, `signed_pre_key_id = 3`;
+/// `pending_kyber_pre_key = 14`: `pre_key_id = 1`, `ciphertext = 2`). The initiation tag binds exactly these.
+struct PendingInitiation {
+    pre_key_id: Option<u32>,
+    signed_pre_key_id: u32,
+    kyber_pre_key_id: Option<u32>,
+    base_key: Vec<u8>,
+    kyber_ciphertext: Vec<u8>,
+}
+
+/// Fields of a protobuf message with their varint values kept (`proto_fields` drops them). Fail closed.
+fn proto_values(mut buf: &[u8]) -> Option<Vec<(u32, u64, &[u8])>> {
+    fn varint(buf: &mut &[u8]) -> Option<u64> {
+        let mut v = 0u64;
+        for shift in (0..70).step_by(7) {
+            let b = *buf.first()?;
+            *buf = &buf[1..];
+            v |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut out = Vec::new();
+    while !buf.is_empty() {
+        let key = varint(&mut buf)?;
+        let field = u32::try_from(key >> 3).ok()?;
+        match key & 7 {
+            0 => {
+                let v = varint(&mut buf)?;
+                out.push((field, v, &buf[..0]));
+            }
+            1 => buf = buf.get(8..)?,
+            2 => {
+                let len = usize::try_from(varint(&mut buf)?).ok()?;
+                let (body, rest) = (buf.get(..len)?, buf.get(len..)?);
+                out.push((field, 0, body));
+                buf = rest;
+            }
+            5 => buf = buf.get(4..)?,
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The pending initiation of the current session in a serialized `RecordStructure`; `None` when the session is
+/// acknowledged (no pending pre-key) or the record does not parse.
+fn pending_initiation(record: &[u8]) -> Option<PendingInitiation> {
+    let current = proto_fields(record)?.into_iter().find(|(f, _)| *f == 1).map(|(_, v)| v)?;
+    let fields = proto_values(current)?;
+    let pending = fields.iter().find(|(f, _, _)| *f == 9).map(|(_, _, b)| *b)?;
+    let (mut pre_key_id, mut signed, mut base) = (None, 0u32, Vec::new());
+    for (f, v, b) in proto_values(pending)? {
+        match f {
+            1 => pre_key_id = u32::try_from(v).ok(),
+            2 => base = b.to_vec(),
+            3 => signed = u32::try_from(v).ok()?,
+            _ => {}
+        }
+    }
+    let (mut kyber_id, mut ciphertext) = (None, Vec::new());
+    if let Some(k) = fields.iter().find(|(f, _, _)| *f == 14).map(|(_, _, b)| *b) {
+        for (f, v, b) in proto_values(k)? {
+            match f {
+                1 => kyber_id = u32::try_from(v).ok(),
+                2 => ciphertext = b.to_vec(),
+                _ => {}
+            }
+        }
+    }
+    if base.is_empty() {
+        return None;
+    }
+    Some(PendingInitiation { pre_key_id, signed_pre_key_id: signed, kyber_pre_key_id: kyber_id, base_key: base, kyber_ciphertext: ciphertext })
+}
+
 /// `None` when the record does not parse.
 fn session_facts(record: &[u8], incoming_base: &[u8]) -> Option<SessionFacts> {
     let fields = proto_fields(record)?;
@@ -577,7 +674,64 @@ pub struct DeviceStore {
     accepted_replacements: Vec<AcceptedReplacement>,
     /// Opaque host blob: the frames the guard held back (the host encodes and decodes it). Persisted like the windows.
     held_replacements: Vec<u8>,
+    /// The account's pair root (PROTOCOL 11.10): 32 random bytes made by the primary device, shared with the account's
+    /// other devices (provisioning, backup, transfer, and a record between siblings), never sent to a contact. Our
+    /// contribution toward each contact is derived from it.
+    pair_root: Option<[u8; 32]>,
+    /// Per contact account: what we know of the pair key exchange. Persisted, exported.
+    pairs: Vec<PairEntry>,
+    /// `(peer reference, records without confirmation, records with confirmation)` sent to each peer since this process
+    /// started, so a peer that never answers (an app without the pair key) costs a bounded number of tail records per
+    /// launch. Not persisted.
+    pair_attach: Vec<(Vec<u8>, u8, u8)>,
+    /// `(sibling reference, times attached)`: the pair root sent from the primary to each of our other devices. Not persisted.
+    root_attach: Vec<(Vec<u8>, u8)>,
+    /// Behave like an app that predates the pair key (sends no records, reads none, makes no tag): only for the tests that
+    /// need such a peer. Never persisted.
+    emulate_legacy: bool,
+    /// Secrets of the pairing codes this device showed lately and nobody scanned yet: `(secret, expires at ms)`. A contact
+    /// that scanned one proves it with a tag under the key made from it. Not persisted: a restart ends the offer.
+    repair_offers: Vec<([u8; 32], u64)>,
+    /// `(sibling reference, contact identity, times attached)`. Not persisted.
+    repair_attach: Vec<(Vec<u8>, Vec<u8>, u8)>,
+    /// Contacts that scanned a code of ours since the host last asked (`take_repair_adopted`). Not persisted.
+    repair_adopted: Vec<Vec<u8>>,
 }
+
+/// How long a shown pairing code stays valid.
+pub const REPAIR_OFFER_MS: u64 = 10 * 60 * 1000;
+const MAX_REPAIR_OFFERS: usize = 4;
+const REPAIR_ATTACH_TIMES: u8 = 8;
+
+/// What this device knows of the pair key with one contact account (docs/PROTOCOL.md 11.10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PairEntry {
+    identity: Vec<u8>,
+    /// The contact's contribution; the first one received wins, a different one later is ignored (until `pair_reset`).
+    theirs: Option<[u8; 32]>,
+    /// The contact proved (a valid key confirmation) that it holds the same key: from then on its PreKey messages must
+    /// carry the initiation tag and its bundles the bundle tag. State, never a flag a downgrade could clear.
+    peer_confirmed: bool,
+    /// Contribution records with our key confirmation sent so far (saturating); the contact needs to see one.
+    confirm_sent: u8,
+    /// The key made by pairing again in person (PROTOCOL 11.10, "Re-pairing"). When set it IS the pair key of this contact.
+    repair: Option<[u8; 32]>,
+    /// The repair key still has to reach our other devices (sibling records).
+    repair_dirty: bool,
+}
+
+/// Contribution records per contact and process, at most, while the contact has not confirmed.
+const MAX_PAIR_ATTACH: u8 = 16;
+/// Of those, at most this many without our key confirmation (a record is useless to a contact that has our contribution).
+const MAX_PLAIN_ATTACH: u8 = 8;
+/// Records with our confirmation sent after the contact confirmed, so a lost one does not leave it behind.
+const CONFIRM_REPEATS: u8 = 3;
+/// How many envelopes carry the pair root to each of our other devices per process.
+const ROOT_ATTACH_TIMES: u8 = 3;
+/// Pair entries kept (one per contact; far above any real contact list).
+const MAX_PAIR_ENTRIES: usize = 4096;
+/// The error text `initiate_session` reports for a bundle without a valid pair tag from a contact that requires it.
+pub const PAIR_AUTH_ERROR: &str = "bundle carries no valid pair tag";
 
 /// A bundle this device handed to `identity`/`device` (the pre-key ids it named, newest last).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -711,6 +865,8 @@ struct Decrypted {
     plaintext: Vec<u8>,
     /// A signed device list the sender attached inside the padding.
     attached_list: Option<Vec<u8>>,
+    /// The other tail records (contribution, initiation tag, pair root).
+    tail: crate::pair::TailRecords,
     is_duplicate: bool,
 }
 
@@ -754,6 +910,14 @@ impl DeviceStore {
             accepted_replacements: Vec::new(),
             held_replacements: Vec::new(),
             list_fp_pins: Vec::new(),
+            pair_root: None,
+            pairs: Vec::new(),
+            pair_attach: Vec::new(),
+            root_attach: Vec::new(),
+            emulate_legacy: false,
+            repair_offers: Vec::new(),
+            repair_attach: Vec::new(),
+            repair_adopted: Vec::new(),
         })
     }
 
@@ -786,6 +950,14 @@ impl DeviceStore {
             accepted_replacements: Vec::new(),
             held_replacements: Vec::new(),
             list_fp_pins: Vec::new(),
+            pair_root: None,
+            pairs: Vec::new(),
+            pair_attach: Vec::new(),
+            root_attach: Vec::new(),
+            emulate_legacy: false,
+            repair_offers: Vec::new(),
+            repair_attach: Vec::new(),
+            repair_adopted: Vec::new(),
         })
     }
 
@@ -957,7 +1129,7 @@ impl DeviceStore {
     ) -> Result<(), SignalProtocolError> {
         let mut rng = OsRng.unwrap_err();
         let (peer_identity, requested_device) = split_peer(peer_identity);
-        let (bundle_bytes, proof) = split_bundle_proof(bundle_bytes)?;
+        let (bundle_bytes, proof, pair_tags) = split_bundle_extras(bundle_bytes)?;
         let decoded = decode_bundle(bundle_bytes)?;
         let bundle = &decoded.bundle;
         let bundle_identity = bundle.identity_key()?;
@@ -966,6 +1138,17 @@ impl DeviceStore {
             return Err(SignalProtocolError::InvalidArgument(
                 "peer identity does not match bundle identity_key".into(),
             ));
+        }
+        // Pair key (PROTOCOL 11.10): a contact that proved it holds the pair key serves bundles with the bundle tag.
+        // One without a valid tag is refused before anything changes, whatever the device list says.
+        if self.pair_enforced(peer_identity) {
+            let valid = self.pair_key(peer_identity).is_some_and(|key| {
+                let want = crate::pair::bundle_tag(&key, bundle_bytes);
+                pair_tags.iter().any(|t| ct_byte_eq(t, &want) == 1)
+            });
+            if !valid {
+                return Err(SignalProtocolError::InvalidArgument(PAIR_AUTH_ERROR.into()));
+            }
         }
         // The session lives at the device the bundle names (device 1 for a
         // version 3 peer). A device-qualified `peer_identity` must agree.
@@ -1526,7 +1709,12 @@ impl DeviceStore {
         let bundle = self.publish_bundle()?;
         let (requester, requester_device) = split_peer(requester);
         self.note_served_bundle(requester, requester_device, ids);
-        if self.peer_list(requester).is_none()
+        let pair_key = self.pair_key(requester).filter(|_| requester != self.identity_public_bytes().as_slice());
+        // A pairing code of ours is showing: the contact that scanned it holds the key its secret makes, so the bundle carries
+        // a second tag under the newest one. (Every contact gets it, so no one can tell who scanned.)
+        let offer_key = self.offer_tag_key_for(requester);
+        if pair_key.is_none() && offer_key.is_none()
+            && self.peer_list(requester).is_none()
             && !self.proof_capable.iter().any(|p| p.as_slice() == requester)
         {
             return Ok(bundle);
@@ -1541,8 +1729,16 @@ impl DeviceStore {
             .as_ref()
             .expect("a store always has a device key")
             .calculate_signature(&input, &mut rng)?;
+        let tag = pair_key.map(|k| crate::pair::bundle_tag(&k, &bundle));
+        let offer_tag = offer_key.map(|k| crate::pair::bundle_tag(&k, &bundle));
         let mut out = bundle;
         write_u16_blob(&mut out, &sig);
+        if let Some(tag) = tag {
+            write_u16_blob(&mut out, &tag);
+        }
+        if let Some(tag) = offer_tag {
+            write_u16_blob(&mut out, &tag);
+        }
         Ok(out)
     }
 
@@ -1714,13 +1910,405 @@ impl DeviceStore {
         }
     }
 
+    // ───── Pair key (PROTOCOL 11.10) ──────────────────────────────────────
+
+    fn is_peer(&self, identity: &[u8]) -> bool {
+        self.peers.iter().any(|p| p.as_slice() == identity)
+    }
+
+    /// The primary makes the pair root the first time it needs it; any other device only ever receives it.
+    fn ensure_pair_root(&mut self) -> Option<[u8; 32]> {
+        if self.pair_root.is_none() && self.local_device == DEVICE_ID {
+            let mut root = [0u8; 32];
+            OsRng.unwrap_err().fill(&mut root);
+            self.pair_root = Some(root);
+        }
+        self.pair_root
+    }
+
+    /// The entry of a contact account, made on demand for a known contact (bounded).
+    fn pair_entry_mut(&mut self, identity: &[u8]) -> Option<&mut PairEntry> {
+        if let Some(i) = self.pairs.iter().position(|e| e.identity.as_slice() == identity) {
+            return Some(&mut self.pairs[i]);
+        }
+        if !self.is_peer(identity) || identity.len() > u16::MAX as usize || self.pairs.len() >= MAX_PAIR_ENTRIES {
+            return None;
+        }
+        self.pairs.push(PairEntry { identity: identity.to_vec(), theirs: None, peer_confirmed: false, confirm_sent: 0, repair: None, repair_dirty: false });
+        self.pairs.last_mut()
+    }
+
+    /// `K_pair` with a contact account, once both contributions are known to this device.
+    fn pair_key(&self, identity: &[u8]) -> Option<[u8; 32]> {
+        if self.emulate_legacy {
+            return None;
+        }
+        if let Some(k) = self.pairs.iter().find(|e| e.identity.as_slice() == identity).and_then(|e| e.repair) {
+            return Some(k);
+        }
+        let root = self.pair_root?;
+        let theirs = self.pairs.iter().find(|e| e.identity.as_slice() == identity)?.theirs?;
+        let own = self.identity_public_bytes();
+        Some(crate::pair::derive_key(&own, &crate::pair::contribution(&root, identity), identity, &theirs))
+    }
+
+    /// The contact proved it holds the pair key: its PreKey messages must carry the initiation tag and its bundles the
+    /// bundle tag, from now on and for good (until `pair_reset`).
+    pub fn pair_enforced(&self, identity: &[u8]) -> bool {
+        self.pair_key(identity).is_some()
+            && self.pairs.iter().any(|e| e.identity.as_slice() == identity && e.peer_confirmed)
+    }
+
+    /// 0 nothing known yet, 1 exchanging (a contribution crossed, the contact has not proven the key), 2 enforced.
+    pub fn pair_status(&self, identity: &[u8]) -> u8 {
+        let (identity, _) = split_peer(identity);
+        if self.pair_enforced(identity) {
+            2
+        } else if self.pairs.iter().any(|e| e.identity.as_slice() == identity && (e.theirs.is_some() || e.confirm_sent > 0)) {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// Forget what we know of the pair key with a contact, after the user paired with them again in person (a fresh QR
+    /// scan is the strongest proof of identity there is). The next contribution they send is adopted anew.
+    pub fn pair_reset(&mut self, identity: &[u8]) {
+        let (identity, _) = split_peer(identity);
+        self.pairs.retain(|e| e.identity.as_slice() != identity);
+        self.pair_attach.retain(|(k, _, _)| split_peer(k).0 != identity);
+    }
+
+    /// Make this store behave like an app that predates the pair key (PROTOCOL 11.10): it sends no contribution, root or tag
+    /// record, reads none, and requires nothing. For interoperability tests; not part of any host's normal use.
+    #[doc(hidden)]
+    pub fn emulate_app_without_pair_key(&mut self, on: bool) {
+        self.emulate_legacy = on;
+    }
+
+    /// The primary makes its pair root now (a linked device needs it from its first envelope). A device other than 1 cannot.
+    pub fn ensure_pair_root_for_sharing(&mut self) {
+        let _ = self.ensure_pair_root();
+    }
+
+    /// Give a store made for another device of this account (a linked device being provisioned) the pair root and what this
+    /// device knows of each contact's contribution, so its first sessions can authenticate.
+    pub fn share_pair_state_with(&self, other: &mut DeviceStore) {
+        other.pair_root = self.pair_root;
+        other.pairs = self.pairs.clone();
+    }
+
+    /// Tests only: the pair state a backup taken after the key was made would carry.
+    #[cfg(test)]
+    pub(crate) fn copy_pair_state_from(&mut self, other: &DeviceStore) {
+        self.pair_root = other.pair_root;
+        self.pairs = other.pairs.clone();
+    }
+
+    // ----- re-pairing in person (PROTOCOL 11.10) -----
+
+    fn live_offers(&self) -> Vec<[u8; 32]> {
+        let now = now_millis();
+        self.repair_offers.iter().filter(|(_, until)| *until > now).map(|(s, _)| *s).collect()
+    }
+
+    /// A pairing code is about to be shown: a fresh secret (kept ten minutes, at most four at a time). The code carries it.
+    pub fn new_repair_offer(&mut self) -> [u8; 32] {
+        let now = now_millis();
+        self.repair_offers.retain(|(_, until)| *until > now);
+        if self.repair_offers.len() >= MAX_REPAIR_OFFERS {
+            self.repair_offers.remove(0);
+        }
+        let mut secret = [0u8; 32];
+        OsRng.unwrap_err().fill(&mut secret);
+        self.repair_offers.push((secret, now + REPAIR_OFFER_MS));
+        secret
+    }
+
+    /// Contacts whose scan of our pairing code just made a new key (the host drops what it held from them).
+    pub fn take_repair_adopted(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.repair_adopted)
+    }
+
+    /// A pairing code of ours is showing (the host may then answer a bundle request of a contact without the usual cooldown).
+    pub fn has_live_repair_offer(&self) -> bool {
+        !self.live_offers().is_empty()
+    }
+
+    /// The user scanned the pairing code of `identity` (a contact), in person. The secret in the code makes a new pair key that
+    /// replaces whatever state there was; the contact is trusted to hold it from now on (the person stood in front of us).
+    /// Nothing held before is adopted by this: the next session must carry a tag under the new key.
+    pub fn accept_repair_secret(&mut self, identity: &[u8], secret: &[u8; 32]) -> bool {
+        let (identity, _) = split_peer(identity);
+        let own = self.identity_public_bytes();
+        if identity == own.as_slice() {
+            return false;
+        }
+        let key = crate::pair::derive_repair_key(&own, identity, secret);
+        self.pair_attach.retain(|(k, _, _)| split_peer(k).0 != identity);
+        let Some(e) = self.pair_entry_mut(identity) else { return false };
+        e.repair = Some(key);
+        e.peer_confirmed = true;
+        e.repair_dirty = true;
+        true
+    }
+
+    /// Our own pairing code was scanned: a PreKey message that carries a tag under the key one of our live secrets makes with its
+    /// sender is the scanner's. Adopt that key (and spend the secret), and the contact is confirmed.
+    fn adopt_repair_offer(&mut self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) {
+        if d.is_duplicate || d.tail.init_tag.is_none() || self.live_offers().is_empty() {
+            return;
+        }
+        let own = self.identity_public_bytes();
+        for secret in self.live_offers() {
+            let key = crate::pair::derive_repair_key(&own, identity, &secret);
+            if self.init_tag_valid_with(&key, identity, sender_device, inner_bytes, d) {
+                if let Some(e) = self.pair_entry_mut(identity) {
+                    e.repair = Some(key);
+                    e.peer_confirmed = true;
+                    e.repair_dirty = true;
+                }
+                self.repair_offers.retain(|(s, _)| *s != secret);
+                self.repair_adopted.push(identity.to_vec());
+                return;
+            }
+        }
+    }
+
+    /// The repair key of a contact for one of our other devices, while it has not been sent often enough.
+    fn repair_record_for_sibling(&mut self, key: &[u8]) -> Option<Vec<u8>> {
+        for e in self.pairs.iter().filter(|e| e.repair_dirty) {
+            let Some(k) = e.repair else { continue };
+            let sent = self.repair_attach.iter().find(|(s, p, _)| s.as_slice() == key && *p == e.identity).map_or(0, |(_, _, n)| *n);
+            if sent >= REPAIR_ATTACH_TIMES {
+                continue;
+            }
+            let mut body = Vec::with_capacity(crate::pair::REPAIR_BODY_LEN);
+            body.push(crate::pair::RECORD_VERSION);
+            body.extend_from_slice(&e.identity);
+            body.extend_from_slice(&k);
+            return Some(body);
+        }
+        None
+    }
+
+    fn note_repair_sent(&mut self, key: &[u8], body: &[u8]) {
+        let contact = body[1..34].to_vec();
+        match self.repair_attach.iter().position(|(s, p, _)| s.as_slice() == key && *p == contact) {
+            Some(i) => self.repair_attach[i].2 = self.repair_attach[i].2.saturating_add(1),
+            None => self.repair_attach.push((key.to_vec(), contact, 1)),
+        }
+    }
+
+    /// Does this device hold the account's pair root (a device that was linked before the root existed does not, until
+    /// the primary sends it).
+    pub fn holds_pair_root(&self) -> bool {
+        self.pair_root.is_some()
+    }
+
+    /// Our contribution record toward `identity` for the next envelope, or `None` when there is nothing to say: no root
+    /// yet on a device that cannot make one, the contact confirmed and saw our confirmation, or this process has sent
+    /// enough.
+    fn contribution_record_for(&mut self, identity: &[u8], key: &[u8]) -> Option<crate::pair::ContributionRecord> {
+        if self.emulate_legacy || !self.is_peer(identity) {
+            return None;
+        }
+        let root = self.ensure_pair_root()?;
+        if self
+            .pairs
+            .iter()
+            .any(|e| e.identity.as_slice() == identity && e.peer_confirmed && e.confirm_sent >= CONFIRM_REPEATS)
+        {
+            return None;
+        }
+        let own = self.identity_public_bytes();
+        let confirm = self.pair_key(identity).map(|k| crate::pair::confirm_mac(&k, &own, identity));
+        let (plain, confirmed) = self.pair_attach.iter().find(|(k, _, _)| k.as_slice() == key).map_or((0, 0), |(_, a, b)| (*a, *b));
+        let allowed = if confirm.is_some() { confirmed < MAX_PAIR_ATTACH } else { plain < MAX_PLAIN_ATTACH };
+        allowed.then(|| crate::pair::ContributionRecord { value: crate::pair::contribution(&root, identity), confirm })
+    }
+
+    fn note_contribution_sent(&mut self, identity: &[u8], key: &[u8], with_confirm: bool) {
+        match self.pair_attach.iter().position(|(k, _, _)| k.as_slice() == key) {
+            Some(i) => {
+                let e = &mut self.pair_attach[i];
+                if with_confirm {
+                    e.2 = e.2.saturating_add(1);
+                } else {
+                    e.1 = e.1.saturating_add(1);
+                }
+            }
+            None => {
+                if self.pair_attach.len() >= MAX_PAIR_ENTRIES {
+                    self.pair_attach.remove(0);
+                }
+                self.pair_attach.push((key.to_vec(), u8::from(!with_confirm), u8::from(with_confirm)));
+            }
+        }
+        if with_confirm {
+            if let Some(e) = self.pair_entry_mut(identity) {
+                e.confirm_sent = e.confirm_sent.saturating_add(1);
+            }
+        }
+    }
+
+    /// The pair root for one of our other devices: only the primary sends it, a few times per process and device.
+    fn root_record_for_sibling(&mut self, key: &[u8]) -> Option<Vec<u8>> {
+        if self.local_device != DEVICE_ID {
+            return None;
+        }
+        let root = self.ensure_pair_root()?;
+        if self.root_attach.iter().any(|(k, n)| k.as_slice() == key && *n >= ROOT_ATTACH_TIMES) {
+            return None;
+        }
+        let mut body = Vec::with_capacity(crate::pair::ROOT_BODY_LEN);
+        body.push(crate::pair::RECORD_VERSION);
+        body.extend_from_slice(&root);
+        Some(body)
+    }
+
+    fn note_root_sent(&mut self, key: &[u8]) {
+        match self.root_attach.iter().position(|(k, _)| k.as_slice() == key) {
+            Some(i) => self.root_attach[i].1 = self.root_attach[i].1.saturating_add(1),
+            None => self.root_attach.push((key.to_vec(), 1)),
+        }
+    }
+
+    /// The initiation tag of the PreKey message we are about to send, if a session of ours with that device is still
+    /// waiting for the peer's first answer and we hold a pair key with the peer. Read from the session record: the
+    /// pending pre-key names exactly what the PreKey message will carry.
+    fn initiation_tag_for_send(
+        &self,
+        peer_addr: &ProtocolAddress,
+        peer_identity: &[u8],
+        peer_device: u8,
+    ) -> Option<(u8, Vec<u8>)> {
+        if self.emulate_legacy {
+            return None;
+        }
+        let key = self.pair_key(peer_identity)?;
+        let record = self.inner.session_store.load_session(peer_addr).now_or_never()?.ok()??;
+        let pending = pending_initiation(&record.serialize().ok()?)?;
+        let own = self.identity_public_bytes();
+        let tag = crate::pair::init_tag(
+            &key,
+            &crate::pair::InitiationFacts {
+                sender_id: &own,
+                sender_device: self.local_device,
+                recipient_id: peer_identity,
+                recipient_device: peer_device,
+                pre_key_id: pending.pre_key_id,
+                signed_pre_key_id: pending.signed_pre_key_id,
+                kyber_pre_key_id: pending.kyber_pre_key_id,
+                kyber_ciphertext: &pending.kyber_ciphertext,
+                base_key: &pending.base_key,
+            },
+        );
+        Some((crate::pair::TAIL_INIT_TAG, tag.to_vec()))
+    }
+
+    /// Does the decrypted PreKey message carry the initiation tag that `identity`'s pair key makes for exactly this
+    /// initiation (sender, both devices, the pre-keys it names, its base key, its KEM ciphertext)?
+    fn init_tag_valid(&self, identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> bool {
+        if let Some(key) = self.pair_key(identity) {
+            if self.init_tag_valid_with(&key, identity, sender_device, inner_bytes, d) {
+                return true;
+            }
+        }
+        // A contact that scanned the pairing code we are showing proves it with a tag under the key that code's secret makes.
+        let own = self.identity_public_bytes();
+        self.live_offers().iter().any(|secret| {
+            let key = crate::pair::derive_repair_key(&own, identity, secret);
+            self.init_tag_valid_with(&key, identity, sender_device, inner_bytes, d)
+        })
+    }
+
+    fn init_tag_valid_with(&self, key: &[u8; 32], identity: &[u8], sender_device: u8, inner_bytes: &[u8], d: &Decrypted) -> bool {
+        let Some(tag) = d.tail.init_tag else { return false };
+        let Some(ratchet) = inner_bytes.get(17..) else { return false };
+        let Ok(msg) = PreKeySignalMessage::try_from(ratchet) else { return false };
+        let own = self.identity_public_bytes();
+        let base = msg.base_key().serialize();
+        let ciphertext: &[u8] = msg.kyber_ciphertext().map_or(&[], |c| &c[..]);
+        let want = crate::pair::init_tag(
+            key,
+            &crate::pair::InitiationFacts {
+                sender_id: identity,
+                sender_device,
+                recipient_id: &own,
+                recipient_device: self.local_device,
+                pre_key_id: msg.pre_key_id().map(u32::from),
+                signed_pre_key_id: u32::from(msg.signed_pre_key_id()),
+                kyber_pre_key_id: msg.kyber_pre_key_id().map(u32::from),
+                kyber_ciphertext: ciphertext,
+                base_key: &base,
+            },
+        );
+        ct_byte_eq(&tag, &want) == 1
+    }
+
+    /// What a verified, committed envelope teaches us: a contribution (and the key confirmation that may come with it),
+    /// or, from the primary of our own account, the pair root.
+    fn apply_pair_tail(&mut self, identity: &[u8], sender_device: u8, tail: &crate::pair::TailRecords) {
+        if self.emulate_legacy {
+            return;
+        }
+        let own = self.identity_public_bytes();
+        if identity == own.as_slice() {
+            if sender_device == DEVICE_ID && self.local_device != DEVICE_ID && self.pair_root.is_none() {
+                if let Some(root) = tail.root {
+                    self.pair_root = Some(root);
+                }
+            }
+            // A sibling paired again in person with a contact: we hold the same key from now on (and pass it on).
+            if let Some((contact, key)) = &tail.repair {
+                if contact.as_slice() != own.as_slice() && self.pair_key(contact) != Some(*key) {
+                    if let Some(e) = self.pair_entry_mut(contact) {
+                        e.repair = Some(*key);
+                        e.peer_confirmed = true;
+                        e.repair_dirty = true;
+                    }
+                }
+            }
+            return;
+        }
+        let Some(rec) = &tail.contribution else { return };
+        self.ensure_pair_root();
+        let Some(entry) = self.pair_entry_mut(identity) else { return };
+        match entry.theirs {
+            None => entry.theirs = Some(rec.value),
+            Some(t) if t == rec.value => {}
+            // A different contribution than the one we hold: the contact lost its state (a reinstall) or someone else
+            // speaks for it. Keep what we hold; only `pair_reset` after an in person scan replaces it.
+            Some(_) => return,
+        }
+        if let (Some(confirm), Some(key)) = (rec.confirm, self.pair_key(identity)) {
+            if ct_byte_eq(&confirm, &crate::pair::confirm_mac(&key, identity, &own)) == 1 {
+                if let Some(e) = self.pair_entry_mut(identity) {
+                    e.peer_confirmed = true;
+                }
+            }
+        }
+    }
+
     /// The length of the answer `publish_bundle_for(requester)` gives right now: the bundle, plus the proof of the device
     /// key when `requester` holds our list or showed it understands proofs. A decoy for a requester we do not know has
     /// exactly this length, so the relay cannot tell it from a real answer by size.
+    /// The key of the newest live pairing code, for the second bundle tag toward a contact.
+    fn offer_tag_key_for(&self, requester: &[u8]) -> Option<[u8; 32]> {
+        if self.emulate_legacy || !self.is_peer(requester) || requester == self.identity_public_bytes().as_slice() {
+            return None;
+        }
+        let secret = *self.live_offers().last()?;
+        Some(crate::pair::derive_repair_key(&self.identity_public_bytes(), requester, &secret))
+    }
+
     pub fn bundle_length_for(&self, requester: &[u8]) -> usize {
         let (requester, _) = split_peer(requester);
-        let with_proof = self.peer_list(requester).is_some() || self.proof_capable.iter().any(|p| p.as_slice() == requester);
-        BUNDLE_LEN + if with_proof { BUNDLE_PROOF_FIELD_LEN } else { 0 }
+        let offered = self.offer_tag_key_for(requester).is_some();
+        let tagged = self.pair_key(requester).is_some() && requester != self.identity_public_bytes().as_slice();
+        let with_proof = tagged || offered || self.peer_list(requester).is_some() || self.proof_capable.iter().any(|p| p.as_slice() == requester);
+        BUNDLE_LEN + if with_proof { BUNDLE_PROOF_FIELD_LEN } else { 0 } + if tagged { BUNDLE_TAG_FIELD_LEN } else { 0 } + if offered { BUNDLE_TAG_FIELD_LEN } else { 0 }
     }
 
     fn note_session_device(&mut self, identity: &[u8], device: u8) {
@@ -2002,11 +2590,51 @@ impl DeviceStore {
                 attach_wire = Some(wire);
             }
         }
-        let (padded_plaintext, attached) = pad_plaintext_with_list(plaintext, attach_wire.as_deref())?;
-        if attached {
+        // Records after the real bytes (PROTOCOL 11.9, 11.10), in this order: our device list, our contribution to the
+        // pair key (or, to one of our own devices, the pair root), and, only on a PreKey message to a contact that holds
+        // a pair key, the initiation tag. Only the tag is allowed to make the bucket grow.
+        let mut optional: Vec<(u8, Vec<u8>)> = Vec::new();
+        let mut list_at = None;
+        if let Some(wire) = attach_wire {
+            list_at = Some(optional.len());
+            optional.push((crate::pair::TAIL_LIST, wire));
+        }
+        let peer_key = peer_ref(peer_identity, peer_device);
+        let mut contribution_at = None;
+        let mut contribution_confirms = false;
+        let mut root_at = None;
+        let mut repair_at = None;
+        let mut repair_body: Vec<u8> = Vec::new();
+        if peer_identity == own.as_slice() {
+            if let Some(body) = self.root_record_for_sibling(&peer_key) {
+                root_at = Some(optional.len());
+                optional.push((crate::pair::TAIL_ROOT, body));
+            }
+            if let Some(body) = self.repair_record_for_sibling(&peer_key) {
+                repair_at = Some(optional.len());
+                repair_body = body.clone();
+                optional.push((crate::pair::TAIL_REPAIR, body));
+            }
+        } else if let Some(rec) = self.contribution_record_for(peer_identity, &peer_key) {
+            contribution_confirms = rec.confirm.is_some();
+            contribution_at = Some(optional.len());
+            optional.push((crate::pair::TAIL_CONTRIBUTION, rec.encode_body()));
+        }
+        let required = self.initiation_tag_for_send(&peer_addr, peer_identity, peer_device);
+        let (padded_plaintext, written) = pad_plaintext_with_tail(plaintext, &optional, required)?;
+        if list_at.is_some_and(|i| written[i]) {
             if let Some(slot) = attach_slot {
                 self.list_attach[slot].2 += 1;
             }
+        }
+        if contribution_at.is_some_and(|i| written[i]) {
+            self.note_contribution_sent(peer_identity, &peer_key, contribution_confirms);
+        }
+        if root_at.is_some_and(|i| written[i]) {
+            self.note_root_sent(&peer_key);
+        }
+        if repair_at.is_some_and(|i| written[i]) {
+            self.note_repair_sent(&peer_key, &repair_body);
         }
         let inner = message_encrypt(
             &padded_plaintext,
@@ -2208,15 +2836,52 @@ impl DeviceStore {
                         sender_device,
                     });
                 }
-                let d = Self::decrypt_envelope(
-                    &mut self.inner,
-                    &local_addr,
-                    &sender_addr,
-                    &claimed_bytes,
-                    sender_device,
-                    &inner_bytes,
+                // Pair key (PROTOCOL 11.10): from a contact that proved it holds the pair key, a PreKey message
+                // that installs a session must carry the initiation tag. It is inside the ciphertext, so the ratchet
+                // step is taken on a copy and kept only if the tag is right; otherwise nothing changes and the host
+                // holds the frame like any other refused replacement.
+                let tag_required = crate::pair::init_tag_required(
+                    self.pair_enforced(&claimed_bytes),
                     usmc_is_prekey,
-                )?;
+                    verdict != ReplacementVerdict::NotReplacing,
+                );
+                let d = if tag_required {
+                    let mut shadow = self.inner.clone();
+                    let d = Self::decrypt_envelope(
+                        &mut shadow,
+                        &local_addr,
+                        &sender_addr,
+                        &claimed_bytes,
+                        sender_device,
+                        &inner_bytes,
+                        usmc_is_prekey,
+                    )?;
+                    if !d.is_duplicate && !self.init_tag_valid(&claimed_bytes, sender_device, &inner_bytes, &d) {
+                        crypto_diag!(
+                            "seal_receive: PreKey message from {} carries no valid pair tag, held",
+                            hex_lower(&claimed_bytes)
+                        );
+                        return Err(SealReceiveError::SessionReplacement {
+                            sender: claimed_bytes,
+                            sender_device,
+                        });
+                    }
+                    self.inner = shadow;
+                    d
+                } else {
+                    Self::decrypt_envelope(
+                        &mut self.inner,
+                        &local_addr,
+                        &sender_addr,
+                        &claimed_bytes,
+                        sender_device,
+                        &inner_bytes,
+                        usmc_is_prekey,
+                    )?
+                };
+                if usmc_is_prekey {
+                    self.adopt_repair_offer(&claimed_bytes, sender_device, &inner_bytes, &d);
+                }
                 let mut proven = proven;
                 if let Some(tail) = &d.attached_list {
                     // Adopt the list the sender attached (verified like any other).
@@ -2259,6 +2924,15 @@ impl DeviceStore {
                     Ok(d) => d,
                     Err(_) => return Err(gate_err),
                 };
+                if crate::pair::init_tag_required(
+                    self.pair_enforced(&claimed_bytes),
+                    usmc_is_prekey,
+                    verdict != ReplacementVerdict::NotReplacing,
+                ) && !d.is_duplicate
+                    && !self.init_tag_valid(&claimed_bytes, sender_device, &inner_bytes, &d)
+                {
+                    return Err(gate_err);
+                }
                 let Some(tail) = d.attached_list.clone() else { return Err(gate_err) };
                 if self
                     .apply_device_list(&claimed_bytes, &tail, now_millis() / 1000)
@@ -2269,6 +2943,9 @@ impl DeviceStore {
                 match self.device_gate_check(&claimed_bytes, sender_device, proof.as_deref(), &inner_bytes) {
                     Ok(proven) => {
                         self.inner = shadow;
+                        if usmc_is_prekey {
+                            self.adopt_repair_offer(&claimed_bytes, sender_device, &inner_bytes, &d);
+                        }
                         if proven {
                             self.note_proof_capable(&claimed_bytes);
                         }
@@ -2337,6 +3014,7 @@ impl DeviceStore {
         d: Decrypted,
     ) -> Result<SealReceived, SealReceiveError> {
         self.note_session_device(&claimed_bytes, sender_device);
+        self.apply_pair_tail(&claimed_bytes, sender_device, &d.tail);
         Ok(SealReceived {
             sender_identity_pub: claimed_bytes,
             sender_device,
@@ -2425,8 +3103,15 @@ impl DeviceStore {
                 // the most sensitive data we hold. Wipe it on drop, including
                 // the early-return error path through `unpad_plaintext`.
                 let padded = Zeroizing::new(padded);
-                let (plaintext, attached_list) = unpad_plaintext_with_tail(&padded)?;
-                Ok(Decrypted { message_id, is_prekey, plaintext, attached_list, is_duplicate: false })
+                let (plaintext, tail) = unpad_plaintext_with_tail(&padded)?;
+                Ok(Decrypted {
+                    message_id,
+                    is_prekey,
+                    plaintext,
+                    attached_list: tail.list.clone(),
+                    tail,
+                    is_duplicate: false,
+                })
             }
             Err(SignalProtocolError::DuplicatedMessage(timestamp, counter)) => {
                 // libsignal's ratchet rejected the inner ciphertext because its
@@ -2443,6 +3128,7 @@ impl DeviceStore {
                     is_prekey,
                     plaintext: Vec::new(),
                     attached_list: None,
+                    tail: crate::pair::TailRecords::default(),
                     is_duplicate: true,
                 })
             }
@@ -2760,6 +3446,38 @@ impl DeviceStore {
         // lost with the process would be lost for good). Not in an export.
         let held: &[u8] = if export { &[] } else { &self.held_replacements };
         write_u32_blob(&mut out, held);
+        // Pair key state (optional trailer after the held frames, PROTOCOL 11.10). An export carries it too: it is what lets
+        // a restored or linked device authenticate its first sessions with every contact. It is the account's secret like
+        // the identity key, and it travels exactly where the identity key travels.
+        // Written only once there is something to keep, so a store that never exchanged a pair key serializes exactly as
+        // before (the golden vectors of the backup format are unchanged).
+        if self.pair_root.is_some() || !self.pairs.is_empty() {
+            out.push(1);
+            match &self.pair_root {
+                Some(r) => {
+                    out.push(1);
+                    out.extend_from_slice(r);
+                }
+                None => out.push(0),
+            }
+            out.extend_from_slice(&(self.pairs.len() as u32).to_be_bytes());
+            for e in &self.pairs {
+                write_u16_blob(&mut out, &e.identity);
+            out.push(
+                    u8::from(e.theirs.is_some())
+                        | (u8::from(e.peer_confirmed) << 1)
+                        | (u8::from(e.repair.is_some()) << 2)
+                        | (u8::from(e.repair_dirty) << 3),
+                );
+                if let Some(t) = &e.theirs {
+                    out.extend_from_slice(t);
+                }
+                if let Some(k) = &e.repair {
+                    out.extend_from_slice(k);
+                }
+                out.push(e.confirm_sent);
+            }
+        }
 
         Ok(out)
     }
@@ -3049,6 +3767,8 @@ impl DeviceStore {
         let mut served_bundles: Vec<ServedBundle> = Vec::new();
         let mut accepted_replacements: Vec<AcceptedReplacement> = Vec::new();
         let mut held_replacements: Vec<u8> = Vec::new();
+        let mut pair_root: Option<[u8; 32]> = None;
+        let mut pairs: Vec<PairEntry> = Vec::new();
         if version >= 5 {
             if r.u8()? != 0 {
                 device_key = Some(PrivateKey::deserialize(r.take(32)?)?);
@@ -3124,6 +3844,37 @@ impl DeviceStore {
                 if !r.is_empty() {
                     held_replacements = r.u32_blob()?.to_vec();
                 }
+                // Pair key state (optional trailer, see `serialize_inner`).
+                if !r.is_empty() && r.u8()? == 1 {
+                    if r.u8()? == 1 {
+                        let mut root = [0u8; 32];
+                        root.copy_from_slice(r.take(32)?);
+                        pair_root = Some(root);
+                    }
+                    let n = r.read_count()?;
+                    for _ in 0..n {
+                        let identity = r.u16_blob()?.to_vec();
+                        let flags = r.u8()?;
+                        let theirs = if flags & 1 == 1 {
+                            let mut t = [0u8; 32];
+                            t.copy_from_slice(r.take(32)?);
+                            Some(t)
+                        } else {
+                            None
+                        };
+                        let repair = if flags & 4 != 0 {
+                            let mut k = [0u8; 32];
+                            k.copy_from_slice(r.take(32)?);
+                            Some(k)
+                        } else {
+                            None
+                        };
+                        let confirm_sent = r.u8()?;
+                        if pairs.len() < MAX_PAIR_ENTRIES {
+                            pairs.push(PairEntry { identity, theirs, peer_confirmed: flags & 2 != 0, confirm_sent, repair, repair_dirty: flags & 8 != 0 });
+                        }
+                    }
+                }
             }
         }
         {
@@ -3158,6 +3909,14 @@ impl DeviceStore {
             accepted_replacements,
             held_replacements,
             list_fp_pins,
+            pair_root,
+            pairs,
+            pair_attach: Vec::new(),
+            root_attach: Vec::new(),
+            emulate_legacy: false,
+            repair_offers: Vec::new(),
+            repair_attach: Vec::new(),
+            repair_adopted: Vec::new(),
         })
     }
 }
@@ -3342,10 +4101,32 @@ pub fn extract_bundle_verify_key(bundle_bytes: &[u8]) -> Result<Vec<u8>, SignalP
     Ok(decoded.delivery_token_verify_key)
 }
 
-/// Split `bundle || [u16 len(64) || proof]` (what `publish_bundle_for` writes)
-/// into the strict bundle bytes and the optional proof. A bundle without the
-/// extra field is returned unchanged.
+/// Split `bundle || [u16 len(64) || proof] || [u16 len(32) || pair tag]` (what `publish_bundle_for` writes) into the strict
+/// bundle bytes, the optional proof of the device key and the optional pair tag (PROTOCOL 11.10). A bundle without the extra
+/// fields is returned unchanged.
+pub fn split_bundle_extras(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>, Vec<&[u8]>), SignalProtocolError> {
+    let tag_at = |end: usize| end > 34 && bytes[end - 34] == 0 && bytes[end - 33] == 32;
+    let n = bytes.len();
+    // Up to two tags (the pair key, a pairing code we showed), 34 bytes each: u16 length (32), then the MAC; what precedes
+    // them must be a bundle, with or without proof.
+    let (end, tags): (usize, Vec<&[u8]>) = if n > 68 && tag_at(n) && tag_at(n - 34) && split_bundle_proof_only(&bytes[..n - 68]).is_ok() {
+        (n - 68, vec![&bytes[n - 66..n - 34], &bytes[n - 32..]])
+    } else if tag_at(n) && split_bundle_proof_only(&bytes[..n - 34]).is_ok() {
+        (n - 34, vec![&bytes[n - 32..]])
+    } else {
+        (n, Vec::new())
+    };
+    let (bundle, proof) = split_bundle_proof_only(&bytes[..end])?;
+    Ok((bundle, proof, tags))
+}
+
+/// `split_bundle_extras` without the tag (callers that only need the bundle and its device proof).
 pub fn split_bundle_proof(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), SignalProtocolError> {
+    let (bundle, proof, _) = split_bundle_extras(bytes)?;
+    Ok((bundle, proof))
+}
+
+fn split_bundle_proof_only(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), SignalProtocolError> {
     if decode_bundle(bytes).is_ok() {
         return Ok((bytes, None));
     }
@@ -3799,6 +4580,9 @@ mod tests {
 
         // Bob lost his session: the outer layer verifies, the ratchet does not.
         let mut bob2 = DeviceStore::from_serialized(&bob_old).unwrap();
+        // The backup was made after the pair key existed (one made before it would need a QR scan, see
+        // `an_initiation_without_the_tag_is_held_even_inside_the_window_until_the_user_pairs_again`).
+        bob2.copy_pair_state_from(&bob);
         match bob2.seal_receive(&m2) {
             Err(SealReceiveError::Ratchet { sender, .. }) => assert_eq!(sender, alice_id),
             other => panic!("expected Ratchet, got {other:?}"),
@@ -4043,7 +4827,9 @@ mod tests {
         let (_alice, mut bob, _a, _b) = acknowledged_pair();
         let blob = bob.serialize().unwrap();
         // The trailer is two zero counts and an empty blob, twelve bytes, when nothing is open.
-        let old = &blob[..blob.len() - 12];
+        // The pair state trailer: version, root flag and root, entry count, one entry (id, flags, theirs, confirm count).
+        let pair_trailer = 1 + 1 + 32 + 4 + (2 + 33 + 1 + 32 + 1);
+        let old = &blob[..blob.len() - 12 - pair_trailer];
         let loaded = DeviceStore::from_serialized(old).unwrap();
         assert!(loaded.served_bundles.is_empty());
     }
@@ -4077,6 +4863,363 @@ mod tests {
         let mut alice2 = impostor(&alice, &bob_id, &served);
         let refresh = alice2.seal_send(&bob_id, &[5u8; 16], &[0x12]).unwrap();
         assert!(bob.seal_receive(&refresh).unwrap().was_prekey);
+    }
+
+    // ───── Pair key (PROTOCOL 11.10) ─────────────────────────────────────
+
+    /// Messages both ways until both sides enforce, as a few real envelopes (chat, ACK) would.
+    fn exchange_until_paired(alice: &mut DeviceStore, bob: &mut DeviceStore) {
+        let (a, b) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        for i in 0..6u8 {
+            let m = alice.seal_send(&b, &[0x40 + i; 16], b"a").unwrap();
+            bob.seal_receive(&m).unwrap();
+            let m = bob.seal_send(&a, &[0x50 + i; 16], b"b").unwrap();
+            alice.seal_receive(&m).unwrap();
+        }
+        assert_eq!((alice.pair_status(&b), bob.pair_status(&a)), (2, 2), "both sides enforce after a few envelopes");
+    }
+
+    /// A device that restored its store from a backup: the blob of `store` through the export path, sessions dropped.
+    fn restored_from_backup(store: &mut DeviceStore, peer: &[u8]) -> DeviceStore {
+        let mut r = DeviceStore::from_serialized(&store.serialize_export().unwrap()).unwrap();
+        r.forget_peer(peer);
+        r.register_peer(peer);
+        r
+    }
+
+    #[test]
+    fn the_pair_key_is_made_by_the_first_envelopes_and_enforced_only_once_both_sides_hold_it() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        // The first two envelopes already crossed the contributions, and Bob's answer carried his confirmation: Alice
+        // requires tags from Bob, Bob has seen no confirmation from Alice yet and does not.
+        assert_eq!((alice.pair_status(&bob_id), bob.pair_status(&alice_id)), (2, 1));
+        assert!(!bob.pair_enforced(&alice_id));
+        exchange_until_paired(&mut alice, &mut bob);
+        // Both derived the same key.
+        assert_eq!(alice.pair_key(&bob_id), bob.pair_key(&alice_id));
+        assert!(alice.pair_key(&bob_id).is_some());
+    }
+
+    #[test]
+    fn variant_b_with_the_identity_key_and_a_served_bundle_is_held_once_the_pair_key_exists() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // The attacker holds Alice's identity key, takes over her relay route and asks Bob for a bundle as her:
+        // Bob serves it, which opens the phase 0 window.
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        let mut attacker = impostor(&alice, &bob_id, &served);
+        let evil = attacker.seal_send(&bob_id, &[9u8; 16], b"take over").unwrap();
+        match bob.seal_receive(&evil) {
+            Err(SealReceiveError::SessionReplacement { sender, .. }) => assert_eq!(sender, alice_id),
+            other => panic!("expected the forged initiation to be held, got {other:?}"),
+        }
+        // The old session still works both ways.
+        let genuine = alice.seal_send(&bob_id, &[3u8; 16], b"still me").unwrap();
+        assert_eq!(bob.seal_receive(&genuine).unwrap().plaintext, b"still me");
+        // The same attack on a pair that never exchanged the key succeeds (the window is the only guard).
+        let (alice2, mut bob2, alice2_id, bob2_id) = acknowledged_pair();
+        let served = bob2.publish_bundle_for(&alice2_id).unwrap();
+        let mut attacker = impostor(&alice2, &bob2_id, &served);
+        let evil = attacker.seal_send(&bob2_id, &[9u8; 16], b"take over").unwrap();
+        assert!(bob2.seal_receive(&evil).is_ok(), "without the pair key phase 0 stops at the window");
+    }
+
+    #[test]
+    fn a_genuine_refresh_after_a_restore_carries_the_tag_and_needs_no_prompt() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let mut alice2 = restored_from_backup(&mut alice, &bob_id);
+        assert_eq!(alice2.pair_status(&bob_id), 2, "the backup carries the pair key");
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        alice2.initiate_session(&bob_id, &served).unwrap();
+        let refresh = alice2.seal_send(&bob_id, &[5u8; 16], &[0x12]).unwrap();
+        let got = bob.seal_receive(&refresh).unwrap();
+        assert!(got.was_prekey);
+        let ack = bob.seal_send(&alice_id, &[6u8; 16], b"ack").unwrap();
+        assert_eq!(alice2.seal_receive(&ack).unwrap().plaintext, b"ack");
+    }
+
+    #[test]
+    fn an_initiation_without_the_tag_is_held_even_inside_the_window_until_the_user_pairs_again() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // Alice restored but lost the key (the backup predates it): no tag. Bob served the bundle, still held.
+        let mut lost = restored_from_backup(&mut alice, &bob_id);
+        lost.pairs.clear();
+        lost.pair_root = None;
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        lost.initiate_session(&bob_id, &served).unwrap();
+        let untagged = lost.seal_send(&bob_id, &[7u8; 16], &[0x12]).unwrap();
+        assert!(matches!(bob.seal_receive(&untagged), Err(SealReceiveError::SessionReplacement { .. })));
+        // The user paired again in person: Bob resets and accepts, then the very same frame goes through.
+        bob.pair_reset(&alice_id);
+        bob.accept_session_replacement(&alice_id);
+        assert!(bob.seal_receive(&untagged).unwrap().was_prekey);
+        // Her new contribution was adopted on the way: the key is made anew, not yet confirmed.
+        assert_eq!(bob.pair_status(&alice_id), 1);
+    }
+
+    #[test]
+    fn every_initiation_has_its_own_tag() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let addr = address_for_device(&bob_id, 1).unwrap();
+        let mut a1 = restored_from_backup(&mut alice, &bob_id);
+        a1.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let mut a2 = restored_from_backup(&mut alice, &bob_id);
+        a2.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let t1 = a1.initiation_tag_for_send(&addr, &bob_id, 1).unwrap().1;
+        let t2 = a2.initiation_tag_for_send(&addr, &bob_id, 1).unwrap().1;
+        assert_ne!(t1, t2);
+        // An acknowledged session has no pending initiation and so no tag.
+        assert!(alice.initiation_tag_for_send(&addr, &bob_id, 1).is_none());
+    }
+
+    #[test]
+    fn a_bundle_without_the_pair_tag_from_a_confirmed_contact_is_refused_and_one_with_it_is_used() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let tagged = bob.publish_bundle_for(&alice_id).unwrap();
+        assert_eq!(tagged.len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + BUNDLE_TAG_FIELD_LEN);
+        assert_eq!(bob.bundle_length_for(&alice_id), tagged.len());
+        let (plain, proof, tag) = split_bundle_extras(&tagged).unwrap();
+        assert!(proof.is_some() && tag.len() == 1);
+        // A bundle a MITM made (or an old bundle without the tag) is refused, nothing changes.
+        let mut stripped = plain.to_vec();
+        write_u16_blob(&mut stripped, proof.unwrap());
+        let err = alice.initiate_session(&bob_id, &stripped).unwrap_err();
+        assert!(matches!(&err, SignalProtocolError::InvalidArgument(m) if m.as_str() == PAIR_AUTH_ERROR), "{err:?}");
+        let mut wrong = stripped.clone();
+        write_u16_blob(&mut wrong, &[0u8; 32]);
+        assert!(alice.initiate_session(&bob_id, &wrong).is_err());
+        alice.initiate_session(&bob_id, &tagged).unwrap();
+    }
+
+    #[test]
+    fn a_peer_that_never_sent_a_contribution_interoperates_and_is_never_enforced() {
+        // Bob runs an app without the pair key: Alice's records reach him unread and he never answers with one.
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        bob.emulate_app_without_pair_key(true);
+        let (alice_id, bob_id) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        alice.register_peer(&bob_id);
+        bob.register_peer(&alice_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let m = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        bob.seal_receive(&m).unwrap();
+        for i in 0..6u8 {
+            let r = bob.seal_send(&alice_id, &[0x70 + i; 16], b"b").unwrap();
+            alice.seal_receive(&r).unwrap();
+            let m = alice.seal_send(&bob_id, &[0x60 + i; 16], b"a").unwrap();
+            bob.seal_receive(&m).unwrap();
+        }
+        assert_eq!(bob.pair_status(&alice_id), 0);
+        assert!(!alice.pair_enforced(&bob_id), "no confirmation ever came");
+        // A genuine restart of Bob's session (Alice served the bundle) works without any tag.
+        let mut bob2 = restored_from_backup(&mut bob, &alice_id);
+        bob2.emulate_app_without_pair_key(true);
+        bob2.initiate_session(&alice_id, &alice.publish_bundle_for(&bob_id).unwrap()).unwrap();
+        let refresh = bob2.seal_send(&alice_id, &[0x90; 16], &[0x12]).unwrap();
+        assert!(alice.seal_receive(&refresh).unwrap().was_prekey);
+        // Phase 0 still guards the pair: an initiation outside any window is held.
+        let ack = alice.seal_send(&bob_id, &[0x91; 16], b"ack").unwrap();
+        bob2.seal_receive(&ack).unwrap();
+        let reply = bob2.seal_send(&alice_id, &[0x92; 16], b"r").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        let mut attacker = impostor(&bob, &alice_id, &alice.publish_bundle().unwrap());
+        let m = attacker.seal_send(&alice_id, &[0x80; 16], b"x").unwrap();
+        assert!(matches!(alice.seal_receive(&m), Err(SealReceiveError::SessionReplacement { .. })));
+    }
+
+    #[test]
+    fn simultaneous_refreshes_with_the_pair_key_are_both_accepted() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // Both lost their sessions (both restored from a backup) and both start a refresh from the other's bundle.
+        let mut a2 = restored_from_backup(&mut alice, &bob_id);
+        let mut b2 = restored_from_backup(&mut bob, &alice_id);
+        a2.initiate_session(&bob_id, &b2.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        b2.initiate_session(&alice_id, &a2.publish_bundle_for(&bob_id).unwrap()).unwrap();
+        let from_a = a2.seal_send(&bob_id, &[0xA1; 16], &[0x12]).unwrap();
+        let from_b = b2.seal_send(&alice_id, &[0xB1; 16], &[0x12]).unwrap();
+        // Each side's PreKey message carries the tag of its own initiation, and each side's own session is unanswered
+        // (verdict Unacknowledged), so both are taken and libsignal orders the two sessions.
+        assert!(b2.seal_receive(&from_a).unwrap().was_prekey);
+        assert!(a2.seal_receive(&from_b).unwrap().was_prekey);
+        let again = a2.seal_send(&bob_id, &[0xA2; 16], b"after").unwrap();
+        assert_eq!(b2.seal_receive(&again).unwrap().plaintext, b"after");
+        let back = b2.seal_send(&alice_id, &[0xB2; 16], b"back").unwrap();
+        assert_eq!(a2.seal_receive(&back).unwrap().plaintext, b"back");
+        assert_eq!((a2.pair_status(&bob_id), b2.pair_status(&alice_id)), (2, 2));
+    }
+
+    #[test]
+    fn a_tag_made_for_one_initiation_does_not_pass_for_another() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // Alice (restored, has the key) starts one session; a second initiation from the same restored state uses other
+        // pre-keys. The first frame is replayed by the relay after Bob consumed its pre-keys: nothing is installed and no
+        // second session appears.
+        let mut a2 = restored_from_backup(&mut alice, &bob_id);
+        a2.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let first = a2.seal_send(&bob_id, &[0xC1; 16], &[0x12]).unwrap();
+        assert!(bob.seal_receive(&first).unwrap().was_prekey);
+        let replay = bob.seal_receive(&first);
+        assert!(replay.is_err() || replay.as_ref().is_ok_and(|r| r.is_duplicate), "a replay installs nothing: {replay:?}");
+    }
+
+    /// The held frame of an attacker (identity key, a served bundle) at Bob, who requires the pair key from Alice.
+    fn bob_holds_an_attackers_session(alice: &DeviceStore, bob: &mut DeviceStore) -> Vec<u8> {
+        let (alice_id, bob_id) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        let mut attacker = impostor(alice, &bob_id, &served);
+        let evil = attacker.seal_send(&bob_id, &[0xEE; 16], b"take over").unwrap();
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+        evil
+    }
+
+    #[test]
+    fn pairing_again_in_person_never_adopts_the_held_session_of_an_attacker_alice_shows_bob_scans() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let evil = bob_holds_an_attackers_session(&alice, &mut bob);
+        // Alice reinstalled (identity restored, nothing else). She shows a code; Bob scans it in person.
+        let mut alice2 = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        alice2.register_peer(&bob_id);
+        let secret = alice2.new_repair_offer();
+        assert!(bob.accept_repair_secret(&alice_id, &secret));
+        // Bob asks for a bundle (Alice serves it with the tag under the code's key) and starts the session.
+        let served = alice2.publish_bundle_for(&bob_id).unwrap();
+        bob.initiate_session(&alice_id, &served).unwrap();
+        let first = bob.seal_send(&alice_id, &[0xB0; 16], b"hello again").unwrap();
+        let got = alice2.seal_receive(&first).unwrap();
+        assert_eq!(got.plaintext, b"hello again");
+        // Alice adopted the key; both talk, and the key now confirms in both directions.
+        let back = alice2.seal_send(&bob_id, &[0xB1; 16], b"hi").unwrap();
+        assert_eq!(bob.seal_receive(&back).unwrap().plaintext, b"hi");
+        assert_eq!(alice2.pair_key(&bob_id), bob.pair_key(&alice_id));
+        assert!(alice2.pair_enforced(&bob_id) && bob.pair_enforced(&alice_id));
+        // The attacker's frame, delivered again (or replayed from a relay), is still refused, and nothing Bob says afterwards
+        // can be read by the attacker.
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+        let mut attacker = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let later = bob.seal_send(&alice_id, &[0xB2; 16], b"secret").unwrap();
+        assert!(attacker.seal_receive(&later).is_err());
+        assert_eq!(alice2.seal_receive(&later).unwrap().plaintext, b"secret");
+    }
+
+    #[test]
+    fn pairing_again_in_person_works_the_other_way_round_bob_shows_alice_scans() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let evil = bob_holds_an_attackers_session(&alice, &mut bob);
+        let mut alice2 = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        alice2.register_peer(&bob_id);
+        // Bob (who still holds the old key) shows the code, Alice's new phone scans it.
+        let secret = bob.new_repair_offer();
+        assert!(alice2.accept_repair_secret(&bob_id, &secret));
+        // Bob serves the bundle to Alice: tagged under the old key AND under the code's key.
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        assert_eq!(served.len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN + 2 * BUNDLE_TAG_FIELD_LEN);
+        assert_eq!(bob.bundle_length_for(&alice_id), served.len());
+        alice2.initiate_session(&bob_id, &served).unwrap();
+        let first = alice2.seal_send(&bob_id, &[0xA0; 16], b"it is me").unwrap();
+        assert_eq!(bob.seal_receive(&first).unwrap().plaintext, b"it is me");
+        assert_eq!(alice2.pair_key(&bob_id), bob.pair_key(&alice_id));
+        assert!(bob.pair_enforced(&alice_id));
+        // The code was spent: a second PreKey message under it is not accepted any more.
+        assert!(!bob.has_live_repair_offer());
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+    }
+
+    #[test]
+    fn a_scan_does_not_help_someone_who_did_not_see_the_code() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // Bob shows a code; an attacker with Alice's identity key (not in the room) cannot make a tag under its key.
+        let _secret = bob.new_repair_offer();
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        let mut attacker = impostor(&alice, &bob_id, &served);
+        let evil = attacker.seal_send(&bob_id, &[0xEE; 16], b"x").unwrap();
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+        assert!(bob.has_live_repair_offer(), "the code stays valid for the real scan");
+    }
+
+    #[test]
+    fn the_new_key_reaches_the_other_devices_of_the_account() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // Bob (primary) has a second device that was provisioned from his store.
+        let mut dev2 = DeviceStore::from_serialized(&bob.serialize_export().unwrap()).unwrap();
+        dev2.set_local_device(2).unwrap();
+        let own = bob.identity_public_bytes();
+        bob.register_peer(&own);
+        dev2.register_peer(&own);
+        let sib = peer_ref(&own, 2);
+        bob.initiate_session(&sib, &dev2.publish_bundle_for(&own).unwrap()).unwrap();
+        // Bob pairs again with Alice in person.
+        let mut alice2 = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        alice2.register_peer(&bob_id);
+        let secret = alice2.new_repair_offer();
+        assert!(bob.accept_repair_secret(&alice_id, &secret));
+        let old = dev2.pair_key(&alice_id);
+        let m = bob.seal_send(&sib, &[1u8; 16], b"sync").unwrap();
+        dev2.seal_receive(&m).unwrap();
+        assert_ne!(dev2.pair_key(&alice_id), old, "the device changed its key");
+        assert_eq!(dev2.pair_key(&alice_id), bob.pair_key(&alice_id));
+        assert!(dev2.pair_enforced(&alice_id));
+    }
+
+    #[test]
+    fn the_repair_state_survives_a_restart() {
+        let (mut alice, mut bob, alice_id, _bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let secret = [9u8; 32];
+        assert!(bob.accept_repair_secret(&alice_id, &secret));
+        let key = bob.pair_key(&alice_id);
+        let again = DeviceStore::from_serialized(&bob.serialize().unwrap()).unwrap();
+        assert_eq!((again.pair_key(&alice_id), again.pair_enforced(&alice_id)), (key, true));
+    }
+
+    #[test]
+    fn the_pair_state_survives_a_restart_and_an_export() {
+        let (mut alice, mut bob, _alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        let key = alice.pair_key(&bob_id);
+        let restarted = DeviceStore::from_serialized(&alice.serialize().unwrap()).unwrap();
+        assert_eq!((restarted.pair_key(&bob_id), restarted.pair_status(&bob_id)), (key, 2));
+        let exported = DeviceStore::from_serialized(&alice.serialize_export().unwrap()).unwrap();
+        assert_eq!((exported.pair_key(&bob_id), exported.pair_enforced(&bob_id)), (key, true));
+    }
+
+    #[test]
+    fn a_linked_device_shares_the_root_and_uses_the_same_pair_key() {
+        let (mut alice, mut bob, _alice_id, bob_id) = acknowledged_pair();
+        exchange_until_paired(&mut alice, &mut bob);
+        // Provisioning: the export blob, made device 2 of the account.
+        let mut dev2 = DeviceStore::from_serialized(&alice.serialize_export().unwrap()).unwrap();
+        dev2.set_local_device(2).unwrap();
+        assert!(dev2.holds_pair_root());
+        assert_eq!(dev2.pair_key(&bob_id), alice.pair_key(&bob_id));
+    }
+
+    #[test]
+    fn a_device_linked_before_the_root_existed_receives_it_from_the_primary() {
+        let mut primary = DeviceStore::fresh().unwrap();
+        let own = primary.identity_public_bytes();
+        let mut dev2 = DeviceStore::from_serialized(&primary.serialize_export().unwrap()).unwrap();
+        dev2.set_local_device(2).unwrap();
+        primary.register_peer(&own);
+        dev2.register_peer(&own);
+        assert!(!dev2.holds_pair_root() && !primary.holds_pair_root());
+        // Sibling channel: the primary sends to device 2 of its own account.
+        let sib = peer_ref(&own, 2);
+        primary.initiate_session(&sib, &dev2.publish_bundle_for(&own).unwrap()).unwrap();
+        let m = primary.seal_send(&sib, &[1u8; 16], b"sync").unwrap();
+        let got = dev2.seal_receive(&m);
+        assert!(got.is_ok(), "{got:?}");
+        assert!(dev2.holds_pair_root());
+        assert_eq!(dev2.pair_root, primary.pair_root);
     }
 
     #[test]

@@ -11366,6 +11366,144 @@
             "state" : "translated",
             "value" : "An admin resynchronised this group."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupina byla znovu synchronizována správcem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En admin har synkroniseret gruppen igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Admin-Person hat die Gruppe neu synchronisiert."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η ομάδα συγχρονίστηκε ξανά από διαχειριστή."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un admin ha vuelto a sincronizar el grupo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ylläpitäjä synkronoi ryhmän uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe a été resynchronisé par un admin."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Administrator je ponovno sinkronizirao grupu."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Egy admin újra szinkronizálta a csoportot."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un admin ha sincronizzato di nuovo il gruppo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者がグループを再同期しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "관리자가 그룹을 다시 동기화했어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En admin synkroniserte gruppen på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een beheerder heeft de groep opnieuw gesynchroniseerd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grupa została ponownie zsynchronizowana przez administratora."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um admin sincronizou o grupo novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un administrator a sincronizat din nou grupul."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupina bola znova synchronizovaná správcom."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupino je znova sinhroniziral skrbnik."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En admin synkroniserade gruppen igen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir yönetici grubu yeniden senkronize etti."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Групу повторно синхронізовано адміністратором."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理員已重新同步此群組。"
+          }
         }
       }
     },
@@ -29060,6 +29198,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't resync members. Try again."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Členy se nepodařilo znovu synchronizovat. Zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke synkronisere medlemmerne igen. Prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitglieder konnten nicht neu synchronisiert werden. Versuche es erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δεν ήταν δυνατός ο νέος συγχρονισμός των μελών. Δοκιμάστε ξανά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo volver a sincronizar a los miembros. Inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jäsenten synkronointi uudelleen epäonnistui. Yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de resynchroniser les membres. Réessayez."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Članove nije moguće ponovno sinkronizirati. Pokušajte ponovno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tagok újraszinkronizálása nem sikerült. Próbálja újra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile sincronizzare di nuovo i membri. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーを再同期できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멤버를 다시 동기화하지 못했어요. 다시 시도하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke synkronisere medlemmene på nytt. Prøv igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de leden niet opnieuw synchroniseren. Probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się ponownie zsynchronizować członków. Spróbuj ponownie."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível sincronizar os membros novamente. Tente de novo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membrii nu au putut fi sincronizați din nou. Încercați din nou."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Členov sa nepodarilo znova synchronizovať. Skúste znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Članov ni bilo mogoče znova sinhronizirati. Poskusite znova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det gick inte att synkronisera medlemmarna igen. Försök igen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üyeler yeniden senkronize edilemedi. Yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося повторно синхронізувати учасників. Спробуйте ще раз."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法重新同步成員。請再試一次。"
           }
         }
       }
@@ -84601,12 +84877,149 @@
       }
     },
     "Resync members" : {
-      "comment" : "Button in Group Settings, visible to admins on the main device only: sends every member a signed copy of the current group state so that members whose view of the group drifted are brought back in line",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resync members"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znovu synchronizovat členy"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser medlemmer igen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitglieder neu synchronisieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Νέος συγχρονισμός μελών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a sincronizar miembros"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronoi jäsenet uudelleen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resynchroniser les membres"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponovno sinkroniziraj članove"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagok újraszinkronizálása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizza di nuovo i membri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーを再同期"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멤버 다시 동기화"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser medlemmer på nytt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leden opnieuw synchroniseren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zsynchronizuj członków ponownie"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar membros novamente"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizează din nou membrii"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znova synchronizovať členov"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znova sinhroniziraj člane"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkronisera medlemmar igen"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Üyeleri yeniden senkronize et"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторно синхронізувати учасників"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新同步成員"
           }
         }
       }
@@ -88019,6 +88432,154 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "掃描對方的 QR Code"
+          }
+        }
+      }
+    },
+    "Scan their code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan their code"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naskenovat kód kontaktu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan kontaktens kode"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code der Gegenseite scannen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Σάρωση του κωδικού της επαφής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear su código"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skannaa yhteystiedon koodi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanner son code"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skeniraj kod kontakta"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Másik fél kódjának beolvasása"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scansiona il suo codice"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相手のコードを読み取る"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상대 코드 스캔"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skann kontaktens kode"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan hun code"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeskanuj kod kontaktu"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ler o código do contacto"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanează codul contactului"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naskenovať kód kontaktu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skeniraj kodo stika"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skanna kontaktens kod"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kişinin kodunu tara"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сканувати код контакту"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描對方的代碼"
           }
         }
       }
@@ -92627,6 +93188,154 @@
         }
       }
     },
+    "Show my code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show my code"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit můj kód"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vis min kode"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meinen Code zeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Εμφάνιση του κωδικού μου"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mi código"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Näytä oma koodini"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher mon code"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prikaži moj kod"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kódom megjelenítése"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra il mio codice"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のコードを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 코드 보기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vis koden min"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon mijn code"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż mój kod"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar o meu código"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afișează codul meu"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobraziť môj kód"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaži mojo kodo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visa min kod"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kodumu göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати мій код"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示我的代碼"
+          }
+        }
+      }
+    },
     "Show preview" : {
       "localizations" : {
         "en" : {
@@ -93068,6 +93777,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "再次顯示金鑰"
+          }
+        }
+      }
+    },
+    "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes." : {
+      "comment" : "Hint above a QR code the user shows to a contact whose secure session could not be proven, so that both phones make a new shared secret in person",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukažte tento kód svému kontaktu osobně. Kontakt ho naskenuje v Pizzini. Platí deset minut."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vis denne kode til din kontakt, personligt. Kontakten scanner den med Pizzini. Den virker i ti minutter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeige diesen Code deinem Kontakt persönlich. Der Kontakt scannt ihn mit Pizzini. Er funktioniert zehn Minuten lang."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δείξτε αυτόν τον κωδικό στην επαφή σας, αυτοπροσώπως. Η επαφή τον σαρώνει με το Pizzini. Ισχύει για δέκα λεπτά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra este código a tu contacto, en persona. Tu contacto lo escanea con Pizzini. Es válido durante diez minutos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Näytä tämä koodi yhteystiedollesi kasvokkain. Yhteystieto skannaa sen Pizzini-sovelluksella. Koodi toimii kymmenen minuuttia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Montrez ce code à votre contact, en personne. Votre contact le scanne avec Pizzini. Il reste valable dix minutes."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokažite ovaj kod svojem kontaktu uživo. Kontakt ga skenira u aplikaciji Pizzini. Vrijedi deset minuta."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mutassa meg ezt a kódot a névjegynek személyesen. A névjegy a Pizzini alkalmazással olvassa be. Tíz percig érvényes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra questo codice al tuo contatto, di persona. Il contatto lo scansiona con Pizzini. Resta valido per dieci minuti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコードを、直接会って連絡先に見せてください。相手はPizziniで読み取ります。有効期間は10分です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 코드를 직접 만나 연락처에 보여 주세요. 상대가 Pizzini로 스캔해요. 10분 동안 유효해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vis denne koden til kontakten din, ansikt til ansikt. Kontakten skanner den med Pizzini. Den gjelder i ti minutter."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon deze code persoonlijk aan je contact. Je contact scant de code met Pizzini. Die is tien minuten geldig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż ten kod swojemu kontaktowi osobiście. Kontakt zeskanuje go w Pizzini. Działa przez dziesięć minut."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostre este código ao seu contacto, pessoalmente. O contacto lê-o com o Pizzini. Funciona durante dez minutos."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arătați acest cod contactului, în persoană. Contactul îl scanează cu Pizzini. Este valabil zece minute."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukážte tento kód svojmu kontaktu osobne. Kontakt ho naskenuje v Pizzini. Platí desať minút."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokažite to kodo svojemu stiku osebno. Stik jo skenira v aplikaciji Pizzini. Velja deset minut."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visa den här koden för din kontakt, personligen. Kontakten skannar den med Pizzini. Den fungerar i tio minuter."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodu kişiye yüz yüze gösterin. Kişi Pizzini ile tarar. On dakika geçerlidir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Покажіть цей код своєму контакту особисто. Контакт відсканує його в Pizzini. Він діє десять хвилин."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請當面向你的聯絡人出示這個代碼。對方用 Pizzini 掃描即可。代碼有效十分鐘。"
           }
         }
       }
@@ -106584,6 +107442,303 @@
         }
       }
     },
+    "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person." : {
+      "comment" : "System line shown in a one-to-one chat when the contact's app answered a request for a new secure session without the proof that only the real contact can give (for example after a reinstall), and the app refused it. The user is told the old session stays and to scan the contact's QR code again in person",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt nedokázal potvrdit svou totožnost. Jeho nová zabezpečená relace byla odmítnuta a vaše stávající relace zůstává zachována. Pokud byla aplikace přeinstalována, naskenujte kód kontaktu znovu osobně."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakt kunne ikke bekræfte sin identitet. Den nye sikre session afvises, og din nuværende session bliver, som den er. Hvis appen er geninstalleret, så scan kontaktens kode igen personligt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Kontakt konnte nicht nachweisen, dieselbe Person zu sein. Die neue sichere Sitzung wird abgelehnt, deine bisherige bleibt bestehen. Wurde die App neu installiert, scanne den Code des Kontakts noch einmal persönlich."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτή η επαφή δεν μπόρεσε να αποδείξει την ταυτότητά της. Η νέα ασφαλής συνεδρία της απορρίπτεται και η τρέχουσα συνεδρία σας παραμένει. Αν η εφαρμογή έχει εγκατασταθεί ξανά, σαρώστε πάλι τον κωδικό της επαφής αυτοπροσώπως."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto no pudo demostrar que es la misma persona. Su nueva sesión segura se rechaza y tu sesión actual se mantiene. Si se reinstaló la app, escanea de nuevo su código en persona."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä yhteystieto ei pystynyt todistamaan olevansa sama henkilö. Sen uusi suojattu istunto hylätään, ja nykyinen istuntosi pysyy voimassa. Jos sovellus on asennettu uudelleen, skannaa yhteystiedon koodi uudelleen kasvokkain."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce contact n’a pas pu prouver qu’il s’agit bien de la même personne. Sa nouvelle session sécurisée est refusée et votre session actuelle est conservée. Si l’application a été réinstallée, scannez de nouveau son code en personne."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj kontakt nije uspio dokazati svoj identitet. Njegova nova sigurna sesija je odbijena, a vaša trenutna sesija ostaje. Ako je aplikacija ponovno instalirana, ponovno skenirajte kod kontakta uživo."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a névjegy nem tudta igazolni a személyazonosságát. Az új biztonságos munkamenetét az alkalmazás elutasítja, az Ön jelenlegi munkamenete pedig megmarad. Ha az alkalmazást újratelepítették, olvassa be újra a névjegy kódját személyesen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo contatto non è riuscito a dimostrare di essere la stessa persona. La sua nuova sessione sicura viene rifiutata e la tua sessione attuale resta attiva. Se l’app è stata reinstallata, scansiona di nuovo il suo codice di persona."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先は本人であることを証明できませんでした。相手の新しい安全なセッションは拒否され、現在のセッションはそのまま残ります。アプリを再インストールした場合は、直接会って相手のコードをもう一度読み取ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처는 같은 사람임을 증명하지 못했어요. 상대의 새 보안 세션은 거부되고, 지금 세션은 그대로 유지돼요. 앱을 다시 설치했다면 직접 만나 상대 코드를 다시 스캔하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakten kunne ikke bevise at den er den samme personen. Den nye sikre økten avvises, og din nåværende økt blir værende. Hvis appen er installert på nytt, skann koden til kontakten på nytt, ansikt til ansikt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit contact kon niet bewijzen dezelfde persoon te zijn. De nieuwe beveiligde sessie wordt geweigerd en jouw huidige sessie blijft bestaan. Is de app opnieuw geïnstalleerd, scan dan persoonlijk opnieuw de code van dit contact."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się potwierdzić tożsamości tego kontaktu. Jego nowa bezpieczna sesja została odrzucona, a obecna sesja pozostaje bez zmian. Jeśli aplikacja została zainstalowana ponownie, zeskanuj kod kontaktu jeszcze raz, osobiście."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto não conseguiu provar que é a mesma pessoa. A nova sessão segura é recusada e a sessão atual mantém-se. Se a app foi reinstalada, leia novamente o código do contacto, pessoalmente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest contact nu a putut dovedi că este aceeași persoană. Noua sesiune securizată este refuzată, iar sesiunea actuală rămâne activă. Dacă aplicația a fost reinstalată, scanați din nou codul contactului, în persoană."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt nedokázal potvrdiť svoju totožnosť. Jeho nová zabezpečená relácia bola odmietnutá a vaša aktuálna relácia zostáva. Ak bola aplikácia preinštalovaná, naskenujte kód kontaktu znova osobne."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta stik ni mogel dokazati svoje identitete. Njegova nova varna seja je zavrnjena, vaša trenutna seja pa ostane. Če je bila aplikacija znova nameščena, osebno znova skenirajte kodo stika."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här kontakten kunde inte bevisa att den är samma person. Den nya säkra sessionen avvisas och din nuvarande session finns kvar. Om appen har installerats om, skanna kontaktens kod igen personligen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişinin aynı kişi olduğu doğrulanamadı. Kişinin yeni güvenli oturumu reddedildi, mevcut oturumunuz olduğu gibi kalıyor. Uygulama yeniden yüklendiyse kişinin kodunu yüz yüze yeniden tarayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося підтвердити особу цього контакту. Новий безпечний сеанс від цього контакту відхилено, а ваш поточний сеанс залишається. Якщо застосунок перевстановлено, відскануйте код контакту знову, особисто."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個聯絡人無法證明自己是同一個人。對方的新安全工作階段已被拒絕，你目前的工作階段維持不變。如果對方重新安裝了 App，請當面再掃描一次對方的代碼。"
+          }
+        }
+      }
+    },
+    "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt nedokázal potvrdit svou totožnost. Jeho nové zprávy čekají. Chcete-li pokračovat, setkejte se osobně: jeden z vás zobrazí kód, druhý ho naskenuje."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakt kunne ikke bekræfte sin identitet. Kontaktens nye beskeder venter. For at fortsætte skal I mødes personligt: den ene viser en kode, den anden scanner den."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Kontakt konnte nicht nachweisen, dass er es ist. Die neuen Nachrichten warten. Um fortzufahren, trefft euch persönlich: Eine Person zeigt einen Code, die andere scannt ihn."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτή η επαφή δεν μπόρεσε να αποδείξει την ταυτότητά της. Τα νέα μηνύματά της περιμένουν. Για να συνεχίσετε, συναντηθείτε αυτοπροσώπως: ο ένας εμφανίζει έναν κωδικό και ο άλλος τον σαρώνει."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto no pudo demostrar quién es. Sus mensajes nuevos esperan. Para continuar, quedad en persona: una persona muestra un código y la otra lo escanea."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä yhteystieto ei pystynyt todistamaan henkilöllisyyttään. Yhteystiedon uudet viestit odottavat. Jatkaaksenne tavatkaa kasvokkain: toinen näyttää koodin ja toinen skannaa sen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce contact n’a pas pu prouver son identité. Ses nouveaux messages patientent. Pour continuer, retrouvez-vous en personne : une personne affiche un code, l’autre le scanne."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj kontakt nije uspio dokazati svoj identitet. Njegove nove poruke čekaju. Za nastavak se nađite uživo: jedna osoba prikazuje kod, a druga ga skenira."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a névjegy nem tudta igazolni a személyazonosságát. A névjegy új üzenetei várakoznak. A folytatáshoz találkozzanak személyesen: az egyik fél megjeleníti a kódot, a másik beolvassa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo contatto non è riuscito a dimostrare la propria identità. I suoi nuovi messaggi restano in attesa. Per continuare, incontratevi di persona: una persona mostra un codice e l’altra lo scansiona."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先は本人であることを証明できませんでした。新しいメッセージは待機しています。続けるには、直接会ってください。どちらか一方がコードを表示し、もう一方が読み取ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처는 본인임을 증명하지 못했어요. 새 메시지는 대기 중이에요. 계속하려면 직접 만나세요. 한 사람은 코드를 보여 주고, 다른 사람은 스캔해요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne kontakten kunne ikke bevise hvem den er. Kontaktens nye meldinger venter. For å fortsette må dere møtes ansikt til ansikt: den ene viser en kode, den andre skanner den."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit contact kon niet bewijzen wie het is. De nieuwe berichten wachten. Om verder te gaan moeten jullie elkaar persoonlijk ontmoeten: de een toont een code, de ander scant die."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się potwierdzić tożsamości tego kontaktu. Jego nowe wiadomości czekają. Aby kontynuować, spotkajcie się osobiście: jedna osoba pokazuje kod, a druga go skanuje."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contacto não conseguiu provar quem é. As novas mensagens aguardam. Para continuar, encontrem-se pessoalmente: uma pessoa mostra um código e a outra lê-o."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest contact nu a putut dovedi cine este. Mesajele noi ale contactului așteaptă. Pentru a continua, întâlniți-vă în persoană: una dintre persoane afișează un cod, cealaltă îl scanează."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento kontakt nedokázal potvrdiť svoju totožnosť. Jeho nové správy čakajú. Ak chcete pokračovať, stretnite sa osobne: jedna osoba zobrazí kód a druhá ho naskenuje."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta stik ni mogel dokazati svoje identitete. Njegova nova sporočila čakajo. Za nadaljevanje se srečajta osebno: ena oseba pokaže kodo, druga jo skenira."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här kontakten kunde inte bevisa vem den är. Kontaktens nya meddelanden väntar. För att fortsätta måste ni mötas personligen: den ena visar en kod och den andra skannar den."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişinin kendisi olduğu doğrulanamadı. Kişinin yeni mesajları bekliyor. Devam etmek için yüz yüze buluşun: biriniz bir kod gösterir, diğeriniz tarar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося підтвердити особу цього контакту. Нові повідомлення контакту чекають. Щоб продовжити, зустріньтеся особисто: одна людина показує код, інша сканує його."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個聯絡人無法證明自己的身分。對方的新訊息先等候。要繼續，請當面見面：其中一人顯示代碼，另一人掃描。"
+          }
+        }
+      }
+    },
     "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session." : {
       "comment" : "System line shown in a one-to-one chat when the contact's app started a new secure session that this app did not ask for and is holding back. It tells the user that new messages from the contact wait, that the old session still works, and what to do next",
       "localizations" : {
@@ -119426,6 +120581,144 @@
             "state" : "translated",
             "value" : "Waiting for your main device to carry this out."
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká se, až to provede vaše hlavní zařízení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Venter på, at din hovedenhed udfører det."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Hauptgerät muss das noch ausführen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αναμονή για την εκτέλεση από την κύρια συσκευή σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando a que tu dispositivo principal lo lleve a cabo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odotetaan, että päälaitteesi suorittaa tämän."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de l’exécution par votre appareil principal."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeka se da to izvrši vaš glavni uređaj."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Várakozás arra, hogy a fő eszköze végrehajtsa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa che il tuo dispositivo principale lo esegua."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メインの端末が実行するのを待っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주 기기가 실행하기를 기다리는 중이에요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Venter på at hovedenheten din skal utføre dette."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachten tot je hoofdapparaat dit uitvoert."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oczekiwanie, aż twoje główne urządzenie to wykona."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A aguardar que o seu dispositivo principal execute isto."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se așteaptă ca dispozitivul dvs. principal să execute acțiunea."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čaká sa, kým to vykoná vaše hlavné zariadenie."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čakanje, da to izvede vaša glavna naprava."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Väntar på att din huvudenhet ska utföra detta."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana cihazınızın bunu yapması bekleniyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очікування, поки ваш основний пристрій це виконає."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待你的主要裝置執行。"
+          }
         }
       }
     },
@@ -123740,6 +125033,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已忽略新的安全工作階段。目前的工作階段維持不變。"
+          }
+        }
+      }
+    },
+    "You paired with this contact again in person." : {
+      "comment" : "System line shown in a one-to-one chat after the user scanned the contact's QR code again in person to replace a secure session that could not be proven",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You paired with this contact again in person."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osobní spárování s tímto kontaktem proběhlo znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har parret dig med denne kontakt igen personligt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast dich mit diesem Kontakt erneut persönlich gekoppelt."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πραγματοποιήσατε ξανά σύζευξη με αυτή την επαφή αυτοπροσώπως."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has vuelto a emparejarte con este contacto en persona."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yhdistit tämän yhteystiedon uudelleen kasvokkain."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez de nouveau effectué l’appairage avec ce contact, en personne."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponovno povezivanje uživo s ovim kontaktom je uspjelo."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ismét személyesen párosította ezt a névjegyet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’abbinamento di persona con questo contatto è stato rifatto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先と直接会って、あらためてペアリングしました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처와 직접 만나 다시 페어링했어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har lagt til denne kontakten på nytt, ansikt til ansikt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt je opnieuw persoonlijk met dit contact gekoppeld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontakt został ponownie sparowany osobiście."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emparelhou novamente com este contacto, pessoalmente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ați asociat din nou acest contact, în persoană."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osobné spárovanie s týmto kontaktom prebehlo znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z tem stikom ste se osebno znova povezali."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du har parat ihop dig med den här kontakten igen personligen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişiyle yüz yüze yeniden eşleştiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви знову додали цей контакт особисто."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已與這個聯絡人當面重新配對。"
           }
         }
       }

@@ -62,9 +62,19 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
         .stateIn(viewModelScope, SharingStarted.Eagerly, messaging.contacts.value.firstOrNull { it.idHex == scopeHex })
     val group: StateFlow<GroupDetail?> = if (isGroup) messaging.group(scopeHex) else MutableStateFlow(null)
     /** The contact's new secure session is held for the user's decision (PROTOCOL 11.8). */
-    val sessionHeld: StateFlow<Boolean> = messaging.heldSessions
+    val sessionHeld: StateFlow<Boolean> = combine(messaging.heldSessions, messaging.pairAgain) { held, pair -> !isGroup && (scopeHex in held || scopeHex in pair) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, !isGroup && (scopeHex in messaging.heldSessions.value || scopeHex in messaging.pairAgain.value))
+
+    /** The held session or refused bundle needs a QR scan in person, not an "accept" (PROTOCOL 11.10). */
+    val needsPairAgain: StateFlow<Boolean> = messaging.pairAgain
         .map { !isGroup && scopeHex in it }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, !isGroup && scopeHex in messaging.heldSessions.value)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, !isGroup && scopeHex in messaging.pairAgain.value)
+
+    fun repairCode(): String? = messaging.repairCode()
+
+    fun pairAgainWithCode(text: String) {
+        viewModelScope.launch { messaging.pairAgainWithCode(text) }
+    }
 
     fun acceptHeldSession() {
         viewModelScope.launch { messaging.acceptSessionReplacement(scopeHex) }
@@ -306,10 +316,16 @@ class AddContactViewModel(private val messaging: Messaging) : ViewModel() {
     private val _state = MutableStateFlow<AddState>(AddState.Idle)
     val state: StateFlow<AddState> = _state.asStateFlow()
 
-    fun submit(cardText: String, name: String) {
+    /** [inPerson]: the text came from the camera. A pasted card does not count as being with the person. */
+    fun submit(cardText: String, name: String, inPerson: Boolean = false) {
         if (_state.value == AddState.Working) return
         _state.value = AddState.Working
         viewModelScope.launch {
+            // A code the camera read, of a contact that cannot prove the pair key, is the way back (PROTOCOL 11.10).
+            if (inPerson && messaging.pairAgainWithCode(cardText)) {
+                _state.value = AddState.Idle
+                return@launch
+            }
             _state.value = when (val r = messaging.addContact(cardText, name)) {
                 is AddResult.Added -> AddState.Done(r.idHex)
                 AddResult.NotACard -> AddState.NotACard

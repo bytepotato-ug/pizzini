@@ -914,5 +914,15 @@
  "Ignore": "Yoksay",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Bu kişi yeni bir güvenli oturum başlattı. Yeni mesajlar beklemeye alındı ve mevcut oturumunuz olduğu gibi kalıyor. Güvenlik numarasını kişiyle kontrol edin, ardından yeni oturumu kabul edin veya yoksayın.",
  "You accepted the new secure session with this contact.": "Bu kişiyle yeni güvenli oturumu kabul ettiniz.",
- "You ignored the new secure session. The current session stays in place.": "Yeni güvenli oturumu yoksaydınız. Mevcut oturum olduğu gibi kalıyor."
+ "You ignored the new secure session. The current session stays in place.": "Yeni güvenli oturumu yoksaydınız. Mevcut oturum olduğu gibi kalıyor.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Bu kişinin aynı kişi olduğu doğrulanamadı. Kişinin yeni güvenli oturumu reddedildi, mevcut oturumunuz olduğu gibi kalıyor. Uygulama yeniden yüklendiyse kişinin kodunu yüz yüze yeniden tarayın.",
+ "You paired with this contact again in person.": "Bu kişiyle yüz yüze yeniden eşleştiniz.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Bu kişinin kendisi olduğu doğrulanamadı. Kişinin yeni mesajları bekliyor. Devam etmek için yüz yüze buluşun: biriniz bir kod gösterir, diğeriniz tarar.",
+ "Show my code": "Kodumu göster",
+ "Scan their code": "Kişinin kodunu tara",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Bu kodu kişiye yüz yüze gösterin. Kişi Pizzini ile tarar. On dakika geçerlidir.",
+ "An admin resynchronised this group.": "Bir yönetici grubu yeniden senkronize etti.",
+ "Couldn't resync members. Try again.": "Üyeler yeniden senkronize edilemedi. Yeniden deneyin.",
+ "Resync members": "Üyeleri yeniden senkronize et",
+ "Waiting for your main device to carry this out.": "Ana cihazınızın bunu yapması bekleniyor."
 }

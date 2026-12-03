@@ -1291,6 +1291,10 @@ impl Messenger {
                 held.push((identity.clone(), l.wire.clone()));
             }
             fresh.register_peer(&own);
+            // The pair root and the contacts' contributions (PROTOCOL 11.10): the new device's first sessions with each
+            // contact must carry the initiation tag.
+            s.ensure_pair_root_for_sharing();
+            s.share_pair_state_with(&mut fresh);
             fresh.apply_device_list(&own, &signed, self.now() as u64).ok()?;
             let _ = &mut s;
             (fresh.serialize_export().ok()?, held)

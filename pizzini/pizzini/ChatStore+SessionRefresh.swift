@@ -41,11 +41,11 @@ extension ChatStore {
     /// rate limits. Also used for the proactive refresh after a restore.
     @MainActor
     @discardableResult
-    func startSessionRefresh(forContactAt idx: Int, reshipChain: Bool, now: Date = Date()) -> SessionRefreshStart {
+    func startSessionRefresh(forContactAt idx: Int, reshipChain: Bool, now: Date = Date(), forced: Bool = false) -> SessionRefreshStart {
         guard idx >= 0, idx < state.contacts.count else { return .notEligible }
         let peer = state.contacts[idx].identityPub
         guard !isIdentityBlocked(peer), session != nil, let store = SQLiteStorage.shared else { return .notEligible }
-        if let pending = pendingSessionRefresh[peer],
+        if !forced, let pending = pendingSessionRefresh[peer],
            now.timeIntervalSince(pending.startedAt) < SessionRefreshPolicy.bundleWaitLimit {
             return .alreadyPending
         }
@@ -55,7 +55,8 @@ extension ChatStore {
             since: now.addingTimeInterval(-SessionRefreshPolicy.dayWindow),
         )) ?? []
         let decision = SessionRefreshPolicy.decide(previousAttempts: attempts, now: now)
-        guard decision == .allow else {
+        // A refresh the user asked for by pairing in person is not held back by the budget (it is still recorded).
+        guard decision == .allow || forced else {
             diagLog("refresh", "session refresh for \(short(peer)) not started: \(decision)")
             return .rateLimited(decision)
         }

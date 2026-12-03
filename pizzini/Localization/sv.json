@@ -920,5 +920,15 @@
  "Ignore": "Ignorera",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Den här kontakten har startat en ny säker session. De nya meddelandena hålls tillbaka och din nuvarande session ligger kvar. Kontrollera säkerhetsnumret med kontakten och acceptera eller ignorera sedan den nya sessionen.",
  "You accepted the new secure session with this contact.": "Du har accepterat den nya säkra sessionen med den här kontakten.",
- "You ignored the new secure session. The current session stays in place.": "Du har ignorerat den nya säkra sessionen. Den nuvarande sessionen ligger kvar."
+ "You ignored the new secure session. The current session stays in place.": "Du har ignorerat den nya säkra sessionen. Den nuvarande sessionen ligger kvar.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Den här kontakten kunde inte bevisa att den är samma person. Den nya säkra sessionen avvisas och din nuvarande session finns kvar. Om appen har installerats om, skanna kontaktens kod igen personligen.",
+ "You paired with this contact again in person.": "Du har parat ihop dig med den här kontakten igen personligen.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Den här kontakten kunde inte bevisa vem den är. Kontaktens nya meddelanden väntar. För att fortsätta måste ni mötas personligen: den ena visar en kod och den andra skannar den.",
+ "Show my code": "Visa min kod",
+ "Scan their code": "Skanna kontaktens kod",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Visa den här koden för din kontakt, personligen. Kontakten skannar den med Pizzini. Den fungerar i tio minuter.",
+ "An admin resynchronised this group.": "En admin synkroniserade gruppen igen.",
+ "Couldn't resync members. Try again.": "Det gick inte att synkronisera medlemmarna igen. Försök igen.",
+ "Resync members": "Synkronisera medlemmar igen",
+ "Waiting for your main device to carry this out.": "Väntar på att din huvudenhet ska utföra detta."
 }

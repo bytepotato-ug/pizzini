@@ -146,6 +146,8 @@ class PizziniEngine(
     override val incoming: SharedFlow<String> = _incoming.asSharedFlow()
     private val _held = MutableStateFlow<Set<String>>(emptySet())
     override val heldSessions: StateFlow<Set<String>> = _held.asStateFlow()
+    private val _pairAgain = MutableStateFlow<Set<String>>(emptySet())
+    override val pairAgain: StateFlow<Set<String>> = _pairAgain.asStateFlow()
     private val _defaultReceipts = MutableStateFlow(state.defaultReceipts)
     override val defaultReadReceipts: StateFlow<Boolean> = _defaultReceipts.asStateFlow()
     override val relays: List<RelayRef> = fleet().map { RelayRef(it.label, it.host) }
@@ -537,6 +539,7 @@ class PizziniEngine(
             is MessengerEventRecord.SessionEstablished -> sessionNote(hex(ev.peer), renewed = false)
             is MessengerEventRecord.SessionRenewed -> if (ev.showRow) sessionNote(hex(ev.peer), renewed = true)
             is MessengerEventRecord.SessionReplacementHeld -> refreshHeld()
+            is MessengerEventRecord.PairAuthRefused -> refreshHeld()
             is MessengerEventRecord.QueuedSent -> onQueuedSent(ev)
             is MessengerEventRecord.StateChanged -> {
                 refreshStates()
@@ -671,6 +674,15 @@ class PizziniEngine(
     /** The contacts whose new session is held (the core keeps the frames in its snapshot, so this is also right after a restart). */
     private fun refreshHeld() {
         _held.value = m.heldSessionReplacements().map { hex(it.peer) }.toSet()
+        _pairAgain.value = synchronized(lock) { metas.keys.toList() }.filter { m.needsPairAgain(unhex(it)) }.toSet()
+    }
+
+    override fun repairCode(): String? = m.repairCode()
+
+    override suspend fun pairAgainWithCode(text: String): Boolean {
+        if (!m.pairAgainWithCode(text)) return false
+        refreshHeld()
+        return true
     }
 
     override suspend fun acceptSessionReplacement(peerHex: String) {
@@ -683,6 +695,7 @@ class PizziniEngine(
     override fun ignoreSessionReplacement(peerHex: String) {
         val peer = unhex(peerHex)
         for (h in m.heldSessionReplacements().filter { it.peer.contentEquals(peer) }) m.discardHeldSessionReplacement(h.peer, h.device)
+        m.dismissPairRefusal(peer)
         refreshHeld()
     }
 

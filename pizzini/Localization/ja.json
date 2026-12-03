@@ -907,5 +907,15 @@
  "Ignore": "無視",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "この連絡先が新しい安全なセッションを開始しました。新しいメッセージは保留され、現在のセッションはそのまま維持されます。連絡先の相手と安全番号を確認してから、新しいセッションを承諾するか無視してください。",
  "You accepted the new secure session with this contact.": "この連絡先との新しい安全なセッションを承諾しました。",
- "You ignored the new secure session. The current session stays in place.": "新しい安全なセッションを無視しました。現在のセッションはそのまま維持されます。"
+ "You ignored the new secure session. The current session stays in place.": "新しい安全なセッションを無視しました。現在のセッションはそのまま維持されます。",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "この連絡先は本人であることを証明できませんでした。相手の新しい安全なセッションは拒否され、現在のセッションはそのまま残ります。アプリを再インストールした場合は、直接会って相手のコードをもう一度読み取ってください。",
+ "You paired with this contact again in person.": "この連絡先と直接会って、あらためてペアリングしました。",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "この連絡先は本人であることを証明できませんでした。新しいメッセージは待機しています。続けるには、直接会ってください。どちらか一方がコードを表示し、もう一方が読み取ります。",
+ "Show my code": "自分のコードを表示",
+ "Scan their code": "相手のコードを読み取る",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "このコードを、直接会って連絡先に見せてください。相手はPizziniで読み取ります。有効期間は10分です。",
+ "An admin resynchronised this group.": "管理者がグループを再同期しました。",
+ "Couldn't resync members. Try again.": "メンバーを再同期できませんでした。もう一度お試しください。",
+ "Resync members": "メンバーを再同期",
+ "Waiting for your main device to carry this out.": "メインの端末が実行するのを待っています。"
 }

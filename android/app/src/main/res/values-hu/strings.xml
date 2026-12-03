@@ -69,6 +69,7 @@
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Módosított (fejlesztői build, ne telepítse élesben)"</string>
     <string name="dismiss_48845b">"Elvetés"</string>
     <string name="distributor_8ab054">"Disztribútor: %1$s"</string>
+    <string name="done_11a676">"Kész"</string>
     <string name="edit_464c4f">"Szerkesztés"</string>
     <string name="edited_1fb9f4">"szerkesztve"</string>
     <string name="editing_message_7dbfd4">"Üzenet szerkesztése"</string>
@@ -178,6 +179,7 @@
     <string name="say_hi_e276e5">"Köszönjön be."</string>
     <string name="scan_a_contact_s_qr_code_272a3d">"Névjegy QR-kódjának beolvasása"</string>
     <string name="scan_a_qr_1ab32b">"QR-kód beolvasása"</string>
+    <string name="scan_their_code_5d0587">"Másik fél kódjának beolvasása"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Biztonságos hardverchip (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Biztonságos munkamenet létrejött."</string>
     <string name="security_8f6fb4">"Biztonság"</string>
@@ -192,7 +194,9 @@
     <string name="setting_up_the_network_8e0364">"A hálózat beállítása"</string>
     <string name="settings_74a883">"Beállítások"</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
+    <string name="show_my_code_e3a812">"Kódom megjelenítése"</string>
     <string name="show_my_qr_b3e12f">"QR-kódom megjelenítése"</string>
+    <string name="show_this_code_to_your_contact_07c686">"Mutassa meg ezt a kódot a névjegynek személyesen. A névjegy a Pizzini alkalmazással olvassa be. Tíz percig érvényes."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Csak annak mutassa meg, akivel csevegni szeretne."</string>
     <string name="software_only_this_phone_does_1d8742">"Csak szoftveres: ez a telefon nem védi hardveresen az adatait őrző kulcsot."</string>
     <string name="source_commit_08bcf7">"Forrás-commit"</string>
@@ -207,6 +211,7 @@
     <string name="the_transparency_log_40b8c0">"Az átláthatósági napló"</string>
     <string name="they_scan_this_with_pizzini_then_78610f">"A másik fél ezt beolvassa a Pizzinivel, majd megmutatja a sajátját. Mindkét beolvasás feloldja a csevegést."</string>
     <string name="this_build_carries_lld_verified_2b7384">"Ez a verzió az átláthatósági napló %1$d ellenőrzött bejegyzését tartalmazza. Az újabb verziót futtató relé itt nem találhatóként jelenik meg, amíg nem frissíti az alkalmazást."</string>
+    <string name="this_contact_could_not_prove_it_d2219d">"Ez a névjegy nem tudta igazolni a személyazonosságát. A névjegy új üzenetei várakoznak. A folytatáshoz találkozzanak személyesen: az egyik fél megjeleníti a kódot, a másik beolvassa."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Ez a fájl futtatható. Ne nyissa meg."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Ez a fájl rejtett szerzői adatokat tartalmazhat."</string>
     <string name="this_invitation_is_no_longer_7ee42b">"Ez a meghívó már nem érvényes: az admin eltávolította Önt a csoportból, amíg Ön döntött."</string>

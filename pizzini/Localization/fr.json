@@ -917,5 +917,15 @@
  "Ignore": "Ignorer",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Ce contact a démarré une nouvelle session sécurisée. Ses nouveaux messages sont mis en attente et votre session actuelle reste en place. Vérifiez le numéro de sécurité avec cette personne, puis acceptez ou ignorez la nouvelle session.",
  "You accepted the new secure session with this contact.": "La nouvelle session sécurisée avec ce contact a été acceptée.",
- "You ignored the new secure session. The current session stays in place.": "La nouvelle session sécurisée a été ignorée. La session actuelle reste en place."
+ "You ignored the new secure session. The current session stays in place.": "La nouvelle session sécurisée a été ignorée. La session actuelle reste en place.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Ce contact n’a pas pu prouver qu’il s’agit bien de la même personne. Sa nouvelle session sécurisée est refusée et votre session actuelle est conservée. Si l’application a été réinstallée, scannez de nouveau son code en personne.",
+ "You paired with this contact again in person.": "Vous avez de nouveau effectué l’appairage avec ce contact, en personne.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Ce contact n’a pas pu prouver son identité. Ses nouveaux messages patientent. Pour continuer, retrouvez-vous en personne : une personne affiche un code, l’autre le scanne.",
+ "Show my code": "Afficher mon code",
+ "Scan their code": "Scanner son code",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Montrez ce code à votre contact, en personne. Votre contact le scanne avec Pizzini. Il reste valable dix minutes.",
+ "An admin resynchronised this group.": "Le groupe a été resynchronisé par un admin.",
+ "Couldn't resync members. Try again.": "Impossible de resynchroniser les membres. Réessayez.",
+ "Resync members": "Resynchroniser les membres",
+ "Waiting for your main device to carry this out.": "En attente de l’exécution par votre appareil principal."
 }

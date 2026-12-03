@@ -925,5 +925,15 @@
  "Ignore": "Ignoră",
  "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session.": "Acest contact a început o sesiune securizată nouă. Mesajele noi sunt reținute, iar sesiunea dumneavoastră actuală rămâne neschimbată. Verificați numărul de siguranță cu contactul, apoi acceptați sau ignorați sesiunea nouă.",
  "You accepted the new secure session with this contact.": "Ați acceptat sesiunea securizată nouă cu acest contact.",
- "You ignored the new secure session. The current session stays in place.": "Ați ignorat sesiunea securizată nouă. Sesiunea actuală rămâne neschimbată."
+ "You ignored the new secure session. The current session stays in place.": "Ați ignorat sesiunea securizată nouă. Sesiunea actuală rămâne neschimbată.",
+ "This contact could not prove it is the same person. Their new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.": "Acest contact nu a putut dovedi că este aceeași persoană. Noua sesiune securizată este refuzată, iar sesiunea actuală rămâne activă. Dacă aplicația a fost reinstalată, scanați din nou codul contactului, în persoană.",
+ "You paired with this contact again in person.": "Ați asociat din nou acest contact, în persoană.",
+ "This contact could not prove it is them. Their new messages wait. To continue, meet in person: one of you shows a code, the other scans it.": "Acest contact nu a putut dovedi cine este. Mesajele noi ale contactului așteaptă. Pentru a continua, întâlniți-vă în persoană: una dintre persoane afișează un cod, cealaltă îl scanează.",
+ "Show my code": "Afișează codul meu",
+ "Scan their code": "Scanează codul contactului",
+ "Show this code to your contact, in person. They scan it with Pizzini. It works for ten minutes.": "Arătați acest cod contactului, în persoană. Contactul îl scanează cu Pizzini. Este valabil zece minute.",
+ "An admin resynchronised this group.": "Un administrator a sincronizat din nou grupul.",
+ "Couldn't resync members. Try again.": "Membrii nu au putut fi sincronizați din nou. Încercați din nou.",
+ "Resync members": "Sincronizează din nou membrii",
+ "Waiting for your main device to carry this out.": "Se așteaptă ca dispozitivul dvs. principal să execute acțiunea."
 }

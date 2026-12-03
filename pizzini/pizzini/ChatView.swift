@@ -51,6 +51,8 @@ struct ChatView: View {
     /// the `VerificationBanner` shown above the message list whenever
     /// the contact's `verificationState` is not `.verified`.
     @State private var showSafetyNumber = false
+    @State private var repairCode: String?
+    @State private var showRepairScanner = false
     /// Set to a non-nil section when the user taps an (i) info button
     /// on a tier banner — both pre-send and post-receive surfaces use
     /// this to deep-link into FAQView at the right anchor.
@@ -117,6 +119,15 @@ struct ChatView: View {
     private static let atBottomThreshold: CGFloat = 24
     @Environment(\.dismiss) private var dismiss
 
+    /// Scanning needs a camera: the Mac app has none and only shows its code.
+    private var scanAvailable: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
     private var contact: Contact? {
         store.state.contacts.first { $0.id == contactID }
     }
@@ -135,8 +146,11 @@ struct ChatView: View {
                 // every time they open the chat — not buried in a menu
                 // they may never tap. Self-hides once `verifiedAt` is
                 // set; no separate dismiss state to manage.
-                if store.hasHeldSessionReplacement(for: contact.identityPub) {
+                if store.hasHeldSessionReplacement(for: contact.identityPub) || store.needsPairAgain(for: contact.identityPub) {
                     SessionReplacementBanner(
+                        needsPairAgain: store.needsPairAgain(for: contact.identityPub),
+                        onShowCode: { repairCode = store.repairCodeText() },
+                        onScan: scanAvailable ? { showRepairScanner = true } : nil,
                         onCheckSafetyNumber: { showSafetyNumber = true },
                         onAccept: {
                             if let idx = store.contactIndex(forIdentity: contact.identityPub) {
@@ -471,6 +485,28 @@ struct ChatView: View {
                     }
                 }
             }
+            .sheet(isPresented: Binding(get: { repairCode != nil }, set: { if !$0 { repairCode = nil } })) {
+                VStack(spacing: 16) {
+                    Text(RepairCode.showHint()).multilineTextAlignment(.center)
+                    if let code = repairCode, let card = store.myCard {
+                        ContactQRImage(card: card, sideLength: 260, text: code)
+                    }
+                    Button("Done") { repairCode = nil }.buttonStyle(.borderedProminent)
+                }
+                .padding(24)
+                .presentationDetents([.medium])
+            }
+            #if os(iOS)
+            .sheet(isPresented: $showRepairScanner) {
+                QRScannerView(
+                    onScanned: { value in
+                        showRepairScanner = false
+                        store.pairAgain(withCode: value)
+                    },
+                    onCancel: { showRepairScanner = false }
+                )
+            }
+            #endif
             .sheet(isPresented: $showSafetyNumber) {
                 SafetyNumberView(store: store, contactID: contactID)
             }
