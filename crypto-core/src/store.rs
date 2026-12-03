@@ -63,6 +63,10 @@
 //!     u32 record_len + bytes  (libsignal SenderKeyRecord.serialize())
 //! ```
 //!
+//! `store_version = 5` ends with the device keys, peer lists and list-key pins, then an optional trailer of the session
+//! replacement windows (`u32 n_served`, each `u16 identity, u8 device, 3 x u32 pre-key ids, u64 served_at_ms`; `u32 n_accepted`,
+//! each `u16 identity, u8 device, u64 until_ms`). A blob without it loads with no windows.
+//!
 //! `store_version = 4` appends a linked-devices trailer after the sender-key
 //! list (everything above is unchanged and keeps describing device 1):
 //!
@@ -286,6 +290,13 @@ pub const MAX_DEVICES: u8 = 5;
 /// Context tags of the per-device proofs (docs/PROTOCOL.md 11.9).
 const DEVICE_PROOF_TAG: &[u8] = b"pizzini.device-proof.v1";
 const BUNDLE_PROOF_TAG: &[u8] = b"pizzini.bundle-proof.v1";
+
+/// Length of a version 3 bundle without the proof of the device key (PROTOCOL 5.1): every field has a fixed width
+/// (ML-KEM-1024 public key 1569, three XEd25519 signatures, identity and verify key 33 each, ids).
+/// `bundle_length_matches_a_real_bundle` pins it against `publish_bundle`.
+pub const BUNDLE_LEN: usize = 1867;
+/// What the proof of the device key adds: `u16 len(64) || signature`.
+pub const BUNDLE_PROOF_FIELD_LEN: usize = 2 + 64;
 /// First byte of the envelope proof carried in the sealed-sender `group_id`
 /// field (which Pizzini does not otherwise use).
 const PROOF_VERSION: u8 = 1;
@@ -338,6 +349,162 @@ pub const DELIVERY_TOKEN_LEN: usize =
 /// with the SenderCertificate TTL so a contact that goes dark for less
 /// than a month can still use their stash without a refill round trip.
 pub const DELIVERY_TOKEN_TTL_SECS: u32 = 30 * 24 * 60 * 60;
+
+// ───── Session replacement guard: the decision ───────────────────────────
+
+/// What `session_replacement_decision` knows about the session record of the sending device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SessionFacts {
+    /// There is an active session with that device.
+    pub has_session: bool,
+    /// The peer has answered on the active session (libsignal's `is_known_by_peer`: no pending pre-key of ours).
+    pub known_by_peer: bool,
+    /// The base key of the incoming PreKey message is already the base key of the active or an archived session
+    /// (a retransmission of an initiation we processed: libsignal does not install anything new).
+    pub base_key_known: bool,
+}
+
+/// Verdict for an incoming envelope. The numbers are the wire codes of `pizzini_session_replacement_decide`
+/// and of the golden vectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplacementVerdict {
+    /// Not a PreKey message, or it installs no new active session: nothing to decide.
+    NotReplacing = 0,
+    /// A PreKey message and there is no session with that device: first contact, a new device, or a forgotten session.
+    NoSession = 1,
+    /// The active session is one we started and the peer has not answered (simultaneous initiation).
+    Unacknowledged = 2,
+    /// We served a bundle to that device and the message uses exactly its pre-keys: a refresh the peer started.
+    ServedBundle = 3,
+    /// The user accepted the held session of that device.
+    UserAccepted = 4,
+    /// Would replace an acknowledged session without any of the above: refused, nothing changes, the host holds the frame.
+    Hold = 5,
+}
+
+impl ReplacementVerdict {
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+    pub fn from_code(c: u8) -> Option<Self> {
+        Some(match c {
+            0 => Self::NotReplacing,
+            1 => Self::NoSession,
+            2 => Self::Unacknowledged,
+            3 => Self::ServedBundle,
+            4 => Self::UserAccepted,
+            5 => Self::Hold,
+            _ => return None,
+        })
+    }
+}
+
+/// The rule (PROTOCOL 11.8, "Session replacement"). Pure; the store calls it with facts read from libsignal's session
+/// record and from its own windows, and the golden vectors pin it across Swift and Rust.
+pub fn session_replacement_decision(
+    is_prekey: bool,
+    session: SessionFacts,
+    served_bundle: bool,
+    user_accepted: bool,
+) -> ReplacementVerdict {
+    if !is_prekey {
+        return ReplacementVerdict::NotReplacing;
+    }
+    if !session.has_session {
+        return ReplacementVerdict::NoSession;
+    }
+    if session.base_key_known {
+        return ReplacementVerdict::NotReplacing;
+    }
+    if !session.known_by_peer {
+        return ReplacementVerdict::Unacknowledged;
+    }
+    if served_bundle {
+        return ReplacementVerdict::ServedBundle;
+    }
+    if user_accepted {
+        return ReplacementVerdict::UserAccepted;
+    }
+    ReplacementVerdict::Hold
+}
+
+/// Which window entry a committed replacement uses up.
+#[derive(Clone, Copy, Debug)]
+enum ReplacementConsume {
+    None,
+    Served(usize),
+    Accepted(usize),
+}
+
+/// Minimal protobuf walk over libsignal's `RecordStructure` (`current_session = 1`, `previous_sessions = 2`; in a
+/// `SessionStructure`: `pending_pre_key = 9`, `alice_base_key = 13`). The proto types are private to libsignal, and
+/// "known by the peer" is not exposed, so the serialized record is read for exactly these fields.
+/// Fail closed: any malformed byte returns `None`.
+fn proto_fields(mut buf: &[u8]) -> Option<Vec<(u32, &[u8])>> {
+    fn varint(buf: &mut &[u8]) -> Option<u64> {
+        let mut v = 0u64;
+        for shift in (0..70).step_by(7) {
+            let b = *buf.first()?;
+            *buf = &buf[1..];
+            v |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut out = Vec::new();
+    while !buf.is_empty() {
+        let key = varint(&mut buf)?;
+        let field = u32::try_from(key >> 3).ok()?;
+        match key & 7 {
+            0 => {
+                varint(&mut buf)?;
+                out.push((field, &buf[..0]));
+            }
+            1 => {
+                buf = buf.get(8..)?;
+            }
+            2 => {
+                let len = usize::try_from(varint(&mut buf)?).ok()?;
+                let (body, rest) = (buf.get(..len)?, buf.get(len..)?);
+                out.push((field, body));
+                buf = rest;
+            }
+            5 => {
+                buf = buf.get(4..)?;
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn session_base_key(session: &[u8]) -> Option<Vec<u8>> {
+    proto_fields(session)?.into_iter().find(|(f, _)| *f == 13).map(|(_, v)| v.to_vec())
+}
+
+/// `None` when the record does not parse.
+fn session_facts(record: &[u8], incoming_base: &[u8]) -> Option<SessionFacts> {
+    let fields = proto_fields(record)?;
+    let current = fields.iter().find(|(f, _)| *f == 1).map(|(_, v)| *v);
+    let mut known = false;
+    let mut has_session = false;
+    let mut known_by_peer = false;
+    if let Some(cur) = current {
+        let cur_fields = proto_fields(cur)?;
+        // An empty current session (a record made by `new_fresh`) is no session.
+        has_session = !cur_fields.is_empty();
+        known_by_peer = !cur_fields.iter().any(|(f, _)| *f == 9);
+        known |= cur_fields.iter().any(|(f, v)| *f == 13 && *v == incoming_base);
+    }
+    for (f, prev) in &fields {
+        if *f == 2 && session_base_key(prev).as_deref() == Some(incoming_base) {
+            known = true;
+        }
+    }
+    Some(SessionFacts { has_session, known_by_peer, base_key_known: known })
+}
 
 pub struct DeviceStore {
     inner: InMemSignalProtocolStore,
@@ -403,7 +570,44 @@ pub struct DeviceStore {
     /// list rides along with the first `LIST_ATTACH_TIMES` envelopes to each
     /// recipient after every list change. Not persisted.
     list_attach: Vec<(Vec<u8>, u32, u8)>,
+    /// Bundles we served, so a PreKey message that names their pre-keys may replace an
+    /// acknowledged session (session replacement guard, PROTOCOL 11.8). Not persisted.
+    served_bundles: Vec<ServedBundle>,
+    /// Replacements the user accepted for a held session. Not persisted.
+    accepted_replacements: Vec<AcceptedReplacement>,
+    /// Opaque host blob: the frames the guard held back (the host encodes and decodes it). Persisted like the windows.
+    held_replacements: Vec<u8>,
 }
+
+/// A bundle this device handed to `identity`/`device` (the pre-key ids it named, newest last).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ServedBundle {
+    identity: Vec<u8>,
+    device: u8,
+    pre_key_id: u32,
+    signed_pre_key_id: u32,
+    kyber_pre_key_id: u32,
+    at_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AcceptedReplacement {
+    identity: Vec<u8>,
+    device: u8,
+    until_ms: u64,
+}
+
+/// How long a served bundle keeps the door open for the PreKey message that uses it (the peer may be offline in
+/// between, the relay queues the frame). The PreKey message must name exactly the pre-keys of that bundle.
+pub const SERVED_BUNDLE_WINDOW_MS: u64 = 24 * 60 * 60 * 1000;
+/// How long the user's acceptance of a held session stays valid.
+pub const ACCEPTED_REPLACEMENT_WINDOW_MS: u64 = 10 * 60 * 1000;
+/// Windows kept in all, and per contact device (a refresh needs one; a few cover retries and linked reinstalls).
+const MAX_SERVED_BUNDLES: usize = 256;
+const MAX_SERVED_PER_DEVICE: usize = 4;
+const MAX_ACCEPTED_REPLACEMENTS: usize = 16;
+/// Largest host blob of held frames (32 frames of at most 16 KiB and some framing).
+pub const MAX_HELD_BLOB: usize = 600 * 1024;
 
 /// How many envelopes per recipient and list change carry our device list.
 const LIST_ATTACH_TIMES: u8 = 3;
@@ -491,6 +695,13 @@ pub enum SealReceiveError {
         sender_device: u8,
         source: SignalProtocolError,
     },
+    /// The envelope verified and is a PreKey message that would replace an active session the peer has acknowledged,
+    /// outside every window that allows it (`session_replacement_decision`). Nothing was decrypted and no state
+    /// changed. The host holds the frame, tells the user, and calls `accept_session_replacement` if the user agrees.
+    SessionReplacement {
+        sender: Vec<u8>,
+        sender_device: u8,
+    },
 }
 
 /// Result of the ratchet step of `seal_receive`.
@@ -539,6 +750,9 @@ impl DeviceStore {
             assigned_ids: 0,
             proof_capable: Vec::new(),
             list_attach: Vec::new(),
+            served_bundles: Vec::new(),
+            accepted_replacements: Vec::new(),
+            held_replacements: Vec::new(),
             list_fp_pins: Vec::new(),
         })
     }
@@ -568,6 +782,9 @@ impl DeviceStore {
             assigned_ids: 0,
             proof_capable: Vec::new(),
             list_attach: Vec::new(),
+            served_bundles: Vec::new(),
+            accepted_replacements: Vec::new(),
+            held_replacements: Vec::new(),
             list_fp_pins: Vec::new(),
         })
     }
@@ -1304,8 +1521,11 @@ impl DeviceStore {
     /// key behind it: `bundle || u16 len(64) || sig`. Anyone else gets the
     /// plain bundle, which old apps parse and which carries no new field.
     pub fn publish_bundle_for(&mut self, requester: &[u8]) -> Result<Vec<u8>, SignalProtocolError> {
+        // `publish_bundle` uses the next ids as they stand now; the PreKey message that builds on this bundle names them.
+        let ids = (self.next_pre_key_id, self.next_signed_pre_key_id, self.next_kyber_pre_key_id);
         let bundle = self.publish_bundle()?;
-        let (requester, _) = split_peer(requester);
+        let (requester, requester_device) = split_peer(requester);
+        self.note_served_bundle(requester, requester_device, ids);
         if self.peer_list(requester).is_none()
             && !self.proof_capable.iter().any(|p| p.as_slice() == requester)
         {
@@ -1324,6 +1544,183 @@ impl DeviceStore {
         let mut out = bundle;
         write_u16_blob(&mut out, &sig);
         Ok(out)
+    }
+
+    // ───── Session replacement guard (PROTOCOL 11.8) ─────────────────────
+
+    /// Remember a bundle we served, but only for a requester (identity, device) we hold a session with: anyone else (a
+    /// stranger at first contact, a peer who lost or never had a session) is accepted by the rule without a window, and
+    /// a window for them would only let a flood of requests push a genuine contact's window out. At most
+    /// `MAX_SERVED_PER_DEVICE` newest per device; when the total is full, the heaviest device gives up its oldest one.
+    fn note_served_bundle(&mut self, identity: &[u8], device: u8, ids: (u32, u32, u32)) {
+        if identity.len() > u16::MAX as usize || !self.has_session_with(identity, device) {
+            return;
+        }
+        let now = now_millis();
+        self.served_bundles.retain(|b| now.saturating_sub(b.at_ms) < SERVED_BUNDLE_WINDOW_MS);
+        let mine: Vec<usize> =
+            (0..self.served_bundles.len()).filter(|i| self.served_bundles[*i].identity.as_slice() == identity && self.served_bundles[*i].device == device).collect();
+        if mine.len() >= MAX_SERVED_PER_DEVICE {
+            self.served_bundles.remove(mine[0]);
+        } else if self.served_bundles.len() >= MAX_SERVED_BUNDLES {
+            // Heaviest device first; ties go to the one whose oldest entry is oldest.
+            let mut heaviest: Option<(usize, usize)> = None; // (count, index of its oldest)
+            for i in 0..self.served_bundles.len() {
+                let (id, d) = (&self.served_bundles[i].identity, self.served_bundles[i].device);
+                let count = self.served_bundles.iter().filter(|x| &x.identity == id && x.device == d).count();
+                if heaviest.is_none_or(|(c, _)| count > c) {
+                    heaviest = Some((count, i));
+                }
+            }
+            if let Some((_, i)) = heaviest {
+                self.served_bundles.remove(i);
+            }
+        }
+        self.served_bundles.push(ServedBundle {
+            identity: identity.to_vec(),
+            device,
+            pre_key_id: ids.0,
+            signed_pre_key_id: ids.1,
+            kyber_pre_key_id: ids.2,
+            at_ms: now,
+        });
+    }
+
+    /// There is an active session with that device in libsignal's store.
+    fn has_session_with(&self, identity: &[u8], device: u8) -> bool {
+        let Ok(addr) = address_for_device(identity, device) else { return false };
+        match self.inner.session_store.load_session(&addr).now_or_never() {
+            Some(Ok(Some(rec))) => match rec.serialize() {
+                Ok(bytes) => session_facts(&bytes, &[]).map_or(true, |f| f.has_session),
+                Err(_) => true,
+            },
+            _ => false,
+        }
+    }
+
+    /// The host's encoding of the frames it holds for the user's decision (at most `MAX_HELD_BLOB` bytes), kept in the
+    /// snapshot so a restart does not lose them.
+    pub fn set_held_replacements(&mut self, blob: &[u8]) -> bool {
+        if blob.len() > MAX_HELD_BLOB {
+            return false;
+        }
+        self.held_replacements = blob.to_vec();
+        true
+    }
+
+    pub fn held_replacements(&self) -> &[u8] {
+        &self.held_replacements
+    }
+
+    /// The user decided to take the new session a contact device started: the next PreKey message of that device
+    /// that replaces its session is committed (within `ACCEPTED_REPLACEMENT_WINDOW_MS`, once). The host then feeds
+    /// the frames it held back through `seal_receive` again.
+    pub fn accept_session_replacement(&mut self, peer: &[u8]) {
+        let (identity, device) = split_peer(peer);
+        if identity.len() > u16::MAX as usize {
+            return;
+        }
+        let now = now_millis();
+        self.accepted_replacements.retain(|a| a.until_ms > now);
+        self.accepted_replacements.retain(|a| !(a.identity.as_slice() == identity && a.device == device));
+        if self.accepted_replacements.len() >= MAX_ACCEPTED_REPLACEMENTS {
+            self.accepted_replacements.remove(0);
+        }
+        self.accepted_replacements.push(AcceptedReplacement {
+            identity: identity.to_vec(),
+            device,
+            until_ms: now + ACCEPTED_REPLACEMENT_WINDOW_MS,
+        });
+    }
+
+    /// Facts for `session_replacement_decision` about an incoming PreKey message, and what to consume when it commits.
+    fn replacement_check(
+        &self,
+        sender_addr: &ProtocolAddress,
+        identity: &[u8],
+        device: u8,
+        inner_bytes: &[u8],
+        usmc_is_prekey: bool,
+    ) -> (ReplacementVerdict, ReplacementConsume) {
+        let mut consume = ReplacementConsume::None;
+        let none = (ReplacementVerdict::NotReplacing, consume);
+        if !usmc_is_prekey || inner_bytes.len() < 18 {
+            return none;
+        }
+        let Ok(msg) = PreKeySignalMessage::try_from(&inner_bytes[17..]) else {
+            // Not parseable: the ratchet step fails on it the same way as before.
+            return none;
+        };
+        let record = match self.inner.session_store.load_session(sender_addr).now_or_never() {
+            Some(Ok(r)) => r,
+            _ => None,
+        };
+        let base = msg.base_key().serialize();
+        // A record that cannot be read is treated as an acknowledged session with an unknown base key: the safe side.
+        let unreadable = SessionFacts { has_session: true, known_by_peer: true, base_key_known: false };
+        let facts = match record.as_ref().map(|r| r.serialize()) {
+            None => SessionFacts::default(),
+            Some(Err(_)) => unreadable,
+            Some(Ok(bytes)) => session_facts(&bytes, base.as_ref()).unwrap_or(unreadable),
+        };
+        let now = now_millis();
+        let ids = (
+            msg.pre_key_id().map(u32::from),
+            u32::from(msg.signed_pre_key_id()),
+            msg.kyber_pre_key_id().map(u32::from),
+        );
+        let served = self.served_bundles.iter().position(|b| {
+            b.identity.as_slice() == identity
+                && b.device == device
+                && now.saturating_sub(b.at_ms) < SERVED_BUNDLE_WINDOW_MS
+                && Some(b.pre_key_id) == ids.0
+                && b.signed_pre_key_id == ids.1
+                && Some(b.kyber_pre_key_id) == ids.2
+        });
+        let accepted = self
+            .accepted_replacements
+            .iter()
+            .position(|a| a.identity.as_slice() == identity && a.device == device && a.until_ms > now);
+        let verdict = session_replacement_decision(true, facts, served.is_some(), accepted.is_some());
+        // A bundle is used up by the first PreKey message that builds on it, whatever the verdict was.
+        if verdict != ReplacementVerdict::Hold && verdict != ReplacementVerdict::NotReplacing {
+            if let Some(i) = served {
+                consume = ReplacementConsume::Served(i);
+            } else if verdict == ReplacementVerdict::UserAccepted {
+                consume = ReplacementConsume::Accepted(accepted.unwrap_or(0));
+            }
+        } else if verdict == ReplacementVerdict::NotReplacing {
+            if let Some(i) = served {
+                consume = ReplacementConsume::Served(i);
+            }
+        }
+        (verdict, consume)
+    }
+
+    /// Drop the window entry a committed replacement used (a window opens the door once).
+    fn consume_replacement(&mut self, consume: ReplacementConsume) {
+        match consume {
+            ReplacementConsume::None => {}
+            ReplacementConsume::Served(i) => {
+                if i < self.served_bundles.len() {
+                    self.served_bundles.remove(i);
+                }
+            }
+            ReplacementConsume::Accepted(i) => {
+                if i < self.accepted_replacements.len() {
+                    self.accepted_replacements.remove(i);
+                }
+            }
+        }
+    }
+
+    /// The length of the answer `publish_bundle_for(requester)` gives right now: the bundle, plus the proof of the device
+    /// key when `requester` holds our list or showed it understands proofs. A decoy for a requester we do not know has
+    /// exactly this length, so the relay cannot tell it from a real answer by size.
+    pub fn bundle_length_for(&self, requester: &[u8]) -> usize {
+        let (requester, _) = split_peer(requester);
+        let with_proof = self.peer_list(requester).is_some() || self.proof_capable.iter().any(|p| p.as_slice() == requester);
+        BUNDLE_LEN + if with_proof { BUNDLE_PROOF_FIELD_LEN } else { 0 }
     }
 
     fn note_session_device(&mut self, identity: &[u8], device: u8) {
@@ -1798,6 +2195,19 @@ impl DeviceStore {
 
         match self.device_gate_check(&claimed_bytes, sender_device, proof.as_deref(), &inner_bytes) {
             Ok(proven) => {
+                // Session replacement guard: decided before the ratchet step touches anything.
+                let (verdict, consume) =
+                    self.replacement_check(&sender_addr, &claimed_bytes, sender_device, &inner_bytes, usmc_is_prekey);
+                if verdict == ReplacementVerdict::Hold {
+                    crypto_diag!(
+                        "seal_receive: PreKey message from {} would replace an acknowledged session, held",
+                        hex_lower(&claimed_bytes)
+                    );
+                    return Err(SealReceiveError::SessionReplacement {
+                        sender: claimed_bytes,
+                        sender_device,
+                    });
+                }
                 let d = Self::decrypt_envelope(
                     &mut self.inner,
                     &local_addr,
@@ -1820,6 +2230,7 @@ impl DeviceStore {
                 if proven {
                     self.note_proof_capable(&claimed_bytes);
                 }
+                self.consume_replacement(consume);
                 self.finish_received(claimed_bytes, sender_device, d)
             }
             Err(gate_err @ (SealReceiveError::UnknownDevice | SealReceiveError::DeviceProof)) => {
@@ -1830,6 +2241,11 @@ impl DeviceStore {
                 // copy of the libsignal stores and committed only if the attached
                 // list is valid AND now lets the device and its proof through.
                 // An envelope that fails any of this leaves the real state alone.
+                let (verdict, consume) =
+                    self.replacement_check(&sender_addr, &claimed_bytes, sender_device, &inner_bytes, usmc_is_prekey);
+                if verdict == ReplacementVerdict::Hold {
+                    return Err(gate_err);
+                }
                 let mut shadow = self.inner.clone();
                 let d = match Self::decrypt_envelope(
                     &mut shadow,
@@ -1856,6 +2272,7 @@ impl DeviceStore {
                         if proven {
                             self.note_proof_capable(&claimed_bytes);
                         }
+                        self.consume_replacement(consume);
                         self.finish_received(claimed_bytes, sender_device, d)
                     }
                     Err(_) => Err(gate_err),
@@ -2313,6 +2730,36 @@ impl DeviceStore {
             write_u16_blob(&mut out, identity);
             out.extend_from_slice(fp);
         }
+        // Session replacement windows (optional trailer after the pins, PROTOCOL 11.8): the bundles we served that a
+        // PreKey message may still use, and the user's acceptances. A backup or transfer export carries none (its sessions
+        // are dropped on restore, and a window must not outlive the device that made it).
+        let now = now_millis();
+        let served: Vec<&ServedBundle> = if export {
+            Vec::new()
+        } else {
+            self.served_bundles.iter().filter(|b| now.saturating_sub(b.at_ms) < SERVED_BUNDLE_WINDOW_MS).collect()
+        };
+        out.extend_from_slice(&(served.len() as u32).to_be_bytes());
+        for b in served {
+            write_u16_blob(&mut out, &b.identity);
+            out.push(b.device);
+            out.extend_from_slice(&b.pre_key_id.to_be_bytes());
+            out.extend_from_slice(&b.signed_pre_key_id.to_be_bytes());
+            out.extend_from_slice(&b.kyber_pre_key_id.to_be_bytes());
+            out.extend_from_slice(&b.at_ms.to_be_bytes());
+        }
+        let accepted: Vec<&AcceptedReplacement> =
+            if export { Vec::new() } else { self.accepted_replacements.iter().filter(|a| a.until_ms > now).collect() };
+        out.extend_from_slice(&(accepted.len() as u32).to_be_bytes());
+        for a in accepted {
+            write_u16_blob(&mut out, &a.identity);
+            out.push(a.device);
+            out.extend_from_slice(&a.until_ms.to_be_bytes());
+        }
+        // The frames the guard held back, as the host encoded them (a relayed frame is never sent again, so a held frame
+        // lost with the process would be lost for good). Not in an export.
+        let held: &[u8] = if export { &[] } else { &self.held_replacements };
+        write_u32_blob(&mut out, held);
 
         Ok(out)
     }
@@ -2599,6 +3046,9 @@ impl DeviceStore {
         let mut assigned_ids: u8 = 0;
         let mut proof_capable: Vec<Vec<u8>> = Vec::new();
         let mut list_fp_pins: Vec<(Vec<u8>, [u8; 16])> = Vec::new();
+        let mut served_bundles: Vec<ServedBundle> = Vec::new();
+        let mut accepted_replacements: Vec<AcceptedReplacement> = Vec::new();
+        let mut held_replacements: Vec<u8> = Vec::new();
         if version >= 5 {
             if r.u8()? != 0 {
                 device_key = Some(PrivateKey::deserialize(r.take(32)?)?);
@@ -2647,6 +3097,34 @@ impl DeviceStore {
                     list_fp_pins.push((identity, fp));
                 }
             }
+            // Session replacement windows (optional trailer, see `serialize_inner`). Expired entries are dropped here.
+            if !r.is_empty() {
+                let now = now_millis();
+                let n = r.read_count()?;
+                for _ in 0..n {
+                    let identity = r.u16_blob()?.to_vec();
+                    let device = r.u8()?;
+                    let pre_key_id = r.u32()?;
+                    let signed_pre_key_id = r.u32()?;
+                    let kyber_pre_key_id = r.u32()?;
+                    let at_ms = u64::from_be_bytes(r.take(8)?.try_into().expect("8 bytes"));
+                    if now.saturating_sub(at_ms) < SERVED_BUNDLE_WINDOW_MS && served_bundles.len() < MAX_SERVED_BUNDLES {
+                        served_bundles.push(ServedBundle { identity, device, pre_key_id, signed_pre_key_id, kyber_pre_key_id, at_ms });
+                    }
+                }
+                let n = r.read_count()?;
+                for _ in 0..n {
+                    let identity = r.u16_blob()?.to_vec();
+                    let device = r.u8()?;
+                    let until_ms = u64::from_be_bytes(r.take(8)?.try_into().expect("8 bytes"));
+                    if until_ms > now && accepted_replacements.len() < MAX_ACCEPTED_REPLACEMENTS {
+                        accepted_replacements.push(AcceptedReplacement { identity, device, until_ms });
+                    }
+                }
+                if !r.is_empty() {
+                    held_replacements = r.u32_blob()?.to_vec();
+                }
+            }
         }
         {
             let mut rng = OsRng.unwrap_err();
@@ -2676,6 +3154,9 @@ impl DeviceStore {
             assigned_ids,
             proof_capable,
             list_attach: Vec::new(),
+            served_bundles,
+            accepted_replacements,
+            held_replacements,
             list_fp_pins,
         })
     }
@@ -3324,7 +3805,7 @@ mod tests {
         }
 
         // Refresh: Bob fetches Alice's bundle and sends a PreKey message.
-        bob2.initiate_session(&alice_id, &alice.publish_bundle().unwrap()).unwrap();
+        bob2.initiate_session(&alice_id, &alice.publish_bundle_for(&bob_id).unwrap()).unwrap();
         let refresh = bob2.seal_send(&alice_id, &[4u8; 16], &[0x12]).unwrap();
         let got = alice.seal_receive(&refresh).unwrap();
         assert!(got.was_prekey, "a refresh must arrive as a PreKey message");
@@ -3335,6 +3816,283 @@ mod tests {
         assert_eq!(bob2.seal_receive(&m3).unwrap().plaintext, b"three");
         let m4 = bob2.seal_send(&alice_id, &[6u8; 16], b"four").unwrap();
         assert_eq!(alice.seal_receive(&m4).unwrap().plaintext, b"four");
+    }
+
+    // ───── session replacement guard ─────
+
+    /// Alice and Bob with an acknowledged session in both directions.
+    fn acknowledged_pair() -> (DeviceStore, DeviceStore, Vec<u8>, Vec<u8>) {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        bob.register_peer(&alice_id);
+        alice.register_peer(&bob_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let m1 = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        assert!(bob.seal_receive(&m1).unwrap().was_prekey);
+        let reply = bob.seal_send(&alice_id, &[2u8; 16], b"reply").unwrap();
+        assert!(!alice.seal_receive(&reply).unwrap().was_prekey);
+        (alice, bob, alice_id, bob_id)
+    }
+
+    /// A store that holds `alice`'s identity key and has started a session with Bob from `bundle`.
+    fn impostor(alice: &DeviceStore, bob_id: &[u8], bundle: &[u8]) -> DeviceStore {
+        let mut e = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        e.register_peer(bob_id);
+        e.initiate_session(bob_id, bundle).unwrap();
+        e
+    }
+
+    #[test]
+    fn replacement_without_a_served_bundle_is_held_and_changes_nothing() {
+        let (mut alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        // The attacker holds Alice's identity key and a bundle of Bob that Bob did not serve to Alice.
+        let mut attacker = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let evil = attacker.seal_send(&bob_id, &[9u8; 16], &[0x12]).unwrap();
+        match bob.seal_receive(&evil) {
+            Err(SealReceiveError::SessionReplacement { sender, sender_device }) => {
+                assert_eq!((sender, sender_device), (alice_id.clone(), 1));
+            }
+            other => panic!("expected a held replacement, got {other:?}"),
+        }
+        // Held again on a second delivery: nothing was consumed.
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+        // The genuine session is untouched in both directions.
+        let genuine = alice.seal_send(&bob_id, &[3u8; 16], b"still me").unwrap();
+        assert_eq!(bob.seal_receive(&genuine).unwrap().plaintext, b"still me");
+        let back = bob.seal_send(&alice_id, &[4u8; 16], b"hi alice").unwrap();
+        assert_eq!(alice.seal_receive(&back).unwrap().plaintext, b"hi alice");
+    }
+
+    #[test]
+    fn replacement_with_the_bundle_we_served_is_committed_once() {
+        let (alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        // Alice lost her sessions and asks for a bundle (Bob serves it): the legitimate refresh.
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        let mut alice2 = impostor(&alice, &bob_id, &served);
+        let refresh = alice2.seal_send(&bob_id, &[5u8; 16], &[0x12]).unwrap();
+        assert!(bob.seal_receive(&refresh).unwrap().was_prekey);
+        let again = alice2.seal_send(&bob_id, &[6u8; 16], b"after").unwrap();
+        assert_eq!(bob.seal_receive(&again).unwrap().plaintext, b"after");
+        // The window was used up: once Alice acknowledged the new session, a second initiation with a bundle Bob did
+        // not serve is held.
+        let ack = bob.seal_send(&alice_id, &[8u8; 16], b"ack").unwrap();
+        assert_eq!(alice2.seal_receive(&ack).unwrap().plaintext, b"ack");
+        let mut alice3 = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let evil = alice3.seal_send(&bob_id, &[7u8; 16], &[0x12]).unwrap();
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+        // The same served bundle cannot be used a second time either.
+        let mut alice4 = impostor(&alice, &bob_id, &served);
+        let reuse = alice4.seal_send(&bob_id, &[7u8; 16], &[0x12]).unwrap();
+        assert!(bob.seal_receive(&reuse).is_err());
+    }
+
+    #[test]
+    fn a_bundle_served_to_another_device_does_not_open_the_door_for_device_one() {
+        let (alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        // Bob serves a bundle to Alice's device 2 (a linked device, later removed).
+        let served_to_2 = bob.publish_bundle_for(&peer_ref(&alice_id, 2)).unwrap();
+        let mut removed = impostor(&alice, &bob_id, &served_to_2);
+        // It claims device 1 (the certificate is signed by the shared identity key).
+        let evil = removed.seal_send(&bob_id, &[9u8; 16], &[0x12]).unwrap();
+        assert!(matches!(bob.seal_receive(&evil), Err(SealReceiveError::SessionReplacement { .. })));
+    }
+
+    #[test]
+    fn user_acceptance_commits_the_held_session_once() {
+        let (alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        let mut alice2 = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let held = alice2.seal_send(&bob_id, &[9u8; 16], b"new session").unwrap();
+        assert!(matches!(bob.seal_receive(&held), Err(SealReceiveError::SessionReplacement { .. })));
+        bob.accept_session_replacement(&alice_id);
+        assert_eq!(bob.seal_receive(&held).unwrap().plaintext, b"new session");
+        // The acceptance is spent: another initiation from the same identity is held again.
+        let ack = bob.seal_send(&alice_id, &[1u8; 16], b"ack").unwrap();
+        assert_eq!(alice2.seal_receive(&ack).unwrap().plaintext, b"ack");
+        let mut alice3 = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let again = alice3.seal_send(&bob_id, &[2u8; 16], b"x").unwrap();
+        assert!(matches!(bob.seal_receive(&again), Err(SealReceiveError::SessionReplacement { .. })));
+    }
+
+    #[test]
+    fn first_contact_a_forgotten_session_and_a_simultaneous_start_are_not_held() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let (alice_id, bob_id) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        bob.register_peer(&alice_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let m1 = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        assert!(bob.seal_receive(&m1).unwrap().was_prekey);
+        // Bob forgets the session (the user reset the channel): the next initiation is a first contact again.
+        bob.forget_peer(&alice_id);
+        bob.register_peer(&alice_id);
+        let mut alice2 = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let m2 = alice2.seal_send(&bob_id, &[2u8; 16], b"two").unwrap();
+        assert!(bob.seal_receive(&m2).unwrap().was_prekey);
+        // Simultaneous start: each side started a session the other has not answered, then the PreKey messages cross.
+        let mut bob_b = DeviceStore::fresh().unwrap();
+        let mut alice_b = DeviceStore::fresh().unwrap();
+        let (ab_id, bb_id) = (alice_b.identity_public_bytes(), bob_b.identity_public_bytes());
+        bob_b.register_peer(&ab_id);
+        alice_b.register_peer(&bb_id);
+        bob_b.initiate_session(&ab_id, &alice_b.publish_bundle().unwrap()).unwrap();
+        alice_b.initiate_session(&bb_id, &bob_b.publish_bundle().unwrap()).unwrap();
+        let from_alice = alice_b.seal_send(&bb_id, &[3u8; 16], b"hello").unwrap();
+        assert!(bob_b.seal_receive(&from_alice).unwrap().was_prekey);
+    }
+
+    #[test]
+    fn a_retransmitted_initiation_is_not_a_replacement() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let (alice_id, bob_id) = (alice.identity_public_bytes(), bob.identity_public_bytes());
+        bob.register_peer(&alice_id);
+        alice.register_peer(&bob_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let first = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        let second = alice.seal_send(&bob_id, &[2u8; 16], b"two").unwrap();
+        assert!(bob.seal_receive(&first).unwrap().was_prekey);
+        // Bob answers, so his session is acknowledged. `second` is a PreKey message of the same base key arriving late.
+        let reply = bob.seal_send(&alice_id, &[3u8; 16], b"r").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        assert_eq!(bob.seal_receive(&second).unwrap().plaintext, b"two");
+    }
+
+    #[test]
+    fn session_facts_read_libsignals_own_record() {
+        let (alice, _bob, _a, bob_id) = acknowledged_pair();
+        let mut a2 = DeviceStore::fresh().unwrap();
+        let mut b2 = DeviceStore::fresh().unwrap();
+        let b2_id = b2.identity_public_bytes();
+        a2.initiate_session(&b2_id, &b2.publish_bundle().unwrap()).unwrap();
+        let addr = address_for(&b2_id);
+        let rec = a2.inner.session_store.load_session(&addr).now_or_never().unwrap().unwrap().unwrap();
+        let facts = session_facts(&rec.serialize().unwrap(), &[0u8; 33]).unwrap();
+        assert_eq!(facts, SessionFacts { has_session: true, known_by_peer: false, base_key_known: false });
+        let addr = address_for(&bob_id);
+        let rec = alice.inner.session_store.load_session(&addr).now_or_never().unwrap().unwrap().unwrap();
+        let bytes = rec.serialize().unwrap();
+        let facts = session_facts(&bytes, &[0u8; 33]).unwrap();
+        assert!(facts.has_session && facts.known_by_peer && !facts.base_key_known);
+        let base = session_base_key(proto_fields(&bytes).unwrap().iter().find(|(f, _)| *f == 1).unwrap().1).unwrap();
+        assert!(session_facts(&bytes, &base).unwrap().base_key_known);
+        let none = session_facts(&SessionRecord::new_fresh().serialize().unwrap(), &[0u8; 33]).unwrap();
+        assert_eq!(none, SessionFacts::default());
+        assert!(session_facts(&[0xff, 0xff, 0xff], &[]).is_none());
+    }
+
+    #[test]
+    fn bundle_length_matches_a_real_bundle() {
+        let mut bob = DeviceStore::fresh().unwrap();
+        let mut alice = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let stranger = [9u8; 33];
+        assert_eq!(bob.publish_bundle().unwrap().len(), BUNDLE_LEN);
+        assert_eq!(bob.bundle_length_for(&stranger), BUNDLE_LEN);
+        assert_eq!(bob.publish_bundle_for(&stranger).unwrap().len(), BUNDLE_LEN);
+        // A requester that showed it understands proofs gets the longer answer, and the length function says so first.
+        let bob_id = bob.identity_public_bytes();
+        alice.register_peer(&bob_id);
+        bob.register_peer(&alice_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        bob.proof_capable.push(alice_id.clone());
+        assert_eq!(bob.bundle_length_for(&alice_id), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN);
+        assert_eq!(bob.publish_bundle_for(&alice_id).unwrap().len(), BUNDLE_LEN + BUNDLE_PROOF_FIELD_LEN);
+    }
+
+    #[test]
+    fn a_served_bundle_survives_a_restart_and_is_spent_for_good() {
+        let (alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        // The app is killed after serving the bundle; the PreKey message arrives after the restart.
+        let blob = bob.serialize().unwrap();
+        let mut bob = DeviceStore::from_serialized(&blob).unwrap();
+        let mut alice2 = impostor(&alice, &bob_id, &served);
+        let refresh = alice2.seal_send(&bob_id, &[5u8; 16], &[0x12]).unwrap();
+        assert!(bob.seal_receive(&refresh).unwrap().was_prekey, "accepted without a prompt");
+        // Spent: a restart after the commit does not bring the window back.
+        let ack = bob.seal_send(&alice_id, &[6u8; 16], b"ack").unwrap();
+        alice2.seal_receive(&ack).unwrap();
+        let blob = bob.serialize().unwrap();
+        let mut bob = DeviceStore::from_serialized(&blob).unwrap();
+        let mut alice3 = impostor(&alice, &bob_id, &served);
+        let again = alice3.seal_send(&bob_id, &[7u8; 16], &[0x12]).unwrap();
+        assert!(bob.seal_receive(&again).is_err());
+    }
+
+    #[test]
+    fn an_acceptance_survives_a_restart_and_an_export_carries_no_window() {
+        let (alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        let mut evil = impostor(&alice, &bob_id, &bob.publish_bundle().unwrap());
+        let held = evil.seal_send(&bob_id, &[9u8; 16], b"new").unwrap();
+        assert!(matches!(bob.seal_receive(&held), Err(SealReceiveError::SessionReplacement { .. })));
+        bob.accept_session_replacement(&alice_id);
+        let _ = bob.publish_bundle_for(&alice_id).unwrap();
+        let export = bob.serialize_export().unwrap();
+        let blob = bob.serialize().unwrap();
+        let mut bob = DeviceStore::from_serialized(&blob).unwrap();
+        assert_eq!(bob.seal_receive(&held).unwrap().plaintext, b"new");
+        // An export (backup, transfer) has neither window.
+        let restored = DeviceStore::from_serialized(&export).unwrap();
+        assert!(restored.served_bundles.is_empty() && restored.accepted_replacements.is_empty() && restored.held_replacements().is_empty());
+    }
+
+    #[test]
+    fn an_old_blob_without_the_trailer_loads_with_no_windows() {
+        let (_alice, mut bob, _a, _b) = acknowledged_pair();
+        let blob = bob.serialize().unwrap();
+        // The trailer is two zero counts and an empty blob, twelve bytes, when nothing is open.
+        let old = &blob[..blob.len() - 12];
+        let loaded = DeviceStore::from_serialized(old).unwrap();
+        assert!(loaded.served_bundles.is_empty());
+    }
+
+    #[test]
+    fn a_flood_of_bundle_requests_cannot_push_a_contacts_window_out() {
+        let (alice, mut bob, alice_id, bob_id) = acknowledged_pair();
+        // Alice lost her sessions and asks for a bundle: Bob has a session with her, so a window is recorded.
+        let served = bob.publish_bundle_for(&alice_id).unwrap();
+        // A flood from strangers: no session, so no window at all.
+        for i in 0..300u32 {
+            let mut id = [0u8; 33];
+            id[0] = 5;
+            id[1..5].copy_from_slice(&i.to_be_bytes());
+            bob.publish_bundle_for(&id).unwrap();
+        }
+        // A flood from another contact: its own cap.
+        let mut carol = DeviceStore::fresh().unwrap();
+        let carol_id = carol.identity_public_bytes();
+        bob.register_peer(&carol_id);
+        carol.register_peer(&bob_id);
+        carol.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let m = carol.seal_send(&bob_id, &[1u8; 16], b"hi").unwrap();
+        bob.seal_receive(&m).unwrap();
+        for _ in 0..50 {
+            bob.publish_bundle_for(&carol_id).unwrap();
+        }
+        assert_eq!(bob.served_bundles.iter().filter(|b| b.identity == carol_id).count(), MAX_SERVED_PER_DEVICE);
+        assert!(bob.served_bundles.iter().all(|b| b.identity == alice_id || b.identity == carol_id), "strangers left no window");
+        // Alice's legitimate refresh is accepted without a prompt.
+        let mut alice2 = impostor(&alice, &bob_id, &served);
+        let refresh = alice2.seal_send(&bob_id, &[5u8; 16], &[0x12]).unwrap();
+        assert!(bob.seal_receive(&refresh).unwrap().was_prekey);
+    }
+
+    #[test]
+    fn decision_table() {
+        use ReplacementVerdict::*;
+        let f = |h, k, b| SessionFacts { has_session: h, known_by_peer: k, base_key_known: b };
+        assert_eq!(session_replacement_decision(false, f(true, true, false), false, false), NotReplacing);
+        assert_eq!(session_replacement_decision(true, f(false, false, false), false, false), NoSession);
+        assert_eq!(session_replacement_decision(true, f(true, true, true), false, false), NotReplacing);
+        assert_eq!(session_replacement_decision(true, f(true, false, false), false, false), Unacknowledged);
+        assert_eq!(session_replacement_decision(true, f(true, true, false), true, true), ServedBundle);
+        assert_eq!(session_replacement_decision(true, f(true, true, false), false, true), UserAccepted);
+        assert_eq!(session_replacement_decision(true, f(true, true, false), false, false), Hold);
+        for c in 0..=5u8 {
+            assert_eq!(ReplacementVerdict::from_code(c).unwrap().code(), c);
+        }
     }
 
     /// A replayed old PreKey envelope (its one-time pre-key was consumed by

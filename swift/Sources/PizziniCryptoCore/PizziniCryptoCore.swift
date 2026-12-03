@@ -428,6 +428,60 @@ public final class Session: @unchecked Sendable {
         try mapRC(rc)
     }
 
+    /// The user accepted the held new session of a contact device (`CryptoCoreError.sessionReplacement`): the next
+    /// PreKey message of that device that replaces its session is committed, within ten minutes and once. Feed the
+    /// held frames through `decryptSealed` again afterwards.
+    public func acceptSessionReplacement(peer: Data, device: UInt8 = 1) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let ref = Session.peerReference(identity: peer, device: device, forceQualified: device != 1)
+        let rc = ref.withUnsafeBytes { ptr in
+            pizzini_store_accept_session_replacement(
+                handle,
+                ptr.bindMemory(to: UInt8.self).baseAddress, UInt(ref.count)
+            )
+        }
+        try mapRC(rc)
+    }
+
+    /// The host's encoding of the frames it holds for the user (session replacement guard). Kept in the snapshot, so a
+    /// restart, or any process that opens it, sees them. Over 600 KiB is refused.
+    public func setHeldReplacements(_ blob: Data) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        let rc = blob.withUnsafeBytes { ptr in
+            pizzini_store_set_held_replacements(handle, ptr.bindMemory(to: UInt8.self).baseAddress, UInt(blob.count))
+        }
+        try mapRC(rc)
+    }
+
+    public func heldReplacements() throws -> Data {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        var out = [UInt8](repeating: 0, count: 64 * 1024)
+        var len: UInt = 0
+        var rc = pizzini_store_get_held_replacements(handle, &out, UInt(out.count), &len)
+        if rc == PIZZINI_ERR_BUFFER_TOO_SMALL {
+            out = [UInt8](repeating: 0, count: Int(len))
+            rc = pizzini_store_get_held_replacements(handle, &out, UInt(out.count), &len)
+        }
+        try mapRC(rc)
+        return Data(out.prefix(Int(len)))
+    }
+
+    /// Length of the answer `publishBundle(for:)` gives `requester` right now (the bundle, plus the device proof when
+    /// the requester holds our list or showed it understands proofs). A decoy has exactly this length.
+    public func bundleLength(for requester: Data) throws -> Int {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
+        var length: UInt = 0
+        let rc = requester.withUnsafeBytes { ptr in
+            pizzini_store_bundle_length_for(
+                handle,
+                ptr.bindMemory(to: UInt8.self).baseAddress, UInt(requester.count),
+                &length
+            )
+        }
+        try mapRC(rc)
+        return Int(length)
+    }
+
     /// Run PQXDH against a peer's bundle. After this, `encrypt`/`decrypt`
     /// against `peerIdentity` will produce / accept real ciphertexts.
     public func initiateSession(peerIdentity: Data, bundle: Data) throws {
@@ -873,6 +927,12 @@ public final class Session: @unchecked Sendable {
             let split = Session.splitPeerReference(Data(sender.prefix(Int(senderLen))))
             throw CryptoCoreError.ratchetFailure(peer: split.identity, device: split.device)
         }
+        if rc == PIZZINI_ERR_SESSION_REPLACEMENT {
+            // A PreKey message that would replace a session the peer has acknowledged, outside every window that
+            // allows it. Nothing was decrypted and nothing changed.
+            let split = Session.splitPeerReference(Data(sender.prefix(Int(senderLen))))
+            throw CryptoCoreError.sessionReplacement(peer: split.identity, device: split.device)
+        }
         try mapRC(rc)
         let split = Session.splitPeerReference(Data(sender.prefix(Int(senderLen))))
         return SealedReceived(
@@ -1163,6 +1223,41 @@ public enum SafetyNumber {
     }
 }
 
+/// The rule of the session replacement guard (docs/PROTOCOL.md 11.8, "Session replacement"). The store applies it to
+/// every incoming PreKey message; this is the pure form, exposed so the golden vectors pin the Swift binding against
+/// the Rust code.
+public enum SessionReplacement {
+    public enum Verdict: UInt8, Sendable, Equatable {
+        /// Not a PreKey message, or it installs no new active session.
+        case notReplacing = 0
+        /// A PreKey message and there is no session with that device.
+        case noSession = 1
+        /// The active session is one we started and the peer has not answered.
+        case unacknowledged = 2
+        /// We served a bundle to that device and the message uses exactly its pre-keys.
+        case servedBundle = 3
+        /// The user accepted the held session.
+        case userAccepted = 4
+        /// Would replace an acknowledged session: refused, the host holds the frame.
+        case hold = 5
+    }
+
+    public static func decide(
+        isPrekey: Bool,
+        hasSession: Bool,
+        knownByPeer: Bool,
+        baseKeyKnown: Bool,
+        servedBundle: Bool,
+        userAccepted: Bool
+    ) -> Verdict? {
+        let rc = pizzini_session_replacement_decide(
+            isPrekey ? 1 : 0, hasSession ? 1 : 0, knownByPeer ? 1 : 0,
+            baseKeyKnown ? 1 : 0, servedBundle ? 1 : 0, userAccepted ? 1 : 0
+        )
+        return rc < 0 ? nil : Verdict(rawValue: UInt8(rc))
+    }
+}
+
 /// BLAKE3 hashcash prover — used for first-contact BUNDLE_REQUEST anti-DoS.
 ///
 /// The relay's challenge layout is
@@ -1287,6 +1382,11 @@ public enum CryptoCoreError: Error, Sendable, Equatable {
     /// the listed device key). Nothing was decrypted. The newest list may still
     /// be on its way: hold the sealed bytes briefly and try again after a list.
     case deviceGate
+    /// `decryptSealed`: the envelope verified as coming from a known contact device and is a PreKey message that would
+    /// replace a session the peer has acknowledged, with no window that allows it (docs/PROTOCOL.md 11.8, "Session
+    /// replacement"). Nothing was decrypted and no state changed: hold the sealed bytes, tell the user, and call
+    /// `acceptSessionReplacement` if the user agrees.
+    case sessionReplacement(peer: Data, device: UInt8)
     /// `applyDeviceList`: not newer than the list already accepted.
     case listStale
     /// `applyDeviceList`: signed by a list key other than the pinned one.

@@ -65,6 +65,16 @@
 #define PIZZINI_ERR_LIST_FUTURE -10
 
 /**
+ * `pizzini_store_seal_receive_v2` only: the envelope verified as coming from a known contact device and is a PreKey
+ * message that would replace a session the peer has acknowledged, outside every window that allows it (PROTOCOL 11.8,
+ * "Session replacement"). Nothing was decrypted and no state changed. The verified sender (device qualified) is
+ * written to `out_sender` like for `PIZZINI_ERR_RATCHET`. The host holds the sealed bytes, tells the user, and calls
+ * `pizzini_store_accept_session_replacement` if the user agrees, then feeds the held frames in again.
+ * `pizzini_store_seal_receive` maps it to `PIZZINI_ERR_INTERNAL`.
+ */
+#define PIZZINI_ERR_SESSION_REPLACEMENT -11
+
+/**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
  * mints per message and the relay never sees (it rides inside the
  * USMC contents header).
@@ -169,6 +179,18 @@
 #define MAX_DEVICES 5
 
 /**
+ * Length of a version 3 bundle without the proof of the device key (PROTOCOL 5.1): every field has a fixed width
+ * (ML-KEM-1024 public key 1569, three XEd25519 signatures, identity and verify key 33 each, ids).
+ * `bundle_length_matches_a_real_bundle` pins it against `publish_bundle`.
+ */
+#define BUNDLE_LEN 1867
+
+/**
+ * What the proof of the device key adds: `u16 len(64) || signature`.
+ */
+#define BUNDLE_PROOF_FIELD_LEN (2 + 64)
+
+/**
  * Distribution-id wire size in our FFI: a 16-byte raw UUID (no hyphen
  * formatting). Group ID derives directly from this — we feed the bytes
  * straight into `Uuid::from_bytes`.
@@ -201,6 +223,22 @@
  * than a month can still use their stash without a refill round trip.
  */
 #define DELIVERY_TOKEN_TTL_SECS (((30 * 24) * 60) * 60)
+
+/**
+ * How long a served bundle keeps the door open for the PreKey message that uses it (the peer may be offline in
+ * between, the relay queues the frame). The PreKey message must name exactly the pre-keys of that bundle.
+ */
+#define SERVED_BUNDLE_WINDOW_MS (((24 * 60) * 60) * 1000)
+
+/**
+ * How long the user's acceptance of a held session stays valid.
+ */
+#define ACCEPTED_REPLACEMENT_WINDOW_MS ((10 * 60) * 1000)
+
+/**
+ * Largest host blob of held frames (32 frames of at most 16 KiB and some framing).
+ */
+#define MAX_HELD_BLOB (600 * 1024)
 
 /**
  * Length of a plain peer reference (the 33-byte identity, device 1).
@@ -642,6 +680,66 @@ int32_t pizzini_store_register_peer(struct DeviceStore *store,
 int32_t pizzini_store_forget_peer(struct DeviceStore *store,
                                   const uint8_t *peer_identity,
                                   uintptr_t peer_identity_len);
+
+/**
+ * The user accepted the held session of a contact device (`PIZZINI_ERR_SESSION_REPLACEMENT`): the next PreKey message
+ * of `peer` (a 33 byte identity for device 1, 34 bytes identity then device otherwise) that replaces its session is
+ * committed, within ten minutes and once. Feed the held frames through `pizzini_store_seal_receive_v2` again after.
+ *
+ * # Safety
+ * Same as `pizzini_store_forget_peer`.
+ */
+int32_t pizzini_store_accept_session_replacement(struct DeviceStore *store,
+                                                 const uint8_t *peer,
+                                                 uintptr_t peer_len);
+
+/**
+ * Keep the host's encoding of the frames it holds for the user (session replacement guard) in the store snapshot, so a
+ * restart or another process that opens the snapshot sees them. At most `MAX_HELD_BLOB` bytes, else `INVALID_ARG`.
+ *
+ * # Safety
+ * `store` live; `blob` readable for `blob_len` bytes (may be empty with a non-null pointer).
+ */
+int32_t pizzini_store_set_held_replacements(struct DeviceStore *store,
+                                            const uint8_t *blob,
+                                            uintptr_t blob_len);
+
+/**
+ * The blob set with `pizzini_store_set_held_replacements`. `PIZZINI_ERR_BUFFER_TOO_SMALL` writes the needed size to `out_len`.
+ *
+ * # Safety
+ * `store` live; `out` writable for `out_cap`; `out_len` writable.
+ */
+int32_t pizzini_store_get_held_replacements(struct DeviceStore *store,
+                                            uint8_t *out,
+                                            uintptr_t out_cap,
+                                            uintptr_t *out_len);
+
+/**
+ * Length in bytes of the answer `pizzini_store_publish_bundle_for` gives to `requester` right now (the bundle, plus the
+ * device proof when the requester holds our list or showed it understands proofs). A decoy for an unknown requester
+ * has exactly this length. Writes it to `out_len`.
+ *
+ * # Safety
+ * `store` live; `requester` readable for `requester_len` bytes; `out_len` writable.
+ */
+int32_t pizzini_store_bundle_length_for(struct DeviceStore *store,
+                                        const uint8_t *requester,
+                                        uintptr_t requester_len,
+                                        uintptr_t *out_len);
+
+/**
+ * The pure rule of the session replacement guard (`store::session_replacement_decision`), exposed so the Swift golden
+ * vectors can pin it. `is_prekey`, `has_session`, `known_by_peer`, `base_key_known`, `served_bundle`, `user_accepted`
+ * are 0 or 1. Returns the verdict code (0 not replacing, 1 no session, 2 unacknowledged, 3 served bundle, 4 user
+ * accepted, 5 hold) or `PIZZINI_ERR_INVALID_ARG`.
+ */
+int32_t pizzini_session_replacement_decide(uint8_t is_prekey,
+                                           uint8_t has_session,
+                                           uint8_t known_by_peer,
+                                           uint8_t base_key_known,
+                                           uint8_t served_bundle,
+                                           uint8_t user_accepted);
 
 /**
  * Set this install's device id (1 = primary, at most 5). Called once when a

@@ -135,6 +135,22 @@ struct ChatView: View {
                 // every time they open the chat — not buried in a menu
                 // they may never tap. Self-hides once `verifiedAt` is
                 // set; no separate dismiss state to manage.
+                if store.hasHeldSessionReplacement(for: contact.identityPub) {
+                    SessionReplacementBanner(
+                        onCheckSafetyNumber: { showSafetyNumber = true },
+                        onAccept: {
+                            if let idx = store.contactIndex(forIdentity: contact.identityPub) {
+                                store.acceptHeldSessionReplacement(forContactAt: idx)
+                            }
+                        },
+                        onIgnore: {
+                            if let idx = store.contactIndex(forIdentity: contact.identityPub) {
+                                store.ignoreHeldSessionReplacement(forContactAt: idx)
+                            }
+                        },
+                    )
+                    Divider()
+                }
                 VerificationBanner(contact: contact) {
                     showSafetyNumber = true
                 }

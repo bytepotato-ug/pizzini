@@ -123,9 +123,34 @@ class PizziniFfiTest {
                     val e = assertThrows(PizziniException.Ratchet::class.java) { bob2.sealReceive(second) }
                     assertArrayEquals(alice.identityPublic(), e.sender)
                     // Session refresh: Bob starts a new session from Alice's bundle and the pair talks again.
-                    bob2.initiateSession(alice.identityPublic(), alice.publishBundle())
+                    bob2.initiateSession(alice.identityPublic(), alice.publishBundleFor(bob.identityPublic()))
                     assertTrue(send(bob2, alice, "refresh").wasPrekey)
                     send(alice, bob2, "repaired")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSessionReplacementNobodyAskedForIsHeldUntilTheUserAccepts() {
+        PizziniStore.create().use { alice ->
+            PizziniStore.create().use { bob ->
+                bob.registerPeer(alice.identityPublic())
+                alice.registerPeer(bob.identityPublic())
+                alice.initiateSession(bob.identityPublic(), bob.publishBundleFor(alice.identityPublic()))
+                assertTrue(send(alice, bob, "one").wasPrekey)
+                send(bob, alice, "reply")
+                // Someone with Alice's identity key starts a session from a bundle Bob never served to her.
+                PizziniStore.fromIdentity(alice.identityKeypair()).use { evil ->
+                    evil.registerPeer(bob.identityPublic())
+                    evil.initiateSession(bob.identityPublic(), bob.publishBundle())
+                    val frame = evil.sealSend(bob.identityPublic(), randomId(), "new session".toByteArray())
+                    val e = assertThrows(PizziniException.SessionReplacement::class.java) { bob.sealReceive(frame) }
+                    assertArrayEquals(alice.identityPublic(), e.sender)
+                    // Nothing changed: the real session still works.
+                    send(alice, bob, "still me")
+                    bob.acceptSessionReplacement(alice.identityPublic())
+                    assertEquals("new session", String(bob.sealReceive(frame).plaintext))
                 }
             }
         }

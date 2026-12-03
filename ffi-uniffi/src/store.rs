@@ -129,7 +129,26 @@ impl PizziniStore {
             }) => Err(PizziniError::Ratchet {
                 sender: peer_ref(&sender, sender_device),
             }),
+            Err(SealReceiveError::SessionReplacement { sender, sender_device }) => Err(PizziniError::SessionReplacement {
+                sender: peer_ref(&sender, sender_device),
+            }),
         }
+    }
+
+    /// Keep the host's encoding of the held frames (session replacement guard) in the snapshot.
+    pub fn set_held_replacements(&self, blob: Vec<u8>) -> Result<(), PizziniError> {
+        if self.lock()?.set_held_replacements(&blob) { Ok(()) } else { Err(invalid("held frames too large")) }
+    }
+
+    pub fn held_replacements(&self) -> Result<Vec<u8>, PizziniError> {
+        Ok(self.lock()?.held_replacements().to_vec())
+    }
+
+    /// The user accepted the held new session of `peer` (device qualified reference): the next replacement from it
+    /// is committed, once, within ten minutes. Feed the held frames through `seal_receive` again.
+    pub fn accept_session_replacement(&self, peer: Vec<u8>) -> Result<(), PizziniError> {
+        self.lock()?.accept_session_replacement(&peer);
+        Ok(())
     }
 
     /// The identity an envelope claims to come from, read without touching any state.

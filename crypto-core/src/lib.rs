@@ -27,7 +27,8 @@ pub use hashcash::{hashcash_compute, hashcash_verify, HASHCASH_DEFAULT_BITS};
 pub use store::{
     extract_bundle_verify_key, peer_ref, split_peer, DeviceStore, SealReceiveError, SealReceived, MAX_DEVICES,
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
-    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof,
+    DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, session_replacement_decision, ReplacementVerdict,
+    SessionFacts, ACCEPTED_REPLACEMENT_WINDOW_MS, SERVED_BUNDLE_WINDOW_MS, BUNDLE_LEN, BUNDLE_PROOF_FIELD_LEN,
 };
 
 // ───── Error codes ─────────────────────────────────────────────────────
@@ -66,6 +67,13 @@ pub const PIZZINI_ERR_LIST_STALE: i32 = -8;
 pub const PIZZINI_ERR_LIST_KEY: i32 = -9;
 /// `pizzini_store_apply_device_list`: counter further in the future than two days.
 pub const PIZZINI_ERR_LIST_FUTURE: i32 = -10;
+/// `pizzini_store_seal_receive_v2` only: the envelope verified as coming from a known contact device and is a PreKey
+/// message that would replace a session the peer has acknowledged, outside every window that allows it (PROTOCOL 11.8,
+/// "Session replacement"). Nothing was decrypted and no state changed. The verified sender (device qualified) is
+/// written to `out_sender` like for `PIZZINI_ERR_RATCHET`. The host holds the sealed bytes, tells the user, and calls
+/// `pizzini_store_accept_session_replacement` if the user agrees, then feeds the held frames in again.
+/// `pizzini_store_seal_receive` maps it to `PIZZINI_ERR_INTERNAL`.
+pub const PIZZINI_ERR_SESSION_REPLACEMENT: i32 = -11;
 
 // ───── Version ─────────────────────────────────────────────────────────
 
@@ -923,6 +931,113 @@ pub unsafe extern "C" fn pizzini_store_forget_peer(
     let peer = unsafe { std::slice::from_raw_parts(peer_identity, peer_identity_len) };
     s.forget_peer(peer);
     PIZZINI_OK
+}
+
+/// The user accepted the held session of a contact device (`PIZZINI_ERR_SESSION_REPLACEMENT`): the next PreKey message
+/// of `peer` (a 33 byte identity for device 1, 34 bytes identity then device otherwise) that replaces its session is
+/// committed, within ten minutes and once. Feed the held frames through `pizzini_store_seal_receive_v2` again after.
+///
+/// # Safety
+/// Same as `pizzini_store_forget_peer`.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_accept_session_replacement(
+    store: *mut DeviceStore,
+    peer: *const u8,
+    peer_len: usize,
+) -> i32 {
+    if store.is_null() || peer.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &mut *store };
+    let peer = unsafe { std::slice::from_raw_parts(peer, peer_len) };
+    s.accept_session_replacement(peer);
+    PIZZINI_OK
+}
+
+/// Keep the host's encoding of the frames it holds for the user (session replacement guard) in the store snapshot, so a
+/// restart or another process that opens the snapshot sees them. At most `MAX_HELD_BLOB` bytes, else `INVALID_ARG`.
+///
+/// # Safety
+/// `store` live; `blob` readable for `blob_len` bytes (may be empty with a non-null pointer).
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_set_held_replacements(store: *mut DeviceStore, blob: *const u8, blob_len: usize) -> i32 {
+    if store.is_null() || (blob.is_null() && blob_len != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &mut *store };
+    let b: &[u8] = if blob_len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(blob, blob_len) } };
+    if s.set_held_replacements(b) { PIZZINI_OK } else { PIZZINI_ERR_INVALID_ARG }
+}
+
+/// The blob set with `pizzini_store_set_held_replacements`. `PIZZINI_ERR_BUFFER_TOO_SMALL` writes the needed size to `out_len`.
+///
+/// # Safety
+/// `store` live; `out` writable for `out_cap`; `out_len` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_get_held_replacements(store: *mut DeviceStore, out: *mut u8, out_cap: usize, out_len: *mut usize) -> i32 {
+    if store.is_null() || out_len.is_null() || (out.is_null() && out_cap != 0) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &*store };
+    let b = s.held_replacements();
+    unsafe { *out_len = b.len() };
+    if b.len() > out_cap {
+        return PIZZINI_ERR_BUFFER_TOO_SMALL;
+    }
+    if !b.is_empty() {
+        unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), out, b.len()) };
+    }
+    PIZZINI_OK
+}
+
+/// Length in bytes of the answer `pizzini_store_publish_bundle_for` gives to `requester` right now (the bundle, plus the
+/// device proof when the requester holds our list or showed it understands proofs). A decoy for an unknown requester
+/// has exactly this length. Writes it to `out_len`.
+///
+/// # Safety
+/// `store` live; `requester` readable for `requester_len` bytes; `out_len` writable.
+#[no_mangle]
+pub unsafe extern "C" fn pizzini_store_bundle_length_for(
+    store: *mut DeviceStore,
+    requester: *const u8,
+    requester_len: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if store.is_null() || requester.is_null() || out_len.is_null() {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    // SAFETY: preconditions asserted.
+    let s = unsafe { &*store };
+    let requester = unsafe { std::slice::from_raw_parts(requester, requester_len) };
+    unsafe { *out_len = s.bundle_length_for(requester) };
+    PIZZINI_OK
+}
+
+/// The pure rule of the session replacement guard (`store::session_replacement_decision`), exposed so the Swift golden
+/// vectors can pin it. `is_prekey`, `has_session`, `known_by_peer`, `base_key_known`, `served_bundle`, `user_accepted`
+/// are 0 or 1. Returns the verdict code (0 not replacing, 1 no session, 2 unacknowledged, 3 served bundle, 4 user
+/// accepted, 5 hold) or `PIZZINI_ERR_INVALID_ARG`.
+#[no_mangle]
+pub extern "C" fn pizzini_session_replacement_decide(
+    is_prekey: u8,
+    has_session: u8,
+    known_by_peer: u8,
+    base_key_known: u8,
+    served_bundle: u8,
+    user_accepted: u8,
+) -> i32 {
+    if [is_prekey, has_session, known_by_peer, base_key_known, served_bundle, user_accepted].iter().any(|v| *v > 1) {
+        return PIZZINI_ERR_INVALID_ARG;
+    }
+    let facts = store::SessionFacts {
+        has_session: has_session == 1,
+        known_by_peer: known_by_peer == 1,
+        base_key_known: base_key_known == 1,
+    };
+    i32::from(store::session_replacement_decision(is_prekey == 1, facts, served_bundle == 1, user_accepted == 1).code())
 }
 
 /// Set this install's device id (1 = primary, at most 5). Called once when a
@@ -1914,7 +2029,7 @@ pub unsafe extern "C" fn pizzini_store_seal_receive(
         )
     };
     // The v1 entry point has no way to report a repairable ratchet failure.
-    if rc == PIZZINI_ERR_RATCHET { PIZZINI_ERR_INTERNAL } else { rc }
+    if rc == PIZZINI_ERR_RATCHET || rc == PIZZINI_ERR_SESSION_REPLACEMENT { PIZZINI_ERR_INTERNAL } else { rc }
 }
 
 /// `pizzini_store_seal_receive` plus two additions for session refresh
@@ -2035,7 +2150,14 @@ unsafe fn seal_receive_impl(
             return PIZZINI_ERR_DEVICE_GATE
         }
         Err(SealReceiveError::Internal(_)) => return PIZZINI_ERR_INTERNAL,
-        Err(SealReceiveError::Ratchet { sender, sender_device, .. }) => {
+        Err(e @ (SealReceiveError::Ratchet { .. } | SealReceiveError::SessionReplacement { .. })) => {
+            let (sender, sender_device, code) = match e {
+                SealReceiveError::Ratchet { sender, sender_device, .. } => (sender, sender_device, PIZZINI_ERR_RATCHET),
+                SealReceiveError::SessionReplacement { sender, sender_device } => {
+                    (sender, sender_device, PIZZINI_ERR_SESSION_REPLACEMENT)
+                }
+                _ => unreachable!("matched above"),
+            };
             let sender = store::peer_ref(&sender, sender_device);
             // The peek above already proved `out_sender_cap >= sender_upper`
             // (the same 33 bytes), but check again: a hard bound, not an assert.
@@ -2048,7 +2170,7 @@ unsafe fn seal_receive_impl(
                 std::ptr::copy_nonoverlapping(sender.as_ptr(), out_sender, sender.len());
                 *out_sender_len = sender.len();
             }
-            return PIZZINI_ERR_RATCHET;
+            return code;
         }
     };
     let sender_ref = received.sender_ref();
@@ -2398,6 +2520,76 @@ mod tests {
     }
 
     #[test]
+    fn seal_receive_v2_reports_a_held_session_replacement_and_accept_releases_it() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        bob.register_peer(&alice_id);
+        alice.register_peer(&bob_id);
+        alice.initiate_session(&bob_id, &bob.publish_bundle_for(&alice_id).unwrap()).unwrap();
+        let m1 = alice.seal_send(&bob_id, &[1u8; 16], b"one").unwrap();
+        bob.seal_receive(&m1).unwrap();
+        let reply = bob.seal_send(&alice_id, &[2u8; 16], b"r").unwrap();
+        alice.seal_receive(&reply).unwrap();
+        // Someone with Alice's identity key starts a session from a bundle Bob never served to her.
+        let mut evil = DeviceStore::from_identity(&alice.identity_keypair_bytes()).unwrap();
+        evil.register_peer(&bob_id);
+        evil.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        let held = evil.seal_send(&bob_id, &[3u8; 16], b"x").unwrap();
+
+        let bob_ptr = Box::into_raw(Box::new(bob));
+        let mut sender = vec![0u8; 64];
+        let mut sender_len = 0usize;
+        let mut id = [0u8; 16];
+        let mut pt = vec![0u8; 8192];
+        let mut pt_len = 0usize;
+        let (mut dup, mut prekey) = (0u8, 0u8);
+        let mut call = |frame: &[u8], v2: bool| -> (i32, Vec<u8>, u8) {
+            let rc = unsafe {
+                if v2 {
+                    pizzini_store_seal_receive_v2(
+                        bob_ptr, frame.as_ptr(), frame.len(),
+                        sender.as_mut_ptr(), sender.len(), &mut sender_len,
+                        id.as_mut_ptr(),
+                        pt.as_mut_ptr(), pt.len(), &mut pt_len,
+                        &mut dup, &mut prekey,
+                    )
+                } else {
+                    pizzini_store_seal_receive(
+                        bob_ptr, frame.as_ptr(), frame.len(),
+                        sender.as_mut_ptr(), sender.len(), &mut sender_len,
+                        id.as_mut_ptr(),
+                        pt.as_mut_ptr(), pt.len(), &mut pt_len,
+                        &mut dup,
+                    )
+                }
+            };
+            (rc, sender[..sender_len].to_vec(), prekey)
+        };
+        assert_eq!(call(&held, false).0, PIZZINI_ERR_INTERNAL, "v1 cannot report it");
+        let (rc, who, _) = call(&held, true);
+        assert_eq!(rc, PIZZINI_ERR_SESSION_REPLACEMENT);
+        assert_eq!(who, alice_id);
+        let rc = unsafe { pizzini_store_accept_session_replacement(bob_ptr, alice_id.as_ptr(), alice_id.len()) };
+        assert_eq!(rc, PIZZINI_OK);
+        let (rc, _, was_prekey) = call(&held, true);
+        assert_eq!(rc, PIZZINI_OK);
+        assert_eq!(was_prekey, 1);
+        drop(unsafe { Box::from_raw(bob_ptr) });
+    }
+
+    #[test]
+    fn session_replacement_decide_matches_the_rule_and_rejects_bad_flags() {
+        assert_eq!(pizzini_session_replacement_decide(1, 1, 1, 0, 0, 0), 5);
+        assert_eq!(pizzini_session_replacement_decide(1, 1, 1, 0, 1, 0), 3);
+        assert_eq!(pizzini_session_replacement_decide(1, 1, 1, 0, 0, 1), 4);
+        assert_eq!(pizzini_session_replacement_decide(1, 0, 0, 0, 0, 0), 1);
+        assert_eq!(pizzini_session_replacement_decide(0, 1, 1, 0, 0, 0), 0);
+        assert_eq!(pizzini_session_replacement_decide(1, 1, 1, 0, 0, 2), PIZZINI_ERR_INVALID_ARG);
+    }
+
+    #[test]
     fn seal_receive_v2_reports_ratchet_failure_and_prekey_flag() {
         // The v2 entry point returns PIZZINI_ERR_RATCHET with the verified
         // sender for an authentic envelope that cannot be decrypted, and the
@@ -2447,7 +2639,7 @@ mod tests {
 
         // A PreKey message reports the flag.
         let mut lost_ref = unsafe { Box::from_raw(lost) };
-        lost_ref.initiate_session(&alice_id, &alice.publish_bundle().unwrap()).unwrap();
+        lost_ref.initiate_session(&alice_id, &alice.publish_bundle_for(&bob_id).unwrap()).unwrap();
         let refresh = lost_ref.seal_send(&alice_id, &[4u8; 16], &[0x12]).unwrap();
         let alice_ptr = Box::into_raw(Box::new(alice));
         let rc = unsafe {

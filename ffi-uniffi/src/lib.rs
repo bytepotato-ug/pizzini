@@ -71,6 +71,9 @@ pub enum PizziniError {
     /// The envelope names a device the receive gate does not accept, or lacks
     /// the device proof. Nothing was decrypted.
     DeviceGate,
+    /// The envelope is a PreKey message that would replace a session the peer has acknowledged, outside every window
+    /// that allows it (docs/PROTOCOL.md 11.8, "Session replacement"). Nothing was decrypted and nothing changed.
+    SessionReplacement { sender: Vec<u8> },
     /// A device list that is not newer than the accepted one.
     ListStale,
     /// A device list signed by a list key other than the pinned one.
@@ -97,6 +100,7 @@ impl fmt::Display for PizziniError {
             Self::Protocol => f.write_str("protocol error"),
             Self::Ratchet { .. } => f.write_str("ratchet could not decrypt"),
             Self::DeviceGate => f.write_str("device gate"),
+            Self::SessionReplacement { .. } => f.write_str("session replacement held"),
             Self::ListStale => f.write_str("device list is stale"),
             Self::ListKeyMismatch => f.write_str("device list key mismatch"),
             Self::ListFuture => f.write_str("device list counter too far ahead"),

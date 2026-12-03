@@ -61,6 +61,17 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
         .map { list -> list.firstOrNull { it.idHex == scopeHex } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, messaging.contacts.value.firstOrNull { it.idHex == scopeHex })
     val group: StateFlow<GroupDetail?> = if (isGroup) messaging.group(scopeHex) else MutableStateFlow(null)
+    /** The contact's new secure session is held for the user's decision (PROTOCOL 11.8). */
+    val sessionHeld: StateFlow<Boolean> = messaging.heldSessions
+        .map { !isGroup && scopeHex in it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, !isGroup && scopeHex in messaging.heldSessions.value)
+
+    fun acceptHeldSession() {
+        viewModelScope.launch { messaging.acceptSessionReplacement(scopeHex) }
+    }
+
+    fun ignoreHeldSession() = messaging.ignoreSessionReplacement(scopeHex)
+
     val connection: StateFlow<ConnectionState> = messaging.connection
     val defaultReceipts: StateFlow<Boolean> = messaging.defaultReadReceipts
 

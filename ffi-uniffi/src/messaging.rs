@@ -69,6 +69,13 @@ pub struct ContactStateRecord {
     pub read_receipts: String,
 }
 
+/// A contact device with a held new session.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HeldReplacementRecord {
+    pub peer: Vec<u8>,
+    pub device: u8,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SendResult {
     /// 16 bytes; empty when the text was queued behind a chain refresh.
@@ -190,6 +197,9 @@ pub enum MessengerEventRecord {
     Relayed { message_id: Vec<u8> },
     SessionEstablished { peer: Vec<u8> },
     SessionRenewed { peer: Vec<u8>, show_row: bool },
+    /// A new secure session of `peer`'s `device` was held back (PROTOCOL 11.8, "Session replacement"). Show a row when
+    /// `show_row`; offer `accept_session_replacement` / `discard_held_session_replacement`.
+    SessionReplacementHeld { peer: Vec<u8>, device: u8, show_row: bool },
     ChainInstalled { peer: Vec<u8> },
     QueuedSent { peer: Vec<u8>, message_id: Option<Vec<u8>>, error: Option<String> },
     /// Contacts, outbox or refresh log changed.
@@ -439,6 +449,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::Relayed { message_id } => MessengerEventRecord::Relayed { message_id: message_id.to_vec() },
         MessengerEvent::SessionEstablished { peer } => MessengerEventRecord::SessionEstablished { peer },
         MessengerEvent::SessionRenewed { peer, show_row } => MessengerEventRecord::SessionRenewed { peer, show_row },
+        MessengerEvent::SessionReplacementHeld { peer, device, show_row } => MessengerEventRecord::SessionReplacementHeld { peer, device, show_row },
         MessengerEvent::ChainInstalled { peer } => MessengerEventRecord::ChainInstalled { peer },
         MessengerEvent::QueuedSent { peer, outcome } => match outcome {
             Ok(SendOutcome::Sent { message_id, .. }) => MessengerEventRecord::QueuedSent { peer, message_id: Some(message_id.to_vec()), error: None },
@@ -720,6 +731,22 @@ impl PizziniMessenger {
 
     pub fn set_ttl_seconds(&self, identity: Vec<u8>, seconds: u32) -> bool {
         self.messenger.set_ttl_seconds(&identity, seconds)
+    }
+
+    /// Contact devices (identity, device) whose new session is held for the user's decision.
+    pub fn held_session_replacements(&self) -> Vec<HeldReplacementRecord> {
+        self.messenger.held_session_replacements().into_iter().map(|(peer, device)| HeldReplacementRecord { peer, device }).collect()
+    }
+
+    /// The user accepted the held session: it is committed and the held frames are processed. Returns the frame count.
+    pub async fn accept_session_replacement(&self, peer: Vec<u8>, device: u8) -> u32 {
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.accept_session_replacement(&peer, device).await as u32 }).await.unwrap_or(0)
+    }
+
+    /// The user refused the held session: the frames are dropped and the old session stays.
+    pub fn discard_held_session_replacement(&self, peer: Vec<u8>, device: u8) -> u32 {
+        self.messenger.discard_held_session_replacement(&peer, device) as u32
     }
 
     /// Send a text. Returns once the frame is on the wire path (or queued behind a chain refresh).

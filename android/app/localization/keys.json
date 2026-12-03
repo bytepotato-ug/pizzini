@@ -237,6 +237,9 @@
     "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Privacy note in the push section. A relay is one of Pizzini's servers. A wake-up is a signal without content.",
     "More about UnifiedPush: unifiedpush.org": "Plain text, not a link. Keep the address unchanged.",
     "Checking for new messages": "Title of the short notification shown while Pizzini connects to fetch a waiting message after a push wake-up.",
-    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before."
+    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before.",
+    "A new secure session from this contact is on hold. Their new messages wait until you decide.": "Text of the strip above a chat when the contact's app started a new secure session that this app is holding back until the user decides.",
+    "Accept new session": "Button in that strip: take the new secure session the contact started.",
+    "Ignore": "Button in that strip: refuse the new secure session and keep the current one."
   }
 }

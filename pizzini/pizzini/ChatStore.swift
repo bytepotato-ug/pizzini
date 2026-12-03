@@ -286,7 +286,9 @@ final class ChatStore: NSObject {
     // sign group ops without re-piping every call through a
     // proliferation of public methods. Still hidden from any
     // out-of-module consumer.
-    var session: Session?
+    var session: Session? {
+        didSet { loadHeldSessionReplacements() }
+    }
     /// **D3 (app-side fanout).** One `RelayClient` per trusted onion
     /// in the bundled fleet (`RelayRegistry.trusted`), connected in
     /// parallel. Outbound SENDs / ACKs / BUNDLEs fan out across every
@@ -538,6 +540,8 @@ final class ChatStore: NSObject {
     var linkWatchRetried: [UInt8: Date] = [:]
     /// Envelopes refused by the device gate that wait for a device list.
     var gatedFrames = GatedFrameBuffer()
+    /// PreKey envelopes the session replacement guard refused, per contact device (PROTOCOL 11.8). In memory only.
+    var heldSessionReplacements = HeldSessionReplacements()
     /// Counter of our own list as last sent to each contact (this launch only).
     var ownListSentTo: [Data: UInt32] = [:]
     var deviceMaintenanceTask: Task<Void, Never>?
@@ -2276,11 +2280,25 @@ final class ChatStore: NSObject {
     /// constant.
     nonisolated private static let hashcashChallengeTag = Data("pizzini.hashcash.bundle.v1".utf8)
 
-    /// F-402: BUNDLE_RESPONSE wire size for the decoy path. A real
-    /// Pizzini bundle is 1858 bytes (ML-KEM-1024 PK 1568 + 4× signatures
-    /// 64 each + 4× public keys 33 each + headers/IDs); we round up to
-    /// 1860 to absorb future tweaks below detection.
-    private static let decoyBundleSize = 1860
+    /// F-402: BUNDLE_RESPONSE wire size for the decoy path. A decoy has exactly the length a real answer to that
+    /// requester would have, which the core knows (`Session.bundleLength(for:)`: 1867 bytes for a requester without
+    /// our list, 1933 with the proof of the device key). The fallback is the plain bundle, measured on the wire
+    /// (`DecoyLengthTests`). Until 2026-12-03 this was a fixed 1860, seven bytes short of a real answer, which let a
+    /// relay tell a decoy from an answer by size.
+    nonisolated static let decoyBundleFallbackSize = 1867
+
+    nonisolated static func decoyBundleLength(session: Session?, requester: Data) -> Int {
+        (try? session?.bundleLength(for: requester)) ?? decoyBundleFallbackSize
+    }
+
+    /// Random bytes of exactly the length a real answer to `requester` would have.
+    nonisolated static func makeDecoyBundle(session: Session?, requester: Data) -> Data {
+        var decoy = Data(count: decoyBundleLength(session: session, requester: requester))
+        _ = decoy.withUnsafeMutableBytes { buf in
+            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
+        }
+        return decoy
+    }
 
     /// Per-unknown-peer cooldown on the decoy emission. Mirrors the
     /// `Contact.chainServeCooldown` on the recognised-peer branch so the
@@ -2375,11 +2393,7 @@ final class ChatStore: NSObject {
         // can't decrypt — bundle decoder rejects on the version byte
         // mismatch — but the relay's outbound observation is identical
         // to the real-contact path.
-        var decoyBundle = Data(count: ChatStore.decoyBundleSize)
-        _ = decoyBundle.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
-        client.sendBundle(toPeer: toPeer, bundle: decoyBundle)
+        client.sendBundle(toPeer: toPeer, bundle: ChatStore.makeDecoyBundle(session: session, requester: toPeer))
         // Real pair-time path after the bundle is a single sealed
         // SEND carrying a chainSeedDelivery (88-byte plaintext body
         // wrapped in sealed-sender envelope). A future refinement can
@@ -3525,6 +3539,8 @@ final class ChatStore: NSObject {
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
+        heldSessionReplacements.forget(identity: contact.identityPub)
+        keepHeldSessionReplacements()
         // All devices of the contact: lists, channels, backlog.
         devices.lists[contact.identityPub] = nil
         for key in devices.channels.keys where key.identity == contact.identityPub { devices.channels[key] = nil }
@@ -4768,6 +4784,9 @@ extension ChatStore: RelayClientDelegate {
         } catch CryptoCoreError.deviceGate {
             holdGatedFrame(sealedCiphertext, isAckFrame: false, chainSeed: true, via: client, heldSince: heldSince, sender: session.peekSealedSender(sealedCiphertext))
             return
+        } catch CryptoCoreError.sessionReplacement(let peer, let device) {
+            holdSessionReplacement(sealedCiphertext, peer: peer, device: device, isAckFrame: false, chainSeed: true, via: client, heldSince: heldSince)
+            return
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             diagLog("chain", "chain-seed-frame decrypt FAILED: ratchet — session refresh candidate")
             if device != 1 || peer == self.myIdentityPublicCached {
@@ -4939,6 +4958,11 @@ extension ChatStore: RelayClientDelegate {
             // Known contact, but the device is not (yet) in its list or sent no valid
             // proof: nothing was decrypted. Keep the bytes for the list.
             holdGatedFrame(sealedCiphertext, isAckFrame: isAckFrame, chainSeed: false, via: client, heldSince: heldSince, sender: session.peekSealedSender(sealedCiphertext))
+            return
+        } catch CryptoCoreError.sessionReplacement(let peer, let device) {
+            // A PreKey message that would replace the session the contact has acknowledged, outside every window that
+            // allows it. Nothing was decrypted; the old session stays. Hold the bytes, tell the user.
+            holdSessionReplacement(sealedCiphertext, peer: peer, device: device, isAckFrame: isAckFrame, chainSeed: false, via: client, heldSince: heldSince)
             return
         } catch CryptoCoreError.ratchetFailure(let peer, let device) {
             // The outer sealed-sender layer verified a known contact but the

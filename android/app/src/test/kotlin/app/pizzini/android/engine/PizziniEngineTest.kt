@@ -14,6 +14,11 @@ import app.pizzini.android.tempDir
 import app.pizzini.android.trust.TransparencyLog
 import app.pizzini.ffi.ClientTransport
 import app.pizzini.ffi.PizziniStorage
+import app.pizzini.ffi.PizziniStore
+import app.pizzini.ffi.PizziniClient
+import app.pizzini.ffi.ClientEvent
+import app.pizzini.ffi.ClientListener
+import app.pizzini.ffi.ClientOptions
 import app.pizzini.ffi.RelayDescriptorRecord
 import app.pizzini.ffi.defaultClientTiming
 import kotlinx.coroutines.runBlocking
@@ -43,7 +48,7 @@ class PizziniEngineTest {
         cleanup.asReversed().forEach { runCatching { it() } }
     }
 
-    private class Node(val dir: File, val wrapper: PlainKeyWrapper, val storage: AppStorage, val engine: PizziniEngine) {
+    private class Node(val dir: File, val wrapper: PlainKeyWrapper, val storage: AppStorage, val engine: PizziniEngine, val store: PizziniStore) {
         val id: String get() = engine.ownCardText().removePrefix("pizzini1://").substringBefore('@')
         val card: String get() = engine.ownCardText()
     }
@@ -66,7 +71,7 @@ class PizziniEngineTest {
         await("relay link") { engine.connection.value.takeIf { it.relaysOnline >= 1 } }
         // The relay's answer proves it registered this connection before the other side asks for a bundle.
         await("relay status") { engine.relayReports.value.takeIf { it.isNotEmpty() } }
-        return Node(dir, wrapper, storage, engine)
+        return Node(dir, wrapper, storage, engine, store)
     }
 
     private fun restart(n: Node, port: Int): Node {
@@ -97,6 +102,70 @@ class PizziniEngineTest {
     private fun send(n: Node, scope: String, text: String, reply: String? = null) = sendOk(runBlocking { n.engine.sendText(scope, text, reply) })
 
     // ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Someone who holds the contact's identity key starts a session from a bundle nobody served to it: the core holds the frame,
+     * the engine says so, the old session keeps working; a restart keeps the held state; ignore drops it, accept replays it.
+     */
+    @Test
+    fun aNewSessionNobodyAskedForIsHeldAcceptedOrIgnored() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            send(alice, bob.id, "hello bob")
+            await("Bob got the text") { msg(bob, alice.id, "hello bob") }
+            send(bob, alice.id, "hello alice")
+            await("Alice got the text") { msgs(alice, bob.id).singleOrNull { !it.outgoing && it.text == "hello alice" } }
+
+            // The courier: any connection, the relay does not look at who sends a frame.
+            val courierStore = PizziniStore.create()
+            cleanup += { courierStore.close() }
+            val courier = PizziniClient(
+                courierStore,
+                ClientOptions(
+                    relays = listOf(RelayDescriptorRecord("local", "127.0.0.1", relay.port.toUShort())),
+                    deviceId = 1u, helloVersion = 3u, transport = ClientTransport.LOOPBACK,
+                    timing = defaultClientTiming().copy(coverIntervalMs = 500UL, dialRetries = 0u, backoffFloorMs = 100UL, backoffCeilingMs = 500UL),
+                ),
+                object : ClientListener { override fun onEvent(event: ClientEvent) {} },
+            )
+            cleanup += { courier.shutdown(); courier.close() }
+            courier.connect()
+            Thread.sleep(1500)
+
+            fun unservedFrame(b: Node): ByteArray {
+                val evil = PizziniStore.fromIdentity(alice.store.identityKeypair())
+                cleanup += { evil.close() }
+                evil.registerPeer(b.store.identityPublic())
+                evil.initiateSession(b.store.identityPublic(), b.store.publishBundle())
+                return evil.sealSend(b.store.identityPublic(), ByteArray(16) { 9 }, byteArrayOf(0x12))
+            }
+            fun deliver(b: Node, frame: ByteArray) = runBlocking { courier.fanoutChainSeed(b.store.identityPublic(), 1u, frame) }
+
+            deliver(bob, unservedFrame(bob))
+            await("held at Bob") { bob.engine.heldSessions.value.takeIf { alice.id in it } }
+            // Nothing changed: the old session still works both ways.
+            send(alice, bob.id, "still me")
+            await("Bob got the text under the old session") { msg(bob, alice.id, "still me") }
+            assertTrue(bob.engine.chat(alice.id).value.none { it is ChatRow.Session && it.renewed })
+
+            // A restart keeps the held frame (it is in the snapshot).
+            val bob2 = restart(bob, relay.port)
+            await("held after a restart") { bob2.engine.heldSessions.value.takeIf { alice.id in it } }
+
+            // Ignore drops it.
+            bob2.engine.ignoreSessionReplacement(alice.id)
+            assertTrue(bob2.engine.heldSessions.value.isEmpty())
+
+            // Held again, accepted: the frame is replayed and the session is replaced.
+            deliver(bob2, unservedFrame(bob2))
+            await("held again") { bob2.engine.heldSessions.value.takeIf { alice.id in it } }
+            runBlocking { bob2.engine.acceptSessionReplacement(alice.id) }
+            assertTrue(bob2.engine.heldSessions.value.isEmpty())
+            await("session renewed row after the accept") { bob2.engine.chat(alice.id).value.firstOrNull { it is ChatRow.Session && it.renewed } }
+        }
+    }
 
     @Test
     fun cardsTextAckAndARestartThatKeepsEverything() {
@@ -475,7 +544,7 @@ class PizziniEngineTest {
             storage.saveState(PizziniEngine.rowsName(peer), byteArrayOf(1, 2, 3))
             val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(relay.port))
             cleanup += { engine.close() }
-            val rows = msgs(Node(dir, wrapper, storage, engine), peerHex)
+            val rows = msgs(Node(dir, wrapper, storage, engine, store), peerHex)
             assertEquals(1, rows.size)
             assertEquals("was waiting", rows.single().text)
             assertEquals(MessageState.FAILED, rows.single().state)

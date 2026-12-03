@@ -2,6 +2,7 @@ package app.pizzini.android.engine
 
 import app.pizzini.android.security.KeyProtection
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** What the UI knows about the network. `torPercent` is Arti's bootstrap progress, `relaysOnline` the connected relay links. */
@@ -276,6 +277,18 @@ interface Messaging {
     fun rename(peerHex: String, name: String)
     fun markRead(scopeHex: String)
     fun safetyNumber(peerHex: String): String?
+
+    /**
+     * Contacts (hex id) whose new secure session the core is holding back (PROTOCOL 11.8, "Session replacement"). The old
+     * session stays in force until the user calls [acceptSessionReplacement] or [ignoreSessionReplacement].
+     */
+    val heldSessions: StateFlow<Set<String>> get() = MutableStateFlow(emptySet())
+
+    /** The user accepted: the held frames are processed again, oldest first, and the first one replaces the session. */
+    suspend fun acceptSessionReplacement(peerHex: String) {}
+
+    /** The user refused: the held frames are dropped and the old session stays. */
+    fun ignoreSessionReplacement(peerHex: String) {}
     fun requestRelayStatus()
     fun reconnect()
 }

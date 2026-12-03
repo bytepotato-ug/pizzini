@@ -7347,6 +7347,16 @@
         }
       }
     },
+    "A new secure session from this contact is on hold. Their new messages wait until you decide." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new secure session from this contact is on hold. Their new messages wait until you decide."
+          }
+        }
+      }
+    },
     "A photo of this code — even from a window, a security camera, or someone behind you — identifies you on Pizzini's network. Make sure no one else can see your screen before you reveal it." : {
       "localizations" : {
         "en" : {
@@ -7639,6 +7649,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接受"
+          }
+        }
+      }
+    },
+    "Accept new session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept new session"
           }
         }
       }
@@ -48792,6 +48812,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "身分是貼上的，請在分享之前驗證安全碼"
+          }
+        }
+      }
+    },
+    "Ignore" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignore"
           }
         }
       }
@@ -106107,6 +106137,17 @@
         }
       }
     },
+    "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session." : {
+      "comment" : "System line shown in a one-to-one chat when the contact's app started a new secure session that this app did not ask for and is holding back. It tells the user that new messages from the contact wait, that the old session still works, and what to do next",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact started a new secure session. Their new messages are on hold and your current session stays in place. Check the safety number with them, then accept or ignore the new session."
+          }
+        }
+      }
+    },
     "This copies your identity to the device clipboard. Until it clears (about a minute), any other app on this device can read it — not just the one you paste into. Use only with someone you'd hand the QR to, and paste it right away." : {
       "localizations" : {
         "en" : {
@@ -121915,6 +121956,17 @@
         }
       }
     },
+    "You accepted the new secure session with this contact." : {
+      "comment" : "System line shown in a one-to-one chat after the user accepted a new secure session that had been on hold",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You accepted the new secure session with this contact."
+          }
+        }
+      }
+    },
     "You are no longer a member of this group." : {
       "comment" : "System line shown inside a group conversation when the local user tries to post after having been removed from the group",
       "localizations" : {
@@ -122805,6 +122857,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已刪除這則訊息"
+          }
+        }
+      }
+    },
+    "You ignored the new secure session. The current session stays in place." : {
+      "comment" : "System line shown in a one-to-one chat after the user chose to ignore a new secure session that had been on hold",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You ignored the new secure session. The current session stays in place."
           }
         }
       }

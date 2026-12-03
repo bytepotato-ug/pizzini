@@ -102,6 +102,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     val problem by vm.problem.collectAsState()
     val fileIssue by vm.fileIssue.collectAsState()
     val banner by vm.banner.collectAsState()
+    val sessionHeld by vm.sessionHeld.collectAsState()
     val editText by vm.editText.collectAsState()
     val confirm by vm.confirm.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
@@ -157,6 +158,9 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
         },
     ) {
         Column(Modifier.fillMaxSize().imePadding()) {
+            if (sessionHeld) {
+                SessionHeldBanner(onSafetyNumber = { onInfo(scopeHex) }, onAccept = vm::acceptHeldSession, onIgnore = vm::ignoreHeldSession)
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (rows.isEmpty()) {
                     val waiting = !vm.isGroup && contact?.sessionReady == false
@@ -601,4 +605,24 @@ private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
             .semantics { contentDescription = emoji },
         contentAlignment = Alignment.Center,
     ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+}
+
+/** A new secure session of this contact is on hold (docs/PROTOCOL.md 11.8, "Session replacement"): compare, then decide. */
+@Composable
+internal fun SessionHeldBanner(onSafetyNumber: () -> Unit, onAccept: () -> Unit, onIgnore: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            stringResource(R.string.a_new_secure_session_from_this_ddf582),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onSafetyNumber) { Text(stringResource(R.string.safety_number_97a2aa)) }
+            Button(onClick = onAccept) { Text(stringResource(R.string.accept_new_session_555e4c)) }
+            OutlinedButton(onClick = onIgnore) { Text(stringResource(R.string.ignore_fce77c)) }
+        }
+    }
 }

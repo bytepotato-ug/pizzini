@@ -79,7 +79,7 @@ struct SessionRefreshTests {
         }
 
         // The refresh: fetch Alice's bundle, new PreKey session, empty-body kind.
-        try bob2.initiateSession(peerIdentity: aliceId, bundle: try alice.publishBundle())
+        try bob2.initiateSession(peerIdentity: aliceId, bundle: try alice.publishBundle(for: bobId))
         var inner = Data([RelayClient.InnerEnvelopeKind.sessionRefresh.rawValue])
         let refresh = try bob2.encryptSealed(peer: aliceId, messageId: Data(repeating: 4, count: 16), plaintext: inner)
         let seen = try alice.decryptSealed(refresh)

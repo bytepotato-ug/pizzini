@@ -294,7 +294,9 @@ extension ChatStore {
         let ch = deviceChannel(peer, d)
         if let last = ch.lastBundleServedAt, Date().timeIntervalSince(last) < Contact.chainServeCooldown { return }
         do {
-            let bundle = try session.publishBundle(for: peer)
+            // Device qualified: the PreKey message that answers this bundle comes from device `d`, and the session
+            // replacement guard (PROTOCOL 11.8) keys its window by (identity, device).
+            let bundle = try session.publishBundle(for: Session.peerReference(identity: peer, device: d, forceQualified: d != 1))
             broadcastToRelays(supporting: d) { $0.sendBundle(toPeer: peer, toDevice: d, bundle: bundle) }
             mutateDeviceChannel(peer, d) { $0.lastBundleServedAt = Date() }
             persistSession()

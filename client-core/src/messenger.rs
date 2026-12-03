@@ -59,11 +59,11 @@ pub const CHAIN_REFRESH_COOLDOWN: f64 = 30.0 * 60.0;
 pub const CHAIN_ROTATION_REQUEST_COOLDOWN: f64 = 60.0 * 60.0;
 /// Texts held per contact while a chain is missing (ChatStore.swift:2972).
 pub const MAX_PENDING_SENDS_PER_CONTACT: usize = 16;
-/// A decoy for an unknown requester: 6 h per peer, one a minute overall, 1860 bytes after 900 to 1100 ms
+/// A decoy for an unknown requester: 6 h per peer, one a minute overall, exactly the length of a real answer to that
+/// requester (`DeviceStore::bundle_length_for`: 1867 bytes, 1933 with the device proof) after 900 to 1100 ms
 /// (ChatStore.swift:2284-2316, 2353-2392).
 pub const DECOY_PER_PEER_COOLDOWN: f64 = 6.0 * 60.0 * 60.0;
 pub const DECOY_AGGREGATE_PER_MINUTE: usize = 1;
-pub const DECOY_BUNDLE_SIZE: usize = 1860;
 
 /// Saves the store snapshot. `true` only when it is durably saved: nothing encrypted goes on the wire unless it was
 /// (ChatStore.swift `persistSession`, :4434; PROTOCOL 6.5).
@@ -195,6 +195,11 @@ pub enum MessengerEvent {
     SessionEstablished { peer: Vec<u8> },
     /// A refresh happened (we sent one, or the peer's arrived). `show_row`: the system row may be shown now.
     SessionRenewed { peer: Vec<u8>, show_row: bool },
+    /// A PreKey message would have replaced the acknowledged session with `peer`'s `device` and was held back
+    /// (PROTOCOL 11.8, "Session replacement"): the old session stays in force. `show_row`: tell the user now (a system
+    /// row: the contact started a new secure session, verify the safety number). The app then offers
+    /// `accept_session_replacement` or `discard_held_session_replacement`.
+    SessionReplacementHeld { peer: Vec<u8>, device: u8, show_row: bool },
     /// The peer's chain seed is installed: we can send.
     ChainInstalled { peer: Vec<u8> },
     /// A text that waited for a chain went out (or failed).
@@ -320,6 +325,8 @@ struct State {
     jitter_cap: Duration,
     /// Linked devices (stage 4): the directory, the timers and the channels.
     dev: devices::DeviceRuntime,
+    /// Frames the session replacement guard refused, per contact device (in memory).
+    held_replacements: crate::replacement::HeldReplacements,
 }
 
 struct Inner_ {
@@ -391,9 +398,15 @@ impl Messenger {
                 default_read_receipts: false,
                 jitter_cap: jitter0,
                 dev: devices::DeviceRuntime::new(),
+                held_replacements: crate::replacement::HeldReplacements::default(),
             }),
             events: etx,
         }));
+        {
+            // Frames the guard held before the last stop (kept in the store snapshot).
+            let blob = m.0.store.lock().map(|s| s.held_replacements().to_vec()).unwrap_or_default();
+            m.st().held_replacements = crate::replacement::HeldReplacements::decode(&blob);
+        }
         {
             // A linked device knows its own id from the store; the rows of the device list screen follow the lists.
             let local = m.local_device();
@@ -1107,6 +1120,10 @@ impl Messenger {
                 }
                 None
             }
+            Err(SealReceiveError::SessionReplacement { sender, sender_device }) => {
+                self.hold_session_replacement(sealed, &sender, sender_device, pipe == "chain-seed-frame").await;
+                None
+            }
             Err(SealReceiveError::UnknownDevice) | Err(SealReceiveError::DeviceProof) => {
                 // Known contact, but the device is not (yet) in its list or sent no valid proof: nothing was decrypted. Keep
                 // the bytes for the list that may still be on its way (L11).
@@ -1121,6 +1138,73 @@ impl Messenger {
                 None
             }
         }
+    }
+
+    /// The guard refused a PreKey message that would replace the acknowledged session with `sender`'s device. Nothing was
+    /// decrypted. Keep the bytes and tell the user (at most once per interval). A contact we do not know or have blocked is
+    /// not worth a notice: the frame is dropped like any other from such a sender.
+    async fn hold_session_replacement(&self, sealed: &[u8], sender: &[u8], device: u8, chain_seed: bool) {
+        if sender == self.0.own.as_slice() {
+            // One of our own devices: the sibling channel logic resets and re-requests it. Never ask the user.
+            self.diag("PreKey message from an own device would replace its session, dropped");
+            return;
+        }
+        if self.contact(sender).is_none() || self.is_blocked(sender) {
+            return;
+        }
+        let now = self.now();
+        let show_row = self.st().held_replacements.hold(
+            sender,
+            device,
+            crate::replacement::HeldFrame { sealed: sealed.to_vec(), chain_seed, held_since: now },
+            now,
+        );
+        self.keep_held_replacements();
+        self.diag("a PreKey message would replace an acknowledged session: held, the old session stays");
+        self.emit(MessengerEvent::SessionReplacementHeld { peer: sender.to_vec(), device, show_row }).await;
+    }
+
+    /// Put the held frames into the store snapshot and save it: a relayed frame is never sent again.
+    fn keep_held_replacements(&self) {
+        let blob = self.st().held_replacements.encode();
+        let _ = self.with_store(|s| s.set_held_replacements(&blob));
+        let _ = self.persist();
+    }
+
+    /// Contact devices whose new session is waiting for the user's decision.
+    pub fn held_session_replacements(&self) -> Vec<(Vec<u8>, u8)> {
+        let now = self.now();
+        self.st().held_replacements.devices(now)
+    }
+
+    /// The user accepted the new session of `peer`'s `device`: the core commits the next replacement and the held frames
+    /// are processed again, oldest first. Returns how many frames were replayed.
+    pub async fn accept_session_replacement(&self, peer: &[u8], device: u8) -> usize {
+        let now = self.now();
+        let frames = self.st().held_replacements.take(peer, device, now);
+        if frames.is_empty() {
+            return 0;
+        }
+        self.with_store(|s| s.accept_session_replacement(&pizzini_crypto_core::peer_ref(peer, device)));
+        // The grant and the shorter list of held frames are saved before anything is replayed.
+        self.keep_held_replacements();
+        let n = frames.len();
+        for f in frames {
+            if f.chain_seed {
+                self.handle_chain_seed_frame(&f.sealed).await;
+            } else {
+                self.handle_sealed(&f.sealed).await;
+            }
+        }
+        n
+    }
+
+    /// The user does not want the new session: the held frames are dropped, the old session stays.
+    pub fn discard_held_session_replacement(&self, peer: &[u8], device: u8) -> usize {
+        let now = self.now();
+        let n = self.st().held_replacements.take(peer, device, now).len();
+        self.keep_held_replacements();
+        n
     }
 
     /// `handleSealedFrame` (ChatStore.swift:4935-5121).
@@ -1371,10 +1455,12 @@ impl Messenger {
         let jitter = if span == 0 { 0 } else { u64::from_le_bytes(rand_bytes::<8>()) % (span + 1) };
         let me = self.clone();
         let (from, device) = (from.to_vec(), from_device);
+        // The length a real answer to this requester would have.
+        let length = self.with_store(|s| s.bundle_length_for(&from)).unwrap_or(pizzini_crypto_core::BUNDLE_LEN);
         tokio::spawn(async move {
             tokio::time::sleep(lo + Duration::from_millis(jitter)).await;
             let decoy = {
-                let mut v = vec![0u8; DECOY_BUNDLE_SIZE];
+                let mut v = vec![0u8; length];
                 for chunk in v.chunks_mut(32) {
                     let r = rand_bytes::<32>();
                     chunk.copy_from_slice(&r[..chunk.len()]);
