@@ -142,6 +142,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzini kişi QR kodu"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini başlatılamadı"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Android için Pizzini’de henüz anlık bildirim yok. Mesajlar, Pizzini açıkken veya “Ulaşılabilir kalma” açıkken ulaşır. Bu arada size gönderilen bir mesaj, süresi dolana veya Pizzini’yi açana kadar aktarıcılarda bekler."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini, bu cihazdaki kayıtlı verilerin burada yapılan son değişiklikten daha eski olduğunu fark etti. Büyük olasılıkla eski bir kopya geri yüklendi. Güvenlik için kişilerinizin her biriyle olan güvenli oturumlarınız yenileniyor. Aradaki döneme ait mesajlar eksik olabilir."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini bağlı"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini’nin bir kişinin QR kodunu taraması için kamera erişimine ihtiyacı var. Bunu Ayarlar’dan etkinleştirin veya taramadan kişi ekleyin: karşı tarafa QR kodunuzu taratın ya da kişi kartını Kişi ekle bölümüne yapıştırın."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini göndermeden önce konum ve kamera bilgilerini kaldırdı. Pikseller yine de benzersiz bir sensör imzası taşıyor olabilir."</string>

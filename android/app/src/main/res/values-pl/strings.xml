@@ -146,6 +146,7 @@
     <string name="pizzini_contact_qr_e1977d">"Kod QR kontaktu Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini nie mogła się uruchomić"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini na Androida nie ma jeszcze powiadomień push. Wiadomości docierają, gdy Pizzini jest otwarty albo włączona jest „Stała dostępność”. Wiadomość wysłana do ciebie w międzyczasie czeka na przekaźnikach, aż wygaśnie albo aż otworzysz Pizzini."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini wykryło, że zapisane dane na tym urządzeniu są starsze niż ostatnia zmiana wprowadzona tutaj. Najprawdopodobniej przywrócono starą kopię. Dla bezpieczeństwa twoje bezpieczne sesje z każdym kontaktem są odnawiane. Mogą brakować wiadomości z okresu pomiędzy."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini jest połączony"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini potrzebuje dostępu do aparatu, aby zeskanować kod QR kontaktu. Włącz go w Ustawieniach albo dodaj kontakt bez skanowania: niech ta osoba zeskanuje twój kod QR albo wklej jej kartę kontaktu w Dodaj kontakt."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini usunęła informacje o lokalizacji i aparacie przed wysłaniem. Piksele nadal mogą nosić unikalny odcisk sensora."</string>

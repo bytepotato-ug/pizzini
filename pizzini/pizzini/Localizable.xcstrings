@@ -63501,6 +63501,144 @@
             "state" : "translated",
             "value" : "Older saved data found"
           }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nalezena starší uložená data"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ældre gemte data fundet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ältere gespeicherte Daten gefunden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Βρέθηκαν παλαιότερα αποθηκευμένα δεδομένα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se encontraron datos guardados más antiguos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löytyi vanhempia tallennettuja tietoja"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Données enregistrées plus anciennes détectées"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pronađeni su stariji spremljeni podaci"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Régebbi mentett adatok találhatók"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trovati dati salvati meno recenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "古い保存データが見つかりました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 오래된 저장 데이터를 찾았어요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eldre lagrede data funnet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oudere opgeslagen gegevens gevonden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znaleziono starsze zapisane dane"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encontrados dados guardados mais antigos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Au fost găsite date salvate mai vechi"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nájdené staršie uložené údaje"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Najdeni starejši shranjeni podatki"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Äldre sparad data hittades"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha eski kayıtlı veriler bulundu"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Знайдено старіші збережені дані"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "發現較舊的已儲存資料"
+          }
         }
       }
     },
@@ -70494,6 +70632,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini zjistilo, že uložená data v tomto zařízení jsou starší než poslední změna provedená zde. Nejspíš byla vrácena stará kopie. Pro jistotu se nyní obnovují vaše zabezpečené relace s jednotlivými kontakty. Zprávy z mezidobí mohou chybět."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini opdagede, at de gemte data på denne enhed var ældre end den seneste ændring her. Sandsynligvis er en gammel kopi blevet sat ind igen. For sikkerheds skyld fornyes dine sikre sessioner med hver kontakt. Beskeder fra tiden imellem kan mangle."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini hat festgestellt, dass die gespeicherten Daten auf diesem Gerät älter waren als die letzte Änderung hier. Wahrscheinlich wurde eine alte Kopie zurückgespielt. Zur Sicherheit werden deine sicheren Sitzungen mit jedem Kontakt erneuert. Nachrichten aus der Zwischenzeit fehlen möglicherweise."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini εντόπισε ότι τα αποθηκευμένα δεδομένα σε αυτή τη συσκευή ήταν παλαιότερα από την τελευταία αλλαγή που έγινε εδώ. Πιθανότατα επαναφέρθηκε ένα παλιό αντίγραφο. Για ασφάλεια, οι ασφαλείς συνεδρίες σας με κάθε επαφή ανανεώνονται. Μηνύματα από το ενδιάμεσο διάστημα ενδέχεται να λείπουν."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ha detectado que los datos guardados en este dispositivo eran más antiguos que el último cambio hecho aquí. Lo más probable es que se haya restaurado una copia antigua. Por seguridad, se están renovando tus sesiones seguras con cada contacto. Es posible que falten los mensajes del tiempo intermedio."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini havaitsi, että tämän laitteen tallennetut tiedot olivat vanhempia kuin täällä tehty viimeisin muutos. Todennäköisesti vanha kopio palautettiin. Turvallisuuden vuoksi suojatut istuntosi jokaisen yhteystiedon kanssa uusitaan. Välillä saapuneet viestit voivat puuttua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini a constaté que les données enregistrées sur cet appareil étaient plus anciennes que la dernière modification effectuée ici. Une ancienne copie a probablement été restaurée. Par mesure de sécurité, vos sessions sécurisées avec chaque contact sont renouvelées. Il est possible que des messages de la période intermédiaire manquent."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini je utvrdio da su spremljeni podaci na ovom uređaju bili stariji od posljednje promjene ovdje. Najvjerojatnije je vraćena stara kopija. Radi sigurnosti, vaše sigurne sesije sa svakim kontaktom se obnavljaju. Poruke iz međuvremena mogu nedostajati."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini azt észlelte, hogy az ezen az eszközön mentett adatok régebbiek az itt végzett utolsó módosításnál. Valószínűleg egy régi másolatot állítottak vissza. A biztonság érdekében a Pizzini megújítja a biztonságos munkameneteit minden kapcsolatával. A közbeeső idő üzenetei hiányozhatnak."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ha rilevato che i dati salvati su questo dispositivo erano più vecchi dell’ultima modifica fatta qui. Con ogni probabilità è stata ripristinata una copia precedente. Per sicurezza, le tue sessioni sicure con ogni contatto vengono rinnovate. I messaggi del periodo intermedio potrebbero mancare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini가 이 기기에 저장된 데이터가 여기서 마지막으로 바뀐 시점보다 오래되었다는 것을 확인했어요. 오래된 사본이 복원되었을 가능성이 커요. 안전을 위해 모든 연락처와의 보안 세션을 새로 만들고 있어요. 그 사이에 받은 메시지는 없을 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini oppdaget at de lagrede dataene på denne enheten var eldre enn den siste endringen her. Mest sannsynlig er en gammel kopi satt inn igjen. For sikkerhets skyld fornyes de sikre øktene dine med hver kontakt. Meldinger fra tiden imellom kan mangle."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini heeft gezien dat de opgeslagen gegevens op dit apparaat ouder waren dan de laatste wijziging hier. Waarschijnlijk is een oude kopie teruggezet. Voor de zekerheid worden je beveiligde sessies met elk contact vernieuwd. Berichten uit de tussentijd kunnen ontbreken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini wykryło, że zapisane dane na tym urządzeniu są starsze niż ostatnia zmiana wprowadzona tutaj. Najprawdopodobniej przywrócono starą kopię. Dla bezpieczeństwa twoje bezpieczne sesje z każdym kontaktem są odnawiane. Mogą brakować wiadomości z okresu pomiędzy."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini detetou que os dados guardados neste dispositivo eram mais antigos do que a última alteração feita aqui. É provável que tenha sido reposta uma cópia antiga. Por segurança, as suas sessões seguras com cada contacto estão a ser renovadas. As mensagens do período intermédio podem estar em falta."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini a constatat că datele salvate pe acest dispozitiv erau mai vechi decât ultima modificare făcută aici. Cel mai probabil a fost restaurată o copie veche. Pentru siguranță, sesiunile dumneavoastră securizate cu fiecare contact sunt reînnoite. Mesajele din perioada intermediară pot lipsi."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini zistilo, že uložené údaje v tomto zariadení sú staršie než posledná zmena vykonaná tu. Pravdepodobne bola obnovená stará kópia. Pre istotu sa teraz obnovujú vaše zabezpečené relácie s každým kontaktom. Správy z medziobdobia môžu chýbať."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini je ugotovil, da so bili shranjeni podatki v tej napravi starejši od zadnje spremembe, opravljene tukaj. Najverjetneje je bila obnovljena stara kopija. Zaradi varnosti se vaše varne seje z vsakim stikom obnavljajo. Sporočila iz vmesnega časa morda manjkajo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini upptäckte att den sparade datan på den här enheten var äldre än den senaste ändringen här. Troligen har en gammal kopia återställts. För säkerhets skull förnyas dina säkra sessioner med varje kontakt. Meddelanden från tiden emellan kan saknas."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini, bu cihazdaki kayıtlı verilerin burada yapılan son değişiklikten daha eski olduğunu fark etti. Büyük olasılıkla eski bir kopya geri yüklendi. Güvenlik için kişilerinizin her biriyle olan güvenli oturumlarınız yenileniyor. Aradaki döneme ait mesajlar eksik olabilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini виявив, що збережені дані на цьому пристрої старіші за останню зміну, зроблену тут. Імовірно, було відновлено стару копію. Для безпеки ваші захищені сеанси з кожним контактом оновлюються. Повідомлення з цього проміжку часу можуть бути відсутні."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 發現此裝置上的已儲存資料比這裡最後一次變更還要舊，很可能是還原了舊的副本。為了安全，Pizzini 正在與你的每位聯絡人重新建立安全工作階段。這段期間的訊息可能會缺失。"
           }
         }
       }

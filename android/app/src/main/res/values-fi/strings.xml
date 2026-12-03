@@ -142,6 +142,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzinin yhteystieto-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzinia ei voitu käynnistää"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini Androidille ei vielä tue push-ilmoituksia. Viestit saapuvat, kun Pizzini on auki tai Pysy tavoitettavissa on päällä. Sillä välin sinulle lähetetty viesti odottaa välityspalvelimilla, kunnes se vanhenee tai kunnes avaat Pizzinin."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini havaitsi, että tämän laitteen tallennetut tiedot olivat vanhempia kuin täällä tehty viimeisin muutos. Todennäköisesti vanha kopio palautettiin. Turvallisuuden vuoksi suojatut istuntosi jokaisen yhteystiedon kanssa uusitaan. Välillä saapuneet viestit voivat puuttua."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini on yhteydessä"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini tarvitsee kameran käyttöoikeuden yhteystiedon QR-koodin skannaamiseen. Ota se käyttöön Asetuksissa tai lisää yhteystieto skannaamatta: pyydä häntä skannaamaan QR-koodisi tai liitä hänen yhteystietokorttinsa kohtaan Lisää yhteystieto."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini poisti sijainti- ja kameratiedot ennen lähetystä. Pikseleissä voi silti olla yksilöllinen kennon sormenjälki."</string>

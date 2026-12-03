@@ -931,5 +931,7 @@
  "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "這個中繼站目前無法接受另一個後量子身分。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。",
  "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "這個中繼站記得這個帳號的另一個後量子身分，例如在還原較舊的備份之後。如果該身分連續幾天沒有連線，中繼站會自動忘記它。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。",
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "這個中繼站記得這個帳號的另一個後量子身分。還原較舊的備份或重新安裝後，可能會發生這種情況。如果該身分沒有再次連線，中繼站會自動忘記它。大約需要 %@。之後這個帳號就會正常連線。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。",
- "needs attention": "需要留意"
+ "needs attention": "需要留意",
+ "Older saved data found": "發現較舊的已儲存資料",
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini 發現此裝置上的已儲存資料比這裡最後一次變更還要舊，很可能是還原了舊的副本。為了安全，Pizzini 正在與你的每位聯絡人重新建立安全工作階段。這段期間的訊息可能會缺失。"
 }

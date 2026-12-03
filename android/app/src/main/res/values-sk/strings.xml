@@ -146,6 +146,7 @@
     <string name="pizzini_contact_qr_e1977d">"QR kontaktu Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini sa nepodarilo spustiť"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini pre Android zatiaľ nemá push upozornenia. Správy dochádzajú, kým je Pizzini otvorený alebo je zapnutá „Trvalá dostupnosť“. Správa, ktorá vám bola medzitým odoslaná, čaká na relé, kým jej neuplynie platnosť alebo kým Pizzini neotvoríte."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini zistilo, že uložené údaje v tomto zariadení sú staršie než posledná zmena vykonaná tu. Pravdepodobne bola obnovená stará kópia. Pre istotu sa teraz obnovujú vaše zabezpečené relácie s každým kontaktom. Správy z medziobdobia môžu chýbať."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini je pripojený"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini potrebuje prístup k fotoaparátu na naskenovanie QR kódu kontaktu. Povoľte ho v Nastaveniach alebo pridajte kontakt bez skenovania: nechajte druhú osobu naskenovať váš QR kód, alebo vložte jej kontaktnú kartu v časti Pridať kontakt."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pred odoslaním boli odstránené údaje o polohe a fotoaparáte. Pixely môžu stále nést jedinečný podpis snímača."</string>

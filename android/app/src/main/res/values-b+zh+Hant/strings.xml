@@ -140,6 +140,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzini 聯絡人 QR Code"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini 無法啟動"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Android 版 Pizzini 目前還沒有推播通知。只有在 Pizzini 開啟，或「隨時接收訊息」開啟時，訊息才會送達。這段期間寄給你的訊息會在中繼站等待，直到過期，或直到你開啟 Pizzini。"</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini 發現此裝置上的已儲存資料比這裡最後一次變更還要舊，很可能是還原了舊的副本。為了安全，Pizzini 正在與你的每位聯絡人重新建立安全工作階段。這段期間的訊息可能會缺失。"</string>
     <string name="pizzini_is_connected_a729db">"Pizzini 已連線"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini 需要相機權限才能掃描聯絡人的 QR Code。請在「設定」中啟用，或不掃描就加入聯絡人：請對方掃描你的 QR Code，或把對方的聯絡人名片貼到「加入聯絡人」。"</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini 已在傳送前移除位置和相機資訊。像素本身仍可能帶有獨特的感光元件特徵。"</string>

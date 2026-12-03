@@ -931,5 +931,7 @@
  "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
  "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。たとえば、古いバックアップを復元した場合などに起こります。そのアイデンティティから数日間接続がなければ、リレーは自動的に忘れます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%@です。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
- "needs attention": "要確認"
+ "needs attention": "要確認",
+ "Older saved data found": "古い保存データが見つかりました",
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"
 }

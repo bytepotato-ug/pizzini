@@ -140,6 +140,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzini 연락처 QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini를 시작하지 못했어요"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Android용 Pizzini에는 아직 푸시 알림이 없어요. 메시지는 Pizzini가 열려 있거나 '항상 수신 가능'이 켜져 있는 동안 도착해요. 그 사이에 나에게 온 메시지는 만료되거나 Pizzini를 열 때까지 릴레이에서 기다려요."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini가 이 기기에 저장된 데이터가 여기서 마지막으로 바뀐 시점보다 오래되었다는 것을 확인했어요. 오래된 사본이 복원되었을 가능성이 커요. 안전을 위해 모든 연락처와의 보안 세션을 새로 만들고 있어요. 그 사이에 받은 메시지는 없을 수 있어요."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini가 연결되어 있어요"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"연락처의 QR 코드를 스캔하려면 Pizzini에 카메라 접근 권한이 필요해요. 설정에서 켜세요. 스캔하지 않고 연락처를 추가할 수도 있어요. 상대가 내 QR 코드를 스캔하게 하거나, 상대의 연락처 카드를 ‘연락처 추가’에 붙여넣으세요."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini가 보내기 전에 위치와 카메라 정보를 제거했어요. 픽셀에는 여전히 고유한 센서 서명이 남아 있을 수 있어요."</string>

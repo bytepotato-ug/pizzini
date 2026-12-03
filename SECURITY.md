@@ -89,6 +89,14 @@ People who reported confirmed vulnerabilities, in order of report:
 
 *No external reports yet.*
 
+## What is protected, and what is not
+
+[docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) says, layer by layer, which
+attacker each protection holds against and where it does not: message
+contents, authentication of contacts, device lists and groups, the link to the
+relays, local storage, backup and transfer, relay releases, and a list of
+limits. A claim there that the code does not deliver is in scope (see above).
+
 ## Verifying what we ship
 
 - Relay binaries are reproducible and listed in the transparency log,

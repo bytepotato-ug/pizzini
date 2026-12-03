@@ -1,6 +1,6 @@
 # Pizzini roadmap: from private beta to flagship
 
-Status: draft, 2026-12-01. Nothing here is committed work until a phase is started.
+Status: draft, 2026-12-01, updated 2026-12-03 (see "Done on 2026-12-03, and what remains"). Nothing here is committed work until a phase is started.
 
 ## Goal
 
@@ -28,16 +28,40 @@ Missing for a flagship:
 
 | Area | Gap |
 | --- | --- |
-| Platforms | iOS and a native Mac app (`docs/MAC.md`). Android: a first usable app for 1:1 text over Tor (`docs/ANDROID-APP.md`) on a shared Rust client core that already holds the relay protocol, envelopes, tokens, groups, message actions and attachments (`docs/ANDROID.md`). Not yet: push on Android, storage in Rust, linked devices and backup on Android, the iOS app on the shared core. |
+| Platforms | iOS and a native Mac app (`docs/MAC.md`). Android: a first usable app for 1:1 text over Tor (`docs/ANDROID-APP.md`) on a shared Rust client core that already holds the relay protocol, envelopes, tokens, groups, message actions and attachments (`docs/ANDROID.md`). Since 2026-12-03 the Android app also runs on Rust storage (SQLCipher in the core) and has UnifiedPush; the core has backup, transfer and linked devices (stage 4). Not yet: the Android screens for devices, backup and transfer, the iOS app on the shared core. |
 | Everyday features | Voice notes, replies, edits, delete for everyone and reactions are built (Phase 2, item 1; `docs/PROTOCOL.md` 11.7). Open: verification on real devices and on a second phone. |
 | Devices | Device transfer, encrypted backup and session refresh are built (Phase 2, item 2; `docs/DEVICES-AND-BACKUP.md` sections 1 and 2, `docs/PROTOCOL.md` 11.8 and 21). Open: a real two-phone run. Linked devices are built (`docs/DEVICES-AND-BACKUP.md` section 3, `docs/PROTOCOL.md` 7.13, 11.9, 21.5) and the live relays speak protocol 4 since 2026-12-02 (transparency log entry 6); open: a real run with two devices. |
 | Calls | None. |
 | Offline | No transport without internet. |
-| Metadata | Relays see recipient address, timing, size. One operator runs all relays. |
-| Authentication | Identity signatures are classical only (XEd25519). The transparency log is signed with Ed25519 and SLH-DSA since 2026-12-01. |
+| Metadata | Relays see recipient address, timing, size. One operator runs all relays. Since 2026-12-03 the link to the relays runs through a post-quantum channel with pinned keys (`docs/PROTOCOL.md` 7.14), which keeps it from a recording of Tor traffic but not from the relays. |
+| Authentication | Classical XEd25519 signatures remain, and since 2026-12-03 post-quantum layers sit next to them: pair key, ML-DSA-65 identity, device lists, group signatures, relay channel. Limits (trust on first use, protection only between builds that have them, version 2 groups) are in `docs/SECURITY-MODEL.md`. The transparency log is signed with Ed25519 and SLH-DSA since 2026-12-01. |
 | Trust | No external audit yet. |
 | Languages | English only. |
 | Operations | Relays deleted on 2026-10-23 (onion keys backed up, see "Phase 0"). |
+
+## Done on 2026-12-03, and what remains
+
+Details of what protects what, and the limits, are in `docs/SECURITY-MODEL.md`.
+
+Done:
+
+- Shared Rust client core, stages 3 and 4 (`docs/ANDROID.md` 3.6 and 3.7): the SQLCipher store in Rust, backup, transfer and linked devices in the core, group traffic of linked devices, only device 1 signs group operations, a fork rule for contested epochs, a two lane queue for operations that arrive early.
+- Android app on Rust storage (`docs/ANDROID-APP.md`), with UnifiedPush.
+- Security hardening, phases 0 to 5 of the internal review: session replacement guard (`docs/PROTOCOL.md` 11.8), per-contact pair key (11.10), post-quantum identity `Q_id` with pinned fingerprint and safety number v2 (11.11, 14), post-quantum device lists, device keys and version 3 group signatures (11.12, 13.10), post-quantum relay channel with HELLO version 5 (7.14), hybrid P-256 and ML-KEM-1024 wrap of the database seed on iOS and macOS 26 and later (`docs/MAC.md`).
+- Relay hardening: bundle request limits per requester and per recipient device, bounded HELLO replay set, a pin of `Q_id` at the relay with a refusal notice (7.6, 7.4, 7.14.5).
+- Relay releases with transparency log entries 8 and 9 (entry 9 is relay build `6e10234`, which carries the channel keys), both signatures verified.
+
+Remains:
+
+- Android screens for linked devices, backup and transfer (the core has them).
+- The iOS app on the shared core.
+- Rollback detection of local storage: done on 2026-12-03 (PROTOCOL 21.6). Open: measuring it on a real iPhone and Android phone, and Keystore rollback resistance on Android, which has no public API.
+- Tests on real devices: the Secure Enclave ML-KEM wrap, Android StrongBox and TEE, a run between two phones for transfer, backup and linking, Android against a real iPhone.
+- Cutting off plain relay connections with `PIZZINI_RELAY_REQUIRE_CHANNEL`, once old app versions are out of use. The relays accept plain connections today (7.14.4, 7.14.10).
+- Loading the relay channel keys through systemd credentials with the next relay release: relay 6e10234 refuses the credentials directory because it demands mode 0400 there (7.14.8); the first rollout runs on `PIZZINI_RELAY_CHANNEL_KEYS`.
+- Channel key fingerprints in the signed log entries, and the app checking them (7.14.7).
+- Publishing the pins needed to rebuild a relay release (`docs/VERIFYING.md` 2a).
+- Independent relay operators, an external audit.
 
 ## What we take from whom
 
@@ -109,10 +133,11 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
    reproducibility check), stage 1 (relay wire format and client, envelopes,
    tokens, contact cards, session refresh, outbox) and stage 2 (groups, message
    actions, attachments), each replaying golden vectors recorded by the Swift
-   app; a first Android app for 1:1 text over Tor (`docs/ANDROID-APP.md`). Next:
-   the Android app on the stage 2 API, push for Android (relay change), storage
-   in Rust (stage 3), devices and backup (stage 4), then the iOS app moves onto
-   the shared core.
+   app; a first Android app for 1:1 text over Tor (`docs/ANDROID-APP.md`). Done
+   (2026-12-03): the Android app on the stage 2 API, push for Android
+   (UnifiedPush, `docs/PROTOCOL.md` 7.10a), storage in Rust (stage 3) and devices
+   and backup in the core (stage 4). Next: the Android screens for devices,
+   backup and transfer, then the iOS app moves onto the shared core.
 3. No web client, deliberately: a browser cannot hold keys the way the Secure
    Enclave or StrongBox do. Stated in the FAQ.
 

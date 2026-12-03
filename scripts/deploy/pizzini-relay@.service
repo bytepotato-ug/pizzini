@@ -15,7 +15,8 @@ WorkingDirectory=/var/lib/pizzini-relay/%i
 EnvironmentFile=/etc/pizzini-relay/%i.env
 # The post-quantum channel keys of this instance (docs/PROTOCOL.md 7.14.8): scripts/deploy/relay-channel-keygen.sh installs
 # /etc/credstore/pizzini-channel-<instance>-<key id>.key (root, 0400); systemd hands each to the service as a file in
-# $CREDENTIALS_DIRECTORY that only the service can read, and the relay loads every pizzini-channel-*.key there. No match: the
+# $CREDENTIALS_DIRECTORY (mode 0440, a private mount; relays after 6e10234 accept that, 6e10234 does not: the hosts run on
+# PIZZINI_RELAY_CHANNEL_KEYS in the env file until the migration, see CHANNEL-KEYS.md), and the relay loads every pizzini-channel-*.key there. No match: the
 # channel is simply not offered (a relay without a key serves the plain protocol only). Needs systemd 254 or newer.
 ImportCredential=pizzini-channel-%i-*
 ExecStart=/usr/local/bin/pizzini-relay

@@ -144,6 +144,7 @@
     <string name="pizzini_contact_qr_e1977d">"Cod QR de contact Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini nu a putut porni"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini pentru Android nu are încă notificări push. Mesajele ajung cât timp Pizzini este deschis sau „Disponibilitate permanentă” este activată. Un mesaj trimis dumneavoastră între timp așteaptă pe relee până expiră sau până deschideți Pizzini."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini a constatat că datele salvate pe acest dispozitiv erau mai vechi decât ultima modificare făcută aici. Cel mai probabil a fost restaurată o copie veche. Pentru siguranță, sesiunile dumneavoastră securizate cu fiecare contact sunt reînnoite. Mesajele din perioada intermediară pot lipsi."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini este conectat"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini are nevoie de acces la cameră pentru a scana codul QR al unui contact. Activați-l în Configurări sau adăugați un contact fără scanare: contactul vă scanează codul QR sau lipiți cardul său de contact folosind opțiunea „Adaugă contact”."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini a eliminat informațiile despre locație și cameră înainte de trimitere. Pixelii pot conține totuși o semnătură unică a senzorului."</string>

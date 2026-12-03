@@ -140,6 +140,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizziniの連絡先QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizziniを起動できませんでした"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Android版Pizziniにはまだプッシュ通知がありません。メッセージは、Pizziniを開いている間か「常に受信可能」がオンの間に届きます。その間にあなた宛てに送られたメッセージは、有効期限が切れるかPizziniを開くまで、リレーで待機します。"</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"</string>
     <string name="pizzini_is_connected_a729db">"Pizziniは接続中です"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"連絡先のQRコードを読み取るには、Pizziniにカメラへのアクセスが必要です。設定で有効にするか、読み取らずに連絡先を追加してください。相手にあなたのQRコードを読み取ってもらうか、相手の連絡先カードを「連絡先を追加」に貼り付けます。"</string>
     <string name="pizzini_removed_location_and_40dec8">"送信前に、位置情報とカメラ情報はPizziniが削除しています。ピクセルには、センサー固有の特徴が残っている可能性があります。"</string>

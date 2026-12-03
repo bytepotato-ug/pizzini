@@ -3,7 +3,9 @@
 //! Where they live: one file per key, `pizzini-channel-<key id>.key`, in a directory the operator names with
 //! `PIZZINI_RELAY_CHANNEL_KEYS`, or, when that is not set, in `$CREDENTIALS_DIRECTORY` (systemd `LoadCredential=`; the
 //! directory is a per service tmpfs readable only by the service). A file holds `hex(version || X25519 secret || ML-KEM seed)`
-//! and a newline, mode 0400 (the loader refuses group or world readable files). The public half is derived from it, never
+//! and a newline. In a directory the operator names the mode must be 0400 (the loader refuses group or world readable files).
+//! Inside the directory systemd gave us (`$CREDENTIALS_DIRECTORY`) systemd itself always sets 0440 (root and the service's
+//! group), so there the group may read, but nobody else and nobody may write (`CredentialMode`). The public half is derived from it, never
 //! stored next to it. The keys are generated ON the relay host by `pizzini-relay channel-keygen <dir>` and never leave it; the
 //! operator copies only the PUBLIC output (`pizzini-relay channel-pub <dir>`) into the app and into the transparency log entry.
 //!
@@ -59,7 +61,8 @@ pub fn load_dir(dir: &Path, explicit: bool) -> io::Result<Vec<RelayKeys>> {
     names.sort();
     let mut keys = Vec::new();
     for p in names {
-        keys.push(load_file(&p)?);
+        // `explicit == false` is the systemd credentials directory, the only place where 0440 is accepted.
+        keys.push(load_file_with(&p, if explicit { FileMode::Strict } else { FileMode::SystemdCredential })?);
     }
     if explicit && keys.is_empty() {
         return Err(invalid(format!("no {FILE_PREFIX}*{FILE_SUFFIX} key file in {}", dir.display())));
@@ -67,13 +70,39 @@ pub fn load_dir(dir: &Path, explicit: bool) -> io::Result<Vec<RelayKeys>> {
     Ok(keys)
 }
 
+/// Which permission bits a key file may carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileMode {
+    /// A file in a directory the operator named (or given to `channel-pub`): no group or world bits at all, 0400.
+    Strict,
+    /// A file inside `$CREDENTIALS_DIRECTORY`, a private per service mount that systemd fills with mode 0440 (owner root,
+    /// group the service group): group read is allowed, world bits and any write bit are not.
+    SystemdCredential,
+}
+
+/// Is `mode` (the permission bits of a key file) acceptable under `rule`?
+pub fn mode_allowed(mode: u32, rule: FileMode) -> bool {
+    match rule {
+        FileMode::Strict => mode & 0o077 == 0,
+        FileMode::SystemdCredential => mode & 0o007 == 0 && mode & 0o222 == 0,
+    }
+}
+
 pub fn load_file(path: &Path) -> io::Result<RelayKeys> {
+    load_file_with(path, FileMode::Strict)
+}
+
+pub fn load_file_with(path: &Path, rule: FileMode) -> io::Result<RelayKeys> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(path)?.permissions().mode();
-        if mode & 0o077 != 0 {
-            return Err(invalid(format!("{} must not be readable by group or others (mode {:o}); chmod 0400", path.display(), mode & 0o777)));
+        let mode = fs::metadata(path)?.permissions().mode() & 0o777;
+        if !mode_allowed(mode, rule) {
+            let want = match rule {
+                FileMode::Strict => "not be readable by group or others; chmod 0400",
+                FileMode::SystemdCredential => "be readable by others or writable by anyone (systemd credentials are 0440)",
+            };
+            return Err(invalid(format!("{} must {} (mode {:o})", path.display(), want, mode)));
         }
     }
     let text = fs::read_to_string(path)?;
@@ -144,8 +173,39 @@ mod tests {
             let f = fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap().path();
             assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o400);
             fs::set_permissions(&f, fs::Permissions::from_mode(0o440)).unwrap();
-            assert!(load_dir(dir.path(), true).is_err());
+            assert!(load_dir(dir.path(), true).is_err(), "an operator named directory keeps the strict 0400 rule");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_systemd_credentials_directory_accepts_0440_but_never_world_or_write_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        keygen(dir.path()).unwrap();
+        let f = fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap().path();
+        let set = |m: u32| fs::set_permissions(&f, fs::Permissions::from_mode(m)).unwrap();
+        // What systemd really makes.
+        set(0o440);
+        assert_eq!(load_dir(dir.path(), false).unwrap().len(), 1);
+        assert!(load_dir(dir.path(), true).is_err());
+        assert_eq!(load_file_with(&f, FileMode::SystemdCredential).unwrap().public().to_hex().len(), 2434);
+        assert!(load_file(&f).is_err(), "channel-pub on a named file stays strict");
+        set(0o400);
+        assert_eq!(load_dir(dir.path(), false).unwrap().len(), 1);
+        for bad in [0o444, 0o404, 0o441, 0o640, 0o460, 0o660, 0o600 | 0o004, 0o777] {
+            set(bad);
+            assert!(load_dir(dir.path(), false).is_err(), "mode {bad:o} must be refused in the credentials directory");
+        }
+    }
+
+    #[test]
+    fn mode_rules() {
+        assert!(mode_allowed(0o400, FileMode::Strict));
+        assert!(!mode_allowed(0o440, FileMode::Strict));
+        assert!(mode_allowed(0o440, FileMode::SystemdCredential));
+        assert!(!mode_allowed(0o444, FileMode::SystemdCredential));
+        assert!(!mode_allowed(0o640, FileMode::SystemdCredential));
     }
 
     #[test]

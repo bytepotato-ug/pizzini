@@ -142,6 +142,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzini-contact-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini kon niet starten"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini voor Android heeft nog geen pushmeldingen. Berichten komen binnen zolang Pizzini open is of “Bereikbaar blijven” aan staat. Een bericht dat je in de tussentijd wordt gestuurd, wacht op de relays tot het verloopt of tot je Pizzini opent."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini heeft gezien dat de opgeslagen gegevens op dit apparaat ouder waren dan de laatste wijziging hier. Waarschijnlijk is een oude kopie teruggezet. Voor de zekerheid worden je beveiligde sessies met elk contact vernieuwd. Berichten uit de tussentijd kunnen ontbreken."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini is verbonden"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini heeft toegang tot de camera nodig om de QR-code van een contact te scannen. Zet dit aan in Instellingen, of voeg een contact toe zonder te scannen: laat het contact jouw QR-code scannen, of plak de contactkaart in Contact toevoegen."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini heeft locatie- en camerainformatie verwijderd voordat het werd verstuurd. De pixels kunnen nog steeds een unieke sensorhandtekening bevatten."</string>

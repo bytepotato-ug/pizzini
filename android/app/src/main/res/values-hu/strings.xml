@@ -142,6 +142,7 @@
     <string name="pizzini_contact_qr_e1977d">"Pizzini névjegy-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"A Pizzini nem tudott elindulni"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"A Pizzini Androidra még nem támogatja a push-értesítéseket. Az üzenetek addig érkeznek meg, amíg a Pizzini nyitva van, vagy a „Folyamatos elérhetőség” be van kapcsolva. A közben Önnek küldött üzenet a reléken vár, amíg le nem jár, vagy amíg meg nem nyitja a Pizzinit."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"A Pizzini azt észlelte, hogy az ezen az eszközön mentett adatok régebbiek az itt végzett utolsó módosításnál. Valószínűleg egy régi másolatot állítottak vissza. A biztonság érdekében a Pizzini megújítja a biztonságos munkameneteit minden kapcsolatával. A közbeeső idő üzenetei hiányozhatnak."</string>
     <string name="pizzini_is_connected_a729db">"A Pizzini csatlakoztatva van"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"A Pizzininek kamerahozzáférés kell a névjegy QR-kódjának beolvasásához. Engedélyezze a Beállításokban, vagy adjon hozzá névjegyet beolvasás nélkül: a másik fél olvassa be az Ön QR-kódját, vagy illessze be az ő névjegykártyáját a Névjegy hozzáadása képernyőn."</string>
     <string name="pizzini_removed_location_and_40dec8">"A Pizzini küldés előtt eltávolította a helyadatokat és a kamera adatait. A képpontok még hordozhatnak egyedi érzékelő-ujjlenyomatot."</string>

@@ -142,6 +142,7 @@
     <string name="pizzini_contact_qr_e1977d">"QR code de contact Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini n’a pas pu démarrer"</string>
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini pour Android n’a pas encore de notifications push. Les messages arrivent tant que Pizzini est ouvert ou que « Rester joignable » est activé. Un message qui vous est envoyé entre-temps attend sur les relais jusqu’à son expiration ou jusqu’à ce que vous ouvriez Pizzini."</string>
+    <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini a constaté que les données enregistrées sur cet appareil étaient plus anciennes que la dernière modification effectuée ici. Une ancienne copie a probablement été restaurée. Par mesure de sécurité, vos sessions sécurisées avec chaque contact sont renouvelées. Il est possible que des messages de la période intermédiaire manquent."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini est connecté"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini a besoin d’accéder à l’appareil photo pour scanner le QR code d’un contact. Activez l’accès dans les Réglages, ou ajoutez un contact sans scanner : faites scanner votre QR code à cette personne, ou collez sa carte de contact dans Ajouter un contact."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini a retiré les informations de position et d’appareil photo avant l’envoi. Les pixels peuvent encore porter une signature de capteur unique."</string>
