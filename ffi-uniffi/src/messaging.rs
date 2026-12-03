@@ -182,7 +182,7 @@ pub enum SessionRefreshStart {
 pub enum MessengerEventRecord {
     /// Persist, then `confirm_received(receipt)` when `needs_ack`. `plaintext` is the whole inner plaintext (kind byte first),
     /// `text` the readable text of a chat, reply or edit.
-    Received { receipt: u64, from: Vec<u8>, message_id: Vec<u8>, kind: u8, text: Option<String>, plaintext: Vec<u8>, needs_ack: bool },
+    Received { receipt: u64, from: Vec<u8>, device: u8, message_id: Vec<u8>, kind: u8, text: Option<String>, plaintext: Vec<u8>, needs_ack: bool },
     UnknownEnvelope { from: Vec<u8>, kind: Option<u8> },
     Rejected { from: Vec<u8>, reason: String },
     Delivered { peer: Vec<u8>, message_id: Vec<u8> },
@@ -423,14 +423,14 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
                 data: c.data,
             }
         }
-        MessengerEvent::Received { receipt, from, message_id, inner, needs_ack, .. } => {
+        MessengerEvent::Received { receipt, from, device, message_id, inner, needs_ack, .. } => {
             let text = match &inner {
                 Inner::Chat { text, .. } => Some(text.clone()),
                 Inner::Action { action: cc::envelope::MessageAction::Reply { text, .. } | cc::envelope::MessageAction::Edit { text, .. }, .. } => Some(text.clone()),
                 _ => None,
             };
             let plaintext = encode_inner(&inner).unwrap_or_default();
-            MessengerEventRecord::Received { receipt, from, message_id: message_id.to_vec(), kind: plaintext.first().copied().unwrap_or(0), text, plaintext, needs_ack }
+            MessengerEventRecord::Received { receipt, from, device, message_id: message_id.to_vec(), kind: plaintext.first().copied().unwrap_or(0), text, plaintext, needs_ack }
         }
         MessengerEvent::UnknownEnvelope { from, kind } => MessengerEventRecord::UnknownEnvelope { from, kind },
         MessengerEvent::Rejected { from, rejection } => MessengerEventRecord::Rejected { from, reason: format!("{rejection:?}") },
@@ -730,6 +730,18 @@ impl PizziniMessenger {
             SendOutcome::Sent { message_id, relayed } => SendResult { message_id: message_id.to_vec(), relayed, queued: false },
             SendOutcome::Queued => SendResult { message_id: Vec::new(), relayed: false, queued: true },
         })
+    }
+
+    /// Send the ACK of a message an earlier run stored but did not acknowledge (the app keeps such a list). Same ACK as
+    /// `confirm_received`, addressed by sender and message id instead of by a receipt that died with the process. True when a
+    /// relay took it. `device` is the sender's device from the `Received` event (1 for a sender without linked devices).
+    pub async fn send_ack(&self, peer: Vec<u8>, device: u8, message_id: Vec<u8>) -> Result<bool, PizziniError> {
+        let id = self::message_id(&message_id)?;
+        if device == 0 {
+            return Err(PizziniError::InvalidArgument { reason: "device 0".into() });
+        }
+        let m = self.messenger.clone();
+        self.handle.spawn(async move { m.send_ack(&peer, device, &id).await }).await.map_err(|_| PizziniError::Internal)
     }
 
     /// The host persisted the message of `receipt`: send its ACK now.

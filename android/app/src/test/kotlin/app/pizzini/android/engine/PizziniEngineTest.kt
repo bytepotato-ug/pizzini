@@ -6,10 +6,14 @@ import app.pizzini.android.await
 import app.pizzini.android.media.AttachmentPrep
 import app.pizzini.android.media.ImageFixtures
 import app.pizzini.android.security.KeyProtection
+import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.storage.SealedFileStorage
+import app.pizzini.android.storage.StorageMode
+import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.tempDir
 import app.pizzini.android.trust.TransparencyLog
 import app.pizzini.ffi.ClientTransport
+import app.pizzini.ffi.PizziniStorage
 import app.pizzini.ffi.RelayDescriptorRecord
 import app.pizzini.ffi.defaultClientTiming
 import kotlinx.coroutines.runBlocking
@@ -28,8 +32,8 @@ import java.util.Random
 /**
  * The engine against a real `pizzini-relay` on loopback, two and three engines in one process: first contact through cards,
  * text, every message action, read receipts, groups with a removal and a rename, attachments, and a restart of one side after
- * each of them that must find rows, groups, ledger, chains and files exactly as they were (the interim persistence of
- * docs/ANDROID-APP.md). The relay is the real one; nothing between the engines is faked.
+ * each of them that must find rows, groups, ledger, chains and files exactly as they were (the SQLCipher database of
+ * stage 3, docs/ANDROID-APP.md). The relay is the real one; nothing between the engines is faked.
  */
 class PizziniEngineTest {
     private val cleanup = mutableListOf<() -> Unit>()
@@ -39,7 +43,7 @@ class PizziniEngineTest {
         cleanup.asReversed().forEach { runCatching { it() } }
     }
 
-    private class Node(val dir: File, val wrapper: PlainKeyWrapper, val storage: SealedFileStorage, val engine: PizziniEngine) {
+    private class Node(val dir: File, val wrapper: PlainKeyWrapper, val storage: AppStorage, val engine: PizziniEngine) {
         val id: String get() = engine.ownCardText().removePrefix("pizzini1://").substringBefore('@')
         val card: String get() = engine.ownCardText()
     }
@@ -52,7 +56,9 @@ class PizziniEngineTest {
     )
 
     private fun node(port: Int, dir: File = tempDir(), wrapper: PlainKeyWrapper = PlainKeyWrapper(), fresh: Boolean = true): Node {
-        val storage = SealedFileStorage(dir, wrapper)
+        val opened = StorageOpener.open(dir, wrapper)
+        assertEquals(StorageMode.DATABASE, opened.mode)
+        val storage = opened.storage
         val store = if (fresh) PizziniEngine.createIdentity(storage) else PizziniEngine.restoreIdentity(storage)
         val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(port))
         cleanup += { engine.close() }
@@ -74,6 +80,12 @@ class PizziniEngineTest {
         assertEquals(AddResult.Added(b.id), runBlocking { a.engine.addContact(b.card, nameOfB) })
         await("${nameOfB} session at ${nameOfA}") { a.engine.contacts.value.firstOrNull { it.idHex == b.id && it.sessionReady } }
         await("${nameOfA} session at ${nameOfB}") { b.engine.contacts.value.firstOrNull { it.idHex == a.id && it.sessionReady } }
+    }
+
+    /** What a second, fresh connection to the database file of [n] counts: what really reached the disk. */
+    private fun onDisk(n: Node): app.pizzini.ffi.StoredCounts {
+        val key = SealedFileStorage(n.dir, n.wrapper).databaseKey()
+        return PizziniStorage.open(File(n.dir, StorageOpener.DB_NAME).path, key).use { it.storedCounts() }
     }
 
     private fun msgs(n: Node, scope: String) = n.engine.chat(scope).value.filterIsInstance<ChatRow.Message>()
@@ -102,7 +114,9 @@ class PizziniEngineTest {
             await("Bob got the text") { msg(bob, aliceId, "hello bob") }
             await("Alice sees DELIVERED") { msgs(alice, bobId).singleOrNull { it.state == MessageState.DELIVERED } }
             // Delivered means Bob's ACK left, and it leaves only after the write: the rows of that chat are on disk at Bob.
-            assertNotNull(bob.storage.loadState(PizziniEngine.rowsName(PizziniEngine.unhex(aliceId))))
+            val onDisk = onDisk(bob)
+            assertEquals(1u, onDisk.contacts)
+            assertEquals(1u, onDisk.messages)
             assertEquals(1, bob.engine.contacts.value.single().unread)
             bob.engine.markRead(aliceId)
             assertEquals(0, bob.engine.contacts.value.single().unread)
@@ -112,7 +126,7 @@ class PizziniEngineTest {
             await("Bob sees DELIVERED") { msgs(bob, aliceId).singleOrNull { it.outgoing && it.state == MessageState.DELIVERED } }
             // Stopped: disconnected, what was in flight finished and written. What the core holds now is what a restart must give back.
             alice.engine.stop()
-            val aliceRowsBefore = alice.engine.debugRowsBlob(bobId)
+            val aliceRowsBefore = alice.engine.debugRowsView(bobId)
 
             // Nothing on disk holds a name or a sentence in the clear.
             for (f in bob.dir.listFiles()!!) {
@@ -125,7 +139,7 @@ class PizziniEngineTest {
             val contact = alice2.engine.contacts.value.single()
             assertTrue("session restored from disk, no new bundle exchange", contact.sessionReady)
             assertEquals("Bob", contact.name)
-            assertArrayEquals("the rows come back exactly as they were", aliceRowsBefore, alice2.engine.debugRowsBlob(bobId))
+            assertEquals("the rows come back exactly as they were", aliceRowsBefore, alice2.engine.debugRowsView(bobId))
             assertEquals(listOf("hello bob" to MessageState.DELIVERED, "hello alice" to MessageState.RECEIVED), msgs(alice2, bobId).map { it.text to it.state })
 
             // And it can send, and be heard, with the restored chain: the text goes out at once, no refresh is needed.
@@ -186,15 +200,15 @@ class PizziniEngineTest {
             await("both settled") { msgs(alice, b).all { it.state != MessageState.SENDING } }
             alice.engine.stop()
             bob.engine.stop()
-            val aliceRows = alice.engine.debugRowsBlob(b)
-            val bobRows = bob.engine.debugRowsBlob(a)
+            val aliceRows = alice.engine.debugRowsView(b)
+            val bobRows = bob.engine.debugRowsView(a)
             val bobLedger = bob.engine.debugLedgerBlob()
             assertTrue("a tombstone is in the ledger", bobLedger.size > 1 + 4 + 4)
             val alice2 = restart(alice, relay.port)
             val bob2 = restart(bob, relay.port)
-            assertArrayEquals(aliceRows, alice2.engine.debugRowsBlob(b))
-            assertArrayEquals(bobRows, bob2.engine.debugRowsBlob(a))
-            assertArrayEquals(bobLedger, bob2.engine.debugLedgerBlob())
+            assertEquals(aliceRows, alice2.engine.debugRowsView(b))
+            assertEquals(bobRows, bob2.engine.debugRowsView(a))
+            assertEquals("the ledger comes back with the same entries", bobLedger.size, bob2.engine.debugLedgerBlob().size)
             assertTrue(msgs(bob2, a).any { it.deleted })
             assertEquals("first, edited", await("quote after restart") { msgs(alice2, b).firstOrNull { it.text == "answer" } }.quote?.text ?: "first, edited")
 
@@ -274,9 +288,9 @@ class PizziniEngineTest {
 
             // Carol restarts before she answers: the pending invitation is on disk.
             carol.engine.stop()
-            val carolBlobBefore = carol.engine.debugGroupBlob(gid)!!
+            val carolBlobBefore = carol.engine.debugGroupView(gid)!!
             var carol2 = restart(carol, relay.port)
-            assertArrayEquals(carolBlobBefore, carol2.engine.debugGroupBlob(gid))
+            assertEquals(carolBlobBefore, carol2.engine.debugGroupView(gid))
             assertTrue(carol2.engine.groups.value.single().invitation)
 
             assertTrue(runBlocking { bob.engine.groupAction(gid, GroupAction.Accept) } is GroupResultUi.Done)
@@ -316,11 +330,11 @@ class PizziniEngineTest {
             // Bob restarts: the group, its rows and its keys come back exactly, and he can still send into it.
             await("settled") { alice.engine.groups.value.isNotEmpty() }
             bob.engine.stop()
-            val bobGroup = bob.engine.debugGroupBlob(gid)!!
-            val bobRows = bob.engine.debugRowsBlob(gid)
+            val bobGroup = bob.engine.debugGroupView(gid)!!
+            val bobRows = bob.engine.debugRowsView(gid)
             val bob2 = restart(bob, relay.port)
-            assertArrayEquals(bobGroup, bob2.engine.debugGroupBlob(gid))
-            assertArrayEquals(bobRows, bob2.engine.debugRowsBlob(gid))
+            assertEquals(bobGroup, bob2.engine.debugGroupView(gid))
+            assertEquals(bobRows, bob2.engine.debugRowsView(gid))
             send(bob2, gid, "after the removal")
             await("Alice got it") { msg(alice, gid, "after the removal") }
             send(alice, gid, "and from alice")

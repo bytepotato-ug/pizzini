@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Diventi admin in automatico. Massimo %1$d membri per gruppo."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Un admin con cui hai fatto l’abbinamento tramite QR ti ha aggiunto a questo gruppo. Entrando generi su questo dispositivo una catena di chiavi del mittente e la invii agli altri membri, così potranno decifrare i tuoi messaggi."</string>
     <string name="your_clipboard_is_empty_7939cd">"Gli appunti sono vuoti."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Per ora i tuoi messaggi restano conservati alla vecchia maniera. Non si perde nulla. Il passaggio alla nuova archiviazione verrà ritentato al prossimo avvio."</string>
     <string name="your_qr_code_38dfcd">"Il tuo codice QR"</string>
 </resources>

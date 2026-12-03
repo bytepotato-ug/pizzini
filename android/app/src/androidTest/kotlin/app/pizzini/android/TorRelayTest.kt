@@ -10,7 +10,7 @@ import app.pizzini.android.engine.MessageState
 import app.pizzini.android.engine.PizziniEngine
 import app.pizzini.android.engine.SendResultUi
 import app.pizzini.android.security.KeyProtection
-import app.pizzini.android.storage.SealedFileStorage
+import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.trust.TransparencyLog
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -53,7 +53,8 @@ class TorRelayTest {
     private fun engine(tor: SharedTor, log: TransparencyLog, name: String): PizziniEngine {
         val dir = File(context.cacheDir, "tor-test-$name").also { it.deleteRecursively() }
         cleanup += { dir.deleteRecursively() }
-        val storage = SealedFileStorage(dir, MemoryKeyWrapper())
+        // The database of stage 3 (SQLCipher on this device), as the app runs now.
+        val storage = StorageOpener.open(dir, MemoryKeyWrapper()).storage
         val store = PizziniEngine.createIdentity(storage)
         val e = PizziniEngine(store, storage, tor, log, KeyProtection.SOFTWARE, EngineOptions())
         cleanup += { e.close() }

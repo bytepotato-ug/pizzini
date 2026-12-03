@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Otomatik olarak yönetici eklenirsiniz. Grup başına en fazla %1$d üye."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Bu gruba, QR ile eşleştirdiğiniz bir yönetici tarafından eklendiniz. Katılmak bu cihazda bir gönderen anahtarı zinciri üretir ve mesajlarınızı çözebilmeleri için diğer üyelere yayınlar."</string>
     <string name="your_clipboard_is_empty_7939cd">"Panonuz boş."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Mesajlarınız şimdilik eski yöntemle saklanıyor. Hiçbir şey kaybolmadı. Yeni depolamaya taşıma, bir sonraki açılışta yeniden denenecek."</string>
     <string name="your_qr_code_38dfcd">"QR kodunuz"</string>
 </resources>

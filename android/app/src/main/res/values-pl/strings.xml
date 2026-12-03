@@ -245,5 +245,6 @@
     <string name="you_re_added_as_admin_443686">"Automatycznie zostajesz administratorem. Limit członków grupy: %1$d."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Do tej grupy dodano cię za pośrednictwem administratora, z którym łączy cię parowanie przez QR. Dołączenie tworzy na tym urządzeniu łańcuch kluczy nadawcy i rozsyła go pozostałym członkom, aby mogli odszyfrowywać twoje wiadomości."</string>
     <string name="your_clipboard_is_empty_7939cd">"Schowek jest pusty."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Twoje wiadomości są na razie przechowywane po staremu. Nic nie zostało utracone. Przeniesienie do nowego magazynu zostanie ponowione przy następnym uruchomieniu."</string>
     <string name="your_qr_code_38dfcd">"Twój kod QR"</string>
 </resources>

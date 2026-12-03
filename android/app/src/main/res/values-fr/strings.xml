@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Vous devenez admin automatiquement. Maximum %1$d membres par groupe."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"L’ajout à ce groupe vient d’un admin avec qui vous avez échangé vos QR codes. En rejoignant le groupe, vous créez sur cet appareil une chaîne de clés d’expéditeur et la diffusez aux autres membres pour qu’ils puissent déchiffrer vos messages."</string>
     <string name="your_clipboard_is_empty_7939cd">"Votre presse-papiers est vide."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Vos messages restent pour l’instant conservés à l’ancienne. Rien n’est perdu. Le transfert vers le nouveau stockage sera retenté au prochain démarrage."</string>
     <string name="your_qr_code_38dfcd">"Votre QR code"</string>
 </resources>

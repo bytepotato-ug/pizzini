@@ -245,5 +245,6 @@
     <string name="you_re_added_as_admin_443686">"Skrbniška vloga vam je dodeljena samodejno. Največje število članov v skupini: %1$d."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"V to skupino vas je dodal skrbnik, s katerim ste povezani prek kode QR. Pridružitev na tej napravi ustvari verigo ključev pošiljatelja in jo pošlje drugim članom, da lahko dešifrirajo vaša sporočila."</string>
     <string name="your_clipboard_is_empty_7939cd">"Odložišče je prazno."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Vaša sporočila so za zdaj shranjena po starem. Nič ni izgubljeno. Selitev v novo shrambo se bo ob naslednjem zagonu poskusila znova."</string>
     <string name="your_qr_code_38dfcd">"Vaša koda QR"</string>
 </resources>

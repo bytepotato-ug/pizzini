@@ -243,5 +243,6 @@
     <string name="you_re_added_as_admin_443686">"Automatski dobivate ulogu administratora. Najveći broj članova po grupi: %1$d."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Vas je u ovu grupu dodao administrator s kojim je veza uspostavljena putem QR koda. Pridruživanjem se na ovom uređaju stvara lanac ključeva pošiljatelja i šalje ostalim članovima kako bi mogli dešifrirati vaše poruke."</string>
     <string name="your_clipboard_is_empty_7939cd">"Međuspremnik je prazan."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Vaše se poruke zasad čuvaju na stari način. Ništa nije izgubljeno. Premještanje u novu pohranu pokušat će se ponovno pri sljedećem pokretanju."</string>
     <string name="your_qr_code_38dfcd">"Vaš QR kod"</string>
 </resources>

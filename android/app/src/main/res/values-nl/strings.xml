@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Je wordt automatisch beheerder. Maximaal %1$d leden per groep."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Je bent aan deze groep toegevoegd door een beheerder met wie je via QR-code bent gekoppeld. Als je lid wordt, maakt dit apparaat een keten van afzendersleutels en stuurt die naar de andere leden, zodat zij je berichten kunnen ontsleutelen."</string>
     <string name="your_clipboard_is_empty_7939cd">"Je klembord is leeg."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Je berichten blijven voorlopig op de oude manier bewaard. Er gaat niets verloren. De overstap naar de nieuwe opslag wordt bij de volgende start opnieuw geprobeerd."</string>
     <string name="your_qr_code_38dfcd">"Je QR-code"</string>
 </resources>

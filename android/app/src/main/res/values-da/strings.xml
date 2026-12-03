@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Du tilføjes automatisk som admin. Højst %1$d medlemmer pr. gruppe."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du blev føjet til denne gruppe af en admin, som du har parret dig med via QR-kode. Når du deltager, oprettes en afsendernøglekæde på denne enhed, og den sendes til de andre medlemmer, så de kan dekryptere dine beskeder."</string>
     <string name="your_clipboard_is_empty_7939cd">"Din udklipsholder er tom."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Dine beskeder gemmes foreløbig på den gamle måde. Intet er gået tabt. Flytningen til den nye lagring prøves igen ved næste start."</string>
     <string name="your_qr_code_38dfcd">"Din QR-kode"</string>
 </resources>

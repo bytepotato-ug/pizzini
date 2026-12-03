@@ -180,7 +180,8 @@ pub enum SendOutcome {
 pub enum MessengerEvent {
     /// A message from a contact. Persist it, then `confirm_received(receipt)`: the ACK goes out only then.
     /// `needs_ack` is false for kinds that are never acknowledged (PROTOCOL 11.3).
-    Received { receipt: u64, from: Vec<u8>, message_id: MessageId, inner: Inner, sealed_size: usize, needs_ack: bool },
+    /// `device` is the sender's device the message came from: an ACK sent later (`send_ack`) goes back to it.
+    Received { receipt: u64, from: Vec<u8>, device: u8, message_id: MessageId, inner: Inner, sealed_size: usize, needs_ack: bool },
     /// An envelope that is no known kind (empty or unknown byte): the app shows "Received an unknown envelope".
     UnknownEnvelope { from: Vec<u8>, kind: Option<u8> },
     /// A known kind whose body failed the codec; nothing changed, and message actions are acknowledged anyway.
@@ -909,18 +910,30 @@ impl Messenger {
         Ok(())
     }
 
-    /// Open receipts the app has not confirmed (a crash loses them with the process; the sender's retry or the TTL settles it).
+    /// The ACK of a message that an earlier run of the app stored but did not get to acknowledge. The host keeps a list of
+    /// those: the core drops a redelivered duplicate without an ACK (:5010-5036), so the sender's retry of the same bytes
+    /// never settles it. `device` is the sender's device the message came from (`Received::device`), as for every ACK.
+    /// True when a relay took the ACK (or when nobody is owed one any more); false when it could not leave (no chain, no
+    /// relay): the host keeps the entry for the next connection.
+    pub async fn send_ack(&self, peer: &[u8], device: u8, message_id: &MessageId) -> bool {
+        if !self.contact(peer).is_some_and(|c| !c.blocked) {
+            return true;
+        }
+        self.emit_ack_to(peer, device, message_id).await
+    }
+
+    /// Open receipts the app has not confirmed (a crash loses them with the process; the host's owed list settles it).
     pub fn unconfirmed_receipts(&self) -> usize {
         self.st().receipts.len()
     }
 
     /// The ACK of the message being processed goes back to the device it came from (`inboundDevice`).
-    async fn emit_ack(&self, peer: &[u8], message_id: &MessageId) {
+    async fn emit_ack(&self, peer: &[u8], message_id: &MessageId) -> bool {
         let device = self.st().dev.rx_device;
-        self.emit_ack_to(peer, device, message_id).await;
+        self.emit_ack_to(peer, device, message_id).await
     }
 
-    async fn emit_ack_to(&self, peer: &[u8], device: u8, message_id: &MessageId) {
+    async fn emit_ack_to(&self, peer: &[u8], device: u8, message_id: &MessageId) -> bool {
         let Some(tok) = self.mint_for(peer, device) else {
             self.diag("cannot emit ACK: chain missing or exhausted");
             if device == 1 {
@@ -928,7 +941,7 @@ impl Messenger {
             } else {
                 self.ensure_device_channel(peer, device).await;
             }
-            return;
+            return false;
         };
         let mut inner = vec![InnerKind::Ack.byte()];
         inner.extend_from_slice(message_id);
@@ -937,18 +950,20 @@ impl Messenger {
             Err(e) => {
                 self.diag(format!("failed to emit ACK: {e}"));
                 self.rollback_for(peer, device, tok.index);
-                return;
+                return false;
             }
         };
         if !self.persist() {
             self.diag("ACK ABORTED: session persist failed, no ciphertext on wire");
             self.rollback_for(peer, device, tok.index);
-            return;
+            return false;
         }
         let r = self.0.client.fanout_ack(peer, device, &sealed, DEFAULT_TTL_SECONDS, &self.scoped(&tok)).await;
         if !r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack) {
             self.rollback_for(peer, device, tok.index);
+            return false;
         }
+        true
     }
 
     /// `recoverChainAfterExhaustion` (ChatStore.swift:5583-5596): a bundle request, at most once an hour per contact.
@@ -1231,17 +1246,17 @@ impl Messenger {
                 c.session_established = true;
             }
         }
+        let device = self.st().dev.rx_device;
         let receipt = {
             let mut st = self.st();
             let r = st.next_receipt;
             st.next_receipt += 1;
             if needs_ack {
-                let device = st.dev.rx_device;
                 st.receipts.insert(r, Receipt { from: from.clone(), message_id, device });
             }
             r
         };
-        self.emit(MessengerEvent::Received { receipt, from, message_id, inner, sealed_size: size, needs_ack }).await;
+        self.emit(MessengerEvent::Received { receipt, from, device, message_id, inner, sealed_size: size, needs_ack }).await;
     }
 
     /// `handleChainSeedFrame` (ChatStore.swift:4758-4856): the no token pipe carries exactly two kinds.

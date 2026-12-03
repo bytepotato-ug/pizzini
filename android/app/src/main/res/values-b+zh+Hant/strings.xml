@@ -239,5 +239,6 @@
     <string name="you_re_added_as_admin_443686">"你會自動成為管理員。每個群組最多 %1$d 位成員。"</string>
     <string name="you_were_added_to_this_group_by_a8033b">"你被一位與你以 QR Code 配對過的管理員加入這個群組。加入時，會在這台裝置上產生一條傳送者金鑰鏈，並廣播給其他成員，讓他們能解密你的訊息。"</string>
     <string name="your_clipboard_is_empty_7939cd">"你的剪貼簿是空的。"</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"你的訊息暫時仍以舊方式保存。沒有任何內容遺失。下次啟動時會再試一次移轉到新的儲存空間。"</string>
     <string name="your_qr_code_38dfcd">"你的 QR Code"</string>
 </resources>

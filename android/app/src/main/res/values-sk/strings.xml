@@ -245,5 +245,6 @@
     <string name="you_re_added_as_admin_443686">"Práva správcu dostanete automaticky. Maximálny počet členov skupiny: %1$d."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Pridanie do tejto skupiny prišlo od správcu, s ktorým máte spárovanie cez QR. Pripojením sa na tomto zariadení vytvorí reťazec odosielacích kľúčov a rozošle sa ostatným členom, aby mohli dešifrovať vaše správy."</string>
     <string name="your_clipboard_is_empty_7939cd">"Schránka je prázdna."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Vaše správy zatiaľ zostávajú uložené postaru. Nič sa nestratilo. Presun do nového úložiska sa zopakuje pri ďalšom spustení."</string>
     <string name="your_qr_code_38dfcd">"Váš QR kód"</string>
 </resources>

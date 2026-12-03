@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Ön automatikusan admin lesz. Legfeljebb %1$d tag lehet egy csoportban."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Egy admin adta hozzá Önt ehhez a csoporthoz, akivel QR-kóddal párosítva van. A csatlakozáskor ezen az eszközön létrejön egy küldőkulcs-lánc, amelyet a rendszer szétküld a többi tagnak, hogy visszafejthessék az Ön üzeneteit."</string>
     <string name="your_clipboard_is_empty_7939cd">"A vágólap üres."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Az üzenetek egyelőre a régi módon maradnak tárolva. Semmi sem veszett el. Az új tárolóba költözést a következő indításkor újra megpróbáljuk."</string>
     <string name="your_qr_code_38dfcd">"Az Ön QR-kódja"</string>
 </resources>

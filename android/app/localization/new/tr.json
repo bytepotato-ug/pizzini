@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Tor üzerinden mesajlar bekleniyor.",
  "Waiting for the distributor to answer.": "Dağıtıcının yanıtı bekleniyor.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Bu telefondaki bir UnifiedPush dağıtıcı uygulaması (örneğin ntfy, NextPush veya Sunup) aracılığıyla, bekleyen bir mesaj olduğunda Pizzini’yi uyandırır. Hiçbir Google hizmeti kullanılmaz.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Dağıtıcının öğrendikleri: bir uyandırma sinyalinin geldiği ve ne zaman geldiği, ayrıca onu gönderen aktarıcının adresi. Size kimin yazdığını, ne yazıldığını veya ne kadar büyük olduğunu asla öğrenmez."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Dağıtıcının öğrendikleri: bir uyandırma sinyalinin geldiği ve ne zaman geldiği, ayrıca onu gönderen aktarıcının adresi. Size kimin yazdığını, ne yazıldığını veya ne kadar büyük olduğunu asla öğrenmez.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Mesajlarınız şimdilik eski yöntemle saklanıyor. Hiçbir şey kaybolmadı. Yeni depolamaya taşıma, bir sonraki açılışta yeniden denenecek."
 }

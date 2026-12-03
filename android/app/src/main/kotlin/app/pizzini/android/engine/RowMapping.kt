@@ -33,7 +33,7 @@ object RowMapping {
         for (r in rows) if (r.referenceId.isNotEmpty()) byRef[PizziniEngine.hex(r.referenceId)] = r
         val out = ArrayList<ChatRow>(rows.size + ctx.sessionNotes.size)
         for (r in rows) {
-            val millis = (r.timestamp * 1000.0).toLong()
+            val millis = PizziniEngine.millis(r.timestamp)
             if (r.kind == "system") {
                 out.add(ChatRow.Note(r.id, r.text, millis))
                 continue

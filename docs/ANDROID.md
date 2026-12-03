@@ -442,7 +442,7 @@ creates or changes a group (a group created right after pairing lost its invitat
 
 ### 3.6 Stage 3 progress (2026-12-03): the SQLCipher store in Rust
 
-**Done (iOS not migrated, Android app not switched):** crate `storage-core/` (package `pizzini-storage`), its own crate and not
+**Done (iOS not migrated; the Android app is switched, see "Android switch" below):** crate `storage-core/` (package `pizzini-storage`), its own crate and not
 a module of `pizzini-client-core`: the client core stays pure logic with no SQLite in its graph (the relay and every crate that
 only needs the protocol do not link it), and the dependency runs one way: storage depends on the core's types and on the
 `StateSink` trait the core defines (`client-core/src/state.rs`). The core only knows "commit this state together with the ratchet".
@@ -515,7 +515,40 @@ blobs, the `export_group` blobs and the `export_ledger` blob, decodes them with 
 transaction together with a `meta` marker. A second call writes nothing; a damaged blob changes nothing and sets no marker. Tested in
 Rust with blobs from the current codecs (`storage::tests` in `ffi-uniffi`) and in Kotlin with a messenger that ran the old way
 (`PizziniStorageTest.theInterimPersistenceMovesIntoTheDatabaseOnce`: old messenger, `export_*`, import, a messenger on the database
-talks to the peer with the same session and chain). The app deletes its sealed files after the first success.
+talks to the peer with the same session and chain). The Android app's side of it (open, import, verify, delete the old files, fall back) is "Android switch" below.
+
+**Android switch (2026-12-03, second part of stage 3).** The app (`android/app`, docs/ANDROID-APP.md "Persistence") now runs on
+`PizziniMessenger.with_storage`. Decisions and what was measured:
+
+* **Key.** The master key that the Android Keystore wraps (random 32 bytes, as before) goes through HKDF-SHA256 with a fixed label
+  into the 32 byte raw SQLCipher key; the sealed attachment files keep the master key, so the two differ. **No Argon2id on
+  Android.** iOS puts Argon2id (64 MiB, 3 passes, `DBKey.swift`) after the Secure Enclave wrapped seed; its job there is a per
+  install salt that is rotated weekly without touching the Enclave key, and parameters that can be raised. The seed is already
+  uniformly random, so stretching it adds no strength, and it would cost 64 MiB and a quarter of a second at every start and every
+  push wake-up. Argon2id belongs where a passcode enters the key (4.1 item 6); `rekey` is in the FFI for that day. Key bytes are
+  wiped in Kotlin right after `PizziniStorage.open` and in Rust on drop.
+* **Import.** `import_legacy` stays the single transaction of 3.6. The app reads the old files read only, imports, copies its two small
+  blobs into `meta`, closes, reopens the file, and compares the database with the old blobs (`PizziniStorage.verify_legacy`, row by
+  row, snapshot byte for byte; counts and integrity check), then writes the mark. The old files go only after the first commit of the
+  engine on the database. Any exception before the mark leaves the old files untouched and the app on them (the old engine code
+  stays one release), with a calm line on the chat list and a new try at the next start; a crash at any step leaves the old state or
+  the new one. Details and the test matrix: docs/ANDROID-APP.md.
+* **Times.** The database keeps milliseconds; the interim blobs kept the full double. After the import a row time can differ by under a
+  millisecond, so "read up to" marks gain one millisecond (otherwise a read row shows unread), and a test that compared blobs byte for
+  byte now compares a view rounded to the millisecond.
+* **ACK after persistence and a kill.** The ACK of a message is an Inner message to the sender, and the core never ACKs a duplicate.
+  A kill between the commit and the ACK would leave the sender at "relayed" until the message expires. The app now writes an
+  "owed ACK" before the ACK may leave and sends the remaining ones after a restart (`send_ack`, one FFI call, `emit_ack` returns
+  whether a relay took it). Tested with a held ACK and a hard kill.
+* **Cost of a commit by conversation size (open risk (c)).** `storage-core/tests/commit_cost.rs`, release profile, one new row in a
+  conversation of N rows (the whole log is cloned and fingerprinted, one row is written): 100 rows 0.34 ms, 1,000 rows 0.5 ms,
+  10,000 rows 2.7 ms (clone 0.3 ms), 50,000 rows 12.6 ms. Linear but small; the debug profile is about 25 times slower. The
+  fingerprint was tried with SipHash instead of SHA-256 and gained a quarter in debug and nothing that matters in release, so it
+  stayed as it was. What does grow visibly is the app's own `rebuild` (rows of a conversation from the core, mapped into screen rows,
+  at every event): 68 ms per received message at 8,000 rows on the debug library of the JVM tests (1.2 ms at 100 rows). That is not
+  storage, it was there before; the fix is to load only the newest rows of a chat (a page), which needs a range query in the FFI.
+* **Start.** 10,000 messages in 50 chats: the app opens the database and builds the engine in about 0.2 s (JVM, debug library,
+  median of 5); the one time import with verification takes 1.4 s.
 
 **The Arti and SQLCipher conflict: decision and measurements.**
 
@@ -591,12 +624,13 @@ Enclave wrapped seed), the pragmas and the schema are the same, so no user data 
    `added_via = 'unknown'`, `messages.bytes` is 0, rows with the same millisecond come back ordered by id, `held_messages` and
    `settings` are not written by Rust.
 
-**Open risks of stage 3.** (a) The CommonCrypto stand-in and the patched `libsqlite3-sys` ran on macOS and were built for Android, but
-have not run on an Android device or emulator, and the Linux CI build of the patched crate (gcc) has not run yet. (b) The amalgamation is
+**Open risks of stage 3.** (a) The CommonCrypto stand-in and the patched `libsqlite3-sys` ran on macOS and were built for Android; **they
+ran on an Android emulator on 2026-12-03** (`StorageOnDeviceTest`, see ANDROID-APP.md "Measured"), not yet on a phone, and the Linux CI build
+of the patched crate (gcc) has not run yet. (b) The amalgamation is
 SQLite 3.46.1 while `rusqlite` 0.40 can use newer functions through `modern_sqlite`; the patch uses the 3.34.1 bindings, so none is
 used, and a `rusqlite` bump needs a look at `third_party/libsqlite3-sys/README.md`. (c) A commit clones every dirty conversation log
-and hashes its rows; a row is written only when its fingerprint changed, but the clone and the hashing are linear in the log: measure
-on a log of tens of thousands of rows before the Android app switches. (d) Rows of the interim persistence (random ids) that share a
+and hashes its rows; a row is written only when its fingerprint changed, but the clone and the hashing are linear in the log. Measured
+(see "Android switch"): 2.7 ms at 10,000 rows in release, 12.6 ms at 50,000; not a problem, the app's own row mapping is the larger cost. (d) Rows of the interim persistence (random ids) that share a
 millisecond come back ordered by id, not by arrival; rows made by this core come back in order. (e) Deleting by absence (outbox entries and groups that are in the shadow and no longer in the messenger)
 assumes the host imported the whole state before `set_sink`; `with_storage` does it in that order, other hosts must too. (f) The
 reproducibility of the Android library with the added C code was not re-measured (`CFLAGS` carries the same `-ffile-prefix-map` as
@@ -687,14 +721,14 @@ Android equivalent:
    present (`PackageManager.FEATURE_STRONGBOX_KEYSTORE`). Read
    `KeyInfo.securityLevel` (API 31) and refuse or loudly flag a key that landed in
    software.
-2. No user authentication requirement on this key and no
-   `setUnlockedDeviceRequired(true)`: the app must reach its database after the
-   first unlock while the screen is locked, because a push wake up is handled
-   then. That is the same trade as `AfterFirstUnlock` on iOS.
-3. The seed is wrapped with that key (AES-GCM) and stored in a file under
-   `noBackupFilesDir`. Argon2id runs in Rust (`argon2id_derive`), the output goes
-   to SQLCipher as a raw key. The Argon2 parameters are stored beside the blob so
-   they can be raised later, as on iOS.
+2. No user authentication requirement on this key. `setUnlockedDeviceRequired(true)` is set where the platform accepts it (as built
+   2026-12-03): the Keystore refuses the unwrap while the device is locked, the database is opened once per process while the user
+   has the phone unlocked and stays open, and a wake up that finds the process dead on a locked phone gets
+   `KeyUnavailableException` (`Phase.Locked`), shows the content free notification and touches nothing.
+3. The master seed is wrapped with that key (AES-GCM) and stored in a file under `noBackupFilesDir`. **As built, there is no Argon2id:**
+   the SQLCipher key is `HKDF-SHA256(master, label)` (decision and reasons in 3.6, "Android switch"). The iOS Argon2id step guards
+   nothing that a random 256 bit seed needs; it comes back, with its parameters stored beside the blob, when a passcode is mixed in
+   (item 6).
 4. Nothing leaves the device: the key is not exportable, the file is excluded from
    backup. This matches `ThisDeviceOnly`; a device transfer never moves the DB key,
    only the snapshot.

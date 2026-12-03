@@ -241,5 +241,6 @@
     <string name="you_re_added_as_admin_443686">"Du wirst automatisch Admin. Höchstens %1$d Mitglieder pro Gruppe."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du wurdest von einer Admin-Person, mit der du per QR gekoppelt bist, zu dieser Gruppe hinzugefügt. Mit dem Beitritt erzeugt dieses Gerät eine Sender-Schlüssel-Kette und sendet sie an die anderen Mitglieder, damit sie deine Nachrichten entschlüsseln können."</string>
     <string name="your_clipboard_is_empty_7939cd">"Deine Zwischenablage ist leer."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Deine Nachrichten bleiben vorerst auf die alte Art gespeichert. Es geht nichts verloren. Der Umzug in den neuen Speicher wird beim nächsten Start erneut versucht."</string>
     <string name="your_qr_code_38dfcd">"Dein QR-Code"</string>
 </resources>

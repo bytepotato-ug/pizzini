@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Tor経由でメッセージを待っています。",
  "Waiting for the distributor to answer.": "ディストリビューターの応答を待っています。",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "メッセージが待機しているとき、このスマートフォンのUnifiedPushディストリビューターアプリ（たとえばntfy、NextPush、Sunup）を通じてPizziniを起動します。Googleのサービスは使用しません。",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "ディストリビューターが知ること：起動信号が届いたことと、その時刻、そして送信したリレーのアドレス。誰があなたにメッセージを書いたか、何が書かれたか、どのくらいの大きさだったかは、決して知りません。"
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "ディストリビューターが知ること：起動信号が届いたことと、その時刻、そして送信したリレーのアドレス。誰があなたにメッセージを書いたか、何が書かれたか、どのくらいの大きさだったかは、決して知りません。",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "メッセージは今のところ従来の方法で保存されています。失われたものはありません。新しい保存先への移行は、次回の起動時にもう一度試されます。"
 }

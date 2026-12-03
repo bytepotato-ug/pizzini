@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Αναμονή μηνυμάτων μέσω Tor.",
  "Waiting for the distributor to answer.": "Αναμονή για απάντηση του διανομέα.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Ξυπνά το Pizzini όταν περιμένει ένα μήνυμα, μέσω μιας εφαρμογής διανομέα UnifiedPush σε αυτό το τηλέφωνο (για παράδειγμα ntfy, NextPush ή Sunup). Δεν εμπλέκονται υπηρεσίες Google.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Τι μαθαίνει ο διανομέας: ότι έφτασε ένα σήμα αφύπνισης και πότε, καθώς και τη διεύθυνση του αναμεταδότη που το έστειλε. Δεν μαθαίνει ποτέ ποιος σας έγραψε, τι γράφτηκε ή πόσο μεγάλο ήταν."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Τι μαθαίνει ο διανομέας: ότι έφτασε ένα σήμα αφύπνισης και πότε, καθώς και τη διεύθυνση του αναμεταδότη που το έστειλε. Δεν μαθαίνει ποτέ ποιος σας έγραψε, τι γράφτηκε ή πόσο μεγάλο ήταν.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Τα μηνύματά σας παραμένουν προς το παρόν αποθηκευμένα με τον παλιό τρόπο. Δεν χάνεται τίποτα. Η μεταφορά στη νέα αποθήκευση θα επαναληφθεί στην επόμενη εκκίνηση."
 }

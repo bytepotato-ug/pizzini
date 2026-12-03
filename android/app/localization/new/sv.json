@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Väntar på meddelanden via Tor.",
  "Waiting for the distributor to answer.": "Väntar på svar från distributören.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Väcker Pizzini när ett meddelande väntar, via en UnifiedPush-distributörsapp på den här telefonen (till exempel ntfy, NextPush eller Sunup). Inga Google-tjänster är inblandade.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Det här får distributören veta: att en väckningssignal kom och när, och adressen till reläet som skickade den. Den får aldrig veta vem som skrev till dig, vad som skrevs eller hur stort det var."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Det här får distributören veta: att en väckningssignal kom och när, och adressen till reläet som skickade den. Den får aldrig veta vem som skrev till dig, vad som skrevs eller hur stort det var.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Dina meddelanden sparas tills vidare på det gamla sättet. Inget går förlorat. Flytten till den nya lagringen försöks igen vid nästa start."
 }

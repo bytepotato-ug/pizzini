@@ -31,5 +31,6 @@
  "Waiting for messages through Tor.": "Esperando mensajes a través de Tor.",
  "Waiting for the distributor to answer.": "Esperando la respuesta del distribuidor.",
  "Wakes Pizzini when a message is waiting, through a UnifiedPush distributor app on this phone (for example ntfy, NextPush or Sunup). No Google services are involved.": "Despierta Pizzini cuando hay un mensaje esperando, mediante una app distribuidora de UnifiedPush en este teléfono (por ejemplo, ntfy, NextPush o Sunup). No interviene ningún servicio de Google.",
- "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Lo que sabe el distribuidor: que llegó una señal de aviso y cuándo, y la dirección del relé que la envió. Nunca sabe quién te escribió, qué se escribió ni qué tamaño tenía."
+ "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Lo que sabe el distribuidor: que llegó una señal de aviso y cuándo, y la dirección del relé que la envió. Nunca sabe quién te escribió, qué se escribió ni qué tamaño tenía.",
+ "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Tus mensajes se guardan por ahora de la forma anterior. No se pierde nada. El traslado al nuevo almacenamiento se volverá a intentar en el próximo inicio."
 }

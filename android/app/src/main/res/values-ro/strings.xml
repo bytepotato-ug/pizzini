@@ -243,5 +243,6 @@
     <string name="you_re_added_as_admin_443686">"Primiți automat rolul de administrator. Număr maxim de membri pe grup: %1$d."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Un administrator cu care v-ați asociat prin cod QR v-a adăugat în acest grup. La intrarea în grup, acest dispozitiv generează un lanț de chei de expeditor și îl transmite celorlalți membri, pentru ca aceștia să vă poată decripta mesajele."</string>
     <string name="your_clipboard_is_empty_7939cd">"Clipboardul este gol."</string>
+    <string name="your_messages_are_kept_the_old_9b7f3e">"Mesajele rămân deocamdată păstrate în felul vechi. Nu se pierde nimic. Mutarea în noul spațiu de stocare va fi încercată din nou la următoarea pornire."</string>
     <string name="your_qr_code_38dfcd">"Codul dumneavoastră QR"</string>
 </resources>
