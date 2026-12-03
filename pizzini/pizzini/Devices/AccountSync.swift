@@ -28,6 +28,9 @@ nonisolated struct AccountSync: Equatable, Sendable {
     /// A device list of a contact is at most `39 + 42 * 5 + 4 + 128` bytes; this is the bound.
     static let maximumListBytes = 512
     static let maximumSettings = 8
+    static let requestIdLength = 16
+    /// A Create of 50 members with 512 byte names is the largest request.
+    static let maximumRequestPayloadBytes = 64 * 1024
 
     enum DecodedGroupDecision: UInt8, Sendable {
         case accepted = 1
@@ -66,6 +69,10 @@ nonisolated struct AccountSync: Equatable, Sendable {
         case groupDecision(groupId: Data, decision: DecodedGroupDecision)
         /// `0x08` Settings that follow the user: (key, value) pairs, each key at most once.
         case settings([(key: UInt8, value: UInt8)])
+        /// `0x09` A group operation another device of the account asks device 1 to sign (13.9): only device 1 signs.
+        /// `kind` is a Create, AddMember, RemoveMember, Rename, PromoteAdmin or DemoteAdmin (never a rotation); for a
+        /// Create the group id is the one the asking device chose.
+        case groupOpRequest(groupId: Data, requestId: Data, kind: GroupOpKind)
 
         static func == (l: Change, r: Change) -> Bool {
             switch (l, r) {
@@ -79,6 +86,7 @@ nonisolated struct AccountSync: Equatable, Sendable {
             case let (.groupDecision(a1, a2), .groupDecision(b1, b2)): return a1 == b1 && a2 == b2
             case let (.settings(a), .settings(b)):
                 return a.count == b.count && zip(a, b).allSatisfy { $0.key == $1.key && $0.value == $1.value }
+            case let (.groupOpRequest(a1, a2, a3), .groupOpRequest(b1, b2, b3)): return a1 == b1 && a2 == b2 && a3 == b3
             default: return false
             }
         }
@@ -93,6 +101,7 @@ nonisolated struct AccountSync: Equatable, Sendable {
             case .contactRemoved: 0x06
             case .groupDecision: 0x07
             case .settings: 0x08
+            case .groupOpRequest: 0x09
             }
         }
     }
@@ -135,6 +144,13 @@ nonisolated struct AccountSync: Equatable, Sendable {
         case .settings(let pairs):
             d.append(UInt8(pairs.count))
             for p in pairs { d.append(p.key); d.append(p.value) }
+        case let .groupOpRequest(groupId, requestId, kind):
+            d.append(groupId)
+            d.append(requestId)
+            d.append(kind.kindByte)
+            let payload = (try? kind.encodedPayload()) ?? Data()
+            d.putBE(UInt32(payload.count))
+            d.append(payload)
         }
         return d
     }
@@ -187,6 +203,13 @@ nonisolated struct AccountSync: Equatable, Sendable {
                 pairs.append((k, v))
             }
             change = .settings(pairs)
+        case 0x09:
+            guard let gid = r.bytes(groupIdLength), let rid = r.bytes(requestIdLength), let kindByte = r.u8(),
+                  // A rotation is no request (a device other than 1 rotates without an operation), 0 is no kind.
+                  (0x01...0x06).contains(kindByte),
+                  let len = r.u32(), len <= UInt32(maximumRequestPayloadBytes), let payload = r.bytes(Int(len)),
+                  let kind = GroupOpKind.decode(kindByte: kindByte, payload: payload) else { return nil }
+            change = .groupOpRequest(groupId: gid, requestId: rid, kind: kind)
         default:
             return nil
         }

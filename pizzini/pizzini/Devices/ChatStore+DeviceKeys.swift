@@ -337,6 +337,8 @@ extension ChatStore {
                 self.checkLinkPending()
                 self.checkLinkWatch()
                 self.ensureOwnDeviceList()
+                self.flushAllDeviceBacklogs()
+                self.settleGroupRequests()
                 _ = self.gatedFrames.takeAll(now: Date()).map { self.gatedFrames.hold($0, now: Date()) }
                 try? await Task.sleep(nanoseconds: 30 * 1_000_000_000)
             }

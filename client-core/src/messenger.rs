@@ -221,6 +221,13 @@ pub enum MessengerEvent {
     GroupChanged { group_id: [u8; 16] },
     /// A group was removed from this device (declined, left).
     GroupRemoved { group_id: [u8; 16] },
+    /// This device asked device 1 to sign a group operation (PROTOCOL 13.9) and waits for it: the host shows the change as
+    /// pending. [`MessengerEvent::GroupOpSettled`] ends it.
+    GroupOpRequested { group_id: [u8; 16], request_id: [u8; 16] },
+    /// A pending request ended: `done` when the operation arrived (device 1 signed it), else it ran out of time (7 days).
+    GroupOpSettled { group_id: [u8; 16], request_id: [u8; 16], done: bool },
+    /// An admin resynchronised this group (a signed snapshot, 13.5): save `group(id)`; `from` is the admin.
+    GroupResynced { group_id: [u8; 16], from: Vec<u8> },
     /// A system line for the conversation of `scope` (the host shows it as a system row).
     System { scope: Vec<u8>, text: String },
     /// A peer's read receipt covered own rows of `scope` (1:1) or legs of group messages.
@@ -327,6 +334,8 @@ struct State {
     dev: devices::DeviceRuntime,
     /// Frames the session replacement guard refused, per contact device (in memory).
     held_replacements: crate::replacement::HeldReplacements,
+    /// Group operations a device other than 1 asked device 1 to sign, and the requests device 1 already served (memory only).
+    group_requests: groups::GroupRequests,
 }
 
 struct Inner_ {
@@ -399,6 +408,7 @@ impl Messenger {
                 jitter_cap: jitter0,
                 dev: devices::DeviceRuntime::new(),
                 held_replacements: crate::replacement::HeldReplacements::default(),
+                group_requests: groups::GroupRequests::default(),
             }),
             events: etx,
         }));
@@ -1025,6 +1035,7 @@ impl Messenger {
     pub async fn tick(&self) {
         let now = self.now();
         self.device_maintenance().await;
+        self.settle_group_requests();
         let flipped = self.st().outbox.expire(now);
         for id in flipped {
             self.emit(MessengerEvent::Failed { message_id: id }).await;

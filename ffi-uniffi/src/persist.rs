@@ -439,6 +439,7 @@ pub fn decode_group(b: &[u8]) -> Result<ChatGroup, Corrupt> {
         my_skdm_recipients,
         pending_invitation,
         recent_op_digests,
+        undo: Default::default(),
     })
 }
 
@@ -505,6 +506,7 @@ mod tests {
             my_skdm_recipients: BTreeSet::from([[2; 33]]),
             pending_invitation: false,
             recent_op_digests: BTreeMap::from([(7u64, [8; 32])]),
+            undo: Default::default(),
         };
         assert_eq!(decode_group(&encode_group(&g)).unwrap(), g);
         g.my_current_distribution_id = None;

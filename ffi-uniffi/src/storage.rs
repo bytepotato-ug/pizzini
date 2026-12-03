@@ -416,6 +416,7 @@ mod tests {
             my_skdm_recipients: BTreeSet::new(),
             pending_invitation: false,
             recent_op_digests: BTreeMap::new(),
+            undo: Default::default(),
         }
     }
 

@@ -339,6 +339,10 @@ extension ChatStore {
             case .declined: _ = declineGroupInvitation(groupId: groupId, syncToSiblings: false)
             case .left: _ = leaveGroup(groupId: groupId, syncToSiblings: false)
             }
+        case let .groupOpRequest(groupId, requestId, kind):
+            // Only device 1 signs group operations (13.9); another device ignores a request.
+            serveGroupOpRequest(groupId: groupId, requestId: requestId, kind: kind)
+            return
         case .settings(let pairs):
             for p in pairs where p.key == AccountSync.SettingKey.defaultReadReceipts.rawValue {
                 let enabled = p.value == 1

@@ -162,6 +162,12 @@ pub mod backlog_ttl {
     pub const READ_SYNC: u32 = 86_400;
     pub const LIST_NUDGE: u32 = 3_600;
     pub const LIST_PUBLISH: u32 = 7 * 86_400;
+    /// A file chunk copy kept for a device without a ready channel. The value also marks such items in the backlog, so
+    /// the budget below counts them apart from everything else (a chunk cannot push a list or an account sync out).
+    pub const CHUNK: u32 = 6 * 3600;
+    /// Chunk copies kept per device and their size, together: a 2 MiB file fits, a 64 MiB one does not.
+    pub const CHUNK_ITEMS_PER_DEVICE: usize = 32;
+    pub const CHUNK_BYTES_PER_DEVICE: usize = 32 * 64 * 1024 + 4096;
 }
 
 // ───── relay protocol marker (PROTOCOL 7.13.10) ──────────────────────────────────────────────────────────

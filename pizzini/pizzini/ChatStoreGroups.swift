@@ -74,8 +74,8 @@ extension ChatStore {
     /// initialContacts not all paired, or the group would exceed
     /// `ChatGroup.maxMembers`).
     @discardableResult
-    func createGroup(name: String, initialContacts: [Contact]) -> Data? {
-        guard let session, let myCard, !readyRelays.isEmpty else { return nil }
+    func createGroup(name: String, initialContacts: [Contact], groupId requestedId: Data? = nil) -> Data? {
+        guard let session, let myCard else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return nil }
         // Cap is N = local + invitees.
@@ -91,10 +91,16 @@ extension ChatStore {
         let unique = Set(initialContacts.map(\.identityPub))
         guard unique.count == initialContacts.count else { return nil }
 
-        // 16-byte random group id.
-        var gidBytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, 16, &gidBytes)
-        let groupId = Data(gidBytes)
+        // 16-byte random group id (a request from another device of ours brings its own).
+        let groupId: Data
+        if let requestedId {
+            guard requestedId.count == GroupOp.groupIdSize, groupIndex(forId: requestedId) == nil else { return nil }
+            groupId = requestedId
+        } else {
+            var gidBytes = [UInt8](repeating: 0, count: 16)
+            _ = SecRandomCopyBytes(kSecRandomDefault, 16, &gidBytes)
+            groupId = Data(gidBytes)
+        }
 
         // Build the Create op header. Operator = self; initial
         // members = [self.admin] + invitees.member.
@@ -119,6 +125,12 @@ extension ChatStore {
             ))
         }
         let kind = GroupOpKind.create(name: trimmedName, initialMembers: members)
+        // Only device 1 signs group operations (13.9): another device asks it, with the
+        // same checks done above. The group appears when device 1's Create arrives.
+        if myDeviceID != 1 {
+            return forwardGroupOp(groupId: groupId, kind: kind) ? groupId : nil
+        }
+        guard !readyRelays.isEmpty else { return nil }
         // Create op has no prior state — witness is the canonical
         // empty-member-set root. Receivers of the Create op
         // bootstrap directly from the op's `initialMembers`
@@ -225,6 +237,7 @@ extension ChatStore {
             role: .member,
             displayName: contact.displayName,
         )
+        if myDeviceID != 1 { return forwardGroupOp(groupId: groupId, kind: kind) }
         guard let signedOp = signOp(
             session: session,
             groupId: groupId,
@@ -295,6 +308,7 @@ extension ChatStore {
         }) else { return false }
 
         let kind = GroupOpKind.removeMember(peerId: peerIdentity)
+        if myDeviceID != 1 { return forwardGroupOp(groupId: groupId, kind: kind) }
         guard let signedOp = signOp(
             session: session,
             groupId: groupId,
@@ -344,6 +358,7 @@ extension ChatStore {
         guard state.groups[gIdx].displayName != trimmed else { return false }
 
         let kind = GroupOpKind.rename(newName: trimmed)
+        if myDeviceID != 1 { return forwardGroupOp(groupId: groupId, kind: kind) }
         guard let signedOp = signOp(
             session: session,
             groupId: groupId,
@@ -402,6 +417,7 @@ extension ChatStore {
         guard state.groups[gIdx].members.contains(where: {
             $0.peerId == peerIdentity && $0.status != .removed
         }) else { return false }
+        if myDeviceID != 1 { return forwardGroupOp(groupId: groupId, kind: kind) }
 
         guard let signedOp = signOp(
             session: session,
@@ -1119,7 +1135,7 @@ extension ChatStore {
                         ttlSeconds: ttl,
                         baseToken: token,
                     )
-                    sendBestEffortCompanions(forContactAt: cIdx, inner: inner, ttl: ttl)
+                    sendChunkCompanions(forContactAt: cIdx, inner: inner)
                     // Only mark relayed if a relay actually took the chunk
                     // (a relay can drop mid fan-out). Otherwise leave it
                     // pending for the retry walk instead of a false ✓ that
@@ -1672,6 +1688,14 @@ extension ChatStore {
                     + " group now has \(state.groups[gIdx].activeMembers.count) active member(s)",
             )
             applyPostMutationSideEffects(groupAt: gIdx, sideEffects: sx, session: session)
+            if let reorg = sx.reorgEpoch {
+                diagLog("group", "group fork decided at epoch \(reorg): \(sx.undoneOps.count) op(s) taken back")
+                Storage.upsertGroup(state.groups[gIdx])
+                reissueUndone(groupId: op.groupId, undone: sx.undoneOps)
+            }
+        case let .rejectedLostFork(epoch):
+            // Not a warning: the author takes the op back when he sees the winner (13.3).
+            diagLog("group", "groupOp lost the fork at epoch \(epoch)")
         case let .queued(epoch):
             pzLog(
                 "[pizzini.group] groupOp ← \(short(sender)):"
@@ -1732,7 +1756,8 @@ extension ChatStore {
                 String(localized: "Couldn't verify group history from before you joined this group. The action was ignored.", comment: "System line shown inside a group conversation when an action from before the local user joined could not be verified"),
             )
         }
-        Storage.upsertGroup(state.groups[gIdx])
+        if let gNow = groupIndex(forId: op.groupId) { Storage.upsertGroup(state.groups[gNow]) }
+        settleGroupRequests()
     }
 
     private func opKindLabel(_ kind: GroupOpKind) -> String {
@@ -1756,6 +1781,11 @@ extension ChatStore {
     /// local user must tap Join before the chain is enrolled.
     func handleGroupBootstrap(payload: Data, fromPeer sender: Data) {
         guard let myCard else { return }
+        // A snapshot of a group we already hold is an admin resync (13.5), not an invitation.
+        if let (heldId, _) = GroupEnvelope.decodeBootstrap(payload), let held = groupIndex(forId: heldId) {
+            handleGroupResync(payload: payload, fromPeer: sender, groupAt: held)
+            return
+        }
         guard let parsed = GroupEnvelope.decodeBootstrap(payload) else {
             pzLog("[pizzini.group] bootstrap ← \(short(sender)): malformed body")
             return
@@ -1825,16 +1855,6 @@ extension ChatStore {
         // diff the snapshot against local state and surface
         // discrepancies; for now we trust our existing op-chain
         // state.
-        if let existing = groupIndex(forId: bootstrap.groupId) {
-            pzLog(
-                "[pizzini.group] bootstrap ← \(short(sender)):"
-                    + " already have group \(short(bootstrap.groupId))"
-                    + " (currentEpoch=\(state.groups[existing].currentEpoch),"
-                    + " snapshot currentEpoch=\(bootstrap.currentEpoch))"
-                    + " — ignoring",
-            )
-            return
-        }
         guard let group = bootstrap.intoChatGroup(localIdentityPub: myCard.peerId) else {
             pzLog("[pizzini.group] bootstrap ← \(short(sender)): structural rejection")
             return
@@ -2025,6 +2045,7 @@ extension ChatStore {
             Storage.upsertGroup(state.groups[gIdx])
         }
         diagLog("group", "group \(short(op.groupId)) created on another device of this account")
+        settleGroupRequests()
         return true
     }
 
@@ -2305,7 +2326,7 @@ extension ChatStore {
     /// fire a self-rotation if the apply requested one. Coalesces
     /// requests across queue-drained cascades — calling this once
     /// per outer apply call is correct even when many ops drained.
-    private func applyPostMutationSideEffects(
+    func applyPostMutationSideEffects(
         groupAt gIdx: Int,
         sideEffects sx: ChatGroup.ApplySideEffects,
         session: Session,
@@ -2468,7 +2489,7 @@ extension ChatStore {
 
     /// Sign a snapshot of the current group state. Returns nil if
     /// the encode/sign path fails (libsignal-state corruption).
-    private func signBootstrap(
+    func signBootstrap(
         session: Session,
         group: ChatGroup,
         operatorIdentity: Data,
@@ -2513,35 +2534,14 @@ extension ChatStore {
         toPeer recipient: Data,
         session: Session,
     ) {
-        guard let cIdx = state.contacts.firstIndex(where: { $0.identityPub == recipient }) else {
+        guard contactIndex(forIdentity: recipient) != nil else {
             diagLog("group", "groupOp → \(short(recipient)): NO CONTACT (1:1 unpaired)")
-            return
-        }
-        guard let token = v2TokenWire(forContactAt: cIdx) else {
-            diagLog("group", "groupOp → \(short(recipient)): NO DELIVERY TOKEN"
-                + " (stash empty for this peer); op dropped — outbox+retry pending v2")
             return
         }
         var inner = Data([RelayClient.InnerEnvelopeKind.groupOp.rawValue])
         inner.append(signedBytes)
-        let messageId = ChatStore.makeGroupMessageId()
-        do {
-            let sealed = try session.encryptSealed(
-                peer: recipient,
-                messageId: messageId,
-                plaintext: inner,
-            )
-            sendSealedToRelays(
-                toPeer: recipient,
-                sealedCiphertext: sealed,
-                ttlSeconds: state.contacts[cIdx].ttlSeconds,
-                baseToken: token,
-            )
-            sendHousekeepingCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: state.contacts[cIdx].ttlSeconds)
-            diagLog("group", "groupOp → \(short(recipient)): sealed=\(sealed.count) B, sent")
-        } catch {
-            diagLog("group", "groupOp → \(short(recipient)): seal failed — \(error)")
-        }
+        let result = sendHousekeepingAll(toPeer: recipient, inner: inner)
+        diagLog("group", "groupOp → \(short(recipient)): \(result)")
     }
 
     /// Broadcast our SKDM for `groupId` to one peer and record it in
@@ -2555,45 +2555,21 @@ extension ChatStore {
         session: Session,
         groupAt gIdx: Int,
     ) {
-        guard let cIdx = state.contacts.firstIndex(where: { $0.identityPub == recipient }) else {
+        guard contactIndex(forIdentity: recipient) != nil else {
             diagLog("group", "SKDM \(short(groupId)) → \(short(recipient)):"
                 + " NO CONTACT (1:1 unpaired) — recipient cannot decrypt our messages")
             return
         }
-        guard let token = v2TokenWire(forContactAt: cIdx) else {
-            diagLog("group", "SKDM \(short(groupId)) → \(short(recipient)):"
-                + " NO DELIVERY TOKEN (stash empty for this peer);"
-                + " SKDM dropped, recipient cannot decrypt")
-            return
-        }
         var inner = Data([RelayClient.InnerEnvelopeKind.groupKeyDistribution.rawValue])
         inner.append(GroupEnvelope.encodeKeyDistribution(groupId: groupId, skdm: skdm))
-        let messageId = ChatStore.makeGroupMessageId()
-        do {
-            let sealed = try session.encryptSealed(
-                peer: recipient,
-                messageId: messageId,
-                plaintext: inner,
-            )
-            sendSealedToRelays(
-                toPeer: recipient,
-                sealedCiphertext: sealed,
-                ttlSeconds: state.contacts[cIdx].ttlSeconds,
-                baseToken: token,
-            )
-            sendHousekeepingCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: state.contacts[cIdx].ttlSeconds)
-            // Successful seal → record so the bidirectional hook
-            // doesn't re-fire for this peer until next rotation.
-            state.groups[gIdx].mySkdmRecipients.insert(recipient)
-            diagLog("group", "SKDM \(short(groupId)) → \(short(recipient)):"
-                + " sealed=\(sealed.count) B, sent")
-        } catch {
-            diagLog("group", "SKDM \(short(groupId)) → \(short(recipient)):"
-                + " seal failed — \(error)")
-        }
+        let result = sendHousekeepingAll(toPeer: recipient, inner: inner)
+        // Sent or kept in the backlog counts as shipped: the bidirectional hook does not
+        // fire again for this peer until the next rotation, the backlog delivers it.
+        if result != .dropped { state.groups[gIdx].mySkdmRecipients.insert(recipient) }
+        diagLog("group", "SKDM \(short(groupId)) → \(short(recipient)): \(result)")
     }
 
-    private func broadcastGroupBootstrap(
+    func broadcastGroupBootstrap(
         bootstrap: GroupBootstrap,
         toPeer recipient: Data,
         session: Session,
@@ -2602,34 +2578,14 @@ extension ChatStore {
             pzLog("[pizzini.group] bootstrap → \(short(recipient)): encode failed")
             return
         }
-        guard let cIdx = state.contacts.firstIndex(where: { $0.identityPub == recipient }) else {
+        guard contactIndex(forIdentity: recipient) != nil else {
             pzLog("[pizzini.group] bootstrap → \(short(recipient)): no contact")
-            return
-        }
-        guard let token = v2TokenWire(forContactAt: cIdx) else {
-            pzLog("[pizzini.group] bootstrap → \(short(recipient)): no v2 chain installed")
             return
         }
         var inner = Data([RelayClient.InnerEnvelopeKind.groupBootstrap.rawValue])
         inner.append(GroupEnvelope.encodeBootstrap(groupId: bootstrap.groupId, bootstrapBytes: bytes))
-        let messageId = ChatStore.makeGroupMessageId()
-        do {
-            let sealed = try session.encryptSealed(
-                peer: recipient,
-                messageId: messageId,
-                plaintext: inner,
-            )
-            sendSealedToRelays(
-                toPeer: recipient,
-                sealedCiphertext: sealed,
-                ttlSeconds: state.contacts[cIdx].ttlSeconds,
-                baseToken: token,
-            )
-            sendHousekeepingCompanions(forContactAt: cIdx, messageId: messageId, inner: inner, ttl: state.contacts[cIdx].ttlSeconds)
-            pzLog("[pizzini.group] bootstrap → \(short(recipient)): sealed=\(sealed.count) B, sent")
-        } catch {
-            pzLog("[pizzini.group] bootstrap → \(short(recipient)): seal failed — \(error)")
-        }
+        let result = sendHousekeepingAll(toPeer: recipient, inner: inner)
+        pzLog("[pizzini.group] bootstrap → \(short(recipient)): \(result)")
     }
 
     /// Maps the technical rejection reasons of `ChatGroup.apply` that a
@@ -2701,7 +2657,7 @@ extension ChatStore {
         Storage.upsertGroup(state.groups[gIdx])
     }
 
-    private static func makeGroupMessageId() -> Data {
+    static func makeGroupMessageId() -> Data {
         var bytes = [UInt8](repeating: 0, count: 16)
         _ = SecRandomCopyBytes(kSecRandomDefault, 16, &bytes)
         return Data(bytes)

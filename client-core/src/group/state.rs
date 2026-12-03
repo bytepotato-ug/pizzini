@@ -127,6 +127,90 @@ pub struct ChatGroup {
     /// Digest per epoch, a sliding window of [`RECENT_OP_DIGESTS_WINDOW`] (`recentOpDigests`, keyed by the decimal epoch
     /// in Swift).
     pub recent_op_digests: BTreeMap<u64, Digest>,
+    /// Transient, never stored: the state before each of the last [`UNDO_DEPTH`] applied operations, so that a contested
+    /// epoch can be decided by the fork rule (PROTOCOL 13.3 step 3). Not part of equality.
+    pub undo: UndoLog,
+}
+
+/// How many applied operations a group can take back (PROTOCOL 13.3, fork rule).
+pub const UNDO_DEPTH: usize = 8;
+
+/// The protocol fields an operation changes (what a contested epoch must restore). Chain bookkeeping is local and stays.
+#[derive(Debug, Clone)]
+pub(crate) struct GroupCore {
+    pub display_name: String,
+    pub members: Vec<GroupMember>,
+    pub current_epoch: u64,
+    pub last_op_digest: Digest,
+}
+
+/// Rank of an operation at a contested epoch: smaller wins. Operations that take authority away (RemoveMember,
+/// DemoteAdmin) outrank every other kind, so a removed admin cannot undo his own removal by an op he made at the same
+/// epoch; within a class the lower BLAKE3 digest of the signed bytes wins.
+pub type ForkRank = (u8, Digest);
+
+/// `fork_rank` of an op (PROTOCOL 13.3).
+pub fn fork_rank(kind: &GroupOpKind, digest: &Digest) -> ForkRank {
+    let class = match kind {
+        GroupOpKind::RemoveMember { .. } | GroupOpKind::DemoteAdmin { .. } => 0,
+        _ => 1,
+    };
+    (class, *digest)
+}
+
+/// One applied operation and the state before it.
+#[derive(Debug, Clone)]
+pub(crate) struct UndoPoint {
+    pub epoch: u64,
+    pub op_bytes: Vec<u8>,
+    pub rank: ForkRank,
+    pub before: GroupCore,
+}
+
+/// The undo points of a group, oldest first, and the digests of ops that lost a contested epoch (their descendants lose
+/// with them and are dropped without a warning). Compares equal to every other log: memory only, not group state.
+#[derive(Debug, Clone, Default)]
+pub struct UndoLog {
+    pub(crate) points: Vec<UndoPoint>,
+    pub(crate) lost: Vec<Digest>,
+}
+
+/// Digests of lost ops remembered.
+pub(crate) const LOST_DIGESTS_KEPT: usize = 256;
+
+impl PartialEq for UndoLog {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl UndoLog {
+    pub fn len(&self) -> usize {
+        self.points.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+    pub fn clear(&mut self) {
+        self.points.clear();
+        self.lost.clear();
+    }
+    /// The epochs of the ops that can still be taken back, oldest first.
+    pub fn epochs(&self) -> Vec<u64> {
+        self.points.iter().map(|p| p.epoch).collect()
+    }
+    /// How many digests of lost ops are remembered.
+    pub fn lost_count(&self) -> usize {
+        self.lost.len()
+    }
+    pub(crate) fn note_lost(&mut self, d: Digest) {
+        if !self.lost.contains(&d) {
+            self.lost.push(d);
+            if self.lost.len() > LOST_DIGESTS_KEPT {
+                self.lost.remove(0);
+            }
+        }
+    }
 }
 
 impl ChatGroup {
@@ -158,6 +242,7 @@ impl ChatGroup {
             my_skdm_recipients: BTreeSet::new(),
             pending_invitation: true,
             recent_op_digests: BTreeMap::from([(current_epoch, last_op_digest)]),
+            undo: UndoLog::default(),
         }
     }
 

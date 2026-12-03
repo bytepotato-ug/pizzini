@@ -16,7 +16,8 @@
 
 use super::*;
 use crate::actions::{self, RowKind, Scope, Side};
-use crate::envelope::{AccountChange, decode_group_plaintext_stamped, encode_group_plaintext, group_reference_id, join_group_body, MessageAction};
+use crate::devices::rules::backlog_ttl;
+use crate::envelope::{AccountChange, AccountSync, decode_group_plaintext_stamped, encode_group_plaintext, group_reference_id, join_group_body, MessageAction};
 use crate::group::{
     self, ApplyOutcome, ApplySideEffects, ChatGroup, GroupBootstrap, GroupId, GroupOp, GroupOpKind, GroupRole, IncomingCreate, PeerId,
 };
@@ -30,9 +31,54 @@ pub(crate) fn pid(b: &[u8]) -> Option<PeerId> {
     <PeerId>::try_from(b).ok()
 }
 
+/// Is what a request asked for true in the group now (PROTOCOL 13.9)? A Create when the group exists.
+fn request_satisfied(g: Option<&ChatGroup>, kind: &GroupOpKind) -> bool {
+    let Some(g) = g else { return false };
+    let member = |p: &PeerId| g.members.iter().find(|m| &m.peer_id == p);
+    match kind {
+        GroupOpKind::Create { .. } => true,
+        GroupOpKind::AddMember { peer_id, .. } => member(peer_id).is_some_and(|m| m.status != group::MemberStatus::Removed),
+        GroupOpKind::RemoveMember { peer_id } => member(peer_id).is_some_and(|m| m.status == group::MemberStatus::Removed),
+        GroupOpKind::PromoteAdmin { peer_id } => member(peer_id).is_some_and(|m| m.role == GroupRole::Admin),
+        GroupOpKind::DemoteAdmin { peer_id } => member(peer_id).is_some_and(|m| m.role == GroupRole::Member),
+        GroupOpKind::Rename { new_name } => &g.display_name == new_name,
+        GroupOpKind::RotateSenderKey { .. } => true,
+    }
+}
+
+/// What became of one housekeeping frame for device 1 of a contact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HousekeepingResult {
+    Sent,
+    /// Kept in the backlog; sent when the channel is ready (and again until a relay takes it).
+    Queued,
+    Dropped,
+}
+
 fn gid_of(b: &[u8]) -> Option<GroupId> {
     <GroupId>::try_from(b).ok()
 }
+
+/// A group operation this device asked device 1 to sign and has not seen arrive yet (PROTOCOL 13.9).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingGroupRequest {
+    pub group_id: GroupId,
+    pub request_id: [u8; 16],
+    pub kind: GroupOpKind,
+    pub created_at: f64,
+}
+
+/// Requests of a device other than 1 that wait for device 1, and the ids device 1 already served (so a request that arrives
+/// twice, from the backlog, is done once). Memory only.
+#[derive(Debug, Default)]
+pub(crate) struct GroupRequests {
+    pub pending: Vec<PendingGroupRequest>,
+    pub served: std::collections::VecDeque<[u8; 16]>,
+}
+
+/// A request waits this long for device 1 (the lifetime of its copy in the backlog, `backlog_ttl::ACCOUNT_SYNC`).
+const GROUP_REQUEST_LIFETIME_SECS: f64 = 7.0 * 86_400.0;
+const SERVED_REQUESTS_KEPT: usize = 256;
 
 /// What a group send leaves behind (ChatStoreGroups.swift:700-701 `lastGroupSendId`, :625 `refId`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,10 +187,40 @@ impl Messenger {
         Ok((out, sx))
     }
 
-    /// Housekeeping to every device of a contact: device 1 as before, the others as companions with the same inner message,
-    /// now when the channel is ready and from the backlog otherwise (`sendHousekeepingCompanions`).
+    /// Housekeeping (operation, sender key, bootstrap) to device 1 of a contact: now when the channel is ready, else from the
+    /// backlog (`backlog_for(peer, 1)`, saved with the state, 7 days), so a group made right after pairing, or while the
+    /// invitee is offline or no relay took the frame, still delivers. The order of the frames to one contact is kept: while
+    /// older ones wait, a new one waits behind them.
+    async fn send_housekeeping_queued(&self, peer: &[u8], inner: &[u8]) -> HousekeepingResult {
+        let Some(ttl) = self.contact(peer).filter(|c| !c.blocked).map(|c| c.ttl_seconds) else {
+            self.diag("housekeeping to an unknown contact dropped");
+            return HousekeepingResult::Dropped;
+        };
+        let id: MessageId = rand_bytes();
+        if self.channel_ready(peer, 1) && !self.st().dev.dir.backlog_for(peer, 1).is_empty() {
+            self.flush_device_backlog(peer, 1).await;
+        }
+        if !self.st().dev.dir.backlog_for(peer, 1).is_empty() {
+            let now = self.now();
+            self.st().dev.dir.append_backlog(peer, 1, id, inner.to_vec(), ttl, now);
+            self.changed();
+            return HousekeepingResult::Queued;
+        }
+        if self.send_to_device(peer, 1, inner, id, ttl, true).await {
+            return HousekeepingResult::Sent;
+        }
+        if self.st().dev.dir.backlog_for(peer, 1).iter().any(|b| b.message_id == id) {
+            HousekeepingResult::Queued
+        } else {
+            HousekeepingResult::Dropped
+        }
+    }
+
+    /// Housekeeping to every device of a contact: device 1 as above, the others as companions with the same inner message,
+    /// now when the channel is ready and from the backlog otherwise (`sendHousekeepingCompanions`). True when device 1's copy
+    /// was sent or is kept for later.
     async fn send_housekeeping_all(&self, peer: &[u8], inner: &[u8]) -> bool {
-        let sent = self.send_housekeeping(peer, inner).await;
+        let sent = !matches!(self.send_housekeeping_queued(peer, inner).await, HousekeepingResult::Dropped);
         let Some(ttl) = self.contact(peer).filter(|c| !c.blocked).map(|c| c.ttl_seconds) else { return sent };
         let id: MessageId = rand_bytes();
         for d in self.devices_of(peer).into_iter().filter(|d| *d != 1) {
@@ -262,13 +338,151 @@ impl Messenger {
 
     /// `createGroup` (:77). The invitees must be 1:1 contacts. Returns the group id.
     pub async fn create_group(&self, name: &str, invitees: &[Vec<u8>]) -> Result<[u8; 16], MessengerError> {
+        if self.local_device() != 1 {
+            return self.request_create_group(name, invitees).await;
+        }
+        self.create_group_with_id(rand_bytes(), name, invitees).await
+    }
+
+    /// A device other than 1 does not sign (13.9): the same checks, then device 1 is asked. The group id is chosen here, the
+    /// group appears when device 1's Create arrives.
+    async fn request_create_group(&self, name: &str, invitees: &[Vec<u8>]) -> Result<[u8; 16], MessengerError> {
+        let local = self.local_pid();
+        let inv: Vec<PeerId> = invitees.iter().map(|b| pid(b)).collect::<Option<_>>().ok_or(MessengerError::BadIdentity)?;
+        let trimmed = group::validate_create_group(name, &inv, &|p| self.is_contact(p)).map_err(|e| MessengerError::GroupRefused(format!("{e:?}")))?;
+        let named: Vec<(PeerId, String)> = {
+            let st = self.st();
+            inv.iter().map(|p| (*p, st.contacts.get(p.as_slice()).map(|c| c.display_name.clone()).unwrap_or_default())).collect()
+        };
+        let id: GroupId = rand_bytes();
+        self.forward_group_op(id, group::create_kind(&local, &trimmed, &named)).await?;
+        Ok(id)
+    }
+
+    /// Ask device 1 of our account to sign a group operation, over the sibling channel (`accountSync` `0x09`). It waits in the
+    /// backlog while device 1 is offline; [`Messenger::pending_group_requests`] lists what has not arrived yet.
+    async fn forward_group_op(&self, id: GroupId, kind: GroupOpKind) -> Result<(), MessengerError> {
+        kind.encoded_payload().map_err(|e| MessengerError::GroupRefused(e.to_string()))?;
+        let request_id: [u8; 16] = rand_bytes();
+        let sync = AccountSync { stamp_millis: self.now_ms(), change: AccountChange::GroupOpRequest { group_id: id, request_id, kind: kind.clone() } };
+        let mut plain = vec![InnerKind::AccountSync.byte()];
+        plain.extend_from_slice(&sync.encode());
+        let own = self.0.own.clone();
+        let created_at = self.now();
+        self.st().group_requests.pending.push(PendingGroupRequest { group_id: id, request_id, kind, created_at });
+        let _ = self.0.events.try_send(MessengerEvent::GroupOpRequested { group_id: id, request_id });
+        self.send_to_device(&own, 1, &plain, rand_bytes(), backlog_ttl::ACCOUNT_SYNC, true).await;
+        self.changed();
+        Ok(())
+    }
+
+    /// What this device asked device 1 for and has not seen come back (memory only, 7 days).
+    pub fn pending_group_requests(&self) -> Vec<PendingGroupRequest> {
+        self.st().group_requests.pending.clone()
+    }
+
+    /// Device 1 serves a request of another device of our account: the same function the user's tap calls, with its own
+    /// guards (admin, contact, member rules). A request is done once (a copy from the backlog is ignored).
+    pub(crate) async fn serve_group_op_request(&self, group_id: GroupId, request_id: [u8; 16], kind: GroupOpKind) {
+        {
+            let mut st = self.st();
+            if st.group_requests.served.contains(&request_id) {
+                return;
+            }
+            st.group_requests.served.push_back(request_id);
+            while st.group_requests.served.len() > SERVED_REQUESTS_KEPT {
+                st.group_requests.served.pop_front();
+            }
+        }
+        let local = self.local_pid();
+        let res = match kind {
+            GroupOpKind::Create { name, initial_members } => {
+                if self.st().groups.iter().any(|g| g.id == group_id) {
+                    return;
+                }
+                let invitees: Vec<Vec<u8>> = initial_members.iter().filter(|m| m.peer_id != local).map(|m| m.peer_id.to_vec()).collect();
+                self.create_group_with_id(group_id, &name, &invitees).await.map(|_| ())
+            }
+            GroupOpKind::AddMember { peer_id, .. } => self.invite_to_group(&group_id, &peer_id).await,
+            GroupOpKind::RemoveMember { peer_id } => self.remove_from_group(&group_id, &peer_id).await,
+            GroupOpKind::PromoteAdmin { peer_id } => self.promote_to_admin(&group_id, &peer_id).await,
+            GroupOpKind::DemoteAdmin { peer_id } => self.demote_from_admin(&group_id, &peer_id).await,
+            GroupOpKind::Rename { new_name } => self.rename_group(&group_id, &new_name).await,
+            GroupOpKind::RotateSenderKey { .. } => Err(MessengerError::GroupRefused("not a request".into())),
+        };
+        if let Err(e) = res {
+            self.diag(format!("group operation request refused: {e:?}"));
+        }
+    }
+
+    /// Requests whose effect is in the group now are done; requests older than a week are dropped.
+    pub(crate) fn settle_group_requests(&self) {
+        let now = self.now();
+        let settled: Vec<(PendingGroupRequest, bool)> = {
+            let mut st = self.st();
+            let groups = &st.groups;
+            let (done, rest): (Vec<_>, Vec<_>) = st.group_requests.pending.clone().into_iter().partition(|r| request_satisfied(groups.iter().find(|g| g.id == r.group_id), &r.kind));
+            let (open, expired): (Vec<_>, Vec<_>) = rest.into_iter().partition(|r| now - r.created_at < GROUP_REQUEST_LIFETIME_SECS);
+            st.group_requests.pending = open;
+            done.into_iter().map(|r| (r, true)).chain(expired.into_iter().map(|r| (r, false))).collect()
+        };
+        for (r, done) in settled {
+            let _ = self.0.events.try_send(MessengerEvent::GroupOpSettled { group_id: r.group_id, request_id: r.request_id, done });
+        }
+    }
+
+    /// The ops of ours that a contested epoch took back (13.3) are signed again on top of the winner, where they still make
+    /// sense (the same guards as a tap). Device 1 only: it is the one device that signs. A rotation is not repeated: its new
+    /// chain id reached the members with the sender key.
+    async fn reissue_undone(&self, id: &GroupId, undone: &[Vec<u8>]) {
+        if self.local_device() != 1 {
+            return;
+        }
+        let local = self.local_pid();
+        for bytes in undone {
+            let Some(op) = GroupOp::decode(bytes) else { continue };
+            if op.operator_identity != local {
+                continue;
+            }
+            let res = match &op.kind {
+                GroupOpKind::AddMember { peer_id, .. } => self.invite_to_group(id, peer_id).await,
+                GroupOpKind::RemoveMember { peer_id } => self.remove_from_group(id, peer_id).await,
+                GroupOpKind::PromoteAdmin { peer_id } => self.promote_to_admin(id, peer_id).await,
+                GroupOpKind::DemoteAdmin { peer_id } => self.demote_from_admin(id, peer_id).await,
+                GroupOpKind::Rename { new_name } => self.rename_group(id, new_name).await,
+                _ => continue,
+            };
+            self.diag(format!("{} taken back at a contested epoch, signed again: {}", op.kind.label(), if res.is_ok() { "yes" } else { "no" }));
+        }
+    }
+
+    /// The admin resync (PROTOCOL 13.5): our snapshot of the group, signed, to every active member. A member that holds the
+    /// group takes it when it outranks its own state (a higher epoch, or the lower digest at the same epoch) and we are an
+    /// admin there; a member that does not hold the group gets the invitation again. Device 1 only.
+    pub async fn resync_group(&self, group_id: &[u8]) -> Result<(), MessengerError> {
+        let id = gid_of(group_id).ok_or(MessengerError::UnknownGroup)?;
+        if self.local_device() != 1 {
+            return Err(MessengerError::GroupRefused("a resync is sent from device 1".into()));
+        }
+        let local = self.local_pid();
+        let snapshot = self.group(&id).ok_or(MessengerError::UnknownGroup)?;
+        if snapshot.pending_invitation || snapshot.role_of(&local) != Some(GroupRole::Admin) || !snapshot.active_members().any(|m| m.peer_id == local) {
+            return Err(MessengerError::GroupRefused("only an admin of a joined group can resync it".into()));
+        }
+        let b = GroupBootstrap::sign(&self.signer(), &snapshot, local, self.now_ms()).ok_or_else(|| MessengerError::Crypto("could not sign the snapshot".into()))?;
+        for m in snapshot.active_members().filter(|m| m.peer_id != local) {
+            self.broadcast_bootstrap(&b, &m.peer_id).await;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn create_group_with_id(&self, id: GroupId, name: &str, invitees: &[Vec<u8>]) -> Result<[u8; 16], MessengerError> {
         if !self.connected() {
             return Err(MessengerError::NoRelayReady);
         }
         let local = self.local_pid();
         let inv: Vec<PeerId> = invitees.iter().map(|b| pid(b)).collect::<Option<_>>().ok_or(MessengerError::BadIdentity)?;
         let trimmed = group::validate_create_group(name, &inv, &|p| self.is_contact(p)).map_err(|e| MessengerError::GroupRefused(format!("{e:?}")))?;
-        let id: GroupId = rand_bytes();
         let named: Vec<(PeerId, String)> = {
             let st = self.st();
             inv.iter().map(|p| (*p, st.contacts.get(p.as_slice()).map(|c| c.display_name.clone()).unwrap_or_default())).collect()
@@ -312,6 +526,9 @@ impl Messenger {
             group::can_invite(g, &local, &invitee, st.contacts.contains_key(contact)).map_err(|e| MessengerError::GroupRefused(format!("{e:?}")))?;
         }
         let name = self.st().contacts.get(contact).map(|c| c.display_name.clone()).unwrap_or_default();
+        if self.local_device() != 1 {
+            return self.forward_group_op(id, GroupOpKind::AddMember { peer_id: invitee, role: GroupRole::Member, display_name: name }).await;
+        }
         let op = self.sign_next(&id, GroupOpKind::AddMember { peer_id: invitee, role: GroupRole::Member, display_name: name })?;
         let (out, sx) = self.apply_own(&id, &op)?;
         if !matches!(out, ApplyOutcome::Applied { .. }) {
@@ -334,6 +551,10 @@ impl Messenger {
     /// Sign, apply and broadcast an op that changes members, name or roles (`removeFromGroup` :288, `renameGroup` :337,
     /// `signAndBroadcastRoleOp` :393). `refuse_text` is the system line shown when the apply rejects.
     async fn sign_apply_broadcast(&self, id: &GroupId, kind: GroupOpKind, refuse_text: &str) -> Result<(), MessengerError> {
+        // Only device 1 signs group operations (13.9); another device asks it.
+        if self.local_device() != 1 {
+            return self.forward_group_op(*id, kind).await;
+        }
         let local = self.local_pid();
         let op = self.sign_next(id, kind)?;
         let (out, sx) = self.apply_own(id, &op)?;
@@ -685,9 +906,7 @@ impl Messenger {
                 m.ship_leg(&leg).await;
                 for d in m.devices_of(&leg.peer).into_iter().filter(|d| *d != 1) {
                     if best_effort {
-                        if m.channel_ready(&leg.peer, d) {
-                            m.send_to_device(&leg.peer, d, &inner, leg.id, leg.ttl, false).await;
-                        }
+                        m.send_chunk_to_device(&leg.peer, d, &inner, leg.id).await;
                     } else {
                         m.send_to_device(&leg.peer, d, &inner, leg.id, leg.ttl, true).await;
                     }
@@ -834,8 +1053,15 @@ impl Messenger {
             g.apply_with(&op, &mut sx)
         };
         match outcome {
-            ApplyOutcome::Applied { .. } => self.apply_post_mutation(&op.group_id, &sx).await,
+            ApplyOutcome::Applied { .. } => {
+                self.apply_post_mutation(&op.group_id, &sx).await;
+                if let Some(epoch) = sx.reorg_epoch {
+                    self.diag(format!("group fork decided at epoch {epoch}: {} op(s) taken back", sx.undone_ops.len()));
+                    self.reissue_undone(&op.group_id, &sx.undone_ops).await;
+                }
+            }
             ApplyOutcome::Queued { .. } | ApplyOutcome::RejectedDuplicate => {}
+            ApplyOutcome::RejectedLostFork { epoch } => self.diag(format!("groupOp lost the fork at epoch {epoch}")),
             ApplyOutcome::RejectedEquivocation { .. } => {
                 self.append_system(&op.group_id, "Group integrity warning: someone signed two different versions of the same group action.".into())
             }
@@ -850,13 +1076,45 @@ impl Messenger {
                 self.diag(format!("groupOp rejected: {outcome:?}"))
             }
         }
+        self.settle_group_requests();
         self.group_changed(op.group_id);
+    }
+
+    /// A snapshot of a group we hold (PROTOCOL 13.5, resync): taken only from an admin we know, and only when it outranks our
+    /// state; what an applied op would do afterwards (warnings, rotation, clearing our chain) is done the same way.
+    async fn handle_group_resync(&self, sender: &PeerId, payload: &[u8], gid: GroupId) {
+        let local = self.local_pid();
+        let verdict = {
+            let mut st = self.st();
+            let state = &mut *st;
+            let (contacts, groups) = (&state.contacts, &mut state.groups);
+            match groups.iter_mut().find(|g| g.id == gid) {
+                Some(g) => group::evaluate_incoming_resync(payload, sender, &local, &|p| contacts.contains_key(p.as_slice()), g),
+                None => return,
+            }
+        };
+        match verdict {
+            Err(why) => self.diag(format!("resync dropped: {why:?}")),
+            Ok(sx) => {
+                self.apply_post_mutation(&gid, &sx).await;
+                self.append_system(&gid, "An admin resynchronised this group.".into());
+                let _ = self.0.events.try_send(MessengerEvent::GroupResynced { group_id: gid, from: sender.to_vec() });
+                self.settle_group_requests();
+                self.group_changed(gid);
+            }
+        }
     }
 
     /// `handleGroupBootstrap` (:1750).
     pub(super) async fn handle_group_bootstrap(&self, sender: &[u8], payload: &[u8]) {
         let Some(sender_p) = pid(sender) else { return };
         let local = self.local_pid();
+        if let Some((gid, _)) = group::decode_group_body(payload) {
+            if self.st().groups.iter().any(|g| g.id == gid) {
+                self.handle_group_resync(&sender_p, payload, gid).await;
+                return;
+            }
+        }
         let verdict = {
             let st = self.st();
             group::evaluate_incoming_bootstrap(payload, &sender_p, &local, &|p| st.contacts.contains_key(p.as_slice()), &|g| st.groups.iter().any(|x| &x.id == g))
@@ -1000,5 +1258,14 @@ impl Messenger {
             ..Row::default()
         };
         self.add_received_row(&Scope::group(gid.to_vec()), row);
+    }
+}
+
+#[cfg(feature = "loopback-transport")]
+impl Messenger {
+    /// Test hook, compiled only with the loopback transport (never in a shipped build): one raw inner message (kind byte
+    /// first) to a contact, sealed and sent like any other, so an end to end test can play a hostile or a lagging contact.
+    pub async fn send_raw_inner_for_test(&self, peer: &[u8], inner: &[u8]) -> Result<(), MessengerError> {
+        self.send_one(peer, inner, Extra::default()).await.map(|_| ())
     }
 }

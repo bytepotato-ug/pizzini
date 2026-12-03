@@ -11358,6 +11358,17 @@
         }
       }
     },
+    "An admin resynchronised this group." : {
+      "comment" : "System line shown inside a group conversation after an admin sent a fresh copy of the group state to bring all members back in line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An admin resynchronised this group."
+          }
+        }
+      }
+    },
     "Anyone with your unlocked phone can read every message in Pizzini unless you add a second lock. Choose Face ID (recommended — fast, biometric-gated) or set an app passcode you'll type to unlock." : {
       "localizations" : {
         "en" : {
@@ -29038,6 +29049,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法重新傳送金鑰。請再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn't resync members. Try again." : {
+      "comment" : "Error shown in Group Settings when an admin could not send the group state to the members again",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't resync members. Try again."
           }
         }
       }
@@ -84578,6 +84600,17 @@
         }
       }
     },
+    "Resync members" : {
+      "comment" : "Button in Group Settings, visible to admins on the main device only: sends every member a signed copy of the current group state so that members whose view of the group drifted are brought back in line",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resync members"
+          }
+        }
+      }
+    },
     "Retry" : {
       "localizations" : {
         "en" : {
@@ -119381,6 +119414,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等對方回掃你⋯"
+          }
+        }
+      }
+    },
+    "Waiting for your main device to carry this out." : {
+      "comment" : "System line shown inside a group conversation after an action was handed to the main device of the account, which signs all group actions. The action appears once the main device has done it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your main device to carry this out."
           }
         }
       }

@@ -331,6 +331,32 @@ impl Messenger {
         ok
     }
 
+    /// A copy of a file chunk for another device: now when the channel is ready, else (or when no relay took it) kept in the
+    /// backlog under a budget of its own ([`backlog_ttl::CHUNK_ITEMS_PER_DEVICE`], [`backlog_ttl::CHUNK_BYTES_PER_DEVICE`]).
+    /// A catch up of up to 1024 chunks does not fit the backlog, so a chunk over the budget is dropped and the reassembler
+    /// discards the half file; a small file or voice note arrives after the device came back. True when a relay took it now.
+    pub(crate) async fn send_chunk_to_device(&self, identity: &[u8], device: u8, plaintext: &[u8], message_id: MessageId) -> bool {
+        if self.send_to_device(identity, device, plaintext, message_id, backlog_ttl::CHUNK, false).await {
+            return true;
+        }
+        if self.is_removed_from_account() {
+            return false;
+        }
+        let now = self.now();
+        let mut st = self.st();
+        let (items, bytes) = st
+            .dev
+            .dir
+            .backlog_for(identity, device)
+            .iter()
+            .filter(|b| b.ttl == backlog_ttl::CHUNK)
+            .fold((0usize, 0usize), |a, b| (a.0 + 1, a.1 + b.inner.len()));
+        if items < backlog_ttl::CHUNK_ITEMS_PER_DEVICE && bytes + plaintext.len() <= backlog_ttl::CHUNK_BYTES_PER_DEVICE {
+            st.dev.dir.append_backlog(identity, device, message_id, plaintext.to_vec(), backlog_ttl::CHUNK, now);
+        }
+        false
+    }
+
     /// Make sure a bundle exchange with (identity, device) is under way: at most one request per 10 minutes per device, and
     /// none for a device that never answered within a week (a phantom entry, L9).
     pub(crate) async fn ensure_device_channel(&self, identity: &[u8], device: u8) {
@@ -1170,11 +1196,15 @@ impl Messenger {
     /// would not fit the backlog) (`allowBacklog: false`).
     pub(crate) async fn after_one_to_one_send(&self, peer: &[u8], id: MessageId, inner: &[u8], sent_at: f64, ttl: u32) {
         let kind = inner.first().copied();
+        let chunk = kind == Some(InnerKind::FileChunk.byte());
         for d in self.devices_of(peer).into_iter().filter(|d| *d != 1) {
-            self.send_to_device(peer, d, inner, id, ttl, true).await;
+            if chunk {
+                self.send_chunk_to_device(peer, d, inner, id).await;
+            } else {
+                self.send_to_device(peer, d, inner, id, ttl, true).await;
+            }
         }
-        let backlog = kind != Some(InnerKind::FileChunk.byte());
-        self.send_transcripts(peer, id, sent_at, inner, backlog).await;
+        self.send_transcripts(peer, id, sent_at, inner, !chunk).await;
     }
 
     /// `sentTranscript` to every other device of our own account. `recipient` is a contact's identity (33 bytes) or a group id
@@ -1190,7 +1220,11 @@ impl Messenger {
         plain.extend_from_slice(&t.encode());
         let own = self.0.own.clone();
         for d in siblings {
-            self.send_to_device(&own, d, &plain, rand_bytes(), backlog_ttl::TRANSCRIPT, backlog).await;
+            if backlog {
+                self.send_to_device(&own, d, &plain, rand_bytes(), backlog_ttl::TRANSCRIPT, true).await;
+            } else {
+                self.send_chunk_to_device(&own, d, &plain, rand_bytes()).await;
+            }
         }
     }
 

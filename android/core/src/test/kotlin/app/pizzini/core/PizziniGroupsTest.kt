@@ -12,6 +12,7 @@ import app.pizzini.ffi.RowRecord
 import app.pizzini.ffi.StatePersister
 import app.pizzini.ffi.contactCardEncode
 import app.pizzini.ffi.defaultClientTiming
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -277,5 +278,60 @@ class PizziniGroupsTest {
             assertArrayEquals(data, done.data)
             assertArrayEquals(a.id, done.from)
         }
+    }
+
+    /**
+     * The fork rule through the FFI (docs/PROTOCOL.md 13.3): two admins rename at the same epoch, both calls started together,
+     * and every member ends on one epoch and one name; then a removal against a rename (the removal outranks), and an admin
+     * resync of a group that is already in line changes nothing. A main device has no pending requests.
+     */
+    @Test
+    fun twoAdminsAtTheSameEpochEndOnOneChain() {
+        val (a, b, c) = trio()
+        val gid = runBlocking { a.m.createGroup("Fork", listOf(b.id, c.id)) }
+        until(30, "invitations") { b.m.group(gid)?.pendingInvitation == true && c.m.group(gid)?.pendingInvitation == true }
+        runBlocking {
+            b.m.acceptGroupInvitation(gid)
+            c.m.acceptGroupInvitation(gid)
+        }
+        until(60, "chains") { everyoneHoldsChains(gid, a, b, c) }
+        runBlocking { a.m.promoteToAdmin(gid, b.id) }
+        until(30, "B is an admin everywhere") { listOf(a, b, c).all { p -> p.m.group(gid)?.members?.any { it.peerId.contentEquals(b.id) && it.admin } == true } }
+        val start = a.m.group(gid)!!.epoch
+
+        runBlocking {
+            val x = async { a.m.renameGroup(gid, "from A") }
+            val y = async { b.m.renameGroup(gid, "from B") }
+            x.await()
+            y.await()
+        }
+        until(60, "one epoch and one name") {
+            val gs = listOf(a, b, c).map { it.m.group(gid)!! }
+            gs.map { it.epoch }.toSet().size == 1 && gs.map { it.displayName }.toSet().size == 1 && gs[0].epoch > start
+        }
+        Thread.sleep(1500)
+        val gs = listOf(a, b, c).map { it.m.group(gid)!! }
+        assertEquals("still one chain", 1, gs.map { it.epoch }.toSet().size)
+        assertEquals(1, gs.map { it.displayName }.toSet().size)
+        assertTrue(gs[0].displayName == "from A" || gs[0].displayName == "from B")
+
+        runBlocking {
+            val x = async { a.m.removeFromGroup(gid, c.id) }
+            val y = async { b.m.renameGroup(gid, "B survives") }
+            x.await()
+            y.await()
+        }
+        until(60, "the removal stands and the rename was signed again on top") {
+            listOf(a, b).all { p ->
+                val g = p.m.group(gid)!!
+                g.displayName == "B survives" && g.members.first { it.peerId.contentEquals(c.id) }.status == "removed"
+            } && a.m.group(gid)!!.epoch == b.m.group(gid)!!.epoch
+        }
+
+        val before = b.m.group(gid)!!.epoch
+        runBlocking { a.m.resyncGroup(gid) }
+        Thread.sleep(1000)
+        assertEquals("a resync of a group in line changes nothing", before, b.m.group(gid)!!.epoch)
+        assertTrue(a.m.pendingGroupRequests().isEmpty())
     }
 }
