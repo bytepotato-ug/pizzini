@@ -69,6 +69,7 @@ private class FakeMessaging : Messaging {
     var read = 0
     override fun chat(scopeHex: String): StateFlow<List<ChatRow>> = rows
     override fun group(groupHex: String): StateFlow<GroupDetail?> = groupDetail
+    override fun pqIdentityAuthentication(peerHex: String) = app.pizzini.android.engine.PqIdentityAuthentication.UNKNOWN
     override fun ownCardText() = "pizzini1://x"
     override suspend fun addContact(cardText: String, name: String): AddResult {
         added += cardText to name
