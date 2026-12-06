@@ -127,8 +127,11 @@ data class MemberInfo(
     val addedByMe: Boolean,
 )
 
+enum class PqIdentityAuthentication { UNKNOWN, SCANNED_AWAITING_PROOF, FIRST_SEEN_ONLINE, SCANNED_AND_PROVEN }
+
 data class GroupDetail(
     val idHex: String,
+    val postQuantumAuthentication: Boolean,
     val name: String,
     val invitation: Boolean,
     val createdMillis: Long,
@@ -288,6 +291,7 @@ interface Messaging {
     fun rename(peerHex: String, name: String)
     fun markRead(scopeHex: String)
     fun safetyNumber(peerHex: String): String?
+    fun pqIdentityAuthentication(peerHex: String): PqIdentityAuthentication
 
     /**
      * Contacts (hex id) whose new secure session the core is holding back (PROTOCOL 11.8, "Session replacement"). The old

@@ -4,8 +4,8 @@ import PizziniCryptoCore
 /// Post-quantum device lists, device keys and group signatures, app side (docs/PROTOCOL.md 11.12,
 /// `client-core/src/messenger/devices.rs` is the port).
 ///
-/// The core holds every rule. A contact (or, on a linked device, our own account) whose attestation was verified once only has
-/// device lists adopted that arrive with one: the classical list stays the thing the host stores and shows, the attestation is a
+/// The core holds every rule. A contact or our own account whose attestation was verified once only has remotely supplied
+/// device lists adopted when they arrive with an attestation: the classical list stays the thing the host stores and shows, the attestation is a
 /// second object (inner kind 0x18, about 9 KB: the classical list and the hashes of the devices' `Q_dev` keys under `Q_list`) that
 /// the core checks and holds until the host's ordinary list handling adopts the list inside. What lives here:
 ///  - sending the object to contacts that announced support, next to every classical list, and to our own linked devices;

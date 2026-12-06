@@ -77,15 +77,29 @@ impl DeviceStore {
         match self.pq_lists.iter().position(|e| e.identity == entry.identity) {
             Some(i) => self.pq_lists[i] = entry,
             None => {
-                if self.pq_lists.len() >= MAX_PQ_PEERS {
-                    self.pq_lists.remove(0);
-                }
+                // Callers reserve capacity before accepting the list. Never evict an existing trust pin.
+                debug_assert!(self.pq_lists.len() < MAX_PQ_PEERS);
                 self.pq_lists.push(entry);
             }
         }
     }
 
     /// The verified `Q_id` public key and fingerprint of `identity` (ours from the seed).
+    fn permits_pq_list_update(
+        pin: &PqListPeer,
+        counter: u32,
+        digest: &[u8; 32],
+        devices: &[(u8, [u8; 32])],
+    ) -> bool {
+        counter > pin.counter
+            || (counter == pin.counter
+                && digest == &pin.list_digest
+                && devices.len() == pin.devices.len()
+                && pin.devices.iter().zip(devices).all(|((old_id, old_hash), (id, hash))| {
+                    old_id == id && (*old_hash == [0; 32] || old_hash == hash)
+                }))
+    }
+
     fn pq_id_for(&self, identity: &[u8]) -> Option<(Vec<u8>, [u8; 32])> {
         if identity == self.identity_public_bytes().as_slice() {
             return self.pq_own().cloned();
@@ -94,14 +108,26 @@ impl DeviceStore {
         Some((p.pk.clone()?, p.fp?))
     }
 
-    /// Once an attestation of `owner` was verified, a classical device list of it is only adopted together with one. State, not a
-    /// flag: nothing on the wire clears it. Device 1 never requires it of its own account: it holds the keys that sign the lists
-    /// (a restored primary adopts the newest own list from its devices, PROTOCOL 11.9).
+    /// Once an attestation is pinned, its owner needs an attested list. This includes a restored primary's
+    /// own account. The primary may still apply an exact list it authored locally while holding the pinned key.
     pub fn pq_list_required(&self, owner: &[u8]) -> bool {
-        if self.emulate_no_pq_list || self.pq_list_entry(owner).is_none() {
+        !self.emulate_no_pq_list && self.pq_list_entry(owner).is_some()
+    }
+
+    fn pq_list_has_capacity_for(&self, owner: &[u8]) -> bool {
+        self.pq_list_entry(owner).is_some() || self.pq_lists.len() < MAX_PQ_PEERS
+    }
+
+    fn locally_authored_own_list(&self, owner: &[u8], digest: &[u8; 32]) -> bool {
+        if self.local_device != DEVICE_ID || owner != self.identity_public_bytes().as_slice() || !self.pq_lists_enabled() {
             return false;
         }
-        !(owner == self.identity_public_bytes().as_slice() && self.local_device == DEVICE_ID)
+        let Some(seed) = &self.pq_list_seed else { return false };
+        let Some(pin) = self.pq_list_entry(owner) else { return false };
+        if !self.locally_signed_lists.lock().is_ok_and(|authored| authored.contains(digest)) {
+            return false;
+        }
+        crate::pq::public_key(seed) == pin.qlist_pk
     }
 
     /// The contact announced post-quantum device lists, or its attestation verified.
@@ -175,13 +201,28 @@ impl DeviceStore {
         let qid_seed = self.pq_seed?;
         let own = self.identity_public_bytes();
         let list = crate::device_list::verify_signed(&own, list_wire, MAX_DEVICES).ok()?;
+        if !self.pq_list_has_capacity_for(&own) {
+            return None;
+        }
+        let qlist_pk = crate::pq::public_key(&seed);
+        if self.pq_list_entry(&own).is_some_and(|pin| pin.qlist_pk != qlist_pk) {
+            return None;
+        }
+        let digest = pq_list::list_digest(list_wire);
+        if commit && list.body.entries[0].device_pub != self.device_public_bytes() {
+            return None;
+        }
         let fp = self.own_pq_fingerprint()?;
         let entries: Vec<(u8, Vec<u8>)> = list.body.entries.iter().map(|e| (e.id, e.device_pub.clone())).collect();
+        let devices = self.own_expected_devices(&entries);
         if commit {
+            if self.pq_list_entry(&own).is_some_and(|pin| {
+                !Self::permits_pq_list_update(pin, list.body.counter, &digest, &devices)
+            }) {
+                return None;
+            }
             self.pq_dev_regs.retain(|(id, _)| entries.iter().any(|(i, _)| i == id));
         }
-        let devices = self.own_expected_devices(&entries);
-        let qlist_pk = crate::pq::public_key(&seed);
         let lc_sig = crate::pq::sign(&qid_seed, &pq_list::listkey_input(&fp, &own, &qlist_pk), pq_list::CTX_LISTKEY)?;
         let att_sig = crate::pq::sign(&seed, &pq_list::att_input(&fp, &own, list_wire, &devices), pq_list::CTX_LIST)?;
         let object = ListObject { list_wire: list_wire.to_vec(), devices: devices.clone(), qlist_pk: qlist_pk.clone(), lc_sig, att_sig }.encode();
@@ -261,7 +302,7 @@ impl DeviceStore {
 
     // ───── receiving an attestation ────────────────────────────────────────────────────────────────────────────
 
-    /// Verify an attestation object of `owner` (a contact, or our own account on a linked device) and hold it until the
+    /// Verify an attestation object of `owner` (a contact or our own account) and hold it until the
     /// classical list it carries is adopted by `apply_device_list`, which then pins it. Returns the classical list. If that list
     /// is the one we already hold, the attestation is committed at once (a `Q_dev` changed, nothing else).
     ///
@@ -275,8 +316,11 @@ impl DeviceStore {
         }
         let own = self.identity_public_bytes();
         let is_own = owner == own.as_slice();
-        if (!is_own && !ct_peer_contains(&self.peers, owner)) || (is_own && self.local_device == DEVICE_ID) {
+        if !is_own && !ct_peer_contains(&self.peers, owner) {
             return Err(PqListError::UnknownOwner);
+        }
+        if !self.pq_list_has_capacity_for(owner) {
+            return Err(PqListError::Capacity);
         }
         let obj = ListObject::decode(object).ok_or(PqListError::Malformed)?;
         let Some((qid_pk, fp)) = self.pq_id_for(owner) else {
@@ -308,10 +352,10 @@ impl DeviceStore {
             return Err(PqListError::List(crate::device_list::ListError::CounterTooFar));
         }
         let digest = pq_list::list_digest(&obj.list_wire);
-        if let Some(h) = &held {
-            if counter < h.counter || (counter == h.counter && digest != h.list_digest) {
-                return Err(PqListError::Stale);
-            }
+        if held.as_ref().is_some_and(|pin| {
+            !Self::permits_pq_list_update(pin, counter, &digest, &obj.devices)
+        }) {
+            return Err(PqListError::Stale);
         }
         let entry = PqListPeer { identity: owner.to_vec(), qlist_pk: obj.qlist_pk.clone(), counter, devices: obj.devices.clone(), list_digest: digest };
         let list_held = self.peer_list(owner).is_some_and(|l| l.wire == obj.list_wire);
@@ -340,7 +384,11 @@ impl DeviceStore {
     pub(super) fn pq_gate_list(&self, owner: &[u8], signed: &[u8]) -> Result<Option<usize>, crate::device_list::ListError> {
         let digest = pq_list::list_digest(signed);
         let staged = self.pq_staged.iter().position(|s| s.owner.as_slice() == owner && s.list_digest == digest);
-        if staged.is_none() && self.pq_list_required(owner) {
+        if staged.is_some() && !self.pq_list_has_capacity_for(owner) {
+            // A second staged list may have used the last slot since this one was verified.
+            return Err(crate::device_list::ListError::Stale);
+        }
+        if staged.is_none() && self.pq_list_required(owner) && !self.locally_authored_own_list(owner, &digest) {
             // Quiet on purpose: the attested copy of this very list arrives next to it (or already did).
             return Err(crate::device_list::ListError::Stale);
         }

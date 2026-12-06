@@ -419,8 +419,24 @@ public final class Session: @unchecked Sendable {
     /// With `device`, only that device's session and sender keys are dropped
     /// and the contact stays (a device removed from a contact's device list).
     public func forgetPeer(peerIdentity: Data, device: UInt8? = nil) throws {
-        guard let handle else { throw CryptoCoreError.invalidArgument }
         let ref = Session.peerReference(identity: peerIdentity, device: device ?? 1, forceQualified: device != nil && device != 1)
+        try forgetPeerReference(ref)
+    }
+
+    /// Discard restored ratchets while preserving a contact's established PQ list pin.
+    public func invalidateRestoredPeer(_ peerIdentity: Data) throws {
+        if pqListStatus(peer: peerIdentity).required {
+            for device in 1...Session.maxDevices {
+                try forgetPeerReference(Session.peerReference(identity: peerIdentity, device: device, forceQualified: true))
+            }
+        } else {
+            try forgetPeer(peerIdentity: peerIdentity)
+        }
+        try registerPeer(peerIdentity: peerIdentity)
+    }
+
+    private func forgetPeerReference(_ ref: Data) throws {
+        guard let handle else { throw CryptoCoreError.invalidArgument }
         let rc = ref.withUnsafeBytes { ptr in
             pizzini_store_forget_peer(
                 handle,

@@ -740,6 +740,9 @@ pub struct DeviceStore {
     emulate_no_pq_list: bool,
     /// Our own attestation as last signed, with the digest of the list it attests. In memory.
     pq_own_obj: Option<([u8; 32], Vec<u8>)>,
+    /// Digests of lists just signed by this primary. They are the only unattested own-list writes allowed after an
+    /// own PQ pin exists, and are never serialized or accepted from a remote envelope.
+    locally_signed_lists: std::sync::Mutex<Vec<[u8; 32]>>,
     /// Attestations that arrived before the certificate of their owner. In memory.
     pq_pending: Vec<(Vec<u8>, Vec<u8>)>,
 }
@@ -789,6 +792,7 @@ pub enum PqListError {
     /// The attested devices are not the devices of the list.
     DeviceSetMismatch,
     UnknownOwner,
+    Capacity,
     /// This app does not take part (emulating an older app).
     Disabled,
 }
@@ -1076,6 +1080,7 @@ impl DeviceStore {
             pq_obj_sent: Vec::new(),
             emulate_no_pq_list: false,
             pq_own_obj: None,
+            locally_signed_lists: std::sync::Mutex::default(),
             pq_pending: Vec::new(),
         })
     }
@@ -1137,6 +1142,7 @@ impl DeviceStore {
             pq_obj_sent: Vec::new(),
             emulate_no_pq_list: false,
             pq_own_obj: None,
+            locally_signed_lists: std::sync::Mutex::default(),
             pq_pending: Vec::new(),
         })
     }
@@ -1443,6 +1449,18 @@ impl DeviceStore {
         }
     }
 
+    /// Discard a contact's old ratchets on backup restore without discarding established PQ list trust.
+    pub fn invalidate_restored_peer(&mut self, identity: &[u8]) {
+        if self.pq_list_required(identity) {
+            for device in DEVICE_ID..=MAX_DEVICES {
+                self.forget_device_state(identity, device);
+            }
+        } else {
+            self.forget_peer(identity);
+        }
+        self.register_peer(identity);
+    }
+
     fn forget_device_state(&mut self, peer_identity: &[u8], device: u8) {
         if let Ok(addr) = address_for_device(peer_identity, device) {
             let _ = self
@@ -1662,7 +1680,14 @@ impl DeviceStore {
             .private_key()
             .calculate_signature(&signing_input(TAG_IDENTITY, &body_bytes), &mut rng)?;
         let list_sig = list_key.calculate_signature(&signing_input(TAG_LIST, &body_bytes), &mut rng)?;
-        Ok(encode_signed(&body_bytes, &id_sig, &list_sig))
+        let wire = encode_signed(&body_bytes, &id_sig, &list_sig);
+        if let Ok(mut authored) = self.locally_signed_lists.lock() {
+            if authored.len() >= 8 {
+                authored.remove(0);
+            }
+            authored.push(crate::pq_list::list_digest(&wire));
+        }
+        Ok(wire)
     }
 
     /// Verify and adopt a signed device list for `owner` (a contact or our own
@@ -1721,6 +1746,12 @@ impl DeviceStore {
         self.device_gate.retain(|(i, _)| i.as_slice() != owner);
         if let Some(i) = staged {
             self.pq_commit_staged(i);
+        }
+        if is_own {
+            if let Ok(mut authored) = self.locally_signed_lists.lock() {
+                let digest = crate::pq_list::list_digest(signed);
+                authored.retain(|d| *d != digest);
+            }
         }
         Ok(list.body)
     }
@@ -4874,6 +4905,7 @@ impl DeviceStore {
             pq_obj_sent: Vec::new(),
             emulate_no_pq_list: false,
             pq_own_obj: None,
+            locally_signed_lists: std::sync::Mutex::default(),
             pq_pending: Vec::new(),
         })
     }

@@ -256,3 +256,75 @@ fn a_new_session_from_a_device_the_attestation_names_needs_its_q_dev_proof() {
     let m = other.seal_send(&b, &[6u8; 16], b"impostor").unwrap();
     assert!(bob.seal_receive(&m).is_err(), "a device that is not the attested Q_dev cannot start a session");
 }
+
+#[test]
+fn restored_primary_requires_pq_for_a_newer_own_list_from_another_device() {
+    let (mut original, _, own, _) = pair();
+    let (old_wire, _) = publish(&mut original, NOW as u32 - 200, &[]);
+    let mut restored = DeviceStore::from_serialized(&original.serialize_export().unwrap()).unwrap();
+    assert!(restored.pq_list_required(&own));
+    let (new_wire, new_object) = publish(&mut original, NOW as u32 - 100, &[]);
+    assert!(restored.apply_device_list(&own, &new_wire, NOW).is_err());
+    assert_eq!(restored.peer_list(&own).unwrap().wire, old_wire);
+    adopt(&mut restored, &own, &new_object).unwrap();
+    assert_eq!(restored.peer_list(&own).unwrap().wire, new_wire);
+    let (local_wire, _) = publish(&mut restored, NOW as u32 - 50, &[]);
+    assert_eq!(restored.peer_list(&own).unwrap().wire, local_wire);
+}
+
+#[test]
+fn full_pq_list_store_keeps_its_existing_pins() {
+    let (mut owner, mut recipient, identity, _) = pair();
+    let (_, object) = publish(&mut owner, NOW as u32 - 200, &[]);
+    adopt(&mut recipient, &identity, &object).unwrap();
+    let pinned = recipient.pq_list_entry(&identity).unwrap().clone();
+    let (mut other, _, other_identity, _) = pair();
+    recipient.peers.push(other_identity.clone());
+    let (_, other_object) = publish(&mut other, NOW as u32 - 100, &[]);
+    for n in 1..MAX_PQ_PEERS {
+        let mut filler = pinned.clone();
+        filler.identity = n.to_be_bytes().to_vec();
+        recipient.pq_lists.push(filler);
+    }
+    assert!(matches!(recipient.stage_pq_device_list(&other_identity, &other_object, NOW), Err(PqListError::Capacity)));
+    assert!(recipient.pq_list_required(&identity));
+    assert!(!recipient.pq_list_required(&other_identity));
+    let (_, newer) = publish(&mut owner, NOW as u32 - 50, &[]);
+    adopt(&mut recipient, &identity, &newer).unwrap();
+    assert_eq!(recipient.pq_lists.len(), MAX_PQ_PEERS);
+}
+
+#[test]
+fn restored_contact_loses_its_sessions_but_keeps_its_pq_list_pin() {
+    let (mut owner, mut recipient, identity, _) = pair();
+    let (_, object) = publish(&mut owner, NOW as u32 - 200, &[]);
+    adopt(&mut recipient, &identity, &object).unwrap();
+    let mut restored = DeviceStore::from_serialized(&recipient.serialize_export().unwrap()).unwrap();
+    assert!(restored.has_session_with(&identity, DEVICE_ID));
+    restored.invalidate_restored_peer(&identity);
+    assert!(!restored.has_session_with(&identity, DEVICE_ID));
+    assert!(restored.pq_list_required(&identity));
+
+    let (new_wire, new_object) = publish(&mut owner, NOW as u32 - 100, &[]);
+    assert!(restored.apply_device_list(&identity, &new_wire, NOW).is_err());
+    adopt(&mut restored, &identity, &new_object).unwrap();
+}
+
+#[test]
+fn same_counter_attestation_cannot_remove_an_already_authenticated_device_key() {
+    let (mut owner, mut recipient, identity, _) = pair();
+    let mut device = linked_device(&mut owner, 2);
+    let (wire, original) = publish(&mut owner, NOW as u32 - 200, &[(2, device.device_public_bytes())]);
+    adopt(&mut recipient, &identity, &original).unwrap();
+    assert!(!recipient.pq_dev_proof_required(&identity, 2));
+
+    let pk = device.own_pq_device_public().unwrap();
+    let sig = device.pq_dev_sign(&pq_list::dev_reg_input(&identity, 2, &pk), pq_list::CTX_DEV_REG).unwrap();
+    owner.register_pq_device(2, &pk, &sig);
+    let updated = owner.sign_pq_attestation(&wire).unwrap();
+    recipient.stage_pq_device_list(&identity, &updated, NOW).unwrap();
+    assert!(recipient.pq_dev_proof_required(&identity, 2));
+
+    assert!(matches!(recipient.stage_pq_device_list(&identity, &original, NOW), Err(PqListError::Stale)));
+    assert!(recipient.pq_dev_proof_required(&identity, 2));
+}

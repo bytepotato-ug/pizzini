@@ -13,6 +13,12 @@ exists so that 30 seconds happens before, not after, the public sees it.
 
 ---
 
+## Release evidence required before a public tag or store submission
+
+- [ ] Record the independent security audit scope, assessor and reviewed revision. Document disposition and independent verification of fixes for release-blocking findings.
+- [ ] Record the exact reviewed source revision, dependency lockfiles, build tools and commands, and the hashes and provenance of the artifacts being submitted. Verify release signatures and reproduce the expected unsigned artifacts or document platform signing transformations and verify the submitted artifacts against their provenance.
+- [ ] Test the release-candidate iOS and Android artifacts on real devices. Record build IDs, device and OS versions, and results for cross-platform pairing, message exchange, restore from a backup with existing PQ pins, and classical and PQ group authentication. Verify that a classical-only update cannot replace previously pinned authentication.
+
 ## 1. Visible-text walkthrough (10-15 min)
 
 Open the app on a real device. Tap into every screen below and read

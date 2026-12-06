@@ -146,6 +146,7 @@ pub struct GroupRecord {
     pub id: Vec<u8>,
     pub display_name: String,
     pub pending_invitation: bool,
+    pub post_quantum_authentication: bool,
     pub epoch: u64,
     pub has_own_chain: bool,
     pub members: Vec<GroupMemberRecord>,
@@ -359,6 +360,7 @@ fn group_record(g: &cc::group::ChatGroup) -> GroupRecord {
         id: g.id.to_vec(),
         display_name: g.display_name.clone(),
         pending_invitation: g.pending_invitation,
+        post_quantum_authentication: g.pq,
         epoch: g.current_epoch,
         has_own_chain: g.my_current_distribution_id.is_some(),
         members: g
@@ -1080,7 +1082,9 @@ impl PizziniMessenger {
 
     pub fn import_group(&self, blob: Vec<u8>) -> Result<(), PizziniError> {
         let g = persist::decode_group(&blob).map_err(|e| invalid(e.0))?;
-        self.messenger.import_group(g);
+        if !self.messenger.import_group(g) {
+            return Err(invalid("group authentication version differs from the stored group"));
+        }
         Ok(())
     }
 

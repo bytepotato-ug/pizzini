@@ -1200,6 +1200,7 @@ class PizziniEngine(
         val inGroup = active.map { hex(it.peerId) }.toSet()
         val myRow = g.members.firstOrNull { it.peerId.contentEquals(ownId) }
         return GroupDetail(
+            postQuantumAuthentication = g.postQuantumAuthentication,
             idHex = groupHex,
             name = g.displayName,
             invitation = g.pendingInvitation,
@@ -1298,6 +1299,18 @@ class PizziniEngine(
         if (fps.size == 64) safetyNumberV2(ownId, fps.copyOfRange(0, 32), peer, fps.copyOfRange(32, 64)) else safetyNumber(ownId, peer)
     } catch (e: PizziniException) {
         null
+    }
+
+    override fun pqIdentityAuthentication(peerHex: String): PqIdentityAuthentication = try {
+        val status = store.pqStatus(unhex(peerHex))
+        when {
+            status.status.toInt() == 3 && status.fromCard -> PqIdentityAuthentication.SCANNED_AND_PROVEN
+            status.status.toInt() == 3 -> PqIdentityAuthentication.FIRST_SEEN_ONLINE
+            status.status.toInt() == 2 && status.fromCard -> PqIdentityAuthentication.SCANNED_AWAITING_PROOF
+            else -> PqIdentityAuthentication.UNKNOWN
+        }
+    } catch (e: PizziniException) {
+        PqIdentityAuthentication.UNKNOWN
     }
 
     override fun requestRelayStatus() {

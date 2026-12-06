@@ -4155,8 +4155,7 @@ final class ChatStore: NSObject {
         for idx in state.contacts.indices {
             let peer = state.contacts[idx].identityPub
             do {
-                try session.forgetPeer(peerIdentity: peer)
-                try session.registerPeer(peerIdentity: peer)
+                try session.invalidateRestoredPeer(peer)
             } catch {
                 return false
             }

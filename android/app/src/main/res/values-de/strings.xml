@@ -101,6 +101,7 @@
     <string name="known_limits_021bd1">"Bekannte Grenzen"</string>
     <string name="leave_group_347539">"Gruppe verlassen"</string>
     <string name="leave_this_group_on_this_device_e10408">"Diese Gruppe auf diesem Gerät verlassen?"</string>
+    <string name="legacy_group_with_classical_458a34">"Ältere Gruppe mit klassischer Authentifizierung"</string>
     <plurals name="lld_days_09b7fa">
         <item quantity="one">"%1$d Tag"</item>
         <item quantity="other">"%1$d Tage"</item>
@@ -146,6 +147,10 @@
     <string name="pizzini_is_connected_a729db">"Pizzini ist verbunden"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini braucht Kamerazugriff, um den QR-Code eines Kontakts zu scannen. Aktiviere ihn in den Einstellungen oder füge einen Kontakt ohne Scannen hinzu: Lass die Person deinen QR-Code scannen oder füge ihre Kontaktkarte unter Kontakt hinzufügen ein."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini hat vor dem Senden Standort- und Kamera-Infos entfernt. Die Pixel können trotzdem eine einzigartige Sensorsignatur tragen."</string>
+    <string name="post_quantum_group_5c3520">"Post-Quanten-Authentifizierung der Gruppe"</string>
+    <string name="post_quantum_identity_first_seen_4d3250">"Post-Quanten-Identität erstmals online gesehen. Bitte persönlich vergleichen."</string>
+    <string name="post_quantum_identity_matched_a_a331af">"Post-Quanten-Identität stimmt mit einem Prüfcode überein"</string>
+    <string name="post_quantum_identity_not_147ee8">"Post-Quanten-Identität noch nicht bestätigt"</string>
     <string name="preparing_identity_d1134b">"Identität wird vorbereitet …"</string>
     <string name="privacy_54a57c">"Datenschutz"</string>
     <string name="promote_to_admin_ae687c">"Zur Admin-Person machen"</string>
@@ -186,6 +191,7 @@
     <string name="scan_a_contact_s_qr_code_272a3d">"QR-Code eines Kontakts scannen"</string>
     <string name="scan_a_qr_1ab32b">"QR-Code scannen"</string>
     <string name="scan_their_code_5d0587">"Code der Gegenseite scannen"</string>
+    <string name="scanned_post_quantum_identity_35409c">"Gescannte Post-Quanten-Identität wartet auf den Nachweis"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Sicherer Hardware-Chip (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sichere Sitzung aufgebaut."</string>
     <string name="security_8f6fb4">"Sicherheit"</string>

@@ -51,8 +51,7 @@ impl PostImportTask {
 pub fn drop_restored_sessions(blob: &[u8], peers: &[Vec<u8>]) -> Result<Vec<u8>, SnapshotError> {
     let mut store = DeviceStore::from_serialized(blob).map_err(|_| SnapshotError::Storage("device store".into()))?;
     for peer in peers {
-        store.forget_peer(peer);
-        store.register_peer(peer);
+        store.invalidate_restored_peer(peer);
     }
     store.serialize().map_err(|_| SnapshotError::Storage("device store".into()))
 }

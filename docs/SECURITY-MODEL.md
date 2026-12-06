@@ -182,12 +182,12 @@ sign group objects.
 
 * **Groups made before every invitee supported version 3 stay on version 2** and
   keep the limit of 13.9: a removed or stolen device can still sign an admin
-  operation there. There is no upgrade, only a new group (13.10, 20 item 26). The
-  reference apps fall back to version 2 silently.
+  operation there. There is no upgrade, only a new group (13.10, 20 item 26). The apps identify version 2 as classical authentication in group settings.
 * A bundle carries no `Q_dev` proof, so a removed device that also takes over the
   route of device 1 can serve a bundle (11.12 open limit 3, 20 item 27).
-* A restored primary adopts the newest own list from its linked devices
-  classically for up to five minutes (11.12 open limit 4).
+* A restored primary requires an authenticated remote own-list update when its
+  backup contains the own-list PQ pin. A backup made before that pin retains
+  the classical restore window (11.12 open limit 4).
 * The fork rule needs the held state: after a restart, or when a contest is more
   than 8 operations deep, it falls back to "equivocation", healed by an admin
   snapshot. In a mixed group, members on an old build can stay on the losing

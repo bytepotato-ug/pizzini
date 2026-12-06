@@ -30,7 +30,7 @@ Signal is the reference. Pizzini diverges where Signal made compromises we don't
 
 ## Cryptographic primitives
 
-- **KEM**: a hybrid key agreement based on classical X25519 and NIST-standardized **ML-KEM-1024, as specified in FIPS 203** (libsignal PQXDH; `KeyType::MLKEM1024` via the `mlkem1024` feature → libcrux-ml-kem 0.0.8 FIPS path), 1568-byte keys/ciphertexts. ML-KEM-768 is not exposed by the pinned libsignal (it would require a library upgrade), so 1024 is the reachable FIPS-203 parameter set — and it carries a higher (NIST Level 5) security margin. The bundle wire format is `BUNDLE_VERSION = 3`.
+- **KEM**: a hybrid key agreement based on classical X25519 and NIST-standardized **ML-KEM-1024, as specified in FIPS 203** (libsignal PQXDH; `KeyType::MLKEM1024` via the `mlkem1024` feature → libcrux-ml-kem 0.0.10 FIPS path), 1568-byte keys/ciphertexts. ML-KEM-768 is not exposed by the pinned libsignal (it would require a library upgrade), so 1024 is the reachable FIPS-203 parameter set — and it carries a higher (NIST Level 5) security margin. The bundle wire format is `BUNDLE_VERSION = 3`.
 - **Ratchet**: Double Ratchet + SPQR, i.e. libsignal's Triple Ratchet — the PQ ratchet stage Signal deployed in October 2025.
 - **Signature**: XEd25519 and Ed25519 for identity keys, delivery-token verify keys and the first transparency-log signature; ML-DSA-65 (FIPS 204) for the post-quantum identity, device keys, device list attestations, group objects and HELLO version 5 (`docs/PROTOCOL.md` 11.11, 11.12, 13.10, 7.14); SLH-DSA-SHA2-128s (FIPS 205) as the second transparency-log signature. Classical and post-quantum signatures are required together.
 - **AEAD**: ChaCha20-Poly1305 for relay state files. libsignal uses AES-256-GCM internally for sealed-sender envelopes.
@@ -108,7 +108,7 @@ Regenerate the XCFramework whenever the Rust FFI changes; Xcode will pick up the
 
 ## Status
 
-Pizzini is in pre-audit private beta. The protocol surface, storage layer, and relay fleet are feature-complete. The remaining release gate is the first external audit. Report vulnerabilities as described in [SECURITY.md](SECURITY.md); how to verify a release is in [docs/VERIFYING.md](docs/VERIFYING.md); what is and is not protected is in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+Pizzini is in pre-audit private beta. The protocol surface, storage layer, and relay fleet are feature-complete. The public release requires the independent audit and verified build evidence described in the [release checklist](RELEASE-CHECKLIST.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md); how to verify a release is in [docs/VERIFYING.md](docs/VERIFYING.md); what is and is not protected is in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 Shipping today:
 

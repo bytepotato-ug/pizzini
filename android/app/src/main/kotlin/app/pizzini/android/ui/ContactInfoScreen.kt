@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.R
 import app.pizzini.android.engine.Messaging
+import app.pizzini.android.engine.PqIdentityAuthentication
 import app.pizzini.android.engine.ReceiptMode
 
 /** One contact: its name (changeable) and the safety number to compare in person (PROTOCOL 4.4). */
@@ -36,7 +36,7 @@ fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit)
     val vm: ChatViewModel = viewModel(key = "chat-$peerHex", factory = PizziniViewModelFactory(messaging, peerHex))
     val contact by vm.contact.collectAsState()
     var name by rememberSaveable { mutableStateOf(contact?.name.orEmpty()) }
-    val number = remember(peerHex) { vm.safetyNumber() }
+    val number = vm.safetyNumber()
     ScreenFrame(title = stringResource(R.string.safety_number_97a2aa), onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(stringResource(R.string.name_dcd1d5), style = MaterialTheme.typography.labelLarge)
@@ -68,6 +68,18 @@ fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit)
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             )
             Text(stringResource(R.string.both_phones_must_show_the_same_e62c38), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val authentication = when (messaging.pqIdentityAuthentication(peerHex)) {
+                PqIdentityAuthentication.SCANNED_AND_PROVEN -> R.string.post_quantum_identity_matched_a_a331af
+                PqIdentityAuthentication.FIRST_SEEN_ONLINE -> R.string.post_quantum_identity_first_seen_4d3250
+                PqIdentityAuthentication.SCANNED_AWAITING_PROOF -> R.string.scanned_post_quantum_identity_35409c
+                PqIdentityAuthentication.UNKNOWN -> R.string.post_quantum_identity_not_147ee8
+            }
+            Text(
+                stringResource(authentication),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }

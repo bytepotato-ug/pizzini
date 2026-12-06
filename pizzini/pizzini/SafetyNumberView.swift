@@ -160,6 +160,18 @@ struct SafetyNumberView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Post-quantum identity", comment: "Heading of an extra line on the Safety number screen: the fingerprint of the contact's post-quantum identity, a key that stays secure against quantum computers")
                 .font(.subheadline.weight(.semibold))
+            Group {
+                if status.level == 3 && status.fromCard {
+                    Text("Post-quantum identity matched a verification code")
+                } else if status.level == 3 {
+                    Text("Post-quantum identity first seen online. Compare in person.")
+                } else if status.level == 2 && status.fromCard {
+                    Text("Scanned post-quantum identity awaiting proof")
+                } else {
+                    Text("Post-quantum identity not established")
+                }
+            }
+            .font(.footnote.weight(.medium))
             if let text = store.pqFingerprintText(of: contact) {
                 Text(verbatim: text)
                     .font(.system(.footnote, design: .monospaced))

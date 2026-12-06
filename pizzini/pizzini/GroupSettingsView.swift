@@ -52,6 +52,13 @@ struct GroupSettingsView: View {
                     }
                     LabeledContent("Members", value: "\(group.activeMembers.count)")
                     LabeledContent("Created", value: group.createdAt.formatted(date: .abbreviated, time: .omitted))
+                    if group.pq {
+                        Text("Post-quantum group authentication")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Label("Legacy group with classical authentication", systemImage: "info.circle")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             if let errorMessage {

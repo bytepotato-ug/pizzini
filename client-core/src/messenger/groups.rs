@@ -128,16 +128,18 @@ impl Messenger {
     }
 
     /// Load a group the host stored earlier (after a restart or a restore). Nothing is sent.
-    pub fn import_group(&self, g: ChatGroup) {
+    pub fn import_group(&self, g: ChatGroup) -> bool {
         let mut st = self.st();
         let was = st.groups.is_dirty();
         match st.groups.iter().position(|x| x.id == g.id) {
+            Some(i) if st.groups[i].pq != g.pq => return false,
             Some(i) => st.groups[i] = g,
             None => st.groups.push(g),
         }
         st.groups.set_dirty(was);
         drop(st);
         self.changed();
+        true
     }
 
     /// A restored backup holds the own sender key chain as it was at backup time; the members' copies moved on, so it

@@ -557,3 +557,30 @@ async fn an_invitation_made_right_after_pairing_arrives_after_the_channel_is_rea
     a.m.send_group_text(&gid, "welcome", None).await.expect("send");
     eventually(45, "B reads it", || has(&b, &gid, "welcome")).await;
 }
+
+#[tokio::test]
+async fn importing_group_state_keeps_the_established_authentication_version() {
+    let (_relay, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), None);
+    let b = make_peer("B", &relays, DeviceStore::fresh().unwrap(), None);
+    a.m.add_contact(&b.id).await.unwrap();
+    let classical_id = a.m.create_group("Existing classical group", &[b.id.clone()]).await.unwrap();
+    let classical = a.m.group(&classical_id).unwrap();
+    assert!(!classical.pq);
+
+    let mut pq_snapshot = classical.clone();
+    pq_snapshot.id[0] ^= 1;
+    pq_snapshot.pq = true;
+    assert!(a.m.import_group(pq_snapshot.clone()));
+
+    let mut incompatible = pq_snapshot.clone();
+    incompatible.pq = false;
+    assert!(!a.m.import_group(incompatible));
+    assert!(a.m.group(&pq_snapshot.id).unwrap().pq);
+
+    let mut incompatible = classical.clone();
+    incompatible.pq = true;
+    assert!(!a.m.import_group(incompatible));
+    assert!(!a.m.group(&classical_id).unwrap().pq);
+    assert!(a.m.import_group(classical));
+}

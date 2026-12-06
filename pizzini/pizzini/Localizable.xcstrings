@@ -52808,6 +52808,23 @@
         }
       }
     },
+    "Legacy group with classical authentication" : {
+      "comment" : "Authentication status shown in group settings or on the contact safety number screen.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legacy group with classical authentication"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ältere Gruppe mit klassischer Authentifizierung"
+          }
+        }
+      }
+    },
     "Lifetime supporter" : {
       "comment" : "Name of the one-time lifetime support tier shown in Settings",
       "localizations" : {
@@ -74188,6 +74205,23 @@
         }
       }
     },
+    "Post-quantum group authentication" : {
+      "comment" : "Authentication status shown in group settings or on the contact safety number screen.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum group authentication"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-Quanten-Authentifizierung der Gruppe"
+          }
+        }
+      }
+    },
     "Post-quantum identity" : {
       "comment" : "Heading of an extra line on the Safety number screen: the fingerprint of the contact's post-quantum identity, a key that stays secure against quantum computers",
       "localizations" : {
@@ -74333,6 +74367,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "後量子身分"
+          }
+        }
+      }
+    },
+    "Post-quantum identity first seen online. Compare in person." : {
+      "comment" : "Authentication status shown in group settings or on the contact safety number screen.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum identity first seen online. Compare in person."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-Quanten-Identität erstmals online gesehen. Bitte persönlich vergleichen."
+          }
+        }
+      }
+    },
+    "Post-quantum identity matched a verification code" : {
+      "comment" : "Authentication status shown in group settings or on the contact safety number screen.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum identity matched a verification code"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-Quanten-Identität stimmt mit einem Prüfcode überein"
+          }
+        }
+      }
+    },
+    "Post-quantum identity not established" : {
+      "comment" : "Authentication status shown in group settings or on the contact safety number screen.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-quantum identity not established"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post-Quanten-Identität noch nicht bestätigt"
           }
         }
       }
@@ -89472,6 +89557,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "當面掃描"
+          }
+        }
+      }
+    },
+    "Scanned post-quantum identity awaiting proof" : {
+      "comment" : "Authentication status shown in group settings or on the contact safety number screen.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanned post-quantum identity awaiting proof"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gescannte Post-Quanten-Identität wartet auf den Nachweis"
           }
         }
       }

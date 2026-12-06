@@ -3401,7 +3401,7 @@ pub unsafe extern "C" fn pizzini_store_stage_pq_device_list(
         Ok(list) => unsafe { copy_or_size_out(&list, out_buf, out_buf_cap, out_len) },
         Err(PqListError::NeedsCertificate) => PIZZINI_ERR_PQ_LIST_NEEDS_CERT,
         Err(PqListError::BadBinding) | Err(PqListError::KeyMismatch) | Err(PqListError::BadSignature) | Err(PqListError::DeviceSetMismatch) => PIZZINI_ERR_PQ_LIST_REFUSED,
-        Err(PqListError::Stale) => PIZZINI_ERR_LIST_STALE,
+        Err(PqListError::Stale | PqListError::Capacity) => PIZZINI_ERR_LIST_STALE,
         Err(PqListError::Malformed) | Err(PqListError::UnknownOwner) | Err(PqListError::Disabled) => PIZZINI_ERR_INVALID_ARG,
         Err(PqListError::List(e)) => match e {
             ListError::BadIdentitySignature | ListError::BadListSignature => PIZZINI_ERR_BAD_SIGNATURE,

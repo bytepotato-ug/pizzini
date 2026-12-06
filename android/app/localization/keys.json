@@ -251,6 +251,12 @@
     "What the distributor learns: that a wake-up arrived and when, and the address of the relay that sent it. It never learns who wrote to you, what was written or how large it was.": "Privacy note in the push section. A relay is one of Pizzini's servers. A wake-up is a signal without content.",
     "More about UnifiedPush: unifiedpush.org": "Plain text, not a link. Keep the address unchanged.",
     "Checking for new messages": "Title of the short notification shown while Pizzini connects to fetch a waiting message after a push wake-up.",
-    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before."
+    "Your messages are kept the old way for now. Nothing is lost. The move to the new storage is tried again at the next start.": "Calm notice at the top of the chat list on Android when the one time move of the stored data into the new database did not finish. The old files are untouched and the app works as before.",
+    "Post-quantum group authentication": "Authentication status shown in group settings or on the contact safety number screen.",
+    "Legacy group with classical authentication": "Authentication status shown in group settings or on the contact safety number screen.",
+    "Post-quantum identity not established": "Authentication status shown in group settings or on the contact safety number screen.",
+    "Scanned post-quantum identity awaiting proof": "Authentication status shown in group settings or on the contact safety number screen.",
+    "Post-quantum identity first seen online. Compare in person.": "Authentication status shown in group settings or on the contact safety number screen.",
+    "Post-quantum identity matched a verification code": "Authentication status shown in group settings or on the contact safety number screen."
   }
 }

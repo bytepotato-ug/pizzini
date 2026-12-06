@@ -234,6 +234,11 @@ fun GroupSettingsScreen(messaging: Messaging, groupHex: String, onBack: () -> Un
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    stringResource(if (group.postQuantumAuthentication) R.string.post_quantum_group_5c3520 else R.string.legacy_group_with_classical_458a34),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             error?.let { e ->
                 Text(
