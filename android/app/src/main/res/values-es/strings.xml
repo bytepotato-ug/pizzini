@@ -306,6 +306,8 @@
     <string name="sent_to_the_relay_af2efe">"Enviado al relé."</string>
     <string name="session_not_established_yet_37766f">"Sesión aún no establecida: se espera a que la otra parte te escanee."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Primero configura un bloqueo de pantalla en este teléfono. Pizzini lo pide antes de trasladar tu cuenta."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Estableciendo una nueva sesión segura…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Se está estableciendo una nueva sesión segura con este contacto. Ocurre automáticamente y puede tardar unas horas."</string>
     <string name="setting_up_a_private_network_706f11">"Configurando una conexión de red privada. Unos 30 segundos."</string>
     <string name="setting_up_the_network_8e0364">"Configurando la red"</string>
     <string name="settings_74a883">"Ajustes"</string>

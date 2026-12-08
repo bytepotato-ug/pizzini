@@ -310,6 +310,8 @@
     <string name="sent_to_the_relay_af2efe">"Надіслано на ретранслятор."</string>
     <string name="session_not_established_yet_37766f">"Сеанс ще не встановлено. Очікування, поки інша сторона відсканує ваш код."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Спершу налаштуйте блокування екрана на цьому телефоні. Pizzini вимагає його перед перенесенням вашого облікового запису."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Встановлюємо новий захищений сеанс…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Встановлюємо новий захищений сеанс із цим контактом. Це відбувається автоматично й може тривати кілька годин."</string>
     <string name="setting_up_a_private_network_706f11">"Налаштування приватного мережевого з’єднання. Близько 30 секунд."</string>
     <string name="setting_up_the_network_8e0364">"Налаштування мережі"</string>
     <string name="settings_74a883">"Параметри"</string>

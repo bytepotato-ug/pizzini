@@ -93630,6 +93630,304 @@
         }
       }
     },
+    "Setting up a new secure session with this contact. This happens on its own and can take a few hours." : {
+      "comment" : "System line shown inside a one-to-one chat after a restore, when sending is not possible yet because a new secure session with the contact is still being set up automatically | Empty one-to-one chat after a restore, while a new secure session with the contact is set up automatically",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting up a new secure session with this contact. This happens on its own and can take a few hours."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navazuje se nová zabezpečená relace s tímto kontaktem. Proběhne to automaticky a může to trvat několik hodin."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der oprettes en ny sikker session med denne kontakt. Det sker af sig selv og kan tage nogle timer."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue sichere Sitzung mit diesem Kontakt wird eingerichtet. Das geschieht von selbst und kann einige Stunden dauern."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δημιουργείται νέα ασφαλής συνεδρία με αυτή την επαφή. Αυτό γίνεται αυτόματα και μπορεί να διαρκέσει μερικές ώρες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se está estableciendo una nueva sesión segura con este contacto. Ocurre automáticamente y puede tardar unas horas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muodostetaan uutta suojattua istuntoa tämän yhteystiedon kanssa. Se tapahtuu itsestään ja voi kestää muutaman tunnin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Établissement d’une nouvelle session sécurisée avec ce contact. Cela se fait automatiquement et peut prendre quelques heures."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uspostavlja se nova sigurna sesija s ovim kontaktom. To se događa samo od sebe i može potrajati nekoliko sati."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Új biztonságos munkamenet jön létre ezzel a kapcsolattal. Ez magától történik, és néhány óráig is eltarthat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È in corso la configurazione di una nuova sessione sicura con questo contatto. Avviene in automatico e può richiedere alcune ore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この連絡先との新しいセキュアなセッションを確立しています。自動的に行われ、数時間かかる場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연락처와 새 보안 세션을 설정하는 중이에요. 자동으로 진행되며 몇 시간이 걸릴 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppretter en ny sikker økt med denne kontakten. Det skjer av seg selv og kan ta noen timer."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er wordt een nieuwe beveiligde sessie met dit contact opgezet. Dat gebeurt vanzelf en kan een paar uur duren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trwa nawiązywanie nowej bezpiecznej sesji z tym kontaktem. Dzieje się to automatycznie i może potrwać kilka godzin."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está a ser estabelecida uma nova sessão segura com este contacto. Isto acontece automaticamente e pode demorar algumas horas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se stabilește o sesiune securizată nouă cu acest contact. Se întâmplă automat și poate dura câteva ore."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nadväzuje sa nová zabezpečená relácia s týmto kontaktom. Prebehne to automaticky a môže to trvať niekoľko hodín."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vzpostavlja se nova varna seja s tem stikom. To poteka samodejno in lahko traja nekaj ur."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upprättar en ny säker session med den här kontakten. Det sker automatiskt och kan ta några timmar."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kişiyle yeni bir güvenli oturum kuruluyor. Bu kendiliğinden gerçekleşir ve birkaç saat sürebilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Встановлюємо новий захищений сеанс із цим контактом. Це відбувається автоматично й може тривати кілька годин."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在與此聯絡人建立新的安全工作階段。這會自動完成，可能需要幾個小時。"
+          }
+        }
+      }
+    },
+    "Setting up a new secure session…" : {
+      "comment" : "Banner at the top of a one-to-one chat after a restore, while a new secure session with the contact is set up automatically | Contact list row after a restore, while a new secure session with the contact is set up automatically",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting up a new secure session…"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navazuje se nová zabezpečená relace…"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opretter en ny sikker session…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue sichere Sitzung wird eingerichtet …"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δημιουργία νέας ασφαλούς συνεδρίας…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estableciendo una nueva sesión segura…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muodostetaan uutta suojattua istuntoa…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Établissement d’une nouvelle session sécurisée…"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uspostavlja se nova sigurna sesija…"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Új biztonságos munkamenet létrehozása…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurazione di una nuova sessione sicura…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいセキュアなセッションを確立しています…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 보안 세션을 설정하는 중…"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppretter en ny sikker økt…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe beveiligde sessie wordt opgezet…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nawiązywanie nowej bezpiecznej sesji…"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A estabelecer uma nova sessão segura…"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se stabilește o sesiune securizată nouă…"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nadväzuje sa nová zabezpečená relácia…"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vzpostavljanje nove varne seje …"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upprättar en ny säker session…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni bir güvenli oturum kuruluyor…"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Встановлюємо новий захищений сеанс…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在建立新的安全工作階段⋯"
+          }
+        }
+      }
+    },
     "Setting up a private network connection through %@. About 30 seconds." : {
       "comment" : "Explanation on the onboarding network setup screen. The placeholder is a list of countries such as Germany, Norway, and USA",
       "localizations" : {

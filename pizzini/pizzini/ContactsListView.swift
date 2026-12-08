@@ -974,6 +974,11 @@ private struct ContactRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                } else if !contact.sessionEstablished, contact.peerVerifyKey != nil {
+                    // Paired before, session being set up again (`ChatStore.contactNeedsNewSession`).
+                    Text("Setting up a new secure session…", comment: "Contact list row after a restore, while a new secure session with the contact is set up automatically")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 } else if !contact.sessionEstablished {
                     Text("waiting for handshake…")
                         .font(.caption)

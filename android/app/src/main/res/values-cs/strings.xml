@@ -310,6 +310,8 @@
     <string name="sent_to_the_relay_af2efe">"Odesláno na relay."</string>
     <string name="session_not_established_yet_37766f">"Relace zatím není navázána. Čeká se, až vás druhá strana naskenuje."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Nejprve v tomto telefonu nastavte zámek obrazovky. Pizzini ho vyžaduje, než přenese váš účet."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Navazuje se nová zabezpečená relace…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Navazuje se nová zabezpečená relace s tímto kontaktem. Proběhne to automaticky a může to trvat několik hodin."</string>
     <string name="setting_up_a_private_network_706f11">"Nastavuje se soukromé síťové připojení. Zabere to asi 30 sekund."</string>
     <string name="setting_up_the_network_8e0364">"Nastavování sítě"</string>
     <string name="settings_74a883">"Nastavení"</string>

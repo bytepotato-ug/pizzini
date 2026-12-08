@@ -144,6 +144,7 @@ private fun ContactRow(c: ContactInfo, onClick: () -> Unit) {
             Text(displayName(c), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             val sub = when {
+                c.reconnecting && c.lastText == null -> stringResource(R.string.setting_up_a_new_secure_session_892999)
                 !c.sessionReady && c.lastText == null -> stringResource(R.string.waiting_for_them_to_scan_you_1cf8d7)
                 c.lastText != null -> c.lastText
                 else -> stringResource(R.string.say_hi_e276e5)

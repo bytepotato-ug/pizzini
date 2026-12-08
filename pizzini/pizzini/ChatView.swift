@@ -139,7 +139,7 @@ struct ChatView: View {
                     customSearchBar
                 }
                 if !contact.sessionEstablished {
-                    pairingBanner
+                    pairingBanner(reconnecting: store.contactNeedsNewSession(contact))
                     Divider()
                 }
                 // Above the message list so the user sees the warning
@@ -643,11 +643,19 @@ struct ChatView: View {
         }
     }
 
-    private var pairingBanner: some View {
+    /// `reconnecting`: the contact was paired before and its session is being set up again on its own (after a restore or a
+    /// detected rollback), so there is nothing to scan.
+    private func pairingBanner(reconnecting: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "hourglass")
                 .foregroundStyle(.orange)
-            Text("Waiting for them to scan you back…")
+            Group {
+                if reconnecting {
+                    Text("Setting up a new secure session…", comment: "Banner at the top of a one-to-one chat after a restore, while a new secure session with the contact is set up automatically")
+                } else {
+                    Text("Waiting for them to scan you back…")
+                }
+            }
                 .font(.caption)
             Spacer()
         }
@@ -660,7 +668,17 @@ struct ChatView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 if contact.log.isEmpty {
-                    Text(contact.sessionEstablished ? "Say hi." : "Pairing in progress.")
+                    Group {
+                        if contact.sessionEstablished {
+                            Text("Say hi.")
+                        } else if store.contactNeedsNewSession(contact) {
+                            Text("Setting up a new secure session with this contact. This happens on its own and can take a few hours.", comment: "Empty one-to-one chat after a restore, while a new secure session with the contact is set up automatically")
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal)
+                        } else {
+                            Text("Pairing in progress.")
+                        }
+                    }
                         .foregroundStyle(.secondary)
                         .padding(.top, 48)
                 }

@@ -382,7 +382,9 @@
     "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.",
     "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.",
     "needs attention",
-    "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing."
+    "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.",
+    "Setting up a new secure session…",
+    "Setting up a new secure session with this contact. This happens on its own and can take a few hours."
   ],
   "new": {
     "Stay reachable": "Title of a setting that keeps the app connected in the background.",

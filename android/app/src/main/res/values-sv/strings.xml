@@ -306,6 +306,8 @@
     <string name="sent_to_the_relay_af2efe">"Skickat till reläet."</string>
     <string name="session_not_established_yet_37766f">"Sessionen är inte upprättad än. Väntar på att den andra sidan ska skanna dig."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Ställ först in ett skärmlås på den här telefonen. Pizzini ber om det innan ditt konto flyttas."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Upprättar en ny säker session…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Upprättar en ny säker session med den här kontakten. Det sker automatiskt och kan ta några timmar."</string>
     <string name="setting_up_a_private_network_706f11">"Upprättar en privat nätverksanslutning. Tar ungefär 30 sekunder."</string>
     <string name="setting_up_the_network_8e0364">"Konfigurerar nätverket"</string>
     <string name="settings_74a883">"Inställningar"</string>

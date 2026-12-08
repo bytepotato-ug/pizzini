@@ -306,6 +306,8 @@
     <string name="sent_to_the_relay_af2efe">"Naar de relay verzonden."</string>
     <string name="session_not_established_yet_37766f">"Sessie nog niet tot stand gebracht. We wachten tot de andere kant je scant."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Stel eerst een schermvergrendeling in op deze telefoon. Pizzini vraagt erom voordat het je account verplaatst."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Nieuwe beveiligde sessie wordt opgezet…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Er wordt een nieuwe beveiligde sessie met dit contact opgezet. Dat gebeurt vanzelf en kan een paar uur duren."</string>
     <string name="setting_up_a_private_network_706f11">"Er wordt een privé-netwerkverbinding opgezet. Dit duurt ongeveer 30 seconden."</string>
     <string name="setting_up_the_network_8e0364">"Netwerk instellen"</string>
     <string name="settings_74a883">"Instellingen"</string>

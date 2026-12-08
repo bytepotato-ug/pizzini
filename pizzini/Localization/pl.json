@@ -965,5 +965,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Tożsamość postkwantowa po raz pierwszy zobaczona online. Porównaj osobiście.",
  "Post-quantum identity matched a verification code": "Tożsamość postkwantowa pasuje do kodu weryfikacyjnego",
  "Post-quantum identity not established": "Tożsamość postkwantowa nie została ustanowiona",
- "Scanned post-quantum identity awaiting proof": "Zeskanowana tożsamość postkwantowa czeka na dowód"
+ "Scanned post-quantum identity awaiting proof": "Zeskanowana tożsamość postkwantowa czeka na dowód",
+ "Setting up a new secure session…": "Nawiązywanie nowej bezpiecznej sesji…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Trwa nawiązywanie nowej bezpiecznej sesji z tym kontaktem. Dzieje się to automatycznie i może potrwać kilka godzin."
 }

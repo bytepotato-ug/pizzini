@@ -949,5 +949,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Η μετακβαντική ταυτότητα εμφανίστηκε για πρώτη φορά στο διαδίκτυο. Συγκρίνετε αυτοπροσώπως.",
  "Post-quantum identity matched a verification code": "Η μετακβαντική ταυτότητα ταιριάζει με κωδικό επαλήθευσης",
  "Post-quantum identity not established": "Η μετακβαντική ταυτότητα δεν έχει εδραιωθεί",
- "Scanned post-quantum identity awaiting proof": "Η σαρωμένη μετακβαντική ταυτότητα περιμένει απόδειξη"
+ "Scanned post-quantum identity awaiting proof": "Η σαρωμένη μετακβαντική ταυτότητα περιμένει απόδειξη",
+ "Setting up a new secure session…": "Δημιουργία νέας ασφαλούς συνεδρίας…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Δημιουργείται νέα ασφαλής συνεδρία με αυτή την επαφή. Αυτό γίνεται αυτόματα και μπορεί να διαρκέσει μερικές ώρες."
 }

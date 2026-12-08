@@ -194,7 +194,11 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                 if (rows.isEmpty()) {
                     val waiting = !vm.isGroup && contact?.sessionReady == false
                     Text(
-                        if (waiting) stringResource(R.string.session_not_established_yet_37766f) else stringResource(R.string.say_hi_e276e5),
+                        when {
+                            waiting && contact?.reconnecting == true -> stringResource(R.string.setting_up_a_new_secure_session_9c757f)
+                            waiting -> stringResource(R.string.session_not_established_yet_37766f)
+                            else -> stringResource(R.string.say_hi_e276e5)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -233,7 +237,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     }
                 }
             }
-            sendProblemText(problem)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            sendProblemText(problem, reconnecting = contact?.reconnecting == true)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             fileIssueText(fileIssue)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             banner?.let { b ->
                 BannerView(b, authorOf = { r -> if (r.outgoing) stringResource(R.string.you_08b041) else (r.senderName.ifBlank { contact?.let { displayName(it) } ?: stringResource(R.string.contact_d3347e, (r.senderIdHex ?: "").take(10).drop(2)) }) }, onCancel = {
@@ -334,9 +338,10 @@ private fun prepareFromUri(context: Context, uri: Uri): AttachmentPrep.Outcome {
 }
 
 @Composable
-private fun sendProblemText(p: SendProblem?): String? = when (p) {
+private fun sendProblemText(p: SendProblem?, reconnecting: Boolean): String? = when (p) {
     null -> null
-    SendProblem.NO_SESSION -> stringResource(R.string.session_not_established_yet_37766f)
+    SendProblem.NO_SESSION ->
+        if (reconnecting) stringResource(R.string.setting_up_a_new_secure_session_9c757f) else stringResource(R.string.session_not_established_yet_37766f)
     SendProblem.NO_RELAY -> stringResource(R.string.couldn_t_send_this_right_now_try_44d595)
     SendProblem.QUEUE_FULL -> stringResource(R.string.too_many_messages_queued_while_0960b9)
     SendProblem.ENCRYPT_FAILED -> stringResource(R.string.couldn_t_encrypt_this_message_18b495)

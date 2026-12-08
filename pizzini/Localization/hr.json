@@ -957,5 +957,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Postkvantni identitet prvi put viđen na internetu. Usporedite osobno.",
  "Post-quantum identity matched a verification code": "Postkvantni identitet podudara se s kodom za provjeru",
  "Post-quantum identity not established": "Postkvantni identitet nije uspostavljen",
- "Scanned post-quantum identity awaiting proof": "Skenirani postkvantni identitet čeka dokaz"
+ "Scanned post-quantum identity awaiting proof": "Skenirani postkvantni identitet čeka dokaz",
+ "Setting up a new secure session…": "Uspostavlja se nova sigurna sesija…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Uspostavlja se nova sigurna sesija s ovim kontaktom. To se događa samo od sebe i može potrajati nekoliko sati."
 }

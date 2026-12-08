@@ -304,6 +304,8 @@
     <string name="sent_to_the_relay_af2efe">"릴레이로 전송됐어요."</string>
     <string name="session_not_established_yet_37766f">"아직 세션이 만들어지지 않았어요. 상대가 나를 스캔하기를 기다리는 중이에요."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"먼저 이 휴대폰에 화면 잠금을 설정하세요. Pizzini는 계정을 옮기기 전에 화면 잠금을 확인해요."</string>
+    <string name="setting_up_a_new_secure_session_892999">"새 보안 세션을 설정하는 중…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"이 연락처와 새 보안 세션을 설정하는 중이에요. 자동으로 진행되며 몇 시간이 걸릴 수 있어요."</string>
     <string name="setting_up_a_private_network_706f11">"비공개 네트워크 연결을 설정하는 중이에요. 약 30초 걸려요."</string>
     <string name="setting_up_the_network_8e0364">"네트워크 설정 중"</string>
     <string name="settings_74a883">"설정"</string>

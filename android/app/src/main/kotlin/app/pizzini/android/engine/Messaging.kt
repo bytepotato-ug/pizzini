@@ -98,6 +98,8 @@ data class ContactInfo(
     val unread: Int,
     /** The libsignal session exists: sending works. */
     val sessionReady: Boolean,
+    /** Paired before, but the session is gone and is being set up again on its own (after a restore or a detected rollback). */
+    val reconnecting: Boolean = false,
     val readReceipts: ReceiptMode = ReceiptMode.DEFAULT,
     /** How this contact was added and whether its safety number was compared (the three states of the iOS `ContactVerificationState`). */
     val verification: Verification = Verification.UNKNOWN,

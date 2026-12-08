@@ -949,5 +949,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Postkvanteidentitet sett på nett for første gang. Sammenlign ansikt til ansikt.",
  "Post-quantum identity matched a verification code": "Postkvanteidentitet samsvarer med en verifiseringskode",
  "Post-quantum identity not established": "Postkvanteidentitet er ikke etablert",
- "Scanned post-quantum identity awaiting proof": "Skannet postkvanteidentitet venter på bevis"
+ "Scanned post-quantum identity awaiting proof": "Skannet postkvanteidentitet venter på bevis",
+ "Setting up a new secure session…": "Oppretter en ny sikker økt…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Oppretter en ny sikker økt med denne kontakten. Det skjer av seg selv og kan ta noen timer."
 }

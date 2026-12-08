@@ -965,5 +965,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Postkvantová identita prvýkrát videná online. Porovnajte osobne.",
  "Post-quantum identity matched a verification code": "Postkvantová identita zodpovedá overovaciemu kódu",
  "Post-quantum identity not established": "Postkvantová identita nie je potvrdená",
- "Scanned post-quantum identity awaiting proof": "Naskenovaná postkvantová identita čaká na dôkaz"
+ "Scanned post-quantum identity awaiting proof": "Naskenovaná postkvantová identita čaká na dôkaz",
+ "Setting up a new secure session…": "Nadväzuje sa nová zabezpečená relácia…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Nadväzuje sa nová zabezpečená relácia s týmto kontaktom. Prebehne to automaticky a môže to trvať niekoľko hodín."
 }

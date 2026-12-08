@@ -308,6 +308,8 @@
     <string name="sent_to_the_relay_af2efe">"Poslano releju."</string>
     <string name="session_not_established_yet_37766f">"Sesija još nije uspostavljena: čeka se da druga strana skenira vaš kod."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Najprije postavite zaključavanje zaslona na ovom telefonu. Pizzini ga traži prije nego što prenese vaš račun."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Uspostavlja se nova sigurna sesija…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Uspostavlja se nova sigurna sesija s ovim kontaktom. To se događa samo od sebe i može potrajati nekoliko sati."</string>
     <string name="setting_up_a_private_network_706f11">"Postavlja se privatna mrežna veza. Traje oko 30 sekundi."</string>
     <string name="setting_up_the_network_8e0364">"Postavljanje mreže"</string>
     <string name="settings_74a883">"Postavke"</string>

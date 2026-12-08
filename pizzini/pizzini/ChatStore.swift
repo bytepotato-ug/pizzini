@@ -2680,7 +2680,9 @@ final class ChatStore: NSObject {
         else { return false }
         guard contact.sessionEstablished else {
             appendSystem(
-                String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
+                contactNeedsNewSession(contact)
+                    ? String(localized: "Setting up a new secure session with this contact. This happens on its own and can take a few hours.", comment: "System line shown inside a one-to-one chat after a restore, when sending is not possible yet because a new secure session with the contact is still being set up automatically")
+                    : String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
                 to: idx,
             )
             return false
