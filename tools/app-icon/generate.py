@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Builds every app icon and in-app logo from tools/app-icon/source.png.
 
-The source is a white glyph (phone, padlock, two speech bubbles) on a
-near-black square. The glyph is cut out as an alpha mask once and then
+The source is a white glyph (padlock whose body is a speech bubble,
+plus a second bubble) on a black square. The glyph is cut out as an alpha mask once and then
 placed on the background each platform and appearance needs, so all
 variants share the exact same shape.
 
@@ -23,7 +23,7 @@ WHITE = (255, 255, 255, 255)
 # Tile behind the in-app logo in dark mode: iOS tertiarySystemBackground
 # (dark). A pure black tile would vanish on the black dark-mode screens.
 DARK_TILE = (44, 44, 46, 255)
-GLYPH_HEIGHT = 0.85  # share of the canvas height, as in the source
+GLYPH_HEIGHT = 0.72  # share of the canvas height (source: 0.74)
 
 
 def glyph_mask():
@@ -127,15 +127,15 @@ def ios_mac():
 
 def android():
     # Adaptive icon layers are 108 dp; only the inner 66 dp circle is
-    # sure to stay visible. The tall glyph fits it at ~56 dp height.
+    # sure to stay visible. The glyph fits it at ~54 dp height.
     densities = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
     for name, k in densities.items():
         px = round(108 * k)
-        save(compose(px, None, height=56 / 108),
+        save(compose(px, None, height=54 / 108),
              f"{RES}/drawable-{name}/ic_launcher_foreground.png")
         # Legacy square icon (48 dp) for launchers without adaptive icons.
         lp = round(48 * k)
-        save(compose(lp, BLACK, height=0.78, radius=round(lp * 0.18)),
+        save(compose(lp, BLACK, height=0.66, radius=round(lp * 0.18)),
              f"{RES}/mipmap-{name}/ic_launcher.png")
 
 
