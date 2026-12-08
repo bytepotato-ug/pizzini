@@ -2,6 +2,7 @@ package app.pizzini.android.security
 
 import app.pizzini.ffi.HostException
 import app.pizzini.ffi.RollbackCounterHost
+import com.sun.jna.Native
 import app.pizzini.ffi.RollbackCounterRead
 import java.io.File
 import java.io.FileOutputStream
@@ -36,6 +37,7 @@ class RollbackCounterFile(private val file: File, private val keys: EpochKeys) :
 
     @Synchronized
     override fun load(): RollbackCounterRead {
+        keepThreadAttached()
         val bytes = try {
             if (!file.exists()) return RollbackCounterRead.Missing
             file.readBytes()
@@ -60,12 +62,25 @@ class RollbackCounterFile(private val file: File, private val keys: EpochKeys) :
 
     @Synchronized
     override fun store(generation: ULong) {
+        keepThreadAttached()
         try {
             val e = epoch ?: keys.rotate().also { epoch = it }
             write(e, generation)
         } catch (x: Exception) {
             throw HostException.Failed()
         }
+    }
+
+    /**
+     * The core calls `load` and `store` from inside a commit, and a commit often runs inside another callback of the core (a
+     * messenger event, a snapshot save) on a Rust thread that JNA attached to the JVM for that outer callback. JNA detaches such a
+     * thread when ANY callback on it returns, so the return of this inner callback detached the thread while the outer one was still
+     * running Java code, and ART aborted the process ("attempting to detach while still running code", measured on the emulator
+     * 2026-12-08 at the first "Get started"). Telling JNA to keep the thread attached prevents that; JNA still detaches it when the
+     * native thread ends. On a thread the JVM started itself this changes nothing.
+     */
+    private fun keepThreadAttached() {
+        Native.detach(false)
     }
 
     /**

@@ -995,8 +995,16 @@ job in section 7 and a container based reference build are for.
 5. AGP 9.5.1 with built in Kotlin is new; if the Compose plugin or a library
    lags, the fallback is AGP 8.13 with the Kotlin plugin.
 6. `panic = "abort"` and a long lived Tor client (3.3 item 2).
-7. JNA and R8: consumer rules are in place but untested in a minified release
-   app (the library is built with `isMinifyEnabled = false`).
+7. JNA and R8: done 2026-12-08. The app's release builds with R8 and resource
+   shrinking (`app/proguard-rules.pro`, `core/consumer-rules.pro`; `-Pr8=false`
+   switches it off to narrow down a problem). DEX 42.7 MB to 4.1 MB. Run with
+   the minified release on API 35 emulators: account, Tor to the three relays,
+   pairing by pasted card, messages both ways, backup and restore, linking a
+   device and the transfer to a new phone (two emulators on one Wi-Fi through
+   `-wifi-server-port`/`-wifi-client-port`, the QR shown to the virtual scene
+   camera as a poster), and the push wake-up through ntfy 1.25.2 from F-Droid
+   with ntfy.sh (relay, distributor, PushReceiver, WakeSyncService, the message
+   in the chat without opening the app).
 8. Secrets in the JVM heap (4.6) are a property of the design, not a bug to fix.
 9. The effort table is an estimate. The two least certain lines are the storage
    migration of existing iOS installs and the Android release review.
