@@ -208,9 +208,19 @@ impl SessionRefresher {
         if self.pending.contains_key(peer) && self.guard.was_used(bundle, peer) {
             return BundleDecision::DropReplayed;
         }
-        let refresh = self.consume_pending(peer, now);
+        let mut refresh = self.consume_pending(peer, now);
         if refresh.is_none() && session_established && verify_key_unchanged {
             return BundleDecision::SkipAlreadyEstablished;
+        }
+        // A refresh whose bundle never came (the contact's 6 hour bundle cooldown swallowed the request, typical for a restore
+        // right after pairing) is finished by the next bundle of that contact, as long as there is still no session and the
+        // attempt is less than a day old. Without this the contact would get a session on our side only and never learn
+        // that its own session is gone. The replay guard applies as for a pending refresh.
+        if refresh.is_none() && !session_established && !self.times(peer, LogKind::Initiated, now - policy::DAY_WINDOW).is_empty() {
+            if self.guard.was_used(bundle, peer) {
+                return BundleDecision::DropReplayed;
+            }
+            refresh = Some(Pending { started_at: now, reship_chain: true });
         }
         BundleDecision::Process { refresh }
     }

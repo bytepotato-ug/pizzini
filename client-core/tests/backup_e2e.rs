@@ -23,7 +23,7 @@ use pizzini_client_core::client::{Client, ClientConfig};
 use pizzini_client_core::connector::{BoxStream, ConnectFuture, Connector};
 use pizzini_client_core::envelope::Inner;
 use pizzini_client_core::fleet::RelayDescriptor;
-use pizzini_client_core::messenger::{Clock, Messenger, MessengerConfig, MessengerEvent, Persister, SendOutcome, StoreSigner};
+use pizzini_client_core::messenger::{Clock, Messenger, MessengerConfig, MessengerError, MessengerEvent, Persister, SendOutcome, StoreSigner};
 use pizzini_client_core::outbox::Status;
 use pizzini_crypto_core::DeviceStore;
 use tokio::sync::mpsc;
@@ -261,14 +261,13 @@ fn phone_on(relays: &[(String, u16)], store: &Arc<Store>) -> Peer {
     p
 }
 
-#[tokio::test]
-async fn a_backup_restores_a_working_account_and_the_refresh_makes_it_talk_again() {
-    let (_r1, _r2, relays) = two_relays();
-    let dir = tempfile::tempdir().unwrap();
-    let store_a = Arc::new(Store::open(&dir.path().join("a.db"), &KEY_A).unwrap());
+/// A and B paired and talked a moment ago; A wrote a backup, lost the phone and restored the backup on a fresh one. Returns
+/// the restored phone, B, the store of the restored phone (it must outlive the phone) and the conversation as it was.
+async fn backup_and_restore(relays: &[(String, u16)], dir: &std::path::Path) -> (Peer, Peer, Arc<Store>, Vec<pizzini_client_core::actions::Row>) {
+    let store_a = Arc::new(Store::open(&dir.join("a.db"), &KEY_A).unwrap());
     store_a.load_all().unwrap();
-    let mut a = make_peer_with(&relays, DeviceStore::fresh().unwrap(), None, Some(store_a.clone()));
-    let mut b = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
+    let mut a = make_peer_with(relays, DeviceStore::fresh().unwrap(), None, Some(store_a.clone()));
+    let mut b = make_peer(relays, DeviceStore::fresh().unwrap(), None);
     pair(&mut a, &mut b).await;
     send_and_settle(&mut a, &mut b, "hello bob").await;
     send_and_settle(&mut b, &mut a, "hello alice").await;
@@ -282,7 +281,7 @@ async fn a_backup_restores_a_working_account_and_the_refresh_makes_it_talk_again
     let set_salt = random_set_salt();
     let params = MINIMUM_PARAMS;
     let set_key = SetKey::derive(&recovery, &set_salt, params).unwrap();
-    let files_root = dir.path().join("attachments");
+    let files_root = dir.join("attachments");
     std::fs::create_dir_all(&files_root).unwrap();
     let files: Arc<dyn AttachmentSource> = Arc::new(FsAttachmentSource::new(&files_root));
     let plan = store_a.export_snapshot_plan(&*files, SnapshotKind::Backup, now_ms(), None).unwrap();
@@ -305,9 +304,9 @@ async fn a_backup_restores_a_working_account_and_the_refresh_makes_it_talk_again
     reader.open_with_recovery_key(&typed).unwrap();
     let summary = snapshot::verify(&reader).unwrap();
     assert_eq!(summary.kind, SnapshotKind::Backup);
-    let store_new = Arc::new(Store::open(&dir.path().join("new.db"), &KEY_NEW).unwrap());
-    let mut sink = FsAttachmentSink::new(dir.path().join("new-attachments"), dir.path().join("staging"));
-    std::fs::create_dir_all(dir.path().join("staging")).unwrap();
+    let store_new = Arc::new(Store::open(&dir.join("new.db"), &KEY_NEW).unwrap());
+    let mut sink = FsAttachmentSink::new(dir.join("new-attachments"), dir.join("staging"));
+    std::fs::create_dir_all(dir.join("staging")).unwrap();
     store_new.import_snapshot(&reader, &summary, &mut sink, ApplyOptions { now_ms: now_ms() as i64, accept_new_list_key: false }).unwrap();
     store_new.invalidate_restored_sessions().unwrap();
 
@@ -316,12 +315,21 @@ async fn a_backup_restores_a_working_account_and_the_refresh_makes_it_talk_again
     wrong.open_with_recovery_key(&RecoveryKey::generate()).unwrap();
     assert!(snapshot::verify(&wrong).is_err());
 
-    let mut a2 = phone_on(&relays, &store_new);
+    let a2 = phone_on(relays, &store_new);
     assert_eq!(a2.id, a_identity(&contact_before, &b), "the identity came with the backup");
     let restored = a2.m.contact(&b.id).unwrap();
     assert!(!restored.session_established, "a restored session is never used");
     assert!(restored.outbound_chain.is_none(), "the chain cursor is not part of a snapshot");
     assert_eq!(a2.m.rows(&b.id), rows_before, "the conversation came back");
+
+    (a2, b, store_new, rows_before)
+}
+
+#[tokio::test]
+async fn a_backup_restores_a_working_account_and_the_refresh_makes_it_talk_again() {
+    let (_r1, _r2, relays) = two_relays();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a2, mut b, _store_new, _rows_before) = backup_and_restore(&relays, dir.path()).await;
 
     // ── the refresh ──
     // B served a bundle and a chain to A a moment ago: its cooldowns (6 h per requester) would hide the refresh.
@@ -334,12 +342,47 @@ async fn a_backup_restores_a_working_account_and_the_refresh_makes_it_talk_again
     a2.wait(60, "A: session renewed", move |e| matches!(e, MessengerEvent::SessionRenewed { peer, .. } if *peer == bid).then_some(())).await;
     // The backup holds no delivery token chain (21.1): the restored phone has nothing to send with until B serves a fresh one, which
     // B does with the bundle the first queued text asks for. So the restored phone talks first, and its ACKs work afterwards.
-    // B's answer to the refresh's bundle request spent its 6 hour cooldowns on a chain sealed with the old session, which the
-    // restored phone cannot read (PROTOCOL 11.8, "Chain served during a refresh"): the next bundle comes 6 hours later.
-    b.clock.fetch_add(7 * 3600, Ordering::SeqCst);
+    // B's answer to the refresh's bundle request came with a chain sealed with the old session, which the restored phone cannot
+    // read; once the refresh renewed B's session, B served a fresh chain under the new one (PROTOCOL 11.8, "Chain served during
+    // a refresh"), so no second wait is needed.
     send_and_settle(&mut a2, &mut b, "good to be back").await;
     send_and_settle(&mut b, &mut a2, "welcome back").await;
     assert!(a2.m.contact(&b.id).unwrap().session_established);
+}
+
+/// The restore right after pairing (a new phone set up the same day, and what a test on two devices sees): B served A a bundle
+/// and a chain moments before, so B's 6 hour cooldowns hold back its answer to the refresh. A asks again (the host does that every
+/// ten minutes while a contact has no session). Once B's cooldown is over, that answer finishes the refresh on both sides, and B
+/// serves a chain under the new session, so the conversation works in both directions without a second wait (PROTOCOL 11.8).
+#[tokio::test]
+async fn a_restore_inside_the_contacts_cooldown_finishes_once_the_cooldown_is_over() {
+    let (_r1, _r2, relays) = two_relays();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a2, mut b, _store_new, _rows_before) = backup_and_restore(&relays, dir.path()).await;
+
+    a2.connected().await;
+    assert!(run_post_import_task(&a2.m, PostImportTask::Restore, Duration::from_millis(10), || true).await);
+    // B is inside its cooldown: no bundle comes, A stays without a session and cannot send.
+    let bid = b.id.clone();
+    assert!(
+        a2.none_within(2000, move |e| matches!(e, MessengerEvent::SessionEstablished { peer } | MessengerEvent::SessionRenewed { peer, .. } if *peer == bid))
+            .await,
+        "inside B's cooldown no bundle comes"
+    );
+    assert!(!a2.m.contact(&b.id).unwrap().session_established);
+    assert!(matches!(a2.m.send_text(&b.id, "anyone there?").await, Err(MessengerError::NotEstablished)));
+
+    // Seven hours later B's cooldown is over, and A asks again the way the host does (the same call as adding the contact).
+    b.clock.fetch_add(7 * 3600, Ordering::SeqCst);
+    a2.m.add_contact(&b.id).await.unwrap();
+    let (aid, bid) = (a2.id.clone(), b.id.clone());
+    b.wait(60, "B: session renewed by the restored peer", move |e| matches!(e, MessengerEvent::SessionRenewed { peer, show_row: true } if *peer == aid).then_some(())).await;
+    assert!(a2.m.contact(&b.id).unwrap().session_established);
+    let _ = bid;
+
+    // No second wait: B served its chain again under the new session.
+    send_and_settle(&mut a2, &mut b, "good to be back").await;
+    send_and_settle(&mut b, &mut a2, "welcome back").await;
 }
 
 /// The identity of the restored phone is the identity that wrote the backup: the contact B had for A still names it.
