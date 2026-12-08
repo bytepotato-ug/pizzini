@@ -109,6 +109,8 @@ tasks.matching { it.name.matches(Regex("merge.*Assets")) || it.name.matches(Rege
 
 dependencies {
     implementation(project(":core"))
+    // Native.detach in RollbackCounterFile (nested callbacks from the core). The same AAR the core already ships.
+    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
     implementation(libs.coroutines.core)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.foundation)
