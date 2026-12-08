@@ -304,6 +304,8 @@
     <string name="sent_to_the_relay_af2efe">"リレーに送信済みです。"</string>
     <string name="session_not_established_yet_37766f">"セッションがまだ確立されていません。相手がこちらを読み取るのを待っています。"</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"先に、この端末で画面ロックを設定してください。Pizziniは、アカウントを移す前に画面ロックを求めます。"</string>
+    <string name="setting_up_a_new_secure_session_892999">"新しいセキュアなセッションを確立しています…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"この連絡先との新しいセキュアなセッションを確立しています。自動的に行われ、数時間かかる場合があります。"</string>
     <string name="setting_up_a_private_network_706f11">"プライベートなネットワーク接続を準備しています。約30秒かかります。"</string>
     <string name="setting_up_the_network_8e0364">"ネットワークを準備中"</string>
     <string name="settings_74a883">"設定"</string>

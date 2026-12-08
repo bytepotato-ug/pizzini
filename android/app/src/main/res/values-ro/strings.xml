@@ -308,6 +308,8 @@
     <string name="sent_to_the_relay_af2efe">"Trimis la releu."</string>
     <string name="session_not_established_yet_37766f">"Sesiunea nu este încă stabilită. Se așteaptă ca cealaltă parte să vă scaneze."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Setați mai întâi o blocare a ecranului pe acest telefon. Pizzini o cere înainte de a vă muta contul."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Se stabilește o sesiune securizată nouă…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Se stabilește o sesiune securizată nouă cu acest contact. Se întâmplă automat și poate dura câteva ore."</string>
     <string name="setting_up_a_private_network_706f11">"Se configurează o conexiune privată la rețea. Aproximativ 30 de secunde."</string>
     <string name="setting_up_the_network_8e0364">"Se configurează rețeaua"</string>
     <string name="settings_74a883">"Configurări"</string>

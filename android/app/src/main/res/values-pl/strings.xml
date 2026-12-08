@@ -310,6 +310,8 @@
     <string name="sent_to_the_relay_af2efe">"Wysłano do przekaźnika."</string>
     <string name="session_not_established_yet_37766f">"Sesja nie została jeszcze nawiązana. Czekamy, aż druga strona cię zeskanuje."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Najpierw ustaw blokadę ekranu na tym telefonie. Pizzini wymaga jej, zanim przeniesie twoje konto."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Nawiązywanie nowej bezpiecznej sesji…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Trwa nawiązywanie nowej bezpiecznej sesji z tym kontaktem. Dzieje się to automatycznie i może potrwać kilka godzin."</string>
     <string name="setting_up_a_private_network_706f11">"Konfigurowanie prywatnego połączenia sieciowego. Około 30 sekund."</string>
     <string name="setting_up_the_network_8e0364">"Konfigurowanie sieci"</string>
     <string name="settings_74a883">"Ustawienia"</string>

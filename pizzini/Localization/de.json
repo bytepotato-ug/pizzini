@@ -949,5 +949,7 @@
   "Post-quantum identity not established": "Post-Quanten-Identität noch nicht bestätigt",
   "Scanned post-quantum identity awaiting proof": "Gescannte Post-Quanten-Identität wartet auf den Nachweis",
   "Post-quantum identity first seen online. Compare in person.": "Post-Quanten-Identität erstmals online gesehen. Bitte persönlich vergleichen.",
-  "Post-quantum identity matched a verification code": "Post-Quanten-Identität stimmt mit einem Prüfcode überein"
+  "Post-quantum identity matched a verification code": "Post-Quanten-Identität stimmt mit einem Prüfcode überein",
+  "Setting up a new secure session…": "Neue sichere Sitzung wird eingerichtet …",
+  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Eine neue sichere Sitzung mit diesem Kontakt wird eingerichtet. Das geschieht von selbst und kann einige Stunden dauern."
 }

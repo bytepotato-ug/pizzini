@@ -939,5 +939,7 @@
  "Post-quantum identity first seen online. Compare in person.": "양자 내성 신원을 온라인에서 처음 확인했어요. 직접 만나서 비교하세요.",
  "Post-quantum identity matched a verification code": "양자 내성 신원이 확인 코드와 일치해요",
  "Post-quantum identity not established": "양자 내성 신원이 아직 확립되지 않았어요",
- "Scanned post-quantum identity awaiting proof": "스캔한 양자 내성 신원이 증명을 기다리고 있어요"
+ "Scanned post-quantum identity awaiting proof": "스캔한 양자 내성 신원이 증명을 기다리고 있어요",
+ "Setting up a new secure session…": "새 보안 세션을 설정하는 중…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "이 연락처와 새 보안 세션을 설정하는 중이에요. 자동으로 진행되며 몇 시간이 걸릴 수 있어요."
 }

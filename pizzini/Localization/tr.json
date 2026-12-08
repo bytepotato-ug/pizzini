@@ -946,5 +946,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Kuantum sonrası kimlik ilk kez çevrimiçi görüldü. Yüz yüze karşılaştırın.",
  "Post-quantum identity matched a verification code": "Kuantum sonrası kimlik bir doğrulama koduyla eşleşti",
  "Post-quantum identity not established": "Kuantum sonrası kimlik oluşturulmadı",
- "Scanned post-quantum identity awaiting proof": "Taranan kuantum sonrası kimlik kanıt bekliyor"
+ "Scanned post-quantum identity awaiting proof": "Taranan kuantum sonrası kimlik kanıt bekliyor",
+ "Setting up a new secure session…": "Yeni bir güvenli oturum kuruluyor…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Bu kişiyle yeni bir güvenli oturum kuruluyor. Bu kendiliğinden gerçekleşir ve birkaç saat sürebilir."
 }

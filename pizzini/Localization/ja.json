@@ -939,5 +939,7 @@
  "Post-quantum identity first seen online. Compare in person.": "耐量子アイデンティティをオンラインで初めて確認。直接会って照合してください。",
  "Post-quantum identity matched a verification code": "耐量子アイデンティティが確認コードと一致",
  "Post-quantum identity not established": "耐量子アイデンティティは未確立",
- "Scanned post-quantum identity awaiting proof": "読み取った耐量子アイデンティティは証明待ち"
+ "Scanned post-quantum identity awaiting proof": "読み取った耐量子アイデンティティは証明待ち",
+ "Setting up a new secure session…": "新しいセキュアなセッションを確立しています…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "この連絡先との新しいセキュアなセッションを確立しています。自動的に行われ、数時間かかる場合があります。"
 }

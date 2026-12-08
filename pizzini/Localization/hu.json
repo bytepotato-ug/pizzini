@@ -946,5 +946,7 @@
  "Post-quantum identity first seen online. Compare in person.": "A posztkvantum-identitást először online látták. Hasonlítsa össze személyesen.",
  "Post-quantum identity matched a verification code": "A posztkvantum-identitás egyezik egy ellenőrző kóddal",
  "Post-quantum identity not established": "A posztkvantum-identitás még nincs megerősítve",
- "Scanned post-quantum identity awaiting proof": "A beolvasott posztkvantum-identitás bizonyítékra vár"
+ "Scanned post-quantum identity awaiting proof": "A beolvasott posztkvantum-identitás bizonyítékra vár",
+ "Setting up a new secure session…": "Új biztonságos munkamenet létrehozása…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Új biztonságos munkamenet jön létre ezzel a kapcsolattal. Ez magától történik, és néhány óráig is eltarthat."
 }

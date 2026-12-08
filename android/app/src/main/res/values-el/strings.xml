@@ -306,6 +306,8 @@
     <string name="sent_to_the_relay_af2efe">"Στάλθηκε στον αναμεταδότη."</string>
     <string name="session_not_established_yet_37766f">"Η συνεδρία δεν έχει εδραιωθεί ακόμη. Αναμονή να σας σαρώσει η άλλη πλευρά."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Ορίστε πρώτα ένα κλείδωμα οθόνης σε αυτό το τηλέφωνο. Το Pizzini το ζητά πριν μεταφέρει τον λογαριασμό σας."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Δημιουργία νέας ασφαλούς συνεδρίας…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Δημιουργείται νέα ασφαλής συνεδρία με αυτή την επαφή. Αυτό γίνεται αυτόματα και μπορεί να διαρκέσει μερικές ώρες."</string>
     <string name="setting_up_a_private_network_706f11">"Ρύθμιση ιδιωτικής σύνδεσης δικτύου. Περίπου 30 δευτερόλεπτα."</string>
     <string name="setting_up_the_network_8e0364">"Ρύθμιση του δικτύου"</string>
     <string name="settings_74a883">"Ρυθμίσεις"</string>

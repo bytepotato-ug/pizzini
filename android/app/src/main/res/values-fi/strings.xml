@@ -306,6 +306,8 @@
     <string name="sent_to_the_relay_af2efe">"Lähetetty välityspalvelimelle."</string>
     <string name="session_not_established_yet_37766f">"Istuntoa ei ole vielä muodostettu. Odotetaan, että toinen osapuoli skannaa sinut."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Aseta ensin tähän puhelimeen näytön lukitus. Pizzini pyytää sitä, ennen kuin se siirtää tilisi."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Muodostetaan uutta suojattua istuntoa…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Muodostetaan uutta suojattua istuntoa tämän yhteystiedon kanssa. Se tapahtuu itsestään ja voi kestää muutaman tunnin."</string>
     <string name="setting_up_a_private_network_706f11">"Yksityistä verkkoyhteyttä otetaan käyttöön. Kestää noin 30 sekuntia."</string>
     <string name="setting_up_the_network_8e0364">"Verkon käyttöönotto"</string>
     <string name="settings_74a883">"Asetukset"</string>

@@ -965,5 +965,7 @@
  "Post-quantum identity first seen online. Compare in person.": "Постквантову ідентичність уперше побачено онлайн. Порівняйте особисто.",
  "Post-quantum identity matched a verification code": "Постквантова ідентичність збігається з кодом перевірки",
  "Post-quantum identity not established": "Постквантову ідентичність не встановлено",
- "Scanned post-quantum identity awaiting proof": "Відсканована постквантова ідентичність очікує доказу"
+ "Scanned post-quantum identity awaiting proof": "Відсканована постквантова ідентичність очікує доказу",
+ "Setting up a new secure session…": "Встановлюємо новий захищений сеанс…",
+ "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Встановлюємо новий захищений сеанс із цим контактом. Це відбувається автоматично й може тривати кілька годин."
 }

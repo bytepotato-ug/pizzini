@@ -1512,6 +1512,7 @@ class PizziniEngine(
                     lastTimeMillis = raw.lastOrNull()?.let { millis(it.timestamp) } ?: meta.added,
                     unread = raw.count { !it.fromMe && it.kind != "system" && millis(it.timestamp) > meta.readUpTo },
                     sessionReady = states[h]?.sessionEstablished == true,
+                    reconnecting = states[h]?.let { !it.sessionEstablished && it.peerVerifyKey.isNotEmpty() } == true,
                     readReceipts = ReceiptMode.of(states[h]?.readReceipts ?: "default"),
                     verification = when {
                         meta.verifiedAt > 0 -> Verification.VERIFIED

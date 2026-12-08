@@ -306,6 +306,8 @@
     <string name="sent_to_the_relay_af2efe">"Sent to the relay."</string>
     <string name="session_not_established_yet_37766f">"Session not established yet — waiting for the other side to scan you."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Set a screen lock on this phone first. Pizzini asks for it before it moves your account."</string>
+    <string name="setting_up_a_new_secure_session_892999">"Setting up a new secure session…"</string>
+    <string name="setting_up_a_new_secure_session_9c757f">"Setting up a new secure session with this contact. This happens on its own and can take a few hours."</string>
     <string name="setting_up_a_private_network_706f11">"Setting up a private network connection. About 30 seconds."</string>
     <string name="setting_up_the_network_8e0364">"Setting up the network"</string>
     <string name="settings_74a883">"Settings"</string>
