@@ -1949,11 +1949,23 @@ impl Messenger {
             self.diag("sessionRefresh ignored (not a PreKey message or non-empty body)");
             return;
         }
-        if let Some(c) = self.st().contacts.get_mut(peer) {
-            c.session_established = true;
-        }
+        let served_before = {
+            let mut st = self.st();
+            let c = st.contacts.get_mut(peer);
+            c.map(|c| {
+                c.session_established = true;
+                c.last_chain_served_at.is_some()
+            })
+        };
         self.changed();
         self.emit(MessengerEvent::SessionRenewed { peer: peer.to_vec(), show_row: show }).await;
+        // A chain we served before this refresh was sealed with the session the peer lost (after a restore it has none at
+        // all): it cannot read it and has nothing to send to us with. Serve a fresh one under the new session now, past the
+        // cooldown. Bounded: a refresh only counts after the session replacement gate (11.8), which a contact passes once
+        // per bundle we served it.
+        if served_before == Some(true) {
+            self.serve_chain(peer, 0.0).await;
+        }
     }
 }
 
