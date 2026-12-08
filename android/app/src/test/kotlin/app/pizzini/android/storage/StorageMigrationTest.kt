@@ -1,6 +1,7 @@
 package app.pizzini.android.storage
 
 import app.pizzini.android.PlainKeyWrapper
+import app.pizzini.android.tempDir
 import app.pizzini.android.engine.ChatRow
 import app.pizzini.android.engine.NoTor
 import app.pizzini.android.engine.PizziniEngine
@@ -217,8 +218,37 @@ class StorageMigrationTest {
             // The app runs on the old files as before.
             val engine = PizziniEngine(PizziniEngine.restoreIdentity(o.storage), o.storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, engineOptions(1))
             assertEquals("$step", install.expected, Views.everything(engine))
-            // Not closed through `close()`: that would rewrite the old files; the next start must find them as they were.
+            // Not closed through `close()`: that would rewrite the old files; the next start must find them as they were. But it must not
+            // stay alive either: its persist loop runs in the background and, on a slow machine, could rewrite the old files while the next
+            // start reads them. A hard kill (no flush) ends every background writer, like the process ending in a real crash.
+            engine.killForTest()
             // The next start (no failure now) does the move.
+            assertEquals("$step", install.expected, runOnDatabase(dir, install.wrapper))
+        }
+    }
+
+    /**
+     * With the rollback counter outside the data directory (it only ever grows): a failed attempt commits to the new database, so the
+     * counter moves, and the attempt then deletes that database. The retry starts a database without identity, which the core takes
+     * as a first start, not as a rollback: no verdict of regression, no session dropped, nothing owed.
+     */
+    @Test
+    fun aFailedAttemptNeverMakesTheRetryLookLikeARollback() {
+        val install = installOnce
+        for (step in listOf(MigrationStep.IMPORTED, MigrationStep.BLOBS_COPIED, MigrationStep.VERIFIED)) {
+            val dir = install.copy()
+            val counter = app.pizzini.android.security.RollbackCounterFile(File(tempDir("pizzini-counter"), "c/rollback.cnt"), app.pizzini.android.security.MemoryEpochKeys())
+            val failing = MigrationHook { if (it == step) throw IllegalStateException("boom at $step") }
+            val failed = StorageOpener.open(dir, install.wrapper, failing, counter)
+            assertEquals("$step", StorageMode.INTERIM, failed.mode)
+            assertTrue("$step: the failed attempt moved the outside counter", counter.load() is app.pizzini.ffi.RollbackCounterRead.Value)
+            val retry = StorageOpener.open(dir, install.wrapper, counter = counter)
+            assertEquals("$step: ${retry.importError}", StorageMode.DATABASE, retry.mode)
+            val status = retry.storage.database!!.rollbackStatus()
+            assertFalse("$step: a retry is not a rollback", status.verdict == app.pizzini.ffi.RollbackVerdictRecord.REGRESSED)
+            assertFalse("$step", status.noticePending)
+            assertFalse("$step", status.taskPending)
+            retry.storage.close()
             assertEquals("$step", install.expected, runOnDatabase(dir, install.wrapper))
         }
     }

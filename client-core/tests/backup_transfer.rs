@@ -204,6 +204,27 @@ async fn numbers_that_differ_stop_the_transfer_before_the_old_phone_goes_offline
     assert!(!contains(&r.log, "new:apply"));
 }
 
+/// The user's "different" must win over the abort it causes, whichever thread gets there first (a possible man in the middle must
+/// never show as a plain "cancelled"). Many rounds on several threads, on both phones, phase read after everything settled.
+#[tokio::test]
+async fn the_numbers_differ_verdict_survives_the_abort_that_follows_it() {
+    for round in 0..60 {
+        let r = rig(SnapshotKind::Transfer, fast());
+        r.connect().await;
+        if round % 2 == 0 {
+            r.old_flow.reject_check_number();
+        } else {
+            r.new_flow.reject_check_number();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        if round % 2 == 0 {
+            assert_eq!(r.old_flow.phase(), OldPhase::Failed(TransferFailure::NumbersDiffer), "round {round}");
+        } else {
+            assert_eq!(r.new_flow.phase(), NewPhase::Failed(TransferFailure::NumbersDiffer), "round {round}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_new_phones_no_after_the_old_phone_agreed_puts_the_old_phone_back_online() {
     let r = rig(SnapshotKind::Transfer, fast());

@@ -99,6 +99,26 @@ class PizziniEngineTest {
         return PizziniStorage.open(File(n.dir, StorageOpener.DB_NAME).path, key).use { it.storedCounts() }
     }
 
+    /**
+     * The copy of a data directory a container backup takes while the app is not running. `engine.close()` hands the connection back,
+     * but SQLite removes `-wal` and `-shm` when the last handle goes, which can be a moment later on a slow machine. So wait until
+     * the side files are gone (a closed database has none), then copy file by file; a file that vanishes between listing and copying
+     * is a side file that was removed, which is exactly "absent".
+     */
+    private fun copyClosedDirectory(from: File, to: File) {
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (System.nanoTime() < deadline && from.walkTopDown().any { it.isFile && (it.name.endsWith("-wal") || it.name.endsWith("-shm")) }) Thread.sleep(20)
+        for (f in from.walkTopDown().filter { it.isFile }.toList()) {
+            val target = File(to, f.relativeTo(from).path)
+            target.parentFile!!.mkdirs()
+            try {
+                f.copyTo(target, overwrite = true)
+            } catch (e: java.nio.file.NoSuchFileException) {
+                assertTrue("only a database side file may vanish: ${f.name}", f.name.endsWith("-wal") || f.name.endsWith("-shm"))
+            }
+        }
+    }
+
     private fun msgs(n: Node, scope: String) = n.engine.chat(scope).value.filterIsInstance<ChatRow.Message>()
 
     private fun msg(n: Node, scope: String, text: String) = msgs(n, scope).firstOrNull { it.text == text }
@@ -127,7 +147,7 @@ class PizziniEngineTest {
             first.engine.close()
             // A copy of the whole data directory, as a container backup takes it.
             val image = tempDir()
-            first.dir.copyRecursively(image, overwrite = true)
+            copyClosedDirectory(first.dir, image)
             // The phone goes on: more traffic, the ratchet moves.
             val second = node(relay.port, first.dir, first.wrapper, fresh = false, counter = counter)
             await("sessions are up again") { second.engine.contacts.value.firstOrNull { it.idHex == bob.id && it.sessionReady } }

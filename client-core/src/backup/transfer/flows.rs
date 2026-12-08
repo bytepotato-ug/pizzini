@@ -225,6 +225,9 @@ struct OldState {
     late_gen: u64,
     /// The user cancelled: whatever the run task reports afterwards is not shown (the phase stays `Idle`).
     cancelled: bool,
+    /// The user said the check numbers differ. Set before the decision wakes the run task, so the abort that follows can never be
+    /// shown instead: a possible man in the middle must not turn into a generic "cancelled".
+    numbers_rejected: bool,
 }
 
 struct OldInner {
@@ -286,6 +289,7 @@ impl OldPhoneFlow {
                     grace_gen: 0,
                     late_gen: 0,
                     cancelled: false,
+                    numbers_rejected: false,
                 }),
                 decision: Mutex::new(Decision::new()),
             }),
@@ -322,6 +326,7 @@ impl OldPhoneFlow {
             st.payload = Some(payload.clone());
             st.sent_hash = None;
             st.cancelled = false;
+            st.numbers_rejected = false;
         }
         *lock(&self.inner.decision) = Decision::new();
         self.set_phase(OldPhase::Connecting);
@@ -574,6 +579,7 @@ impl OldPhoneFlow {
 
     /// "The numbers are different."
     pub fn reject_check_number(&self) {
+        lock(&self.inner.state).numbers_rejected = true;
         self.decision().decide(false);
         self.fail(TransferFailure::NumbersDiffer);
     }
@@ -604,8 +610,10 @@ impl OldPhoneFlow {
     }
 
     fn fail(&self, failure: TransferFailure) {
-        let channel = {
+        let (channel, failure) = {
             let st = lock(&self.inner.state);
+            // Whatever the abort of the run task reports, the user's "different" is the reason.
+            let failure = if st.numbers_rejected { TransferFailure::NumbersDiffer } else { failure };
             match st.phase {
                 OldPhase::Erasing | OldPhase::Finished | OldPhase::Grace { .. } | OldPhase::MayHaveCompleted { .. } | OldPhase::HandedOver => {
                     return;
@@ -614,7 +622,7 @@ impl OldPhoneFlow {
                 OldPhase::Failed(TransferFailure::NumbersDiffer) => return,
                 _ => {}
             }
-            st.channel.clone()
+            (st.channel.clone(), failure)
         };
         if let Some(c) = channel {
             c.close();
@@ -681,6 +689,9 @@ struct NewState {
     busy: bool,
     late_gen: u64,
     cancelled: bool,
+    /// The user said the check numbers differ. Set before the decision wakes the run task, so the abort that follows can never be
+    /// shown instead: a possible man in the middle must not turn into a generic "cancelled".
+    numbers_rejected: bool,
 }
 
 struct NewInner {
@@ -741,6 +752,7 @@ impl NewPhoneFlow {
                     busy: false,
                     late_gen: 0,
                     cancelled: false,
+                    numbers_rejected: false,
                 }),
                 decision: Mutex::new(Decision::new()),
             }),
@@ -778,6 +790,7 @@ impl NewPhoneFlow {
             st.committed_hash = None;
             st.busy = false;
             st.cancelled = false;
+            st.numbers_rejected = false;
         }
         *lock(&self.inner.decision) = Decision::new();
         self.inner.platform.hold_relays();
@@ -986,6 +999,7 @@ impl NewPhoneFlow {
 
     /// "The numbers are different."
     pub fn reject_check_number(&self) {
+        lock(&self.inner.state).numbers_rejected = true;
         self.decision().decide(false);
         self.fail(TransferFailure::NumbersDiffer);
     }
@@ -1012,15 +1026,17 @@ impl NewPhoneFlow {
 
     fn fail(&self, failure: TransferFailure) {
         self.inner.platform.stop_listening();
-        let (channel, committed) = {
+        let (channel, committed, failure) = {
             let mut st = lock(&self.inner.state);
             // The user's "different" is the real reason, not the abort that follows (the Swift receive flow lacks this guard:
             // it ends up showing "cancelled"; fixed there too).
             if st.phase == NewPhase::Failed(TransferFailure::NumbersDiffer) {
                 return;
             }
+            // A late abort of the run task must not replace it either: it is decided by the user's flag, not by who gets here first.
+            let failure = if st.numbers_rejected { TransferFailure::NumbersDiffer } else { failure };
             st.qr = None;
-            (st.channel.clone(), st.committed_hash.is_some())
+            (st.channel.clone(), st.committed_hash.is_some(), failure)
         };
         if let Some(c) = channel {
             c.close();
