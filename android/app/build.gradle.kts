@@ -43,10 +43,13 @@ android {
 
     buildTypes {
         release {
-            // R8 stays off until the JNA and UniFFI keep rules were run through a minified build on a device
-            // (docs/ANDROID.md section 6, item 7). No signing config: the release APK is unsigned, a release key is
-            // never part of this repository.
-            isMinifyEnabled = false
+            // R8 shrinks, renames and optimizes the release (house rule since 2026-12-08). Switch it off only to narrow down
+            // a problem: -Pr8=false. Rules: proguard-rules.pro here and core/consumer-rules.pro (JNA, UniFFI bindings).
+            // No signing config: the release APK is unsigned, a release key is never part of this repository.
+            val r8 = providers.gradleProperty("r8").orNull != "false"
+            isMinifyEnabled = r8
+            isShrinkResources = r8
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
