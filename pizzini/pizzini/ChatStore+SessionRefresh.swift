@@ -81,6 +81,24 @@ extension ChatStore {
         return now.timeIntervalSince(pending.startedAt) < SessionRefreshPolicy.bundleWaitLimit ? pending : nil
     }
 
+    /// A refresh whose bundle never came (the contact's 6 hour bundle
+    /// cooldown swallowed the request, typical for a restore on the day of
+    /// pairing) is finished by the next bundle of that contact, as long as
+    /// there is still no session and an attempt towards it is less than a day
+    /// old (PROTOCOL.md 11.8, step 3). Without this, the next bundle builds a
+    /// session on our side only and the contact never learns its own is gone.
+    @MainActor
+    func unfinishedSessionRefresh(forContactAt idx: Int, now: Date = Date()) -> PendingSessionRefresh? {
+        guard idx >= 0, idx < state.contacts.count, !state.contacts[idx].sessionEstablished,
+              let store = SQLiteStorage.shared else { return nil }
+        let attempts = (try? store.sessionRefreshLog(
+            peer: state.contacts[idx].identityPub,
+            kind: .initiated,
+            since: now.addingTimeInterval(-SessionRefreshPolicy.dayWindow),
+        )) ?? []
+        return attempts.isEmpty ? nil : PendingSessionRefresh(startedAt: now, reshipChain: true)
+    }
+
     /// Step 4: the new session exists locally; send the refresh as a PreKey
     /// message and show the system row. Fail-closed: the ratchet advanced in
     /// `encryptSealed`, so nothing goes on the wire unless it was persisted.
@@ -118,8 +136,17 @@ extension ChatStore {
             return
         }
         let peer = state.contacts[idx].identityPub
+        let servedChainBefore = state.contacts[idx].lastChainServedAt != nil
         state.contacts[idx].sessionEstablished = true
         Storage.upsertContact(state.contacts[idx])
+        // A chain we served before this refresh was sealed with the session the
+        // peer lost (after a restore it has none at all): it cannot read it and
+        // has nothing to send to us with. Serve a fresh one under the new
+        // session, past the cooldown. Bounded by the session replacement gate,
+        // which a contact passes once per bundle we served it.
+        if servedChainBefore, let relay = readyRelays.first {
+            reshipDeliveryChain(toPeer: peer, via: relay)
+        }
         guard let store = SQLiteStorage.shared else { return }
         let rows = (try? store.sessionRefreshLog(
             peer: peer,
