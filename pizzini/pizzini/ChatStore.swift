@@ -5816,7 +5816,16 @@ extension ChatStore: RelayClientDelegate {
                     pzLog("[pizzini] BUNDLE_RESPONSE for a pending refresh ignored: bundle already used")
                     return
                 }
-                let refresh = self.consumePendingSessionRefresh(forPeer: fromPeer)
+                var refresh = self.consumePendingSessionRefresh(forPeer: fromPeer)
+                if refresh == nil, let late = self.unfinishedSessionRefresh(forContactAt: idx) {
+                    // A refresh that met the contact's bundle cooldown is finished
+                    // by this later bundle; the replay guard applies as above.
+                    if BundleReplayGuard.shared.wasUsed(bundle, peer: fromPeer) {
+                        pzLog("[pizzini] BUNDLE_RESPONSE for an unfinished refresh ignored: bundle already used")
+                        return
+                    }
+                    refresh = late
+                }
                 if refresh == nil,
                    self.state.contacts[idx].sessionEstablished,
                    priorVerifyKey != nil,

@@ -210,6 +210,33 @@ struct SessionRefreshTests {
     }
 
     @MainActor
+    @Test("a refresh whose bundle met the contact's cooldown is finished by a later bundle, for a day and only without a session")
+    func unfinishedRefreshIsFinishedLater() throws {
+        let store = try freshStore()
+        let a = Data(repeating: 0xA1, count: 33)
+        // After a restore every contact is without a session.
+        let c = Contact(identityPub: a, displayName: "C", sessionEstablished: false, addedAt: Date())
+        store.state.contacts.append(c)
+        Storage.upsertContact(c)
+        let idx = try #require(store.contactIndex(forIdentity: a))
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // No attempt yet: an ordinary first bundle, no refresh.
+        #expect(store.unfinishedSessionRefresh(forContactAt: idx, now: t0) == nil)
+        // The restore's refresh starts; the contact's cooldown swallows the request and the pending window runs out.
+        #expect(store.startSessionRefresh(forContactAt: idx, reshipChain: true, now: t0) == .started)
+        #expect(store.consumePendingSessionRefresh(forPeer: a, now: t0.addingTimeInterval(SessionRefreshPolicy.bundleWaitLimit + 1)) == nil)
+        // Seven hours later the contact's cooldown is over: its bundle finishes the refresh and ships a chain.
+        let late = store.unfinishedSessionRefresh(forContactAt: idx, now: t0.addingTimeInterval(7 * 3600))
+        #expect(late?.reshipChain == true)
+        // After a day the attempt no longer counts.
+        #expect(store.unfinishedSessionRefresh(forContactAt: idx, now: t0.addingTimeInterval(SessionRefreshPolicy.dayWindow + 1)) == nil)
+        // With a session there is nothing to finish.
+        store.state.contacts[idx].sessionEstablished = true
+        #expect(store.unfinishedSessionRefresh(forContactAt: idx, now: t0.addingTimeInterval(7 * 3600)) == nil)
+    }
+
+    @MainActor
     @Test("an incoming refresh shows one system row, rate limited, and ignores non-PreKey envelopes")
     func incomingRow() throws {
         let store = try freshStore()
