@@ -93631,7 +93631,7 @@
       }
     },
     "Setting up a new secure session with this contact. This happens on its own and can take a few hours." : {
-      "comment" : "System line shown inside a one-to-one chat after a restore, when sending is not possible yet because a new secure session with the contact is still being set up automatically",
+      "comment" : "System line shown inside a one-to-one chat after a restore, when sending is not possible yet because a new secure session with the contact is still being set up automatically | Empty one-to-one chat after a restore, while a new secure session with the contact is set up automatically",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93780,7 +93780,7 @@
       }
     },
     "Setting up a new secure session…" : {
-      "comment" : "Banner at the top of a one-to-one chat after a restore, while a new secure session with the contact is set up automatically",
+      "comment" : "Banner at the top of a one-to-one chat after a restore, while a new secure session with the contact is set up automatically | Contact list row after a restore, while a new secure session with the contact is set up automatically",
       "localizations" : {
         "en" : {
           "stringUnit" : {

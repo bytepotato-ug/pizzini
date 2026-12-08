@@ -668,7 +668,17 @@ struct ChatView: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 if contact.log.isEmpty {
-                    Text(contact.sessionEstablished ? "Say hi." : "Pairing in progress.")
+                    Group {
+                        if contact.sessionEstablished {
+                            Text("Say hi.")
+                        } else if store.contactNeedsNewSession(contact) {
+                            Text("Setting up a new secure session with this contact. This happens on its own and can take a few hours.", comment: "Empty one-to-one chat after a restore, while a new secure session with the contact is set up automatically")
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal)
+                        } else {
+                            Text("Pairing in progress.")
+                        }
+                    }
                         .foregroundStyle(.secondary)
                         .padding(.top, 48)
                 }
