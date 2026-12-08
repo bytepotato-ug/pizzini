@@ -933,5 +933,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 이전 백업을 복원하거나 앱을 다시 설치한 뒤에 생길 수 있어요. 그 신원이 다시 연결되지 않으면 릴레이가 스스로 잊어요. 걸리는 시간은 약 %@예요. 그 뒤에는 이 계정이 정상적으로 연결돼요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요.",
  "needs attention": "확인 필요",
  "Older saved data found": "더 오래된 저장 데이터를 찾았어요",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini가 이 기기에 저장된 데이터가 여기서 마지막으로 바뀐 시점보다 오래되었다는 것을 확인했어요. 오래된 사본이 복원되었을 가능성이 커요. 안전을 위해 모든 연락처와의 보안 세션을 새로 만들고 있어요. 그 사이에 받은 메시지는 없을 수 있어요."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini가 이 기기에 저장된 데이터가 여기서 마지막으로 바뀐 시점보다 오래되었다는 것을 확인했어요. 오래된 사본이 복원되었을 가능성이 커요. 안전을 위해 모든 연락처와의 보안 세션을 새로 만들고 있어요. 그 사이에 받은 메시지는 없을 수 있어요.",
+ "Legacy group with classical authentication": "클래식 인증을 쓰는 이전 그룹",
+ "Post-quantum group authentication": "그룹 양자 내성 인증",
+ "Post-quantum identity first seen online. Compare in person.": "양자 내성 신원을 온라인에서 처음 확인했어요. 직접 만나서 비교하세요.",
+ "Post-quantum identity matched a verification code": "양자 내성 신원이 확인 코드와 일치해요",
+ "Post-quantum identity not established": "양자 내성 신원이 아직 확립되지 않았어요",
+ "Scanned post-quantum identity awaiting proof": "스캔한 양자 내성 신원이 증명을 기다리고 있어요"
 }

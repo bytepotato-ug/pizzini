@@ -42,12 +42,18 @@ impl Connector for MapConnector {
 struct Snap {
     saved: Mutex<u32>,
     fail: AtomicBool,
+    /// The next save takes this many milliseconds (a phone under load), then the flag is cleared.
+    slow_once_ms: AtomicU64,
 }
 
 impl Persister for Snap {
     fn persist(&self, snapshot: &[u8]) -> bool {
         if self.fail.load(Ordering::SeqCst) {
             return false;
+        }
+        let slow = self.slow_once_ms.swap(0, Ordering::SeqCst);
+        if slow > 0 {
+            std::thread::sleep(Duration::from_millis(slow));
         }
         assert!(!snapshot.is_empty());
         *self.saved.lock().unwrap() += 1;
@@ -342,4 +348,34 @@ async fn a_chain_never_served_before_a_kill_is_served_when_the_peer_asks_again()
     b2.wait(30, "B: the chain Alice never served", move |e| matches!(e, MessengerEvent::ChainInstalled { peer } if *peer == aid).then_some(())).await;
     a2.expect_text(&b2.id, "bob after the kill").await;
     assert!(a2.m.contact(&b2.id).unwrap().last_chain_served_at.is_some());
+}
+
+/// The lost first text of 2026-12-08. A relay accepts the delivery tokens of a chain only in rising order and drops a lower one
+/// without an answer. The text minted token 1 and was slow to save the ratchet; a second frame to the same contact (in the field:
+/// the device list the core offers while it handles an incoming frame) minted token 2, saved fast and was written first. The text
+/// was then dropped by the relay although the sender saw it as relayed. Both frames must arrive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_overlapping_sends_reach_the_relay_in_the_order_their_tokens_were_minted() {
+    let (_r1, _r2, relays) = two_relays();
+    let mut a = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
+    let mut b = make_peer(&relays, DeviceStore::fresh().unwrap(), None);
+    pair(&mut a, &mut b).await;
+    // A save that takes a while, for the first send only.
+    a.snap.slow_once_ms.store(600, Ordering::SeqCst);
+    let first = {
+        let m = a.m.clone();
+        let to = b.id.clone();
+        tokio::spawn(async move { m.send_text(&to, "the slow one").await })
+    };
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let second = a.m.send_text(&b.id, "the quick one").await.expect("second send");
+    assert!(matches!(second, SendOutcome::Sent { relayed: true, .. }));
+    let first = first.await.unwrap().expect("first send");
+    assert!(matches!(first, SendOutcome::Sent { relayed: true, .. }));
+    let aid = a.id.clone();
+    let got_first = b.wait(20, "B: the slow text", |e| match e {
+        MessengerEvent::Received { from, inner: Inner::Chat { text, .. }, .. } if *from == aid && text == "the slow one" => Some(()),
+        _ => None,
+    });
+    got_first.await;
 }

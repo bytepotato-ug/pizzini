@@ -894,7 +894,12 @@ impl Messenger {
             };
             let mid: MessageId = rand_bytes();
             match self.prepare_leg(&r, mid, inner, extra, tok) {
-                Ok(leg) => legs.push(leg),
+                Ok(leg) => {
+                    // The leg waits for its jitter before it ships: it takes its turn then, not now, so a text sent meanwhile
+                    // does not wait for it (and does not overtake a token that is still in the line).
+                    self.0.ship.released(&(r.to_vec(), 1), leg.tok.index);
+                    legs.push(leg)
+                }
                 Err(_) => skipped.push(r.to_vec()),
             }
         }
@@ -916,7 +921,25 @@ impl Messenger {
                 if !delay.is_zero() {
                     tokio::time::sleep(delay).await;
                 }
-                m.ship_leg(&leg).await;
+                let mut leg = leg;
+                // The token of a leg is minted when the leg is ready, up to the jitter cap (25 s) before it ships. A text to the
+                // same member that went out meanwhile used a higher token, and the relay drops a lower one without an answer.
+                // So the leg gets a fresh token now, right before it ships. The old index goes back if nothing was minted after
+                // it, else it stays unused (a gap in the chain is fine, the relay walks forward).
+                m.rollback(&leg.peer, leg.tok.index);
+                match m.mint(&leg.peer) {
+                    // The index is spent before the frame leaves: save it first, like every other send.
+                    Some(fresh) if m.persist() => {
+                        leg.tok = fresh;
+                        m.ship_leg(&leg).await;
+                    }
+                    Some(fresh) => {
+                        m.rollback(&leg.peer, fresh.index);
+                        m.diag("group leg not sent: session persist failed, it stays in the outbox");
+                    }
+                    // No chain left: the outbox walk retries it when one is back.
+                    None => m.diag("group leg not sent: no delivery token, it stays in the outbox"),
+                }
                 for d in m.devices_of(&leg.peer).into_iter().filter(|d| *d != 1) {
                     if best_effort {
                         m.send_chunk_to_device(&leg.peer, d, &inner, leg.id).await;

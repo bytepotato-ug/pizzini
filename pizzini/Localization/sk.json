@@ -959,5 +959,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Toto relé si pre tento účet pamätá inú postkvantovú identitu. Môže sa to stať po obnovení staršej zálohy alebo po opätovnej inštalácii. Relé na ňu samo zabudne, ak sa táto identita znova nepripojí. Približná doba: %@. Potom sa tento účet pripojí normálne. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu.",
  "needs attention": "vyžaduje pozornosť",
  "Older saved data found": "Nájdené staršie uložené údaje",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini zistilo, že uložené údaje v tomto zariadení sú staršie než posledná zmena vykonaná tu. Pravdepodobne bola obnovená stará kópia. Pre istotu sa teraz obnovujú vaše zabezpečené relácie s každým kontaktom. Správy z medziobdobia môžu chýbať."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini zistilo, že uložené údaje v tomto zariadení sú staršie než posledná zmena vykonaná tu. Pravdepodobne bola obnovená stará kópia. Pre istotu sa teraz obnovujú vaše zabezpečené relácie s každým kontaktom. Správy z medziobdobia môžu chýbať.",
+ "Legacy group with classical authentication": "Staršia skupina s klasickým overovaním",
+ "Post-quantum group authentication": "Postkvantové overovanie skupiny",
+ "Post-quantum identity first seen online. Compare in person.": "Postkvantová identita prvýkrát videná online. Porovnajte osobne.",
+ "Post-quantum identity matched a verification code": "Postkvantová identita zodpovedá overovaciemu kódu",
+ "Post-quantum identity not established": "Postkvantová identita nie je potvrdená",
+ "Scanned post-quantum identity awaiting proof": "Naskenovaná postkvantová identita čaká na dôkaz"
 }

@@ -970,6 +970,26 @@ impl NewPhoneFlow {
         lock(&self.inner.state).busy = false;
     }
 
+    /// What a relaunch needs to answer the old phone's late question again (PROTOCOL 21.3, rule 5): the QR material of this transfer.
+    /// Only while the flow holds it (after `start`); the host keeps it sealed, together with the hash it was given at `committed`.
+    pub fn resume_material(&self) -> Option<(TransferQrPayload, [u8; 32])> {
+        lock(&self.inner.state).material.clone()
+    }
+
+    /// After a relaunch of a phone that committed but could not confirm: hold the relays, show `CommittedUnconfirmed` and listen on the
+    /// same service with the same key and code for the late window, exactly as `enter_committed_unconfirmed` did before the relaunch.
+    pub fn resume_committed(&self, kind: SnapshotKind, payload: TransferQrPayload, private: [u8; 32], hash: [u8; 32]) {
+        {
+            let mut st = lock(&self.inner.state);
+            st.kind = kind;
+            st.material = Some((payload, private));
+            st.committed_hash = Some(hash);
+            st.cancelled = false;
+        }
+        self.inner.platform.hold_relays();
+        self.enter_committed_unconfirmed();
+    }
+
     /// "I erased the old phone." The user took the other copy of the identity out of play; this phone goes online.
     pub fn old_phone_is_erased(&self) {
         self.inner.platform.stop_listening();

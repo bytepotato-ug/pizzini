@@ -959,5 +959,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Цей ретранслятор пам’ятає для цього облікового запису іншу постквантову ідентичність. Таке може статися після відновлення старішої резервної копії або перевстановлення. Ретранслятор забуває її сам, якщо ця ідентичність не підключиться знову. Орієнтовний час: %@. Після цього обліковий запис підключається як зазвичай. Інші ваші ретранслятори можуть працювати. Pizzini повторює спробу приблизно раз на годину.",
  "needs attention": "потребує уваги",
  "Older saved data found": "Знайдено старіші збережені дані",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini виявив, що збережені дані на цьому пристрої старіші за останню зміну, зроблену тут. Імовірно, було відновлено стару копію. Для безпеки ваші захищені сеанси з кожним контактом оновлюються. Повідомлення з цього проміжку часу можуть бути відсутні."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini виявив, що збережені дані на цьому пристрої старіші за останню зміну, зроблену тут. Імовірно, було відновлено стару копію. Для безпеки ваші захищені сеанси з кожним контактом оновлюються. Повідомлення з цього проміжку часу можуть бути відсутні.",
+ "Legacy group with classical authentication": "Старша група з класичною автентифікацією",
+ "Post-quantum group authentication": "Постквантова автентифікація групи",
+ "Post-quantum identity first seen online. Compare in person.": "Постквантову ідентичність уперше побачено онлайн. Порівняйте особисто.",
+ "Post-quantum identity matched a verification code": "Постквантова ідентичність збігається з кодом перевірки",
+ "Post-quantum identity not established": "Постквантову ідентичність не встановлено",
+ "Scanned post-quantum identity awaiting proof": "Відсканована постквантова ідентичність очікує доказу"
 }

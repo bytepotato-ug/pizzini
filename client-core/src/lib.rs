@@ -26,6 +26,7 @@ pub mod messenger;
 pub mod outbox;
 pub mod refresh;
 pub mod replacement;
+pub mod ship_order;
 pub mod state;
 pub mod token;
 pub mod wire;

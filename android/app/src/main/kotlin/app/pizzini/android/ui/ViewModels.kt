@@ -228,6 +228,8 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
     fun setReadReceipts(mode: ReceiptMode) = messaging.setReadReceipts(scopeHex, mode)
 
     fun safetyNumber(): String? = messaging.safetyNumber(scopeHex)
+    fun identityLines() = messaging.identityLines(scopeHex)
+    fun setVerified(verified: Boolean) = messaging.setVerified(scopeHex, verified)
 }
 
 /** Choosing the members of a new group. */
@@ -327,7 +329,10 @@ class AddContactViewModel(private val messaging: Messaging) : ViewModel() {
                 return@launch
             }
             _state.value = when (val r = messaging.addContact(cardText, name)) {
-                is AddResult.Added -> AddState.Done(r.idHex)
+                is AddResult.Added -> {
+                    messaging.noteAddedHow(r.idHex, inPerson)
+                    AddState.Done(r.idHex)
+                }
                 AddResult.NotACard -> AddState.NotACard
                 AddResult.OwnCard -> AddState.OwnCard
                 is AddResult.Failed -> AddState.Failed(r.message)

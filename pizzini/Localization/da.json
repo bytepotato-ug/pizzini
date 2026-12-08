@@ -943,5 +943,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Dette relæ husker en anden post-kvanteidentitet for denne konto. Det kan ske efter gendannelse af en ældre sikkerhedskopi eller efter en ominstallation. Relæet glemmer den af sig selv, hvis identiteten ikke opretter forbindelse igen. Det tager cirka %@. Derefter opretter denne konto forbindelse som normalt. Dine andre relæer virker muligvis stadig. Pizzini prøver igen cirka en gang i timen.",
  "needs attention": "kræver opmærksomhed",
  "Older saved data found": "Ældre gemte data fundet",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini opdagede, at de gemte data på denne enhed var ældre end den seneste ændring her. Sandsynligvis er en gammel kopi blevet sat ind igen. For sikkerheds skyld fornyes dine sikre sessioner med hver kontakt. Beskeder fra tiden imellem kan mangle."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini opdagede, at de gemte data på denne enhed var ældre end den seneste ændring her. Sandsynligvis er en gammel kopi blevet sat ind igen. For sikkerheds skyld fornyes dine sikre sessioner med hver kontakt. Beskeder fra tiden imellem kan mangle.",
+ "Legacy group with classical authentication": "Ældre gruppe med klassisk autentificering",
+ "Post-quantum group authentication": "Post-kvanteautentificering af gruppen",
+ "Post-quantum identity first seen online. Compare in person.": "Post-kvanteidentitet første gang set online. Sammenlign personligt.",
+ "Post-quantum identity matched a verification code": "Post-kvanteidentitet svarer til en verifikationskode",
+ "Post-quantum identity not established": "Post-kvanteidentitet er ikke etableret",
+ "Scanned post-quantum identity awaiting proof": "Scannet post-kvanteidentitet venter på bevis"
 }

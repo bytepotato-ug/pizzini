@@ -24,8 +24,8 @@ use pizzini_client_core::backup::file::{
 use pizzini_client_core::backup::recovery::{ParseError, RecoveryKey};
 use pizzini_client_core::backup::restore::{run_post_import_task, PostImportTask};
 use pizzini_client_core::backup::snapshot::{
-    self, ApplyOptions, AttachmentSource, FsAttachmentSink, FsAttachmentSource, SnapshotKind, SnapshotPlan, SnapshotProducer,
-    SnapshotSummary,
+    self, is_valid_attachment_path, ApplyOptions, AttachmentSink, AttachmentSource, FsAttachmentSink, FsAttachmentSource, Override,
+    Provisioning, SnapshotKind, SnapshotPlan, SnapshotProducer, SnapshotSummary, Value,
 };
 use pizzini_client_core::backup::spool::{ChunkSource, EncryptedChunkSpool};
 use pizzini_client_core::backup::transfer::flows::{
@@ -562,6 +562,204 @@ impl PizziniBackupReader {
     }
 }
 
+// ───── Attachment files behind the host (the sealed files of Android) ───
+
+/// The attachment files of a host that does not keep them as plain files in a folder (Android keeps each one sealed under a key of
+/// the phone). The snapshot format is the same as with a folder (PROTOCOL 21.1: `incoming|outgoing/<dir>/<file>`); only where the
+/// bytes come from and go to differs, and the host never writes a plaintext file.
+///
+/// Export: rows whose attachment has no path of its own (a row made by this app, which keeps no sandbox path) get the virtual path
+/// `incoming|outgoing/<row id in hex>/a-<file name>` in the stream (see [`virtual_path_provisioning`]); `file_size` and `read` are
+/// asked for that path. Import: `stage_chunk` receives each file in order, `place_staged` is called just before the commit,
+/// and after the commit `link` tells the host which row (hex id) each path now belongs to; `done_linking` ends it.
+#[uniffi::export(with_foreign)]
+pub trait AttachmentFiles: Send + Sync {
+    /// The size of the file at `rel`, `None` when this device has no such file.
+    fn file_size(&self, rel: String) -> Result<Option<u64>, HostError>;
+    /// Exactly `count` bytes from `offset` (the last read of a file may be shorter), blocks of at most 64 KiB are asked for.
+    fn read(&self, rel: String, offset: u64, count: u32) -> Result<Vec<u8>, HostError>;
+    fn free_space(&self) -> Result<Option<u64>, HostError>;
+    fn begin_import(&self) -> Result<(), HostError>;
+    /// One block of the file `rel` (`total` bytes in all); an empty file arrives as one empty block at offset 0.
+    fn stage_chunk(&self, rel: String, offset: u64, total: u64, chunk: Vec<u8>) -> Result<(), HostError>;
+    fn place_staged(&self) -> Result<(), HostError>;
+    /// After the commit: the file staged under `rel` belongs to the message row `row_id_hex`, whose attachment is called `filename`
+    /// (`mime`, `tier`, `size` as the row has them). Called once per row.
+    fn link(&self, rel: String, row_id_hex: String, filename: String, mime: String, tier: String, size: u64) -> Result<(), HostError>;
+    /// The import failed: drop everything that was staged or placed.
+    fn abort_import(&self) -> Result<(), HostError>;
+    /// Every `link` was made: drop what is left over.
+    fn done_linking(&self) -> Result<(), HostError>;
+}
+
+struct ForeignFilesSource(Arc<dyn AttachmentFiles>);
+
+struct ForeignFileReader {
+    files: Arc<dyn AttachmentFiles>,
+    rel: String,
+    offset: u64,
+    size: u64,
+}
+
+impl std::io::Read for ForeignFileReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.offset >= self.size || buf.is_empty() {
+            return Ok(0);
+        }
+        let want = (self.size - self.offset).min(buf.len() as u64).min(64 * 1024) as u32;
+        let bytes = self
+            .files
+            .read(self.rel.clone(), self.offset, want)
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the attachment source failed"))?;
+        if bytes.is_empty() || bytes.len() > want as usize {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the attachment source returned a wrong length"));
+        }
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        self.offset += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+}
+
+impl AttachmentSource for ForeignFilesSource {
+    fn file_size(&self, rel: &str) -> Option<u64> {
+        if !is_valid_attachment_path(rel) {
+            return None;
+        }
+        self.0.file_size(rel.to_string()).ok().flatten()
+    }
+
+    fn open(&self, rel: &str) -> std::io::Result<Box<dyn std::io::Read + Send>> {
+        let size = self.file_size(rel).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no such attachment"))?;
+        Ok(Box::new(ForeignFileReader { files: self.0.clone(), rel: rel.to_string(), offset: 0, size }))
+    }
+}
+
+struct ForeignFilesSink(Arc<dyn AttachmentFiles>);
+
+impl AttachmentSink for ForeignFilesSink {
+    fn free_space(&self) -> Option<u64> {
+        self.0.free_space().ok().flatten()
+    }
+
+    fn begin_import(&mut self) -> std::io::Result<()> {
+        self.0.begin_import().map_err(|_| std::io::Error::other("the attachment store refused to begin"))
+    }
+
+    fn stage(&mut self, rel: &str, size: u64, data: &mut dyn std::io::Read) -> std::io::Result<()> {
+        let io = |_| std::io::Error::other("the attachment store failed");
+        if size == 0 {
+            return self.0.stage_chunk(rel.to_string(), 0, 0, Vec::new()).map_err(io);
+        }
+        let mut offset = 0u64;
+        let mut buf = vec![0u8; 64 * 1024];
+        while offset < size {
+            let want = (size - offset).min(buf.len() as u64) as usize;
+            let n = data.read(&mut buf[..want])?;
+            if n == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "attachment shorter than announced"));
+            }
+            self.0.stage_chunk(rel.to_string(), offset, size, buf[..n].to_vec()).map_err(io)?;
+            offset += n as u64;
+        }
+        Ok(())
+    }
+
+    fn place_staged(&mut self) -> std::io::Result<()> {
+        self.0.place_staged().map_err(|_| std::io::Error::other("the attachment store could not place the files"))
+    }
+
+    fn abort_import(&mut self) {
+        let _ = self.0.abort_import();
+    }
+
+    fn finish_import(&mut self) {
+        // The host keeps the files until `link` told it which rows they belong to (`link_attachment_files`).
+    }
+}
+
+/// The messages table as the snapshot reads it, with a path of the PROTOCOL 21.1 shape for every row that has an attachment: the host
+/// that uses it finds its files by row, whatever path another app gave them. Same columns in the same order as `SELECT *` (schema v6).
+const VIRTUAL_PATH_MESSAGES_SQL: &str = "SELECT id, contact_id, group_id, side, text, kind, bytes, timestamp, message_id, read_at, \
+sender_peer_id, group_message_id, attachment_id, attachment_filename, attachment_byte_size, attachment_mime, attachment_tier, \
+CASE WHEN attachment_id IS NOT NULL AND attachment_filename IS NOT NULL THEN \
+(CASE WHEN COALESCE(attachment_is_inbound, 0) = 1 THEN 'incoming' ELSE 'outgoing' END) || '/' || lower(hex(id)) || '/a-' || \
+substr(replace(replace(attachment_filename, '/', '_'), char(92), '_'), 1, 200) ELSE attachment_sandbox_path END AS attachment_sandbox_path, \
+attachment_is_inbound, reply_to, edited_at, deleted_at, ref_id FROM messages";
+
+struct VirtualPaths;
+
+impl Provisioning for VirtualPaths {
+    fn select_sql(&self, table: &str, _now_ms: u64) -> Option<String> {
+        (table == "messages").then(|| VIRTUAL_PATH_MESSAGES_SQL.to_string())
+    }
+    fn extra_overrides(&self, _table: &str) -> Vec<(&'static str, Override)> {
+        Vec::new()
+    }
+    fn synthetic_rows(&self, _table: &str, _now_ms: u64) -> Vec<Vec<Value>> {
+        Vec::new()
+    }
+}
+
+/// After an import into `storage` through [`ForeignFilesSink`]: tell the host which row each staged file belongs to, then let it clean up.
+fn link_attachment_files(storage: &PizziniStorage, files: &dyn AttachmentFiles) -> Result<(), PizziniBackupError> {
+    type Linked = (String, String, String, String, String, u64);
+    let rows: Vec<Linked> = storage
+        .store
+        .with_db(|db| {
+            let mut stmt = db
+                .conn()
+                .prepare(
+                    "SELECT lower(hex(id)), attachment_sandbox_path, COALESCE(attachment_filename, ''), COALESCE(attachment_mime, ''), \
+                     COALESCE(attachment_tier, ''), COALESCE(attachment_byte_size, 0) FROM messages WHERE attachment_sandbox_path IS NOT NULL",
+                )?;
+            let it = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?.max(0) as u64))
+            })?;
+            Ok(it.collect::<Result<Vec<_>, _>>()?)
+        })
+        .map_err(|e| PizziniBackupError::Storage { reason: e.to_string() })?;
+    for (id, rel, filename, mime, tier, size) in rows {
+        if is_valid_attachment_path(&rel) {
+            let _ = files.link(rel, id, filename, mime, tier, size);
+        }
+    }
+    let _ = files.done_linking();
+    Ok(())
+}
+
+/// [`backup_write_to_sink`] with the attachment files behind `files`: the files of every message row that has one go into the stream
+/// (read one block at a time), so a backup of an Android phone carries its attachments and an iPhone can restore them.
+#[uniffi::export]
+pub fn backup_write_to_sink_with_files(
+    storage: Arc<PizziniStorage>,
+    files: Arc<dyn AttachmentFiles>,
+    sink: Arc<dyn BackupSink>,
+    set_key: Vec<u8>,
+    set_salt: Vec<u8>,
+    params: BackupParamsRecord,
+    now_ms: u64,
+) -> Result<BackupInfoRecord, PizziniBackupError> {
+    let set_key = SetKey::from_bytes(set_key.try_into().map_err(|_| invalid("the set key is 32 bytes"))?);
+    let salt: [u8; 32] = set_salt.try_into().map_err(|_| invalid("the set salt is 32 bytes"))?;
+    let source: Arc<dyn AttachmentSource> = Arc::new(ForeignFilesSource(files));
+    let plan = storage.store.export_snapshot_plan(&*source, SnapshotKind::Backup, now_ms, Some(&VirtualPaths))?;
+    let mut writer = BackupFileWriter::new(CountingSink { sink: sink.clone(), written: 0 }, &set_key, salt, params.into(), plan.total_length(), now_ms, None)?;
+    let mut producer = plan.producer(source);
+    while let Some(chunk) = producer.next_chunk()? {
+        writer.write_chunk(&chunk)?;
+    }
+    let out = writer.finish()?;
+    sink.finish().map_err(|_| PizziniBackupError::Io { reason: "finish".into() })?;
+    Ok(BackupInfoRecord {
+        path: String::new(),
+        file_length: out.written,
+        plaintext_length: plan.total_length(),
+        chunk_count: plan.chunk_count(),
+        created_at_ms: now_ms,
+        snapshot_hash: producer.hash().ok_or(PizziniBackupError::Internal)?.to_vec(),
+    })
+}
+
 // ───── After an import ─────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -806,6 +1004,8 @@ struct OldAdapter {
     host: Arc<dyn OldPhoneHost>,
     storage: Arc<PizziniStorage>,
     files: Arc<dyn AttachmentSource>,
+    /// The files are behind the host: rows without a path get the virtual one (see [`AttachmentFiles`]).
+    virtual_paths: bool,
 }
 
 impl OldPhonePlatform for OldAdapter {
@@ -824,7 +1024,8 @@ impl OldPhonePlatform for OldAdapter {
         let _ = self.host.go_offline();
     }
     fn plan_snapshot(&self) -> Result<(SnapshotPlan, Arc<dyn AttachmentSource>), SnapshotError> {
-        let plan = self.storage.store.export_snapshot_plan(&*self.files, SnapshotKind::Transfer, now_ms(), None)?;
+        let provisioning: Option<&dyn Provisioning> = if self.virtual_paths { Some(&VirtualPaths) } else { None };
+        let plan = self.storage.store.export_snapshot_plan(&*self.files, SnapshotKind::Transfer, now_ms(), provisioning)?;
         Ok((plan, self.files.clone()))
     }
     fn mark_in_doubt(&self, payload: &TransferQrPayload, hash: &[u8; 32]) {
@@ -861,7 +1062,15 @@ pub struct PizziniOldPhoneTransfer {
 impl PizziniOldPhoneTransfer {
     #[uniffi::constructor]
     pub fn new(host: Arc<dyn OldPhoneHost>, storage: Arc<PizziniStorage>, attachments_dir: String, timing: TransferTimingRecord) -> Arc<Self> {
-        let adapter = Arc::new(OldAdapter { host, storage, files: Arc::new(FsAttachmentSource::new(attachments_dir)) });
+        let adapter = Arc::new(OldAdapter { host, storage, files: Arc::new(FsAttachmentSource::new(attachments_dir)), virtual_paths: false });
+        let timing: TransferTiming = timing.into();
+        Arc::new(Self { flow: OldPhoneFlow::new(adapter.clone(), timing), adapter, timing })
+    }
+
+    /// [`PizziniOldPhoneTransfer::new`] with the attachment files behind `files` (an Android phone).
+    #[uniffi::constructor]
+    pub fn with_files(host: Arc<dyn OldPhoneHost>, storage: Arc<PizziniStorage>, files: Arc<dyn AttachmentFiles>, timing: TransferTimingRecord) -> Arc<Self> {
+        let adapter = Arc::new(OldAdapter { host, storage, files: Arc::new(ForeignFilesSource(files)), virtual_paths: true });
         let timing: TransferTiming = timing.into();
         Arc::new(Self { flow: OldPhoneFlow::new(adapter.clone(), timing), adapter, timing })
     }
@@ -952,6 +1161,8 @@ struct NewAdapter {
     attachments_dir: String,
     staging_dir: String,
     spool_dir: String,
+    /// The attachment files go to the host instead of `attachments_dir` (an Android phone).
+    files: Option<Arc<dyn AttachmentFiles>>,
 }
 
 impl NewPhonePlatform for NewAdapter {
@@ -978,6 +1189,12 @@ impl NewPhonePlatform for NewAdapter {
         self.host.available_space().ok().flatten()
     }
     fn apply(&self, source: &dyn ChunkSource, summary: &SnapshotSummary) -> Result<(), SnapshotError> {
+        if let Some(files) = &self.files {
+            let mut sink = ForeignFilesSink(files.clone());
+            self.storage.store.import_snapshot(source, summary, &mut sink, ApplyOptions { now_ms: now_ms() as i64, accept_new_list_key: false })?;
+            link_attachment_files(&self.storage, &**files).map_err(|_| SnapshotError::Storage("link".into()))?;
+            return Ok(());
+        }
         std::fs::create_dir_all(&self.staging_dir).map_err(|e| SnapshotError::Storage(e.kind().to_string()))?;
         std::fs::create_dir_all(&self.attachments_dir).map_err(|e| SnapshotError::Storage(e.kind().to_string()))?;
         let mut sink = FsAttachmentSink::new(&self.attachments_dir, &self.staging_dir);
@@ -998,6 +1215,13 @@ impl NewPhonePlatform for NewAdapter {
     }
 }
 
+/// What a new phone keeps to listen for the old phone's late question after a relaunch. Secret: keep it sealed, ten minutes at most.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ResumeMaterialRecord {
+    pub qr_text: String,
+    pub private_key: Vec<u8>,
+}
+
 /// The new phone's side of a transfer (or of the provisioning of a linked device, kind `LinkedDevice`). Show `qr_text()`, hand every
 /// accepted connection to `handle_connection`, let the user confirm the number.
 #[derive(uniffi::Object)]
@@ -1016,7 +1240,14 @@ impl PizziniNewPhoneTransfer {
         spool_dir: String,
         timing: TransferTimingRecord,
     ) -> Arc<Self> {
-        let adapter = Arc::new(NewAdapter { host, storage, attachments_dir, staging_dir, spool_dir });
+        let adapter = Arc::new(NewAdapter { host, storage, attachments_dir, staging_dir, spool_dir, files: None });
+        Arc::new(Self { flow: NewPhoneFlow::new(adapter, timing.into()) })
+    }
+
+    /// [`PizziniNewPhoneTransfer::new`] with the attachment files delivered to `files` (an Android phone).
+    #[uniffi::constructor]
+    pub fn with_files(host: Arc<dyn NewPhoneHost>, storage: Arc<PizziniStorage>, files: Arc<dyn AttachmentFiles>, spool_dir: String, timing: TransferTimingRecord) -> Arc<Self> {
+        let adapter = Arc::new(NewAdapter { host, storage, attachments_dir: String::new(), staging_dir: String::new(), spool_dir, files: Some(files) });
         Arc::new(Self { flow: NewPhoneFlow::new(adapter, timing.into()) })
     }
 
@@ -1058,6 +1289,22 @@ impl PizziniNewPhoneTransfer {
     pub fn cancel(&self) {
         self.flow.cancel();
     }
+    /// The QR material of this transfer, to be kept sealed with the hash `NewPhoneHost.committed` gave, so that a relaunch can answer the
+    /// old phone's late question (`resume_committed`). Valid after `start`.
+    pub fn resume_material(&self) -> Option<ResumeMaterialRecord> {
+        self.flow.resume_material().map(|(p, private)| ResumeMaterialRecord { qr_text: p.encoded(), private_key: private.to_vec() })
+    }
+
+    /// After a relaunch of a phone that committed and could not confirm: listen again, for the late window, with the kept material.
+    pub fn resume_committed(&self, qr_text: String, private_key: Vec<u8>, snapshot_hash: Vec<u8>) -> Result<(), PizziniBackupError> {
+        let payload = TransferQrPayload::parse(&qr_text).map_err(|_| invalid("not a transfer code"))?;
+        let private: [u8; 32] = private_key.try_into().map_err(|_| invalid("the key is 32 bytes"))?;
+        let hash: [u8; 32] = snapshot_hash.try_into().map_err(|_| invalid("the hash is 32 bytes"))?;
+        let _guard = runtime().enter();
+        self.flow.resume_committed(SnapshotKind::Transfer, payload, private, hash);
+        Ok(())
+    }
+
     /// "I erased the old phone."
     pub fn old_phone_is_erased(&self) {
         self.flow.old_phone_is_erased();
@@ -1307,5 +1554,25 @@ impl PizziniBackupReader {
     #[uniffi::constructor]
     pub fn open_source(source: Arc<dyn BackupSource>) -> Result<Arc<Self>, PizziniBackupError> {
         Ok(Arc::new(Self { reader: Mutex::new(BackupFileReader::new(Arc::new(SourceOpener { source }))?) }))
+    }
+}
+
+#[uniffi::export]
+impl PizziniBackupReader {
+    /// [`PizziniBackupReader::restore`] with the attachment files delivered to `files` (blocks, then `link` per row) instead of a folder.
+    pub fn restore_with_files(
+        &self,
+        storage: Arc<PizziniStorage>,
+        files: Arc<dyn AttachmentFiles>,
+        accept_new_list_key: bool,
+        now_ms: u64,
+    ) -> Result<SnapshotSummaryRecord, PizziniBackupError> {
+        let r = self.reader.lock().map_err(|_| PizziniBackupError::Internal)?;
+        let summary = snapshot::verify(&*r)?;
+        let mut sink = ForeignFilesSink(files.clone());
+        let done = storage.store.import_snapshot(&*r, &summary, &mut sink, apply_options(accept_new_list_key, now_ms))?;
+        storage.store.invalidate_restored_sessions().map_err(|e| PizziniBackupError::Storage { reason: e.to_string() })?;
+        link_attachment_files(&storage, &*files)?;
+        Ok(done.into())
     }
 }

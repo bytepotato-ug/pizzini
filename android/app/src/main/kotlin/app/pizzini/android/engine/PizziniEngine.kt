@@ -57,6 +57,11 @@ class EngineOptions(
     val groupFanoutJitterMs: ULong? = null,
     /** Tests only: runs before the ACK of a received message leaves, so a test can hold it back and "kill" the engine meanwhile. */
     val ackGate: (suspend () -> Unit)? = null,
+    /**
+     * The main device keeps the signed list of the account's devices and has a post-quantum identity (the default, as on iOS). A test of
+     * the older session rules switches it off.
+     */
+    val manageOwnDeviceList: Boolean = true,
 )
 
 /**
@@ -112,16 +117,19 @@ class PizziniEngine(
     }
     private var rollbackTaskRunning = false
     private val ownId: ByteArray = store.identityPublic()
+
+    /** 1 for the main device; 2 to 5 for a device that was linked to an account (docs/DEVICES-AND-BACKUP.md). */
+    private val localDeviceId: UByte = try { store.localDevice() } catch (e: PizziniException) { 1u }
     private val ownHex = hex(ownId)
     private val lock = Any()
     private val flushLock = Any()
 
-    private class Meta(var name: String, val added: Long, var readUpTo: Long)
+    private class Meta(var name: String, val added: Long, var readUpTo: Long, var source: Int = 0, var verifiedAt: Long = 0L)
 
     /** Database mode: the app's view of a contact the core holds. Caller holds [lock] or is the constructor. */
     private fun metaOf(c: ContactStateRecord): Meta {
         val saved = state.contactMeta[hex(c.identity)]
-        return Meta(c.displayName.ifBlank { saved?.name.orEmpty() }, saved?.added ?: clock(), saved?.readUpTo ?: 0L)
+        return Meta(c.displayName.ifBlank { saved?.name.orEmpty() }, saved?.added ?: clock(), saved?.readUpTo ?: 0L, saved?.source ?: 0, saved?.verifiedAt ?: 0L)
     }
 
     private class Chat(val scopeBytes: ByteArray) {
@@ -161,6 +169,11 @@ class PizziniEngine(
     override val relayReports: StateFlow<List<RelayReport>> = _reports.asStateFlow()
     private val _refusals = MutableStateFlow<Map<String, RelayRefusal>>(emptyMap())
     override val relayRefusals: StateFlow<Map<String, RelayRefusal>> = _refusals.asStateFlow()
+    private val ownListEnsured = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val _ownDevices = MutableStateFlow<List<OwnDeviceInfo>>(emptyList())
+    override val ownDevices: StateFlow<List<OwnDeviceInfo>> = _ownDevices.asStateFlow()
+    private val _removedFromAccount = MutableStateFlow<String?>(null)
+    override val removedFromAccount: StateFlow<String?> = _removedFromAccount.asStateFlow()
     private val _incoming = MutableSharedFlow<String>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val incoming: SharedFlow<String> = _incoming.asSharedFlow()
     private val _held = MutableStateFlow<Set<String>>(emptySet())
@@ -171,6 +184,13 @@ class PizziniEngine(
     override val defaultReadReceipts: StateFlow<Boolean> = _defaultReceipts.asStateFlow()
     override val relays: List<RelayRef> = fleet().map { RelayRef(it.label, it.host) }
     override val transparencyEntries: Int get() = trust.verifiedCount
+
+    /** Tests: the events and one line diagnostics of the core (never message text). */
+    @Volatile
+    internal var eventSink: ((String) -> Unit)? = null
+
+    @Volatile
+    internal var diagSink: ((String) -> Unit)? = null
 
     private var runJob: Job? = null
 
@@ -234,6 +254,7 @@ class PizziniEngine(
         if (db == null) restoreFromBlobs() else restoreFromDatabase()
         restored = true
         for (p in state.pending) p.failed = true
+        refreshOwnDevices()
         rebuildAll()
         scope.launch {
             for (u in rebuildSignal) {
@@ -343,10 +364,23 @@ class PizziniEngine(
 
     // ───── lifecycle ──────────────────────────────────────────────────
 
+    /**
+     * Fully offline (PROTOCOL 21.3, offline rule 1, and a transfer that is in doubt): while set, nothing starts Tor or the relay
+     * links, whatever asks for it (the screen, the foreground service, a wake-up sync, "reconnect now"). Setting it stops them.
+     */
+    @Volatile
+    var offlineHold: Boolean = false
+        private set
+
+    fun setOfflineHold(on: Boolean) {
+        offlineHold = on
+        if (on) stop()
+    }
+
     /** Start Tor and the relay links. Idempotent. */
     fun start() {
         synchronized(lock) {
-            if (closed || runJob?.isActive == true) return
+            if (closed || offlineHold || runJob?.isActive == true) return
             check(restored) { "connect before the state was loaded" }
             refreshHeld()
             runJob = scope.launch { run() }
@@ -422,6 +456,7 @@ class PizziniEngine(
 
     override fun reconnect() {
         check(restored) { "connect before the state was loaded" }
+        if (offlineHold) return
         tor.retireCircuits()
         m.disconnect()
         m.connect()
@@ -445,6 +480,19 @@ class PizziniEngine(
                 check(restored) { "connect before the state was loaded" }
                 m.connect()
                 connected = true
+                // The main device keeps a signed list of the account's devices, and makes its post-quantum identity and the keys
+                // that sign it on the first run of this version (PROTOCOL 11.9, 11.11, 11.12). Never while a store is only loaded.
+                if (options.manageOwnDeviceList && localDeviceId == 1.toUByte() && ownListEnsured.compareAndSet(false, true)) {
+                    scope.launch {
+                        try {
+                            m.ensureOwnDeviceList()
+                            refreshOwnDevices()
+                            persistSignal.trySend(Unit)
+                        } catch (e: Exception) {
+                            ownListEnsured.set(false)
+                        }
+                    }
+                }
             }
             val online = m.connectedRelays().toInt()
             _connection.update { it.copy(running = true, torPercent = t.percent, torReady = t.ready, torFailed = t.blocked || failed, relaysOnline = online) }
@@ -548,10 +596,11 @@ class PizziniEngine(
                 }
             }
         }
+        // A linked device (id 2 to 5) speaks relay protocol 4 from the start; the main device chooses by itself once a second device exists.
         val clientOptions = ClientOptions(
             relays = options.relays,
-            deviceId = 1u,
-            helloVersion = options.helloVersion,
+            deviceId = localDeviceId,
+            helloVersion = if (localDeviceId == 1.toUByte()) options.helloVersion else 4u,
             transport = options.transport,
             timing = timing,
         )
@@ -572,6 +621,7 @@ class PizziniEngine(
 
     private fun handle(ev: MessengerEventRecord) {
         lastEventNanos = System.nanoTime()
+        eventSink?.invoke(ev.toString().take(160))
         when (ev) {
             is MessengerEventRecord.Received -> onReceived(ev)
             is MessengerEventRecord.Delivered -> setState(hex(ev.messageId), MessageState.DELIVERED)
@@ -589,6 +639,9 @@ class PizziniEngine(
                 flush()
             }
             is MessengerEventRecord.RelayStatus -> onRelayStatus(ev)
+            is MessengerEventRecord.Diag -> diagSink?.invoke(ev.line)
+            is MessengerEventRecord.DeviceListChanged -> refreshOwnDevices()
+            is MessengerEventRecord.DeviceRemovedSelf -> _removedFromAccount.value = ev.reason
             is MessengerEventRecord.RelayPqRefused -> _refusals.update { it + (ev.relay to RelayRefusal(ev.reason.toInt(), ev.days.toInt())) }
             is MessengerEventRecord.RowAdded -> onRowAdded(ev)
             is MessengerEventRecord.ActionApplied -> onActionApplied(ev)
@@ -716,6 +769,60 @@ class PizziniEngine(
         _refusals.update { it - r.host }
     }
 
+
+    // ───── linked devices ─────────────────────────────────────────────
+
+    /** The core, for the flows that need it as a whole (linking, backup): they live in the `account` package. */
+    internal val core: PizziniMessenger get() = m
+
+    /** The database of the core (database mode), for the snapshot flows. */
+    internal val database: PizziniStorage? get() = db
+
+    override val localDevice: Int get() = localDeviceId.toInt()
+
+    private fun refreshOwnDevices() {
+        val rows = try {
+            m.ownDevices().map { OwnDeviceInfo(it.id.toInt(), it.name, it.addedAtMs.toLong(), it.isLocal) }.sortedBy { it.id }
+        } catch (e: Exception) {
+            return
+        }
+        _ownDevices.value = rows
+    }
+
+    /** The list of devices changed outside an event (a link just finished): read it again. */
+    fun devicesChanged() = refreshOwnDevices()
+
+    override val canLinkAnotherDevice: Boolean
+        get() = localDevice == 1 && try {
+            store.nextFreeDeviceId(_ownDevices.value.map { it.id.toByte() }.toByteArray()) != null
+        } catch (e: PizziniException) {
+            false
+        }
+
+    override val deviceIdsExhausted: Boolean
+        get() = localDevice == 1 && _ownDevices.value.size < 5 && !canLinkAnotherDevice
+
+    override fun suggestedDeviceName(): String {
+        val id = try { store.nextFreeDeviceId(_ownDevices.value.map { it.id.toByte() }.toByteArray()) } catch (e: PizziniException) { null } ?: return ""
+        return "Device ${id.toInt()}"
+    }
+
+    override suspend fun removeLinkedDevice(id: Int): Boolean {
+        if (id == 1 || localDevice != 1) return false
+        val ok = m.removeLinkedDevice(id.toUByte())
+        refreshOwnDevices()
+        persistSignal.trySend(Unit)
+        return ok
+    }
+
+    override suspend fun removeAllOtherDevices(): Boolean {
+        if (localDevice != 1) return false
+        val ok = m.removeAllOtherDevices()
+        refreshOwnDevices()
+        persistSignal.trySend(Unit)
+        return ok
+    }
+
     /** The contacts whose new session is held (the core keeps the frames in its snapshot, so this is also right after a restart). */
     private fun refreshHeld() {
         _held.value = m.heldSessionReplacements().map { hex(it.peer) }.toSet()
@@ -744,9 +851,9 @@ class PizziniEngine(
         refreshHeld()
     }
 
-    private fun sessionNote(peerHex: String, renewed: Boolean) {
+    private fun sessionNote(peerHex: String, renewed: Boolean, kind: Int = 0) {
         if (peerHex !in metas) return
-        synchronized(lock) { state.notes.add(SessionNote(peerHex, clock(), renewed)) }
+        synchronized(lock) { state.notes.add(SessionNote(peerHex, clock(), renewed, kind)) }
         touch(peerHex)
         persistSignal.trySend(Unit)
     }
@@ -1313,6 +1420,60 @@ class PizziniEngine(
         PqIdentityAuthentication.UNKNOWN
     }
 
+    override fun noteAddedHow(peerHex: String, inPerson: Boolean) {
+        synchronized(lock) {
+            val m = metas[peerHex] ?: return
+            // A scan always counts; a paste only says "pasted" when nothing better is known.
+            if (inPerson) m.source = SOURCE_SCANNED else if (m.source == 0) m.source = SOURCE_PASTED
+        }
+        publishContacts()
+        persistSignal.trySend(Unit)
+    }
+
+    override fun setVerified(peerHex: String, verified: Boolean) {
+        synchronized(lock) {
+            val m = metas[peerHex] ?: return
+            m.verifiedAt = if (verified) clock() else 0L
+        }
+        publishContacts()
+        persistSignal.trySend(Unit)
+    }
+
+    /**
+     * The first time the safety number with a contact can be version 2 (both post-quantum fingerprints known) the chat gets one line
+     * that says why the number is different now. The core remembers that it was told (PROTOCOL 14).
+     */
+    private fun noteSafetyNumberUpgrades(hexes: Collection<String>) {
+        for (h in hexes) {
+            val taken = try {
+                store.takeSafetyNumberUpgrade(unhex(h))
+            } catch (e: PizziniException) {
+                false
+            }
+            if (!taken) continue
+            val verified = synchronized(lock) { (metas[h]?.verifiedAt ?: 0L) > 0 }
+            // The mark of a verified contact stays, the line says to compare again.
+            storage.saveSnapshot(store.snapshot())
+            sessionNote(h, renewed = false, kind = if (verified) SessionNote.UPGRADED_VERIFIED else SessionNote.UPGRADED)
+        }
+    }
+
+    override fun identityLines(peerHex: String): IdentityLines? = try {
+        val peer = unhex(peerHex)
+        fun groups(b: ByteArray, n: Int) = b.take(n).joinToString("") { "%02X".format(it) }.chunked(8).joinToString(" ")
+        val list = store.listFingerprint(peer)
+        val pq = store.pqStatus(peer)
+        IdentityLines(
+            listKey = list?.let { groups(it.fingerprint, 16) },
+            listKeyFromList = list?.pinned == true,
+            pqFingerprint = pq.fingerprint.takeIf { it.isNotEmpty() }?.let { groups(it, 16) },
+            pqFromCard = pq.fromCard,
+            numberIsV2 = store.safetyNumberFingerprints(peer).size == 64,
+        )
+    } catch (e: PizziniException) {
+        null
+    }
+
     override fun requestRelayStatus() {
         scope.launch { m.requestRelayStatus() }
     }
@@ -1336,6 +1497,7 @@ class PizziniEngine(
         }
         for ((h, name) in toName) m.setDisplayName(unhex(h), name)
         publishContacts()
+        noteSafetyNumberUpgrades(fresh.keys)
     }
 
     private fun publishContacts() {
@@ -1351,6 +1513,13 @@ class PizziniEngine(
                     unread = raw.count { !it.fromMe && it.kind != "system" && millis(it.timestamp) > meta.readUpTo },
                     sessionReady = states[h]?.sessionEstablished == true,
                     readReceipts = ReceiptMode.of(states[h]?.readReceipts ?: "default"),
+                    verification = when {
+                        meta.verifiedAt > 0 -> Verification.VERIFIED
+                        meta.source == SOURCE_SCANNED -> Verification.SCANNED
+                        meta.source == SOURCE_PASTED -> Verification.PASTED
+                        else -> Verification.UNKNOWN
+                    },
+                    verifiedAtMillis = meta.verifiedAt,
                 )
             }.sortedByDescending { it.lastTimeMillis }
         }
@@ -1437,7 +1606,7 @@ class PizziniEngine(
     private fun writeAppBlob() = synchronized(flushLock) {
         val blob = synchronized(lock) {
             state.contactMeta.clear()
-            for ((h, meta) in metas) state.contactMeta[h] = ContactMeta(meta.name, meta.added, meta.readUpTo)
+            for ((h, meta) in metas) state.contactMeta[h] = ContactMeta(meta.name, meta.added, meta.readUpTo, meta.source, meta.verifiedAt)
             state.encode()
         }
         writeIfChanged(ENGINE_BLOB, blob)
@@ -1496,6 +1665,8 @@ class PizziniEngine(
         private const val CHAIN_WAIT_MILLIS = 8_000L
         private const val QUIET_MAX_MILLIS = 3000L
         private const val GROUP_HEX = 32
+        private const val SOURCE_SCANNED = 1
+        private const val SOURCE_PASTED = 2
         private const val ENGINE_BLOB = "engine"
         private const val OWED_BLOB = "owed"
         private const val GROUPS_BLOB = "groups"

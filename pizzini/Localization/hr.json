@@ -951,5 +951,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun. To se može dogoditi nakon vraćanja starije sigurnosne kopije ili ponovne instalacije. Relej ga zaboravlja sam ako se taj identitet ponovno ne poveže. Okvirno vrijeme: %@. Nakon toga se ovaj račun povezuje normalno. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat.",
  "needs attention": "zahtijeva pažnju",
  "Older saved data found": "Pronađeni su stariji spremljeni podaci",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini je utvrdio da su spremljeni podaci na ovom uređaju bili stariji od posljednje promjene ovdje. Najvjerojatnije je vraćena stara kopija. Radi sigurnosti, vaše sigurne sesije sa svakim kontaktom se obnavljaju. Poruke iz međuvremena mogu nedostajati."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini je utvrdio da su spremljeni podaci na ovom uređaju bili stariji od posljednje promjene ovdje. Najvjerojatnije je vraćena stara kopija. Radi sigurnosti, vaše sigurne sesije sa svakim kontaktom se obnavljaju. Poruke iz međuvremena mogu nedostajati.",
+ "Legacy group with classical authentication": "Starija grupa s klasičnom autentifikacijom",
+ "Post-quantum group authentication": "Postkvantna autentifikacija grupe",
+ "Post-quantum identity first seen online. Compare in person.": "Postkvantni identitet prvi put viđen na internetu. Usporedite osobno.",
+ "Post-quantum identity matched a verification code": "Postkvantni identitet podudara se s kodom za provjeru",
+ "Post-quantum identity not established": "Postkvantni identitet nije uspostavljen",
+ "Scanned post-quantum identity awaiting proof": "Skenirani postkvantni identitet čeka dokaz"
 }

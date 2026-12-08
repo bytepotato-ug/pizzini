@@ -79,6 +79,7 @@ import app.pizzini.android.engine.AttachmentInfo
 import app.pizzini.android.engine.ChatRow
 import app.pizzini.android.engine.FileWarning
 import app.pizzini.android.engine.MessageState
+import app.pizzini.android.engine.Verification
 import app.pizzini.android.engine.Messaging
 import app.pizzini.android.engine.QuoteInfo
 import app.pizzini.android.engine.ReactionGroup
@@ -178,6 +179,8 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     onIgnore = vm::ignoreHeldSession,
                 )
             }
+            // A contact that was scanned or pasted and not yet compared: the strip that opens the safety number (VerificationBanner).
+            if (!vm.isGroup) VerificationStrip(contact?.verification ?: Verification.UNKNOWN, onClick = { onInfo(scopeHex) })
             repairCode?.let { code -> RepairCodeDialog(code) { repairCode = null } }
             if (scanningCode) {
                 SecureContentDialog(
@@ -217,7 +220,12 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                                     bytes = vm::attachmentBytes,
                                 )
                                 is ChatRow.Session -> Note(
-                                    if (row.renewed) stringResource(R.string.the_secure_session_was_renewed_80a521) else stringResource(R.string.secure_session_established_22bf6f),
+                                    when {
+                                        row.kind == 2 -> stringResource(R.string.the_safety_number_with_this_935295)
+                                        row.kind == 1 -> stringResource(R.string.the_safety_number_with_this_bab18b)
+                                        row.renewed -> stringResource(R.string.the_secure_session_was_renewed_80a521)
+                                        else -> stringResource(R.string.secure_session_established_22bf6f)
+                                    },
                                 )
                                 is ChatRow.Note -> Note(noteText(row.text))
                             }
@@ -634,6 +642,22 @@ private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /** A new secure session of this contact is on hold (docs/PROTOCOL.md 11.8, "Session replacement"): compare, then decide. */
+/** The strip above the message box for a contact whose safety number was not compared: orange when scanned, red when pasted. */
+@Composable
+internal fun VerificationStrip(state: Verification, onClick: () -> Unit) {
+    val (text, color) = when (state) {
+        Verification.SCANNED -> stringResource(R.string.compare_safety_number_to_fully_72c23c) to androidx.compose.ui.graphics.Color(0xFFB45F06)
+        Verification.PASTED -> stringResource(R.string.identity_was_pasted_verify_5fffe1) to androidx.compose.ui.graphics.Color(0xFFB3261E)
+        else -> return
+    }
+    Text(
+        text,
+        color = androidx.compose.ui.graphics.Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.fillMaxWidth().background(color).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
 @Composable
 internal fun SessionHeldBanner(needsPairAgain: Boolean, onShowCode: () -> Unit, onScan: () -> Unit, onSafetyNumber: () -> Unit, onAccept: () -> Unit, onIgnore: () -> Unit) {
     Column(

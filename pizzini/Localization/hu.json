@@ -940,5 +940,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ez a relé ehhez a fiókhoz egy másik posztkvantum-identitást tart nyilván. Ez egy régebbi mentés visszaállítása vagy újratelepítés után fordulhat elő. A relé magától elfelejti, ha ez az identitás nem csatlakozik újra. Ez nagyjából %@ alatt rendeződik. Utána ez a fiók újra normálisan csatlakozik. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja.",
  "needs attention": "figyelmet igényel",
  "Older saved data found": "Régebbi mentett adatok találhatók",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "A Pizzini azt észlelte, hogy az ezen az eszközön mentett adatok régebbiek az itt végzett utolsó módosításnál. Valószínűleg egy régi másolatot állítottak vissza. A biztonság érdekében a Pizzini megújítja a biztonságos munkameneteit minden kapcsolatával. A közbeeső idő üzenetei hiányozhatnak."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "A Pizzini azt észlelte, hogy az ezen az eszközön mentett adatok régebbiek az itt végzett utolsó módosításnál. Valószínűleg egy régi másolatot állítottak vissza. A biztonság érdekében a Pizzini megújítja a biztonságos munkameneteit minden kapcsolatával. A közbeeső idő üzenetei hiányozhatnak.",
+ "Legacy group with classical authentication": "Régebbi csoport klasszikus hitelesítéssel",
+ "Post-quantum group authentication": "A csoport posztkvantum-hitelesítése",
+ "Post-quantum identity first seen online. Compare in person.": "A posztkvantum-identitást először online látták. Hasonlítsa össze személyesen.",
+ "Post-quantum identity matched a verification code": "A posztkvantum-identitás egyezik egy ellenőrző kóddal",
+ "Post-quantum identity not established": "A posztkvantum-identitás még nincs megerősítve",
+ "Scanned post-quantum identity awaiting proof": "A beolvasott posztkvantum-identitás bizonyítékra vár"
 }

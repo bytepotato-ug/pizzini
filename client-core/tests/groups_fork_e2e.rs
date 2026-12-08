@@ -584,3 +584,27 @@ async fn importing_group_state_keeps_the_established_authentication_version() {
     assert!(!a.m.group(&classical_id).unwrap().pq);
     assert!(a.m.import_group(classical));
 }
+
+/// A group leg waits up to the jitter cap before it ships. It used to take its delivery token when it was made, so a 1:1 text to the
+/// same member sent in that window carried a higher token, went out first, and the relay dropped the leg without an answer (it
+/// accepts the tokens of a chain only in rising order). The leg now takes its token when it ships. Both messages must arrive.
+#[tokio::test]
+async fn a_group_leg_in_its_jitter_does_not_lose_to_a_text_sent_meanwhile() {
+    let (_r, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), None);
+    let b = make_peer("B", &relays, DeviceStore::fresh().unwrap(), None);
+    pair(&a, &b).await;
+    let gid = a.m.create_group("Jitter", &[b.id.clone()]).await.expect("create");
+    let g2 = gid.to_vec();
+    b.ev.wait(60, "B: the invitation", move |e| matches!(e, MessengerEvent::GroupInvitation { group_id, .. } if group_id.as_slice() == g2.as_slice()).then_some(())).await;
+    b.m.accept_group_invitation(&gid).await.expect("B accepts");
+    eventually_dump(60, "B holds A's chain and A holds B's", || holds_chain(&b, &gid, &a, 1) && holds_chain(&a, &gid, &b, 1), || chain_matrix(&[&a, &b], &gid, &[(&a, 1), (&b, 1)])).await;
+    // From here on the legs wait up to 4 s, as the real ones wait up to 25 s.
+    a.m.set_group_fanout_jitter(Duration::from_secs(4));
+    a.m.send_group_text(&gid, "group text in its jitter", None).await.expect("group send");
+    a.m.send_text(&b.id, "one to one meanwhile").await.expect("1:1 send");
+    let aid = a.id.clone();
+    let (r, _) = b.expect_text(&aid, "one to one meanwhile").await;
+    b.m.confirm_received(r).await.unwrap();
+    eventually(30, "B reads the group text", || has(&b, &gid, "group text in its jitter")).await;
+}

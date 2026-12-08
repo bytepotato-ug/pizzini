@@ -274,6 +274,7 @@ impl Messenger {
         let mut st = self.st();
         let ch = st.dev.dir.channels.get_mut(&(identity.to_vec(), device))?;
         let t = token::next_token(ch.outbound_chain.as_mut()?)?;
+        self.0.ship.minted(&(identity.to_vec(), device), t.index);
         drop(st);
         self.changed();
         Some(t)
@@ -284,6 +285,7 @@ impl Messenger {
             self.rollback(identity, minted);
             return;
         }
+        self.0.ship.released(&(identity.to_vec(), device), minted);
         if let Some(chain) = self.st().dev.dir.channels.get_mut(&(identity.to_vec(), device)).and_then(|c| c.outbound_chain.as_mut()) {
             token::rollback(chain, minted);
         }
@@ -319,7 +321,7 @@ impl Messenger {
             self.rollback_for(identity, device, tok.index);
             return false;
         }
-        let r = self.0.client.fanout_send(identity, device, &sealed, ttl, &self.scoped(&tok)).await;
+        let r = self.ship_send(identity, device, &sealed, ttl, &tok).await;
         let ok = r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack);
         if !ok {
             self.rollback_for(identity, device, tok.index);
@@ -591,7 +593,7 @@ impl Messenger {
                 self.rollback_for(identity, device, tok.index);
                 return;
             }
-            let r = self.0.client.fanout_send(identity, device, &sealed, item.ttl, &self.scoped(&tok)).await;
+            let r = self.ship_send(identity, device, &sealed, item.ttl, &tok).await;
             if !r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack) {
                 self.rollback_for(identity, device, tok.index);
                 return;

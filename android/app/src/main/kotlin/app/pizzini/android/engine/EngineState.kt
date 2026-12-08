@@ -13,13 +13,21 @@ class AttachmentMeta(val filename: String, val mime: String, val size: Long, val
 class PendingText(val scopeHex: String, val text: String, val timeMillis: Long, var failed: Boolean)
 
 /** "Secure session established / renewed" lines, which the core reports as events and does not keep as rows. */
-class SessionNote(val scopeHex: String, val timeMillis: Long, val renewed: Boolean)
+class SessionNote(val scopeHex: String, val timeMillis: Long, val renewed: Boolean, val kind: Int = 0) {
+    companion object {
+        /** The safety number changed because it now includes the post-quantum identities (PROTOCOL 14). */
+        const val UPGRADED = 1
+
+        /** The same, for a contact that had been verified: compare again to verify. */
+        const val UPGRADED_VERIFIED = 2
+    }
+}
 
 /**
  * What the app knows about a contact beside the core's `contacts` row: the name the user gave (a second copy: the core takes the
  * name only once the contact exists in it, and the app must not lose a name in that window), when it was added and what was read.
  */
-class ContactMeta(var name: String, val added: Long, var readUpTo: Long)
+class ContactMeta(var name: String, val added: Long, var readUpTo: Long, var source: Int = 0, var verifiedAt: Long = 0L)
 
 /**
  * What the engine keeps beside the rows, groups and ledger of the core (which are exported by the core itself): delivery
@@ -59,7 +67,7 @@ class EngineState {
             }
             o.writeInt(notes.size)
             for (n in notes) {
-                o.str(n.scopeHex); o.writeLong(n.timeMillis); o.writeBoolean(n.renewed)
+                o.str(n.scopeHex); o.writeLong(n.timeMillis); o.writeBoolean(n.renewed); o.writeByte(n.kind)
             }
             o.writeInt(pending.size)
             for (p in pending) {
@@ -71,14 +79,14 @@ class EngineState {
             }
             o.writeInt(contactMeta.size)
             for ((k, v) in contactMeta) {
-                o.str(k); o.str(v.name); o.writeLong(v.added); o.writeLong(v.readUpTo)
+                o.str(k); o.str(v.name); o.writeLong(v.added); o.writeLong(v.readUpTo); o.writeByte(v.source); o.writeLong(v.verifiedAt)
             }
         }
         return bos.toByteArray()
     }
 
     companion object {
-        private const val VERSION = 2
+        private const val VERSION = 3
         private const val MAX_STATUSES = 4000
         private const val MAX_ITEMS = 100_000
 
@@ -97,10 +105,18 @@ class EngineState {
                         st.statuses[k] = state
                     }
                     repeat(i.count()) { st.attachments[i.str()] = AttachmentMeta(i.str(), i.str(), i.readLong(), i.str()) }
-                    repeat(i.count()) { st.notes.add(SessionNote(i.str(), i.readLong(), i.readBoolean())) }
+                    repeat(i.count()) { st.notes.add(SessionNote(i.str(), i.readLong(), i.readBoolean(), if (version >= 3) i.readUnsignedByte() else 0)) }
                     repeat(i.count()) { st.pending.add(PendingText(i.str(), i.str(), i.readLong(), i.readBoolean())) }
                     repeat(i.count()) { st.groupRead[i.str()] = i.readLong() }
-                    if (version >= 2) repeat(i.count()) { st.contactMeta[i.str()] = ContactMeta(i.str(), i.readLong(), i.readLong()) }
+                    if (version >= 2) repeat(i.count()) {
+                        val key = i.str()
+                        val m = ContactMeta(i.str(), i.readLong(), i.readLong())
+                        if (version >= 3) {
+                            m.source = i.readUnsignedByte()
+                            m.verifiedAt = i.readLong()
+                        }
+                        st.contactMeta[key] = m
+                    }
                 }
             } catch (e: EOFException) {
                 throw IllegalStateException("engine state is cut", e)

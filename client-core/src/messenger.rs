@@ -393,6 +393,8 @@ struct Inner_ {
     own: Vec<u8>,
     state: Mutex<State>,
     events: mpsc::Sender<MessengerEvent>,
+    /// Tokens reach the relay in the order they were minted (`ship_order`).
+    ship: crate::ship_order::ShipOrder,
 }
 
 /// Cheap to clone.
@@ -426,6 +428,7 @@ impl Messenger {
         let tick_interval = cfg.tick_interval;
         let jitter0 = cfg.group_fanout_jitter_cap;
         let m = Messenger(Arc::new(Inner_ {
+            ship: Default::default(),
             client,
             store,
             persister,
@@ -614,6 +617,17 @@ impl Messenger {
     }
 
     /// One token per relay: the same chain value under each relay's own chain id (PROTOCOL 8.4, ChatStore.swift:1627).
+    /// Write a frame with its token: not before the tokens minted earlier for the same chain have been written (`ship_order`).
+    pub(crate) async fn ship_send(&self, to: &[u8], device: u8, sealed: &[u8], ttl: u32, tok: &Token) -> crate::client::FanoutResult {
+        let _turn = self.0.ship.turn(&(to.to_vec(), device), tok.index).await;
+        self.0.client.fanout_send(to, device, sealed, ttl, &self.scoped(tok)).await
+    }
+
+    pub(crate) async fn ship_ack(&self, to: &[u8], device: u8, sealed: &[u8], ttl: u32, tok: &Token) -> crate::client::FanoutResult {
+        let _turn = self.0.ship.turn(&(to.to_vec(), device), tok.index).await;
+        self.0.client.fanout_ack(to, device, sealed, ttl, &self.scoped(tok)).await
+    }
+
     fn scoped(&self, base: &Token) -> HashMap<String, Vec<u8>> {
         let mut m = HashMap::new();
         for l in self.0.client.links() {
@@ -629,6 +643,7 @@ impl Messenger {
         let mut st = self.st();
         let chain = st.contacts.get_mut(peer)?.outbound_chain.as_mut()?;
         let t = token::next_token(chain)?;
+        self.0.ship.minted(&(peer.to_vec(), 1), t.index);
         drop(st);
         self.changed();
         Some(t)
@@ -636,6 +651,7 @@ impl Messenger {
 
     /// `rollbackV2DeliveryToken` (ChatStore.swift:3185-3200).
     fn rollback(&self, peer: &[u8], minted: u32) {
+        self.0.ship.released(&(peer.to_vec(), 1), minted);
         let mut st = self.st();
         if let Some(chain) = st.contacts.get_mut(peer).and_then(|c| c.outbound_chain.as_mut()) {
             token::rollback(chain, minted);
@@ -877,7 +893,7 @@ impl Messenger {
     /// Write one prepared leg to the relays and mark it relayed when one took it.
     pub(crate) async fn ship_leg(&self, leg: &Leg) -> bool {
         // A leg no relay took stays in the outbox; the retry walk sends it again with a fresh token.
-        let r = self.0.client.fanout_send(&leg.peer, 1, &leg.sealed, leg.ttl, &self.scoped(&leg.tok)).await;
+        let r = self.ship_send(&leg.peer, 1, &leg.sealed, leg.ttl, &leg.tok).await;
         let relayed = r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack);
         if relayed {
             self.st().outbox.mark_relayed(&leg.id, leg.sent_at);
@@ -951,7 +967,7 @@ impl Messenger {
             return false;
         }
         let ttl = self.contact(peer).map_or(DEFAULT_TTL_SECONDS, |c| c.ttl_seconds);
-        let r = self.0.client.fanout_send(peer, 1, &sealed, ttl, &self.scoped(&tok)).await;
+        let r = self.ship_send(peer, 1, &sealed, ttl, &tok).await;
         let sent = r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack);
         if !sent {
             self.rollback(peer, tok.index);
@@ -1038,7 +1054,7 @@ impl Messenger {
             self.rollback_for(peer, device, tok.index);
             return false;
         }
-        let r = self.0.client.fanout_ack(peer, device, &sealed, DEFAULT_TTL_SECONDS, &self.scoped(&tok)).await;
+        let r = self.ship_ack(peer, device, &sealed, DEFAULT_TTL_SECONDS, &tok).await;
         if !r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack) {
             self.rollback_for(peer, device, tok.index);
             return false;
@@ -1084,7 +1100,7 @@ impl Messenger {
             self.rollback(peer, tok.index);
             return;
         }
-        let _ = self.0.client.fanout_send(peer, 1, &sealed, CHAIN_REFRESH_COOLDOWN as u32, &self.scoped(&tok)).await;
+        let _ = self.ship_send(peer, 1, &sealed, CHAIN_REFRESH_COOLDOWN as u32, &tok).await;
         self.st().rotation_requested_at.insert(peer.to_vec(), now);
     }
 
@@ -1107,7 +1123,7 @@ impl Messenger {
                     self.diag("cannot retry: chain missing or exhausted");
                     continue;
                 };
-                let r = self.0.client.fanout_send(&e.recipient_peer_id, 1, &e.sealed, e.ttl as u32, &self.scoped(&tok)).await;
+                let r = self.ship_send(&e.recipient_peer_id, 1, &e.sealed, e.ttl as u32, &tok).await;
                 let reached = r.outcomes.iter().any(|(_, o)| *o == RelayOutcome::Ack);
                 if !reached {
                     // The frame went nowhere: give the index back and do not count it (:5428-5433).
@@ -1452,15 +1468,18 @@ impl Messenger {
     async fn dispatch_contact_envelope(&self, rx: pizzini_crypto_core::SealReceived, peer: Vec<u8>) {
         // A relay queue redelivery or the copy from another relay: never an ACK (:5010-5036).
         if rx.is_duplicate {
+            self.diag("duplicate envelope ignored");
             return;
         }
         let inner = match decode_inner(&rx.plaintext) {
             Ok(i) => i,
             Err(Rejection::UnknownKind(k)) => {
+                self.diag(format!("envelope of unknown kind {k:?}"));
                 self.emit(MessengerEvent::UnknownEnvelope { from: peer, kind: k }).await;
                 return;
             }
             Err(r) => {
+                self.diag(format!("envelope rejected: {r:?}"));
                 // Message actions and chunks are acknowledged whatever their body (PROTOCOL 11.7), nothing else is.
                 let acked = matches!(&r, Rejection::BadAction(..)) || matches!(&r, Rejection::Malformed(InnerKind::FileChunk));
                 self.emit(MessengerEvent::Rejected { from: peer.clone(), rejection: r }).await;

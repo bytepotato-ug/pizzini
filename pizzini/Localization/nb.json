@@ -943,5 +943,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Dette releet husker en annen postkvanteidentitet for denne kontoen. Det kan skje etter at en eldre sikkerhetskopi er gjenopprettet, eller etter en ominstallering. Releet glemmer den av seg selv hvis identiteten ikke kobler til igjen. Det tar omtrent %@. Deretter kobler denne kontoen til som vanlig. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen.",
  "needs attention": "trenger oppmerksomhet",
  "Older saved data found": "Eldre lagrede data funnet",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini oppdaget at de lagrede dataene på denne enheten var eldre enn den siste endringen her. Mest sannsynlig er en gammel kopi satt inn igjen. For sikkerhets skyld fornyes de sikre øktene dine med hver kontakt. Meldinger fra tiden imellom kan mangle."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini oppdaget at de lagrede dataene på denne enheten var eldre enn den siste endringen her. Mest sannsynlig er en gammel kopi satt inn igjen. For sikkerhets skyld fornyes de sikre øktene dine med hver kontakt. Meldinger fra tiden imellom kan mangle.",
+ "Legacy group with classical authentication": "Eldre gruppe med klassisk autentisering",
+ "Post-quantum group authentication": "Postkvanteautentisering av gruppen",
+ "Post-quantum identity first seen online. Compare in person.": "Postkvanteidentitet sett på nett for første gang. Sammenlign ansikt til ansikt.",
+ "Post-quantum identity matched a verification code": "Postkvanteidentitet samsvarer med en verifiseringskode",
+ "Post-quantum identity not established": "Postkvanteidentitet er ikke etablert",
+ "Scanned post-quantum identity awaiting proof": "Skannet postkvanteidentitet venter på bevis"
 }

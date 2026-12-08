@@ -91,6 +91,102 @@ opt-level = 3
 inherits = "dev"
 panic = "unwind"
 
+# The JVM tests of the Android app run the core in this profile (docs/ANDROID-APP.md, Build and test). The post-quantum signatures of
+# the first device list (ML-DSA, SLH-DSA), ML-KEM, Argon2id and the hashes under them take seconds per call unoptimised, which made
+# end to end tests with a 60 second wait unreliable. Optimise all the cryptography, keep everything else debuggable.
+[profile.android-dev.package.libcrux-ml-dsa]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-ml-kem]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-sha3]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-sha2]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-hmac]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-hacl-rs]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-intrinsics]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-secrets]
+opt-level = 3
+
+[profile.android-dev.package.libcrux-traits]
+opt-level = 3
+
+[profile.android-dev.package.slh-dsa]
+opt-level = 3
+
+[profile.android-dev.package.sha2]
+opt-level = 3
+
+[profile.android-dev.package.sha3]
+opt-level = 3
+
+[profile.android-dev.package.shake]
+opt-level = 3
+
+[profile.android-dev.package.keccak]
+opt-level = 3
+
+[profile.android-dev.package.argon2]
+opt-level = 3
+
+[profile.android-dev.package.blake2]
+opt-level = 3
+
+[profile.android-dev.package.blake3]
+opt-level = 3
+
+[profile.android-dev.package.hkdf]
+opt-level = 3
+
+[profile.android-dev.package.hmac]
+opt-level = 3
+
+[profile.android-dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.android-dev.package.x25519-dalek]
+opt-level = 3
+
+[profile.android-dev.package.ed25519-dalek]
+opt-level = 3
+
+[profile.android-dev.package.chacha20]
+opt-level = 3
+
+[profile.android-dev.package.chacha20poly1305]
+opt-level = 3
+
+[profile.android-dev.package.poly1305]
+opt-level = 3
+
+[profile.android-dev.package.aes]
+opt-level = 3
+
+[profile.android-dev.package.aes-gcm-siv]
+opt-level = 3
+
+[profile.android-dev.package.ghash]
+opt-level = 3
+
+[profile.android-dev.package.polyval]
+opt-level = 3
+
+[profile.android-dev.package.crypto-bigint]
+opt-level = 3
+
+[profile.android-dev.package.pizzini-crypto-core]
+opt-level = 3
+
 [profile.android-release]
 inherits = "release"
 panic = "unwind"

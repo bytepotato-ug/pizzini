@@ -807,11 +807,18 @@ extension ChatStore {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard let self else { return }
+                // The token of the leg was minted when the leg was made, up to 25 s ago. A 1:1 text to the same member sent
+                // meanwhile used a higher token of the same chain, and the relay accepts the tokens of a chain only in rising
+                // order: it drops a lower one without an answer. So the leg takes a fresh token now, right before it ships
+                // (mint and send run without a suspension in between on the main actor). The old one stays unused, a gap in
+                // the chain is fine. Without a chain left the old token is tried, and the retry walk covers a drop.
+                let token = self.state.contacts.firstIndex(where: { $0.identityPub == leg.recipient })
+                    .flatMap { self.v2TokenWire(forContactAt: $0) } ?? leg.token
                 let relayedCount = self.sendSealedToRelays(
                     toPeer: leg.recipient,
                     sealedCiphertext: leg.sealed,
                     ttlSeconds: leg.ttl,
-                    baseToken: leg.token,
+                    baseToken: token,
                 )
                 self.sendCompanions(toPeer: leg.recipient, companions: leg.companions, ttl: leg.ttl)
                 // Relays can drop during the fan-out jitter sleep above;

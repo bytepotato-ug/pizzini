@@ -80,8 +80,8 @@ sealed interface ChatRow {
         override val key: String get() = "m$rowId"
     }
 
-    data class Session(val renewed: Boolean, override val timeMillis: Long) : ChatRow {
-        override val key: String get() = "s$timeMillis$renewed"
+    data class Session(val renewed: Boolean, override val timeMillis: Long, val kind: Int = 0) : ChatRow {
+        override val key: String get() = "s$timeMillis$renewed$kind"
     }
 
     /** A note of the core in the log ("Couldn't change this message ..."). [text] is the English text of the core. */
@@ -99,7 +99,14 @@ data class ContactInfo(
     /** The libsignal session exists: sending works. */
     val sessionReady: Boolean,
     val readReceipts: ReceiptMode = ReceiptMode.DEFAULT,
+    /** How this contact was added and whether its safety number was compared (the three states of the iOS `ContactVerificationState`). */
+    val verification: Verification = Verification.UNKNOWN,
+    /** When the safety number was marked as compared; 0 when not. */
+    val verifiedAtMillis: Long = 0,
 )
+
+/** [UNKNOWN]: a contact the core learned without the app seeing how (someone who scanned this phone first). */
+enum class Verification { VERIFIED, SCANNED, PASTED, UNKNOWN }
 
 /** A group in the chat list. */
 data class GroupInfo(
@@ -293,6 +300,15 @@ interface Messaging {
     fun safetyNumber(peerHex: String): String?
     fun pqIdentityAuthentication(peerHex: String): PqIdentityAuthentication
 
+    /** The contact was added from [inPerson] (the camera) or from pasted text; remembered for the strip and the safety number screen. */
+    fun noteAddedHow(peerHex: String, inPerson: Boolean) {}
+
+    /** "They match": the user compared the safety number (true), or takes the mark back (false). */
+    fun setVerified(peerHex: String, verified: Boolean) {}
+
+    /** The two extra lines under the safety number (the device list key and the post-quantum identity), null while the core has no identity. */
+    fun identityLines(peerHex: String): IdentityLines? = null
+
     /**
      * Contacts (hex id) whose new secure session the core is holding back (PROTOCOL 11.8, "Session replacement"). The old
      * session stays in force until the user calls [acceptSessionReplacement] or [ignoreSessionReplacement].
@@ -325,4 +341,43 @@ interface Messaging {
     suspend fun pairAgainWithCode(text: String): Boolean = false
     fun requestRelayStatus()
     fun reconnect()
+
+    // ───── linked devices (docs/DEVICES-AND-BACKUP.md) ─────
+
+    /** The devices of this account; empty until the core knows a list (the screen then shows this device alone). */
+    val ownDevices: StateFlow<List<OwnDeviceInfo>> get() = MutableStateFlow(emptyList())
+
+    /** 1 for the main device, 2 to 5 for a linked device. */
+    val localDevice: Int get() = 1
+
+    /** The main device with a free device number. */
+    val canLinkAnotherDevice: Boolean get() = false
+
+    /** Every device number of this identity was used once (none is ever reused). */
+    val deviceIdsExhausted: Boolean get() = false
+
+    /** "Device 2": the name offered for the next device. Empty when none can be linked. */
+    fun suggestedDeviceName(): String = ""
+    suspend fun removeLinkedDevice(id: Int): Boolean = false
+    suspend fun removeAllOtherDevices(): Boolean = false
+
+    /** Set (`list` or `link`) when this device was removed from the account or a link was never confirmed: erase it. */
+    val removedFromAccount: StateFlow<String?> get() = MutableStateFlow(null)
 }
+
+/**
+ * What the safety number screen shows besides the digits (PROTOCOL 11.9, 11.11, 14). The texts are the fingerprints as groups of eight
+ * hex digits; null when nothing is known yet.
+ * [listKeyFromList]: the line comes from a device list the contact sent (otherwise from the QR code that was scanned).
+ * [pqFromCard]: the post-quantum line is the one from the scanned QR code. [numberIsV2]: the digits already include both post-quantum identities.
+ */
+data class IdentityLines(
+    val listKey: String?,
+    val listKeyFromList: Boolean,
+    val pqFingerprint: String?,
+    val pqFromCard: Boolean,
+    val numberIsV2: Boolean,
+)
+
+/** One row of the list of linked devices. */
+data class OwnDeviceInfo(val id: Int, val name: String, val addedMillis: Long, val isLocal: Boolean)

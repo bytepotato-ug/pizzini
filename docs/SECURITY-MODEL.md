@@ -351,8 +351,11 @@ authenticated in every chunk. Everything is symmetric. Pizzini uploads nothing.
 * A linked device holds everything the account holds until it is removed
   (DEVICES-AND-BACKUP.md). `Q_dev` and `Q_list` are left out of exports, so a
   restored or transferred device is a new device to its contacts.
-* The Android app does not have backup, transfer or linked devices yet
-  (ANDROID-APP.md).
+* The Android app has backup, transfer and linked devices since 2026-12-03
+  (ANDROID-APP.md, "Moving an account"). Attachment files are decrypted in memory
+  into the stream and sealed again on import, never written as plaintext. Its
+  transfer connection is the one place where the app itself opens a socket (two
+  files, local addresses only).
 
 ## 9. Relay releases
 

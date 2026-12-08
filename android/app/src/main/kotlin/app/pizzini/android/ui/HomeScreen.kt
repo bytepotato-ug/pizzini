@@ -58,6 +58,7 @@ fun HomeScreen(
     storageNotice: Boolean = false,
     rollbackNotice: Boolean = false,
     onRollbackNoticeSeen: () -> Unit = {},
+    banner: @Composable () -> Unit = {},
 ) {
     val contacts by messaging.contacts.collectAsState()
     val groups by messaging.groups.collectAsState()
@@ -89,6 +90,7 @@ fun HomeScreen(
                     TextButton(onClick = onRollbackNoticeSeen) { Text(stringResource(R.string.dismiss_48845b)) }
                 }
             }
+            banner()
             connectionLabel(connection)?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }

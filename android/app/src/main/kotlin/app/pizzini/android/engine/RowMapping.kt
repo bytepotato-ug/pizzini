@@ -78,7 +78,7 @@ object RowMapping {
             )
         }
         // Two session lines at the same millisecond would have one key in the list: keep one.
-        for (n in ctx.sessionNotes.distinctBy { it.timeMillis to it.renewed }) out.add(ChatRow.Session(n.renewed, n.timeMillis))
+        for (n in ctx.sessionNotes.distinctBy { Triple(it.timeMillis, it.renewed, it.kind) }) out.add(ChatRow.Session(n.renewed, n.timeMillis, n.kind))
         // Rows are in log order already; session lines are merged by time, a stable sort keeps the log order of equal times.
         return out.sortedBy { it.timeMillis }
     }

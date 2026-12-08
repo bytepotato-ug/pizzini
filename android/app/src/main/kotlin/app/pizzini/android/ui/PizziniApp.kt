@@ -34,7 +34,7 @@ fun PizziniApp(graph: AppGraph) {
         val phase by graph.phase.collectAsState()
         when (val p = phase) {
             Phase.Loading -> CenteredMessage(stringResource(R.string.loading_ba3bbb)) { CircularProgressIndicator(Modifier.padding(top = 16.dp)) }
-            Phase.Onboarding -> OnboardingScreen(onStart = graph::createIdentity)
+            Phase.Onboarding -> Onboarding(graph)
             Phase.Locked -> CenteredMessage(stringResource(R.string.pizzini_can_t_unlock_its_719f6d)) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
@@ -43,7 +43,12 @@ fun PizziniApp(graph: AppGraph) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
             }
-            is Phase.Ready -> MainNav(graph, p.engine)
+            is Phase.Ready -> {
+                // A transfer that was never decided comes before anything else, after every relaunch (PROTOCOL 21.3, rule 4).
+                val doubt by graph.transferDoubt.collectAsState()
+                val d = doubt
+                if (d != null) TransferDoubtScreen(graph, p.engine, d) else MainNav(graph, p.engine)
+            }
         }
     }
 }
@@ -68,6 +73,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             onAdd = { push("add") },
             onMyCard = { push("card") },
             onSettings = { push("settings") },
+            banner = { BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
             onNewGroup = { push("newgroup") },
         )
         route.startsWith("chat/") -> ChatScreen(
@@ -82,7 +88,15 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
         route == "newgroup" -> NewGroupScreen(engine, onBack = ::pop, onCreated = { stack = listOf("home", "chat/$it") })
         route == "card" -> MyCardScreen(engine, onBack = ::pop)
         route == "add" -> AddContactScreen(engine, onBack = ::pop, onAdded = { stack = listOf("home", "chat/$it") })
-        route == "settings" -> SettingsScreen(graph, engine, onBack = ::pop, onRelays = { push("relays") }, onFaq = { push("faq") })
+        route == "settings" -> SettingsScreen(
+            graph, engine, onBack = ::pop, onRelays = { push("relays") }, onFaq = { push("faq") },
+            onDevices = { push("devices") }, onTransfer = { push("transfer") }, onRecoveryKey = { push("backup/key") }, onBackupSetup = { push("backup/setup") },
+        )
+        route == "devices" -> LinkedDevicesScreen(engine, onBack = ::pop, onLink = { push("devices/link") })
+        route == "devices/link" -> LinkNewDeviceScreen(graph, engine, onBack = ::pop)
+        route == "transfer" -> TransferToNewPhoneScreen(graph, engine, onBack = ::pop)
+        route == "backup/key" -> RecoveryKeyScreen(graph, engine, onBack = ::pop, onSetup = { push("backup/setup") })
+        route == "backup/setup" -> RecoveryKeySetupScreen(graph, engine, onBack = ::pop, onEnabled = ::pop)
         route == "relays" -> RelayAttestationScreen(engine, onBack = ::pop)
         route == "faq" -> FaqScreen(onBack = ::pop)
         else -> stack = listOf("home")

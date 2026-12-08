@@ -46,6 +46,8 @@ fun <T : Any> await(message: String, seconds: Long = 60, what: () -> T?): T {
 class LoopbackRelay : AutoCloseable {
     val port: Int
     private val process: Process
+    /** Every line the relay printed (with PIZZINI_RELAY_DIAG=1 the routing decisions), for a test that wants to look. */
+    val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private val state = Files.createTempDirectory("pizzini-relay-state").toFile()
 
     init {
@@ -56,14 +58,15 @@ class LoopbackRelay : AutoCloseable {
             if (started != null) return@repeat
             val p = ServerSocket(0).use { it.localPort }
             val pb = ProcessBuilder(listOf(bin.absolutePath))
-            pb.redirectError(File("/dev/null"))
+            pb.redirectErrorStream(true)
+            pb.environment()["PIZZINI_RELAY_DIAG"] = System.getenv("PIZZINI_RELAY_DIAG") ?: "0"
             pb.environment()["PIZZINI_RELAY_BIND"] = "127.0.0.1:$p"
             pb.environment()["PIZZINI_RELAY_HEALTH_BIND"] = "off"
             pb.environment()["PIZZINI_RELAY_STATE_DIR"] = state.absolutePath
             val proc = pb.start()
             val lines = LinkedBlockingQueue<String>()
             Thread {
-                proc.inputStream.bufferedReader().forEachLine { lines.add(it) }
+                proc.inputStream.bufferedReader().forEachLine { lines.add(it); if (log.size < 20_000) log.add("+" + (System.nanoTime() / 1_000_000 % 1_000_000) + "ms " + it) }
                 lines.add("<eof>")
             }.apply { isDaemon = true }.start()
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)

@@ -8,13 +8,20 @@ import java.io.File
 
 /**
  * The app's own code opens no socket (docs/ANDROID-APP.md). The only network traffic of the process is Arti's, inside the
- * native library. This test fails when someone adds an API that can talk to the network, a networking library, or a
+ * native library, with ONE narrow exception: the local transfer of an account between two phones (a device transfer, or the linking
+ * of a device, PROTOCOL 21.3). It lives in exactly two files of the package `transfer` ([transferFiles]); [onlyTheTransferFilesTalkToTheLocalNetwork]
+ * pins what those two may use and that they check the peer's address. This test fails when someone adds an API that can talk to the network, a networking library, or a
  * manifest setting that weakens the posture. It reads the sources, the manifest and the build files of this module.
  */
 class NoDirectNetworkTest {
     private val app = File(System.getProperty("pizzini.app.dir") ?: error("pizzini.app.dir not set"))
     private val main = File(app, "src/main")
     private val sources = File(main, "kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+
+    /** The only files that may open a local socket and use network service discovery. */
+    private val transferFiles = setOf("transfer/TransferNet.kt", "transfer/NsdDiscovery.kt")
+    private fun isTransferFile(f: File) = f.invariantSeparatorsPath.substringAfter("/app/pizzini/android/") in transferFiles
+    private val localOnly = listOf("java.net.Socket", "java.net.ServerSocket", "java.net.InetSocketAddress", "android.net.nsd")
 
     @Test
     fun thereAreSourcesToCheck() {
@@ -32,13 +39,32 @@ class NoDirectNetworkTest {
             "DownloadManager", "openConnection(", "WebView(",
         )
         val offenders = sources.flatMap { f ->
+            // The two transfer files may use the local socket and NSD APIs, nothing else of this list.
+            val list = if (isTransferFile(f)) forbidden.filter { it !in localOnly } else forbidden
             f.readLines().mapIndexedNotNull { i, line ->
                 val t = line.trim()
                 if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return@mapIndexedNotNull null
-                forbidden.firstOrNull { it in line }?.let { "${f.name}:${i + 1} uses $it" }
+                list.firstOrNull { it in line }?.let { "${f.name}:${i + 1} uses $it" }
             }
         }
         assertEquals(offenders.joinToString("\n"), 0, offenders.size)
+    }
+
+    @Test
+    fun onlyTheTransferFilesTalkToTheLocalNetwork() {
+        val users = sources.filter { f -> f.readLines().any { l -> !l.trim().startsWith("*") && !l.trim().startsWith("//") && localOnly.any { it in l } } }
+        assertEquals("exactly the two transfer files", transferFiles, users.map { it.invariantSeparatorsPath.substringAfter("/app/pizzini/android/") }.toSet())
+        val net = sources.first { it.name == "TransferNet.kt" }.readText()
+        // The peer's address decides, whatever the name service said, on both sides of the connection.
+        assertTrue(net.contains("isLocalAddress(s.inetAddress.address)"))
+        assertTrue(net.contains("isLocalAddress(socket.inetAddress.address)"))
+        assertTrue("Wi-Fi or Ethernet only", net.contains("policy.isLocalLink()") && File(main, "kotlin/app/pizzini/android/transfer/NsdDiscovery.kt").readText().let { it.contains("TRANSPORT_VPN") && it.contains("TRANSPORT_CELLULAR") })
+        // Neither of them can reach a host by name or open a URL.
+        for (f in sources.filter { isTransferFile(it) }) {
+            val t = f.readText()
+            assertFalse("${f.name} resolves no names", t.contains("InetAddress.getByName") || t.contains("getAllByName"))
+            assertFalse("${f.name} binds to every interface only for the listener", t.contains("SocketChannel") || t.contains("DatagramSocket"))
+        }
     }
 
     @Test

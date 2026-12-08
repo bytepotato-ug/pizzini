@@ -959,5 +959,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "Ta posrednik si za ta račun zapomni drugačno postkvantno identiteto. To se lahko zgodi po obnovitvi starejše varnostne kopije ali po ponovni namestitvi. Posrednik jo sam pozabi, če se ta identiteta ne poveže znova. Okvirni čas: %@. Potem se ta račun povezuje običajno. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro.",
  "needs attention": "zahteva pozornost",
  "Older saved data found": "Najdeni starejši shranjeni podatki",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini je ugotovil, da so bili shranjeni podatki v tej napravi starejši od zadnje spremembe, opravljene tukaj. Najverjetneje je bila obnovljena stara kopija. Zaradi varnosti se vaše varne seje z vsakim stikom obnavljajo. Sporočila iz vmesnega časa morda manjkajo."
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizzini je ugotovil, da so bili shranjeni podatki v tej napravi starejši od zadnje spremembe, opravljene tukaj. Najverjetneje je bila obnovljena stara kopija. Zaradi varnosti se vaše varne seje z vsakim stikom obnavljajo. Sporočila iz vmesnega časa morda manjkajo.",
+ "Legacy group with classical authentication": "Starejša skupina s klasičnim overjanjem",
+ "Post-quantum group authentication": "Postkvantno overjanje skupine",
+ "Post-quantum identity first seen online. Compare in person.": "Postkvantna identiteta prvič opažena na spletu. Primerjajte osebno.",
+ "Post-quantum identity matched a verification code": "Postkvantna identiteta se ujema s kodo za preverjanje",
+ "Post-quantum identity not established": "Postkvantna identiteta ni vzpostavljena",
+ "Scanned post-quantum identity awaiting proof": "Skenirana postkvantna identiteta čaka na dokaz"
 }

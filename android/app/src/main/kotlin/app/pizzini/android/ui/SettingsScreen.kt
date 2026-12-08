@@ -40,7 +40,17 @@ import app.pizzini.android.security.KeyProtection
 import app.pizzini.android.service.ReachabilityService
 
 @Composable
-fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, onRelays: () -> Unit, onFaq: () -> Unit) {
+fun SettingsScreen(
+    graph: AppGraph,
+    engine: PizziniEngine,
+    onBack: () -> Unit,
+    onRelays: () -> Unit,
+    onFaq: () -> Unit,
+    onDevices: () -> Unit = {},
+    onTransfer: () -> Unit = {},
+    onRecoveryKey: () -> Unit = {},
+    onBackupSetup: () -> Unit = {},
+) {
     val context = LocalContext.current
     val connection by engine.connection.collectAsState()
     val receipts by engine.defaultReadReceipts.collectAsState()
@@ -104,6 +114,10 @@ fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, o
                 }
             }
             HorizontalDivider()
+            LinkedDevicesSection(onOpen = onDevices)
+            HorizontalDivider()
+            BackupAndTransferSection(graph, engine, onTransfer = onTransfer, onRecoveryKey = onRecoveryKey, onSetup = onBackupSetup)
+            HorizontalDivider()
             Section(stringResource(R.string.security_8f6fb4)) {
                 Text(stringResource(R.string.key_protection_aa290a), style = MaterialTheme.typography.labelLarge)
                 val level = stringResource(
@@ -131,6 +145,14 @@ fun SettingsScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit, o
                     Text(stringResource(R.string.reset_identity_2e3883), color = MaterialTheme.colorScheme.error)
                 }
                 Text(stringResource(R.string.delete_all_chats_reset_your_1dd255), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // What a reset does to the other devices of the account (the notes of the iOS duress passcode screen).
+                val devices by engine.ownDevices.collectAsState()
+                val aboutDevices = when {
+                    engine.localDevice != 1 -> stringResource(R.string.it_wipes_only_this_device_your_ffcede)
+                    devices.size > 1 -> stringResource(R.string.it_wipes_only_this_device_your_6b3c50)
+                    else -> null
+                }
+                if (aboutDevices != null) Text(aboutDevices, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(top = 4.dp))
                 Text(
                     stringResource(R.string.version_69ea5a, BuildConfig.VERSION_NAME),
                     style = MaterialTheme.typography.labelMedium,

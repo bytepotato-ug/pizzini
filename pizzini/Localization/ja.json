@@ -933,5 +933,11 @@
  "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.": "このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%@です。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。",
  "needs attention": "要確認",
  "Older saved data found": "古い保存データが見つかりました",
- "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"
+ "Pizzini found that the saved data on this device was older than its last change here. Most likely an old copy was put back. To stay safe, your secure sessions are being renewed with each contact. Messages from the time in between may be missing.": "Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。",
+ "Legacy group with classical authentication": "従来の認証を使う旧グループ",
+ "Post-quantum group authentication": "グループの耐量子認証",
+ "Post-quantum identity first seen online. Compare in person.": "耐量子アイデンティティをオンラインで初めて確認。直接会って照合してください。",
+ "Post-quantum identity matched a verification code": "耐量子アイデンティティが確認コードと一致",
+ "Post-quantum identity not established": "耐量子アイデンティティは未確立",
+ "Scanned post-quantum identity awaiting proof": "読み取った耐量子アイデンティティは証明待ち"
 }

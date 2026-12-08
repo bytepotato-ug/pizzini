@@ -2,7 +2,7 @@
 
 Status: stage 2 features on the stage 3 database (2026-12-03). Chats with an iPhone running Pizzini over Tor (Arti in process) to the three production
 relays: text, replies, edits, delete for everyone, reactions, read receipts, groups, files and photos. Built on the shared Rust
-client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes, linked devices and backup are not in this version. Data lives in the
+client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes are not in this version; linked devices, encrypted backup and device transfer are (section "Moving an account"). Data lives in the
 SQLCipher database of the Rust core (the same file format as the iOS app); installs of the earlier releases are moved into it once.
 
 ## What the app does
@@ -187,6 +187,60 @@ After a restart the outbox is on disk: a message that was not confirmed is retri
 a relay takes it or the core expires it. Only texts that waited behind a chain refresh (memory only in the core) show as "expired
 before reaching them".
 
+## Moving an account: linked devices, backup, transfer (2026-12-03, stage 4 in the app)
+
+All of it runs on the shared core (`ffi-uniffi/src/devices.rs`, `backup.rs`); the app adds the screens, the platform glue and the
+decisions below. The flows mirror the iOS ones (`LinkedDevicesViews.swift`, `BackupViews.swift`, `TransferViews.swift`) and reuse their
+texts; the few that name an iPhone or the Files app are new Android texts (`keys.json`, "new").
+
+1. **Linked devices** (`ui/DevicesScreens.kt`, `ui/AccountViewModels.kt`, `transfer/`). Settings, "Linked devices": the list (`PizziniEngine.ownDevices`,
+   fed by `DeviceListChanged`), remove one or all others (main device only), "Link a new device". The Android app is either side:
+   as the main device it confirms with the screen lock, scans the new device's code (the existing camera flow), shows the check
+   number, and `LinkSendFlow` (`PizziniLinkSend`) sends the account; as the new device, "Link to my main device" on the first
+   screen (`NewPhoneFlow`, kind `LINKED_DEVICE`, with the device's own key from `newDeviceKeyPair`) shows the code and, after
+   CONFIRMED, `AppGraph.finishImport("linked_device", devicePrivate)` puts the private key into the received store, opens it as
+   device N (the engine reads `store.localDevice()` and speaks HELLO 4 from the start) and runs `afterImport` and
+   `establishSessionsAfterLinking` once a relay is up (and again after a restart until done, `post_import_task`). The main device
+   calls `ensureOwnDeviceList` once per run (it makes the post-quantum identity, the list key and the first signed list; before
+   this change the Android app never did). A linked device that is removed (`DeviceRemovedSelf`) erases itself like "Reset identity"
+   and says so on the first screen.
+2. **Backup** (`backup/`, `ui/BackupScreens.kt`). Recovery key shown once (8 groups, three typed back), the set key kept in the
+   sealed database (`BackupStore`, blob `backup`; the counterpart of the iOS Keychain item), the file written with
+   `backupWriteToSink` to a `CreateDocument` stream (`StreamSink`: no plaintext or temporary file of ours, a failed or unverifiable
+   backup deletes the document), then read back with the set key (`ChannelSource`, random access on the file descriptor; a provider
+   that cannot seek makes the verification, and so the backup, fail). Reminder daily or weekly as an in app banner. Restore on a
+   fresh install: "Restore from backup" on the first screen, the file via `OpenDocument`, the recovery key typed; the core verifies
+   in one pass and imports in one transaction and drops every restored session; then `finishImport("backup")` opens the identity and
+   `postImportRun(RESTORE)` renews the sessions, one contact every 2 seconds. A backup from before device keys asks first (the
+   iOS text and "Restore this backup anyway"). **Attachment files travel**, in backups and transfers, in the snapshot format of
+   PROTOCOL 21.1 (`incoming|outgoing/<dir>/<file>`), so an iPhone reads an Android backup and the other way round. The core got a host
+   callback for files (`AttachmentFiles` in `ffi-uniffi/src/backup.rs`; `backup_write_to_sink_with_files`, `restore_with_files`,
+   `with_files` on both transfer objects): `SealedAttachmentFiles` opens each sealed `att-<row>.blob`, decrypts it in memory and hands it
+   to the stream one block at a time, and on import seals each incoming file under this phone's key as soon as it is complete (no
+   plaintext file anywhere), then links it to its row after the commit and writes its name, type and size into the engine blob. The rows
+   of this app keep no sandbox path, so the export gives every row with an attachment the path `<in|out>/<row id hex>/a-<file name>`
+   (`virtual_path_provisioning`, the SQL replaces `attachment_sandbox_path` of the `messages` select); a restore into a folder, as the
+   iOS importer does it, writes exactly those files (tested).
+3. **Device transfer** (`transfer/`, `ui/TransferScreens.kt`). Old phone: Settings, "Transfer to a new phone"; new phone: first screen,
+   "Transfer from my old phone". The offline rules of PROTOCOL 21.3 are kept: `OldPhoneOps.goOffline` sets the engine's
+   `offlineHold` (nothing can start Tor or the links, not the screen, the service, a wake up or "reconnect now"), "in doubt"
+   (`TransferDoubt`, sealed in the database, with the QR material and the snapshot hash for the ten minute question) is persisted
+   before END on the old phone and at commit on the new one, and after every relaunch the decision screen comes before anything
+   else. A new phone that committed and could not confirm listens again for ten minutes after a relaunch (`NewPhoneFlow.resumeCommitted`,
+   `resume_committed` in the client core) and answers the old phone's late question. Wi-Fi or Ethernet only (`NetworkPolicy`: no cellular, no VPN), the peer must be loopback, link-local or private
+   (`isLocalAddress`, checked on both sides of the connection), Android's NSD (`_pizzini-xfer._tcp`) finds the service.
+4. **Security parity.** The safety number screen now shows the device list key and the post-quantum identity with their captions
+   (`Messaging.identityLines`); the session replacement strip, the re-pair in person flow (my code / scan their code) and the relay
+   refusal notice were already in. The verified, scanned and pasted state (engine state version 3, `ContactMeta.source` and `verifiedAt`) has
+   its banner on the safety number screen, the strip above the message box, "They match" and "Mark as not verified"; the one-time line
+   "The safety number ... changed" is made when `takeSafetyNumberUpgrade` says so (only for a contact that had a version 1 number).
+
+**The one exception to "the app opens no socket".** The transfer needs a TCP connection between two phones, so exactly two files may
+use `java.net.Socket`, `ServerSocket`, `InetSocketAddress` and `android.net.nsd`: `transfer/TransferNet.kt` and
+`transfer/NsdDiscovery.kt`. `NoDirectNetworkTest` names them, forbids everything else in them, and checks that the peer address
+is tested and that the network is Wi-Fi or Ethernet without a VPN. They move bytes the core has already encrypted (Noise NKpsk0 with
+the code of the QR); they never touch the internet, a relay or Tor. No new permission or dependency.
+
 ## Known limits (also in the app)
 
 * Risk (a) of docs/ANDROID.md 3.5 (a kill between a ratchet snapshot and the next write of the group state) is closed on the
@@ -290,6 +344,15 @@ cd android
 ./gradlew :app:assembleRelease                       # unsigned release APK (no signing config; never commit a key)
 ./gradlew -PrustProfile=release :app:assembleDebug :app:assembleDebugAndroidTest   # for the emulator (small libraries)
 ```
+
+The JVM tests run the core in the Cargo profile `android-dev` (root `Cargo.toml`), which builds all cryptography crates (ML-DSA, ML-KEM, SLH-DSA,
+the hashes, Argon2id, the curves and ciphers) at opt-level 3 and everything else debuggable; the post-quantum signatures of the first device list
+would otherwise take seconds per call and make the end to end tests unreliable. The engine tests run with the device list on, as the app does.
+
+On demand, `PIZZINI_LOOP=120 PIZZINI_LOAD=8 PIZZINI_RELAY_DIAG=1 ./gradlew :app:testDebugUnitTest --tests '*theFirstTextOfAFreshPairIsNeverLostLoop*' -i`
+pairs two fresh engines per round and sends one first text, with 8 busy threads. On a lost text it prints both sides' events and diagnostic
+lines and the relay's routing log. It found the lost first text of 2026-12-08: delivery tokens of one chain must reach the relay in the order
+they were minted (`client-core/src/ship_order.rs`).
 
 Emulator (headless, always kill it afterwards):
 

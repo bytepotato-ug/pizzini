@@ -63,6 +63,8 @@ arti = ["pizzini-crypto-core/arti"]
 loopback-transport = []
 
 [dev-dependencies]
+# Tests that need two threads at once (two overlapping sends). Already in the build through relay-channel.
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
 # The integration tests need the loopback transport; a self dependency turns the feature on for tests only.
 pizzini-client-core = { path = ".", features = ["loopback-transport"] }
 # Per-test relay state directories.

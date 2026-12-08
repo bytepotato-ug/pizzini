@@ -53,7 +53,8 @@ class PizziniEngineTest {
         val card: String get() = engine.ownCardText()
     }
 
-    private fun options(port: Int) = EngineOptions(
+    private fun options(port: Int, ownList: Boolean = true) = EngineOptions(
+        manageOwnDeviceList = ownList,
         transport = ClientTransport.LOOPBACK,
         relays = listOf(RelayDescriptorRecord("local", "127.0.0.1", port.toUShort())),
         timing = defaultClientTiming().copy(coverIntervalMs = 500UL, dialRetries = 0u, backoffFloorMs = 100UL, backoffCeilingMs = 500UL),
@@ -65,13 +66,14 @@ class PizziniEngineTest {
         dir: File = tempDir(),
         wrapper: PlainKeyWrapper = PlainKeyWrapper(),
         fresh: Boolean = true,
+        ownList: Boolean = true,
         counter: app.pizzini.ffi.RollbackCounterHost? = null,
     ): Node {
         val opened = StorageOpener.open(dir, wrapper, counter = counter)
         assertEquals(StorageMode.DATABASE, opened.mode)
         val storage = opened.storage
         val store = if (fresh) PizziniEngine.createIdentity(storage) else PizziniEngine.restoreIdentity(storage)
-        val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(port))
+        val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(port, ownList))
         cleanup += { engine.close() }
         engine.start()
         await("relay link") { engine.connection.value.takeIf { it.relaysOnline >= 1 } }
@@ -80,9 +82,9 @@ class PizziniEngineTest {
         return Node(dir, wrapper, storage, engine, store)
     }
 
-    private fun restart(n: Node, port: Int): Node {
+    private fun restart(n: Node, port: Int, ownList: Boolean = true): Node {
         n.engine.close()
-        return node(port, n.dir, n.wrapper, fresh = false)
+        return node(port, n.dir, n.wrapper, fresh = false, ownList = ownList)
     }
 
     /** Cards both ways: the first scan gets a decoy, the second one finds a contact (PROTOCOL 4.3). */
@@ -126,6 +128,53 @@ class PizziniEngineTest {
     private fun sendOk(r: SendResultUi) = assertTrue("send: $r", r == SendResultUi.Sent || r == SendResultUi.Queued)
 
     private fun send(n: Node, scope: String, text: String, reply: String? = null) = sendOk(runBlocking { n.engine.sendText(scope, text, reply) })
+
+    /**
+     * On demand only (PIZZINI_LOOP=<rounds>, PIZZINI_LOAD=<busy threads>): a fresh pair of engines with device lists on, one first
+     * text, many rounds, optionally while every core is busy. On a lost text it prints the events, the core's diagnostic lines and
+     * the relay reports of both sides. This is the reproduction of the lost first text of 2026-12-08.
+     */
+    @Test
+    fun theFirstTextOfAFreshPairIsNeverLostLoop() {
+        val rounds = System.getenv("PIZZINI_LOOP")?.toIntOrNull()
+        org.junit.Assume.assumeTrue("set PIZZINI_LOOP to run", rounds != null)
+        val busy = System.getenv("PIZZINI_LOAD")?.toIntOrNull() ?: 0
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        repeat(busy) { Thread { var x = 1L; while (!stop.get()) x = x * 6364136223846793005L + 1442695040888963407L }.apply { isDaemon = true }.start() }
+        cleanup += { stop.set(true) }
+        LoopbackRelay().use { relay ->
+            repeat(rounds!!) { round ->
+                val trace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+                val t00 = System.nanoTime()
+                println("ROUNDSTART $round relayclock=${System.nanoTime() / 1_000_000 % 1_000_000}ms")
+                fun note(s: String) { trace += "+${(System.nanoTime() - t00) / 1_000_000}ms $s" }
+                val alice = node(relay.port)
+                val bob = node(relay.port)
+                alice.engine.diagSink = { note("A diag $it") }
+                alice.engine.eventSink = { note("A ev $it") }
+                bob.engine.diagSink = { note("B diag $it") }
+                bob.engine.eventSink = { note("B ev $it") }
+                pair(alice, bob, "Bob", "Alice")
+                note("paired")
+                val r = runBlocking { alice.engine.sendText(bob.id, "first $round", null) }
+                note("sent $r")
+                try {
+                    await("Bob got the text", seconds = 30) { msg(bob, alice.id, "first $round") }
+                } catch (e: AssertionError) {
+                    println("LOSTTEXT round=$round send=$r")
+                    println("LOSTTEXT alice rows=${msgs(alice, bob.id).map { it.text + ":" + it.state }} conn=${alice.engine.connection.value}")
+                    println("LOSTTEXT bob rows=${bob.engine.chat(alice.id).value.map { it.toString().take(90) }} conn=${bob.engine.connection.value}")
+                    println("LOSTTEXT relayReports alice=${alice.engine.relayReports.value} bob=${bob.engine.relayReports.value}")
+                    println("LOSTTEXT held alice=${alice.engine.heldSessions.value} bob=${bob.engine.heldSessions.value} pair alice=${alice.engine.pairAgain.value} bob=${bob.engine.pairAgain.value}")
+                    for (l in trace) println("LOSTTEXT $l")
+                    for (l in relay.log) println("LOSTRELAY $l")
+                    throw e
+                }
+                alice.engine.close()
+                bob.engine.close()
+            }
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────
 
@@ -185,8 +234,8 @@ class PizziniEngineTest {
     @Test
     fun aNewSessionNobodyAskedForIsHeldAcceptedOrIgnored() {
         LoopbackRelay().use { relay ->
-            val alice = node(relay.port)
-            val bob = node(relay.port)
+            val alice = node(relay.port, ownList = false)
+            val bob = node(relay.port, ownList = false)
             pair(alice, bob, "Bob", "Alice")
             send(alice, bob.id, "hello bob")
             await("Bob got the text") { msg(bob, alice.id, "hello bob") }
@@ -226,7 +275,7 @@ class PizziniEngineTest {
             assertTrue(bob.engine.chat(alice.id).value.none { it is ChatRow.Session && it.renewed })
 
             // A restart keeps the held frame (it is in the snapshot).
-            val bob2 = restart(bob, relay.port)
+            val bob2 = restart(bob, relay.port, ownList = false)
             await("held after a restart") { bob2.engine.heldSessions.value.takeIf { alice.id in it } }
 
             // Ignore drops it.
@@ -247,6 +296,56 @@ class PizziniEngineTest {
             assertTrue(bob2.engine.heldSessions.value.isEmpty())
             assertTrue(bob2.engine.pairAgain.value.isEmpty())
             await("session renewed row after the scan") { bob2.engine.chat(alice.id).value.firstOrNull { it is ChatRow.Session && it.renewed } }
+        }
+    }
+
+    /**
+     * With device lists on, both sides know each other's post-quantum identity, and a session that someone who only holds the
+     * classical identity key starts from a bundle nobody served is refused by the proof of that identity: it is not even held for
+     * the user (the held-session test above runs with legacy nodes, where only the hold applies). The old session keeps working.
+     */
+    @Test
+    fun aForgedSessionIsRefusedByThePostQuantumProofWhenDeviceListsAreOn() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            send(alice, bob.id, "hello bob")
+            await("Bob got the text") { msg(bob, alice.id, "hello bob") }
+            send(bob, alice.id, "hello alice")
+            await("Alice got the text") { msgs(alice, bob.id).singleOrNull { !it.outgoing && it.text == "hello alice" } }
+
+            val courierStore = PizziniStore.create()
+            cleanup += { courierStore.close() }
+            val courier = PizziniClient(
+                courierStore,
+                ClientOptions(
+                    relays = listOf(RelayDescriptorRecord("local", "127.0.0.1", relay.port.toUShort())),
+                    deviceId = 1u, helloVersion = 3u, transport = ClientTransport.LOOPBACK,
+                    timing = defaultClientTiming().copy(coverIntervalMs = 500UL, dialRetries = 0u, backoffFloorMs = 100UL, backoffCeilingMs = 500UL),
+                ),
+                object : ClientListener { override fun onEvent(event: ClientEvent) {} },
+            )
+            cleanup += { courier.shutdown(); courier.close() }
+            courier.connect()
+            Thread.sleep(1500)
+            val evil = PizziniStore.fromIdentity(alice.store.identityKeypair())
+            cleanup += { evil.close() }
+            evil.registerPeer(bob.store.identityPublic())
+            evil.initiateSession(bob.store.identityPublic(), bob.store.publishBundle())
+            val frame = evil.sealSend(bob.store.identityPublic(), ByteArray(16) { 9 }, byteArrayOf(0x12))
+            runBlocking { courier.fanoutChainSeed(bob.store.identityPublic(), 1u, frame) }
+
+            // Nothing is held and nothing is asked of the user.
+            Thread.sleep(2500)
+            assertTrue("a forged session must not be held", bob.engine.heldSessions.value.isEmpty())
+            assertTrue(bob.engine.pairAgain.value.isEmpty())
+            // The old session still works both ways, and no renewed-session row appeared.
+            send(alice, bob.id, "still me")
+            await("Bob got the text under the old session") { msg(bob, alice.id, "still me") }
+            send(bob, alice.id, "and me")
+            await("Alice got the text under the old session") { msgs(alice, bob.id).singleOrNull { !it.outgoing && it.text == "and me" } }
+            assertTrue(bob.engine.chat(alice.id).value.none { it is ChatRow.Session && it.renewed })
         }
     }
 

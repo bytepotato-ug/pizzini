@@ -23,6 +23,18 @@ import app.pizzini.android.storage.StorageMode
 import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.storage.StorageCorruptException
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.transfer.AndroidNetworkPolicy
+import app.pizzini.android.transfer.NewPhoneOps
+import app.pizzini.android.transfer.NsdDiscovery
+import app.pizzini.android.transfer.OldPhoneOps
+import app.pizzini.android.transfer.TcpTransferNet
+import app.pizzini.android.transfer.TransferDoubt
+import app.pizzini.android.transfer.TransferNet
+import app.pizzini.ffi.PizziniStorage
+import app.pizzini.ffi.PostImportTaskRecord
+import app.pizzini.ffi.ResumeMaterialRecord
+import app.pizzini.ffi.SnapshotKindRecord
+import app.pizzini.ffi.postImportRun
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -253,10 +265,16 @@ class AppGraph(private val app: Application) {
                 return
             }
             val engine = openEngine(PizziniEngine.restoreIdentity(s), s, w)
+            // A transfer that was left undecided keeps this install offline until the user decides (PROTOCOL 21.3, rule 4).
+            val pending = TransferDoubt.decode(s.loadState(TransferDoubt.NAME))
+            _doubt.value = pending
+            engine.setOfflineHold(pending != null)
             // The old files of an upgraded install go only now: the database has run its first commit.
             if (o.cleanupPending && engine.flushNow()) runCatching { o.finishMigration() }
             _phase.value = Phase.Ready(engine)
             attachPush(engine, s)
+            watchRemoval(engine)
+            resumePostImport(engine)
             onVisibilityOrStayChanged()
         } catch (e: KeyUnavailableException) {
             _phase.value = Phase.Locked
@@ -289,6 +307,7 @@ class AppGraph(private val app: Application) {
                     val engine = openEngine(store, s, w)
                     _phase.value = Phase.Ready(engine)
                     attachPush(engine, s)
+                    watchRemoval(engine)
                 } catch (e: Exception) {
                     _phase.value = Phase.Failed(e.javaClass.simpleName)
                 }
@@ -312,6 +331,9 @@ class AppGraph(private val app: Application) {
                 opened = null
                 wrapper = null
                 stayReachable = false
+                _doubt.value = null
+                prefs.edit().remove(KEY_POST_IMPORT).remove(KEY_AFTER_IMPORT_DONE).apply()
+                File(app.noBackupFilesDir, "transfer").deleteRecursively()
                 File(app.noBackupFilesDir, "tor").deleteRecursively()
                 File(app.cacheDir, "tor").deleteRecursively()
                 _phase.value = Phase.Loading
@@ -348,6 +370,153 @@ class AppGraph(private val app: Application) {
         }
     }
 
+
+    // ───── moving an account: transfer, link, restore (PROTOCOL 21) ─────
+
+    private val _doubt = MutableStateFlow<TransferDoubt?>(null)
+
+    /** Set while a transfer is undecided: the app shows the decision screen first and stays offline. */
+    val transferDoubt: StateFlow<TransferDoubt?> = _doubt.asStateFlow()
+
+    /** Wi-Fi or Ethernet and mDNS on the local link. Replaceable so a test can run a transfer over loopback. */
+    var transferNet: TransferNet = TcpTransferNet(NsdDiscovery(app), AndroidNetworkPolicy(app))
+
+    /** The sealed database, also on a fresh install, before there is an identity: what a restore, a transfer or a link imports into. */
+    val database: PizziniStorage? get() = storage?.database
+
+    /** The app's own storage (named sealed blobs), when it is open. */
+    val appStorage: AppStorage? get() = storage
+
+    /** Scratch space of a transfer or a restore. Never holds a file the user keeps; emptied after each use. */
+    fun transferDir(name: String): File = File(app.noBackupFilesDir, "transfer/$name")
+
+    /** An attachment folder that does not exist: attachments are sealed under this phone's keys and do not travel (docs/ANDROID-APP.md). */
+    fun noAttachmentsDir(): File = File(app.noBackupFilesDir, "transfer/none")
+
+    /** The old phone of a transfer. The core calls these on a worker thread. */
+    val oldPhoneOps = object : OldPhoneOps {
+        override fun goOffline() {
+            val e = engine ?: return
+            e.setOfflineHold(true)
+            e.flushNow()
+        }
+
+        override fun markInDoubt(qrText: String, snapshotHash: ByteArray) {
+            val s = storage ?: return
+            val d = TransferDoubt(TransferDoubt.Role.OLD, qrText, snapshotHash, System.currentTimeMillis())
+            s.saveState(TransferDoubt.NAME, d.encode())
+            _doubt.value = d
+        }
+
+        override fun resumeOnline() {
+            storage?.deleteState(TransferDoubt.NAME)
+            _doubt.value = null
+            engine?.setOfflineHold(false)
+            onVisibilityOrStayChanged()
+        }
+
+        override fun wipe() = resetIdentity()
+        override fun resetIdentityAndKeepPhone() = resetIdentity()
+    }
+
+    /** The new phone of a transfer, or a device being linked, on a fresh install: no engine runs while the flow does. */
+    val newPhoneOps = object : NewPhoneOps {
+        override fun holdRelays() {}
+        override fun releaseAfterFailure() {}
+
+        override fun goOnline() {
+            // CONFIRMED was sent, or the user said the old phone is erased: the doubt is over. The screen's Continue opens the identity.
+            storage?.deleteState(TransferDoubt.NAME)
+            _doubt.value = null
+            // After a relaunch the engine exists and was held offline; the late confirmation of the old phone releases it.
+            engine?.setOfflineHold(false)
+            onVisibilityOrStayChanged()
+        }
+
+        override fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray, resume: ResumeMaterialRecord?) {
+            // From here this install holds the identity: remember it durably (with what a relaunch needs to answer the old phone's late
+            // question), and stay offline until the flow is settled.
+            val s = storage ?: return
+            val d = TransferDoubt(TransferDoubt.Role.NEW, resume?.qrText, snapshotHash, System.currentTimeMillis(), resume?.privateKey)
+            s.saveState(TransferDoubt.NAME, d.encode())
+            _doubt.value = d
+        }
+
+        override fun eraseThisPhone() = resetIdentity()
+    }
+
+    /** The user settled a transfer that was in doubt on the NEW phone ("I erased the old phone"): the copy goes online. */
+    fun settleDoubtAsNewPhone() {
+        storage?.deleteState(TransferDoubt.NAME)
+        _doubt.value = null
+        engine?.setOfflineHold(false)
+        onVisibilityOrStayChanged()
+    }
+
+    /**
+     * An import committed into the database (a restored backup, a transfer, a linked device): open the identity it brought. A linked
+     * device first puts the key it made before the link into the store it received. [kind] is `backup`, `transfer` or `linked_device`.
+     * The follow up work (renewing the sessions, telling the contacts) runs once a relay is up, and again after a restart until done.
+     */
+    fun finishImport(kind: String, devicePrivate: ByteArray? = null) {
+        scope.launch {
+            mutex.withLock {
+                val s = storage ?: return@withLock
+                try {
+                    if (devicePrivate != null) {
+                        val st = PizziniEngine.restoreIdentity(s)
+                        try {
+                            st.setDevicePrivate(devicePrivate)
+                            check(s.saveSnapshot(st.snapshot())) { "could not save the device key" }
+                        } finally {
+                            st.close()
+                        }
+                    }
+                    prefs.edit().putString(KEY_POST_IMPORT, kind).putBoolean(KEY_AFTER_IMPORT_DONE, false).apply()
+                    _phase.value = Phase.Loading
+                } catch (e: Exception) {
+                    _phase.value = Phase.Failed(e.javaClass.simpleName)
+                }
+            }
+            if (phase.value is Phase.Loading) load()
+        }
+    }
+
+    private fun resumePostImport(e: PizziniEngine) {
+        val kind = prefs.getString(KEY_POST_IMPORT, null) ?: return
+        scope.launch {
+            if (!prefs.getBoolean(KEY_AFTER_IMPORT_DONE, false)) {
+                // The follow up of the import itself (device lists, group chains, the wait for the newest own list).
+                if (runCatching { e.core.afterImport(kind) }.isSuccess) prefs.edit().putBoolean(KEY_AFTER_IMPORT_DONE, true).apply()
+            }
+            // The work towards the contacts needs a relay: wait for one, however long (the app stays in the foreground for it).
+            e.connection.first { it.relaysOnline > 0 }
+            try {
+                when (kind) {
+                    "linked_device" -> e.core.establishSessionsAfterLinking()
+                    "transfer" -> postImportRun(e.core, PostImportTaskRecord.TRANSFER, 2_000uL)
+                    else -> postImportRun(e.core, PostImportTaskRecord.RESTORE, 2_000uL)
+                }
+                prefs.edit().remove(KEY_POST_IMPORT).apply()
+                e.devicesChanged()
+            } catch (x: Exception) {
+                // Tried again at the next start; nothing was lost.
+            }
+        }
+    }
+
+    /** True when this install erased itself because the main device removed it (or a link was never confirmed). Read once by the onboarding screen. */
+    fun takeRemovedNotice(): Boolean = prefs.getBoolean(KEY_REMOVED, false).also { if (it) prefs.edit().remove(KEY_REMOVED).apply() }
+
+    private fun watchRemoval(e: PizziniEngine) {
+        scope.launch {
+            e.removedFromAccount.filterNotNull().first()
+            // The same cryptographic erasure as a reset: this device's data and key are gone, the main device keeps the account.
+            prefs.edit().putBoolean(KEY_REMOVED, true).apply()
+            resetIdentity()
+        }
+    }
+
     private fun loadTrust(): TransparencyLog = try {
         fun asset(name: String) = app.assets.open("trust/$name").use { it.readBytes().toString(Charsets.UTF_8) }
         TransparencyLog.build(asset("transparency-log.ndjson"), asset("operator-key.pub.pem"), asset("operator-key-slh-dsa.pub.pem"))
@@ -357,6 +526,9 @@ class AppGraph(private val app: Application) {
 
     companion object {
         private const val KEY_STAY = "stay_reachable"
+        private const val KEY_POST_IMPORT = "post_import_task"
+        private const val KEY_AFTER_IMPORT_DONE = "post_import_after_done"
+        private const val KEY_REMOVED = "removed_from_account"
         private const val PUSH_BLOB = "push"
     }
 }
