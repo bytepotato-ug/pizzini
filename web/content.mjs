@@ -113,7 +113,7 @@ export const pages = {
           ["I got a new phone. How do I move my chats?", "Pizzini can transfer everything directly from your old phone over your local network (you scan a QR code and compare a six digit number on both phones), or you can save an encrypted backup file with a 128-bit recovery key. We hold no copy of your chats and cannot restore them for you. Without a transfer or a backup, you have to pair with your contacts again."],
           ["Can you reset my passcode or recover my messages?", "No. Everything is encrypted on your device, and we have no account and no key of yours. That is the point of the design."],
           ["How do I delete my data?", "Delete the app: this removes the messages, contacts and keys on that device. Pizzini has no account to close. Messages still waiting at a relay expire after at most 7 days, and a stored push registration after 30 days without a refresh. Pizzini also has a duress passcode that wipes the app's data cryptographically."],
-          ["Is it free? Are there purchases?", "The app may offer optional support purchases. They are thank-yous and unlock no functions. See the [terms](/terms/)."],
+          ["Is it free? Are there purchases?", "Pizzini is a paid app: you buy it once from the App Store or Google Play. There are no in-app purchases and no subscription. See the [terms](/terms/)."],
           ["Where is the source code?", "In the [GitHub repository](https://github.com/bytepotato-ug/pizzini), under the AGPL-3.0-or-later license. The relay program is built reproducibly, and its signed hashes are in the transparency log in the same repository."],
         ] },
       ],
@@ -139,7 +139,7 @@ export const pages = {
           ["Ich habe ein neues Handy. Wie ziehe ich meine Chats um?", "Pizzini kann alles direkt vom alten Handy über dein lokales Netz übertragen (du scannst einen QR-Code und vergleichst auf beiden Handys eine sechsstellige Zahl), oder du speicherst eine verschlüsselte Sicherungsdatei mit einem 128-Bit-Wiederherstellungsschlüssel. Wir haben keine Kopie deiner Chats und können sie nicht für dich wiederherstellen. Ohne Übertragung oder Sicherung musst du dich mit deinen Kontakten neu koppeln."],
           ["Könnt ihr meinen Code zurücksetzen oder meine Nachrichten wiederherstellen?", "Nein. Alles ist auf deinem Gerät verschlüsselt, und wir haben weder ein Konto noch einen Schlüssel von dir. Das ist der Sinn der Konstruktion."],
           ["Wie lösche ich meine Daten?", "Lösche die App: Das entfernt Nachrichten, Kontakte und Schlüssel auf diesem Gerät. Ein Konto, das man schließen müsste, gibt es nicht. Nachrichten, die noch an einem Relay warten, verfallen nach höchstens 7 Tagen, eine gespeicherte Push-Anmeldung nach 30 Tagen ohne Erneuerung. Pizzini hat außerdem einen Not-Code, der die Daten der App kryptografisch löscht."],
-          ["Ist es kostenlos? Gibt es Käufe?", "Die App kann freiwillige Unterstützungskäufe anbieten. Sie sind ein Dankeschön und schalten keine Funktionen frei. Siehe die [Nutzungsbedingungen](/nutzungsbedingungen/)."],
+          ["Ist es kostenlos? Gibt es Käufe?", "Pizzini ist eine bezahlte App: Du kaufst sie einmal im App Store oder bei Google Play. Es gibt keine In-App-Käufe und kein Abo. Siehe die [Nutzungsbedingungen](/nutzungsbedingungen/)."],
           ["Wo ist der Quellcode?", "Im [GitHub-Repository](https://github.com/bytepotato-ug/pizzini), unter der Lizenz AGPL-3.0-or-later. Das Relay-Programm wird reproduzierbar gebaut, und seine signierten Prüfsummen stehen im Transparenzlog im selben Repository."],
         ] },
       ],
@@ -150,7 +150,7 @@ export const pages = {
     en: {
       path: "/terms/",
       title: "Pizzini terms of use",
-      description: "Terms of use for the Pizzini app: license, beta status, optional support purchases and liability.",
+      description: "Terms of use for the Pizzini app: license, beta status, price and liability.",
       h1: "Terms of use",
       blocks: [
         { h: "Provider", p: ["Pizzini is provided by {{company}}. Contact and address: see the [imprint](/imprint/)."] },
@@ -161,9 +161,9 @@ export const pages = {
         { h: "Beta", p: [
           "Pizzini is in beta and has not had an independent security audit yet. It can contain flaws and can change. Read the [security model](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) before you rely on Pizzini where your safety is at stake.",
         ] },
-        { h: "Optional support purchases", p: [
-          "Where the app offers them, support purchases (a subscription or a one-time purchase) are voluntary thank-yous. They unlock no functions of the app, and no safety function is ever placed behind a payment.",
-          "Payment, renewal, cancellation, refunds and Family Sharing are handled by Apple or Google under their terms. A subscription renews automatically until you cancel it in the settings of your Apple Account or in Google Play, at least 24 hours before the end of the current period. We receive no information about who buys.",
+        { h: "Price and purchase", p: [
+          "Pizzini is a paid app. You buy it once from the Apple App Store or Google Play; the price is shown in the store. There are no in-app purchases and no subscription, and the app contains no purchase function and no payment link. Source code and builds you compile yourself remain free software as described above.",
+          "Payment, refunds, Family Sharing and your right of withdrawal are handled by Apple or Google under their terms. We receive no information about who buys.",
         ] },
         { h: "Your responsibility", p: [
           "Keep your passcode, your recovery key and your device safe. We cannot reset them or restore your messages, because we hold neither. Please use Pizzini lawfully.",
@@ -176,7 +176,7 @@ export const pages = {
     de: {
       path: "/nutzungsbedingungen/",
       title: "Pizzini Nutzungsbedingungen",
-      description: "Nutzungsbedingungen der App Pizzini: Lizenz, Beta-Status, freiwillige Unterstützungskäufe und Haftung.",
+      description: "Nutzungsbedingungen der App Pizzini: Lizenz, Beta-Status, Kaufpreis und Haftung.",
       h1: "Nutzungsbedingungen",
       blocks: [
         { h: "Anbieter", p: ["Pizzini wird angeboten von der {{company}}. Kontakt und Anschrift: siehe [Impressum](/impressum/)."] },
@@ -187,9 +187,9 @@ export const pages = {
         { h: "Beta", p: [
           "Pizzini ist in der Beta und hatte noch kein unabhängiges Sicherheitsaudit. Es kann Fehler enthalten und sich ändern. Lies das [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch), bevor du dich auf Pizzini verlässt, wo deine Sicherheit auf dem Spiel steht.",
         ] },
-        { h: "Freiwillige Unterstützungskäufe", p: [
-          "Soweit die App sie anbietet, sind Unterstützungskäufe (ein Abo oder ein Einmalkauf) freiwillige Dankeschöns. Sie schalten keine Funktionen der App frei, und keine Sicherheitsfunktion steht je hinter einer Zahlung.",
-          "Zahlung, Verlängerung, Kündigung, Erstattungen und Familienfreigabe wickeln Apple oder Google nach ihren Bedingungen ab. Ein Abo verlängert sich automatisch, bis du es in den Einstellungen deines Apple Accounts oder in Google Play kündigst, spätestens 24 Stunden vor Ende der laufenden Laufzeit. Wir erhalten keine Angaben dazu, wer kauft.",
+        { h: "Preis und Kauf", p: [
+          "Pizzini ist eine bezahlte App. Du kaufst sie einmal im Apple App Store oder bei Google Play; der Preis steht im Store. Es gibt keine In-App-Käufe und kein Abo, und die App enthält weder eine Kauffunktion noch einen Zahlungslink. Der Quelltext und selbst gebaute Fassungen bleiben freie Software, wie oben beschrieben.",
+          "Zahlung, Erstattungen, Familienfreigabe und dein Widerrufsrecht wickeln Apple oder Google nach ihren Bedingungen ab. Wir erhalten keine Angaben dazu, wer kauft.",
         ] },
         { h: "Deine Verantwortung", p: [
           "Bewahre deinen Code, deinen Wiederherstellungsschlüssel und dein Gerät sicher auf. Wir können sie nicht zurücksetzen und deine Nachrichten nicht wiederherstellen, weil wir beides nicht haben. Bitte nutze Pizzini rechtmäßig.",
@@ -244,8 +244,8 @@ export const pages = {
         { h: "Backup and moving to a new device", p: [
           "You create a backup file yourself and save it where you choose. It is encrypted with a recovery key that only you hold. Pizzini uploads nothing and we receive nothing. A transfer to a new phone goes directly between your two phones over your local network.",
         ] },
-        { h: "Purchases", p: [
-          "Where the app offers optional support purchases, Apple (App Store) or Google (Google Play) processes them as an independent controller. We receive no personal data about who buys, only sales figures without personal reference. The app checks a purchase on your device and does not send receipts to a server of ours.",
+        { h: "Purchase", p: [
+          "Apple (App Store) or Google (Google Play) processes the sale of the app as an independent controller. We receive no personal data about who buys, only sales figures without personal reference. The app has no in-app purchase and sends no receipts to a server of ours.",
         ] },
         { h: "This website", p: [
           "The website is hosted on a server of Hetzner Online GmbH in Finland and delivered through Cloudflare, Inc. (content delivery and protection against attacks). Cloudflare processes your IP address and technical data of each request to deliver the page and protect it. The legal basis is our legitimate interest in a secure and fast website (Art. 6(1)(f) GDPR). Cloudflare is certified under the EU-U.S. Data Privacy Framework, and Cloudflare's data processing addendum applies to our use of the service.",
@@ -308,8 +308,8 @@ export const pages = {
         { h: "Sicherung und Umzug auf ein neues Gerät", p: [
           "Eine Sicherungsdatei erstellst du selbst und speicherst sie, wo du willst. Sie ist mit einem Wiederherstellungsschlüssel verschlüsselt, den nur du hast. Pizzini lädt nichts hoch, und wir erhalten nichts. Eine Übertragung auf ein neues Handy läuft direkt zwischen deinen beiden Handys über dein lokales Netz.",
         ] },
-        { h: "Käufe", p: [
-          "Soweit die App freiwillige Unterstützungskäufe anbietet, verarbeitet sie Apple (App Store) bzw. Google (Google Play) als eigener Verantwortlicher. Wir erhalten keine personenbezogenen Daten dazu, wer kauft, nur Verkaufszahlen ohne Personenbezug. Die App prüft einen Kauf auf deinem Gerät und schickt keine Belege an einen Server von uns.",
+        { h: "Kauf", p: [
+          "Den Verkauf der App wickelt Apple (App Store) bzw. Google (Google Play) als eigener Verantwortlicher ab. Wir erhalten keine personenbezogenen Daten dazu, wer kauft, nur Verkaufszahlen ohne Personenbezug. Die App hat keinen In-App-Kauf und schickt keine Belege an einen Server von uns.",
         ] },
         { h: "Diese Website", p: [
           "Die Website wird auf einem Server der Hetzner Online GmbH in Finnland gehostet und über Cloudflare, Inc. ausgeliefert (Content Delivery und Schutz vor Angriffen). Cloudflare verarbeitet deine IP-Adresse und technische Daten jeder Anfrage, um die Seite auszuliefern und zu schützen. Rechtsgrundlage ist unser berechtigtes Interesse an einer sicheren und schnellen Website (Art. 6 Abs. 1 lit. f DSGVO). Cloudflare ist nach dem EU-U.S. Data Privacy Framework (EU-US-Datenschutzrahmen) zertifiziert, und für unsere Nutzung des Dienstes gilt der Auftragsverarbeitungsvertrag (Data Processing Addendum) von Cloudflare.",
