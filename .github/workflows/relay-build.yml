@@ -11,12 +11,20 @@ on:
       ref:
         description: "Commit to build (full SHA)"
         required: true
+      binary:
+        description: "Binary to build (the relay, or the review contact of docs/REVIEW-CONTACT.md)"
+        required: false
+        default: "pizzini-relay"
+        type: choice
+        options:
+          - pizzini-relay
+          - pizzini-review-contact
 
 permissions:
   contents: read
 
 concurrency:
-  group: relay-build-${{ github.event.inputs.ref }}
+  group: relay-build-${{ github.event.inputs.binary }}-${{ github.event.inputs.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,16 +51,18 @@ jobs:
           # shellcheck disable=SC1091
           . "$RUNNER_TEMP/pins.env"
           set +a
+          export BUILD_BIN="${{ github.event.inputs.binary }}"
           scripts/build-relay-release.sh | tee "$RUNNER_TEMP/build.log"
       - name: Digest
         run: |
-          BIN=target/x86_64-unknown-linux-gnu/release/pizzini-relay
-          test -f "$BIN" || BIN=target/release/pizzini-relay
+          NAME="${{ github.event.inputs.binary }}"
+          BIN="target/x86_64-unknown-linux-gnu/release/$NAME"
+          test -f "$BIN" || BIN="target/release/$NAME"
           SHA="$(sha256sum "$BIN" | cut -d' ' -f1)"
           SIZE="$(wc -c < "$BIN")"
-          echo "relay sha256 $SHA size $SIZE commit ${{ github.event.inputs.ref }}"
+          echo "$NAME sha256 $SHA size $SIZE commit ${{ github.event.inputs.ref }}"
           {
-            echo "### Relay build"
+            echo "### Build of $NAME"
             echo
             echo "- commit: \`${{ github.event.inputs.ref }}\`"
             echo "- sha256: \`$SHA\`"
@@ -60,9 +70,9 @@ jobs:
             echo
             echo "Log entry: \`$(tail -n 1 "$RUNNER_TEMP/build.log")\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          mkdir -p out && cp "$BIN" out/pizzini-relay && echo "$SHA  pizzini-relay" > out/pizzini-relay.sha256
+          mkdir -p out && cp "$BIN" "out/$NAME" && echo "$SHA  $NAME" > "out/$NAME.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pizzini-relay-${{ github.event.inputs.ref }}
+          name: ${{ github.event.inputs.binary }}-${{ github.event.inputs.ref }}
           path: out/
           retention-days: 14

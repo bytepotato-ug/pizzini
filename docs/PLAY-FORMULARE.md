@@ -20,8 +20,8 @@ Each answer is backed by the Android code or `docs/ANDROID-APP.md`.
 
 | Form | Answer |
 |---|---|
-| Privacy policy | `https://pizzini.app/privacy` (must show the real policy; on 2026-12-09 it still redirected to the repository page) |
-| App access | "All functionality is available without special access." Instructions field: "No account or login exists. The first start sets up Tor, about 30 to 60 seconds. Chatting needs two devices that add each other (My code, Scan a QR)." |
+| Privacy policy | `https://pizzini.app/privacy/` (with the trailing slash, without it the server answers 308; must show the real policy; on 2026-12-09 it still redirected to the repository page) |
+| App access | "All functionality is available without special access." Instructions field (under 1000 characters): "No account or login exists. The first start sets up Tor, about 30 to 60 seconds. Chatting normally needs two devices, so we run an always-on automatic contact: tap Add contact, paste this card text exactly: pizzini1://05d2521514319909f42f12cb1f2b08c0e36b8e3e18c1c7f6262dc3f26e97e96f43@:7777?l=396785ba326d418d928eb9e5f162dec4&q=4dd5acaba545725080c42dca0432bd4e53e9d662ece1ba12dfb102efa73c8399 and wait up to a minute. Then write anything (echo), send a photo or file (confirmation), or create a group and invite it (it joins and echoes). If nothing arrives within two minutes remove the contact and add it again. Nothing sent there is stored." Source and behaviour of the contact: `docs/REVIEW-CONTACT.md`; it is checked from outside with `pizzini-review-probe` |
 | Ads | No, the app does not contain ads |
 | Content rating (IARC) | Category "Communication, Social Networking" (the closest entry offered). Violence: no. Sexuality: no. Language: no. Controlled substances: no. Gambling: no. **Users can interact or exchange content: yes. Shares user location: no.** Digital purchases: no. Unrestricted internet access: no. Expect an age rating of about 12+ from the user interaction answer |
 | Target audience | **18 and over** only (the house standard for security tools; the store text addresses professionals) |

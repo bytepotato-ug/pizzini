@@ -49,7 +49,7 @@ for lang in LANGS:
         problems.append(f"{lang}: company name not exactly '{COMPANY}'")
     if lang != "de" and "Göttingen" not in desc:
         problems.append(f"{lang}: Göttingen missing")
-    for k, want in (("marketingUrl", "https://pizzini.app"), ("supportUrl", "https://pizzini.app/support")):
+    for k, want in (("marketingUrl", "https://pizzini.app"), ("supportUrl", "https://pizzini.app/support/")):
         if t.get(k) != want:
             problems.append(f"{lang}: {k} wrong")
 for p in problems:

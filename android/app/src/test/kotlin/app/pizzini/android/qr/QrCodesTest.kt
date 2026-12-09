@@ -33,12 +33,33 @@ class QrCodesTest {
     @Test
     fun aFrameWithRowPaddingDecodesToo() {
         // Camera planes are often wider than the image: rowStride > width.
-        val (_, text) = ownCard()
+        // A fixed card: with a random one this test was a coin toss (see manyRandomCardsAllDecode).
+        val text = "pizzini1://05" + "ab".repeat(32) + "@:7777"
         val (pixels, w, h) = QrCodes.render(QrCodes.encode(text), scale = 5)
         val stride = w + 24
         val padded = ByteArray(stride * h) { 0x77 }
         for (row in 0 until h) System.arraycopy(pixels, row * w, padded, row * stride, w)
         assertEquals(text, QrCodes.decode(padded, w, h, stride))
+    }
+
+    @Test
+    fun manyRandomCardsAllDecode() {
+        // Pure Kotlin, no native library. Before the rotated retry in QrCodes.decode about 3 % of these failed.
+        val rnd = java.util.Random(20261209)
+        val failed = mutableListOf<String>()
+        repeat(3000) { i ->
+            val key = ByteArray(if (rnd.nextBoolean()) 32 else 64).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            val text = "pizzini1://05" + key + if (rnd.nextBoolean()) "@:7777" else ""
+            val scale = 4 + i % 3
+            val (pixels, w, h) = QrCodes.render(QrCodes.encode(text), scale)
+            val stride = if (i % 2 == 0) w else w + 24
+            val frame = if (stride == w) pixels else ByteArray(stride * h) { 0x77 }.also { f ->
+                for (row in 0 until h) System.arraycopy(pixels, row * w, f, row * stride, w)
+            }
+            if (QrCodes.decode(frame, w, h, stride) != text) failed += "scale=$scale stride=$stride $text"
+        }
+        // ZXing still misses about 1 in 30,000 in both orientations; a regression to the single orientation gives ~90 of 3000.
+        assertTrue("${failed.size} of 3000 failed, first: ${failed.take(3)}", failed.size <= 3)
     }
 
     @Test

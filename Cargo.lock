@@ -3683,6 +3683,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pizzini-review-contact"
+version = "1.0.0"
+dependencies = [
+ "pizzini-client-core",
+ "pizzini-crypto-core",
+ "pizzini-storage",
+ "rand 0.9.5",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "pizzini-storage"
 version = "1.0.0"
 dependencies = [

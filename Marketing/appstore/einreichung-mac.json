@@ -12,8 +12,8 @@
     "pizzini/pizziniNotificationService",
     "swift/Sources"
   ],
-  "supportUrl": "https://pizzini.app/support",
-  "datenschutzUrl": "https://pizzini.app/privacy",
+  "supportUrl": "https://pizzini.app/support/",
+  "datenschutzUrl": "https://pizzini.app/privacy/",
   "merkmale": {
     "kaeufe": true,
     "abo": false,
@@ -81,7 +81,7 @@
     },
     "2.1": {
       "befund": "erfuellt",
-      "beleg": "Complete 1.0 build, no placeholder content, no test accounts needed (no account exists). First start: Tor bootstrap with a progress bar and percentage (OnboardingView.swift networkStep), about 30 s, up to 60 s; the Notes for Review say so. Messaging between two people needs two devices that add each other; the notes describe the two-device path (iPhone and iPad of one reviewer). OPEN: the 'Get started' button stays disabled until Tor reaches 100 percent and there is no way past it on a network that blocks Tor; a reviewer on such a network is stuck (risk of a 2.1(a) rejection). No demo contact exists in the app."
+      "beleg": "Complete 1.0 build, no placeholder content, no test accounts needed (no account exists). First start: Tor bootstrap with a progress bar and percentage (OnboardingView.swift networkStep), about 30 s, up to 60 s; the Notes for Review say so. Messaging between two people needs two devices that add each other, so a reviewer with ONE device is given an always-on review contact (docs/REVIEW-CONTACT.md): the Notes for Review contain its public card and the steps (paste the card, get an echo, send a file, invite it to a group); it is tested from outside over Tor with pizzini-review-probe. The two-device path stays described. OPEN: the 'Get started' button stays disabled until Tor reaches 100 percent and there is no way past it on a network that blocks Tor; a reviewer on such a network is stuck (risk of a 2.1(a) rejection). The review contact is a normal Pizzini client on our relay host, not a demo mode in the app."
     },
     "2.2": {
       "befund": "erfuellt",
@@ -281,7 +281,7 @@
     },
     "5.1": {
       "befund": "erfuellt",
-      "beleg": "Privacy policy at https://pizzini.app/privacy (English) and /datenschutz (German), parallel work, must be live before submission (checked 2026-12-09: still redirects to the repository page). Privacy manifest added (PrivacyInfo.xcprivacy, app and extension); App Privacy answers in docs/APP-PRIVACY.md. No tracking, no analytics, no third-party SDK that sends data."
+      "beleg": "Privacy policy at https://pizzini.app/privacy/ (English) and /datenschutz/ (German; the trailing slash avoids a 308), parallel work, must be live before submission (checked 2026-12-09: still redirects to the repository page). Privacy manifest added (PrivacyInfo.xcprivacy, app and extension); App Privacy answers in docs/APP-PRIVACY.md. No tracking, no analytics, no third-party SDK that sends data."
     },
     "5.1.2": {
       "befund": "erfuellt",

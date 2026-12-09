@@ -42,6 +42,15 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# The binary to build. The relay by default; `BUILD_BIN=pizzini-review-contact` builds the review contact
+# (docs/REVIEW-CONTACT.md) in the same pinned image, so it is reproducible the same way. Nothing else is accepted: the name
+# ends up in a command line and a path.
+BUILD_BIN="${BUILD_BIN:-pizzini-relay}"
+case "$BUILD_BIN" in
+    pizzini-relay|pizzini-review-contact|pizzini-review-probe) ;;
+    *) echo "error: BUILD_BIN must be pizzini-relay, pizzini-review-contact or pizzini-review-probe." >&2; exit 2 ;;
+esac
+
 # 1. Reject dirty trees. Publishing a non-reproducible build to a
 #    transparency log is worse than not publishing at all — it
 #    teaches users to ignore unmatched digests.
@@ -165,6 +174,7 @@ if [[ -z "${INSIDE_DOCKER:-}" ]]; then
         -e DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
         -e GIT_SHA="$GIT_SHA" \
         -e GIT_DIRTY="$GIT_DIRTY" \
+        -e BUILD_BIN="$BUILD_BIN" \
         -v "$REPO_ROOT":/work:rw \
         -w /work \
         "$RELAY_BASE_IMAGE" \
@@ -223,9 +233,9 @@ if [[ -z "${INSIDE_DOCKER:-}" ]]; then
             chown -R "$HOST_UID:$HOST_GID" /work/target /work/vendor /work/.cargo 2>/dev/null || true
             exit "$rc"
         '
-    BIN_PATH="$REPO_ROOT/target/x86_64-unknown-linux-gnu/release/pizzini-relay"
+    BIN_PATH="$REPO_ROOT/target/x86_64-unknown-linux-gnu/release/$BUILD_BIN"
     if [[ ! -f "$BIN_PATH" ]]; then
-        BIN_PATH="$REPO_ROOT/target/release/pizzini-relay"
+        BIN_PATH="$REPO_ROOT/target/release/$BUILD_BIN"
     fi
     if command -v sha256sum >/dev/null 2>&1; then
         BIN_SHA256="$(sha256sum "$BIN_PATH" | awk '{print $1}')"
@@ -246,7 +256,9 @@ if [[ -z "${INSIDE_DOCKER:-}" ]]; then
     # first pinned build: print the digest so the operator can commit it,
     # after which CI (PZ-C9) enforces it on every subsequent build.
     EXPECTED_FILE="$REPO_ROOT/scripts/relay-expected-sha256.txt"
-    if [[ -f "$EXPECTED_FILE" ]]; then
+    if [[ "$BUILD_BIN" != "pizzini-relay" ]]; then
+        echo "    (no committed digest is kept for $BUILD_BIN)"
+    elif [[ -f "$EXPECTED_FILE" ]]; then
         EXPECTED_SHA="$(tr -d '[:space:]' <"$EXPECTED_FILE")"
         if [[ "$BIN_SHA256" != "$EXPECTED_SHA" ]]; then
             echo >&2
@@ -293,14 +305,14 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=/work=/build --remap-path-p
 # tree authoritative even on the opt-out path.
 export CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-true}"
 
-echo "==> cargo build --release --locked --frozen --target x86_64-unknown-linux-gnu --bin pizzini-relay"
-cargo build --release --locked --frozen --target x86_64-unknown-linux-gnu --bin pizzini-relay
+echo "==> cargo build --release --locked --frozen --target x86_64-unknown-linux-gnu --bin $BUILD_BIN"
+cargo build --release --locked --frozen --target x86_64-unknown-linux-gnu --bin "$BUILD_BIN"
 
-BIN_PATH="$REPO_ROOT/target/x86_64-unknown-linux-gnu/release/pizzini-relay"
+BIN_PATH="$REPO_ROOT/target/x86_64-unknown-linux-gnu/release/$BUILD_BIN"
 if [[ ! -f "$BIN_PATH" ]]; then
     # Older toolchain configs default the target dir name; check
     # both before giving up.
-    BIN_PATH="$REPO_ROOT/target/release/pizzini-relay"
+    BIN_PATH="$REPO_ROOT/target/release/$BUILD_BIN"
 fi
 if [[ ! -f "$BIN_PATH" ]]; then
     echo "error: expected binary at $BIN_PATH but it does not exist" >&2

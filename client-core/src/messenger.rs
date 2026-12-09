@@ -144,6 +144,31 @@ pub struct MessengerConfig {
     /// Each leg of a group send waits a random time in `[0, cap]` (ChatStoreGroups.swift:713, 25 s) so a relay cannot
     /// read the group size from a burst. Tests use zero.
     pub group_fanout_jitter_cap: Duration,
+    /// Off (`None`) for every app. A public service that has no contact list to protect (the review contact,
+    /// docs/REVIEW-CONTACT.md) turns it on: a BUNDLE_REQUEST from an identity we do not know then makes it a contact
+    /// instead of drawing a decoy. See [`AcceptUnknown`] for the limits.
+    pub accept_unknown: Option<AcceptUnknown>,
+}
+
+/// The policy of a messenger that takes first contacts from anyone (docs/REVIEW-CONTACT.md 4). It changes ONE decision, the
+/// answer to a BUNDLE_REQUEST of an unknown identity; the session, the pair key and the post-quantum identity checks run
+/// exactly as for a contact that was added from a card. The requester still paid the relay's hashcash to get here.
+#[derive(Debug, Clone)]
+pub struct AcceptUnknown {
+    /// No new contact once the table holds this many (the host frees room by deleting idle ones); the request then gets the
+    /// ordinary decoy.
+    pub max_contacts: usize,
+    /// At most this many new contacts per hour; the rest get the decoy.
+    pub per_hour: usize,
+    /// Replaces the 6 hour wait between two bundle answers for the same contact: a reviewer who removed the contact and added
+    /// it again must not wait six hours.
+    pub serve_cooldown_secs: f64,
+}
+
+impl Default for AcceptUnknown {
+    fn default() -> Self {
+        Self { max_contacts: 300, per_hour: 30, serve_cooldown_secs: 60.0 }
+    }
 }
 
 impl Default for MessengerConfig {
@@ -155,6 +180,7 @@ impl Default for MessengerConfig {
             decoy_delay: (Duration::from_millis(900), Duration::from_millis(1100)),
             chain_length: token::DEFAULT_LENGTH,
             group_fanout_jitter_cap: Duration::from_secs(25),
+            accept_unknown: None,
         }
     }
 }
@@ -381,6 +407,8 @@ struct State {
     /// `(contact, when)` of the last pairing in person: for ten minutes a late untagged PreKey message of that contact (one it
     /// sent before the scan) is dropped quietly instead of raising the banner again.
     repaired_at: Vec<(Vec<u8>, f64)>,
+    /// When the unknown requesters were accepted that [`AcceptUnknown`] let in during the last hour (memory only).
+    accepted_recent: Vec<f64>,
 }
 
 struct Inner_ {
@@ -460,6 +488,7 @@ impl Messenger {
                 pair_refusals: Vec::new(),
                 served_plain: Vec::new(),
                 repaired_at: Vec::new(),
+                accepted_recent: Vec::new(),
             }),
             events: etx,
         }));
@@ -1638,15 +1667,16 @@ impl Messenger {
         if self.is_blocked(from) {
             return;
         }
-        if self.contact(from).is_none() {
+        if self.contact(from).is_none() && !self.accept_unknown_requester(from) {
             // F-402: a same shape, same timing decoy hides contact list membership from the relay.
             self.emit_decoy(from, from_device).await;
             return;
         }
         let now = self.now();
+        let serve_cooldown = self.0.cfg.accept_unknown.as_ref().map_or(CHAIN_SERVE_COOLDOWN, |a| a.serve_cooldown_secs);
         // A pairing code of ours is showing and someone scanned it: no cooldown (PROTOCOL 11.10, "Re-pairing").
         let code_showing = self.with_store(|s| s.has_live_repair_offer()).unwrap_or(false);
-        if !code_showing && self.contact(from).and_then(|c| c.last_bundle_served_at).is_some_and(|t| now - t < CHAIN_SERVE_COOLDOWN) {
+        if !code_showing && self.contact(from).and_then(|c| c.last_bundle_served_at).is_some_and(|t| now - t < serve_cooldown) {
             self.diag("BUNDLE_REQUEST rate limited (6 h per requester)");
             // A kill between the bundle and the chain leaves a contact that holds a bundle stamp but never got a chain, and it
             // asks again because it cannot send. The chain is owed, not a new bundle: serve it (once, the stamp then stops it).
@@ -1686,11 +1716,56 @@ impl Messenger {
         }
         self.changed();
         // Right after the bundle, a fresh chain (the root is registered with every relay first).
-        self.serve_chain(from, CHAIN_SERVE_COOLDOWN).await;
+        self.serve_chain(from, serve_cooldown).await;
         // The peer proved it has us in its contacts: ask for its bundle too (closes the asymmetric pairing, :5648-5652).
         if !self.contact(from).is_some_and(|c| c.session_established) {
             self.request_bundle(from).await;
         }
+    }
+
+    /// [`AcceptUnknown`]: make `from` a contact because it asked for our bundle. No bundle request goes out here; the caller
+    /// asks for the requester's bundle at the end of `handle_bundle_request` like for every contact without a session.
+    /// `false` (nothing changed) when the policy is off, the table is full, the hourly allowance is used up, or the state
+    /// could not be saved: the request then gets the decoy.
+    fn accept_unknown_requester(&self, from: &[u8]) -> bool {
+        let Some(policy) = self.0.cfg.accept_unknown.as_ref() else { return false };
+        if !is_identity(from) || from == self.0.own.as_slice() {
+            return false;
+        }
+        let now = self.now();
+        {
+            let mut st = self.st();
+            st.accepted_recent.retain(|t| now - t < 3600.0);
+            if st.contacts.len() >= policy.max_contacts || st.accepted_recent.len() >= policy.per_hour {
+                drop(st);
+                self.diag("unknown requester not accepted: table full or hourly allowance used");
+                return false;
+            }
+            st.accepted_recent.push(now);
+            st.contacts.insert(from.to_vec(), Contact::new(from.to_vec()));
+        }
+        match self.0.store.lock() {
+            Ok(mut s) => {
+                s.register_peer(from);
+            }
+            Err(_) => {
+                self.st().contacts.remove(from);
+                return false;
+            }
+        }
+        if !self.persist() {
+            self.st().contacts.remove(from);
+            return false;
+        }
+        self.diag("unknown requester accepted as a contact (review contact mode)");
+        self.changed();
+        true
+    }
+
+    /// Forget the rows of one conversation in memory (a host that keeps no history, the review contact, calls this once it has
+    /// acted on a message). The ledger and the contact stay.
+    pub fn discard_rows(&self, scope: &[u8]) {
+        self.st().logs.remove(scope);
     }
 
     /// A contact asked for our bundle before it showed us that it understands post-quantum identities, so it got the plain one,
