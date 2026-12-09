@@ -1,0 +1,27 @@
+HOW TO TEST (no account, no login, no demo credentials needed)
+
+1. First start. Pizzini has a Tor client built in. The onboarding screen "Setting up the network" shows a progress bar and takes about 30 seconds, up to 60 seconds on a slow connection. "Get started" turns on at 100%. Any normal internet connection works. There is no sign-in, no email address and no phone number.
+2. The first screen offers "Link to my iPhone" (the Mac shows a code that the iPhone scans under Settings, Linked devices) and, under "Other ways to start", "Use this Mac on its own". Choose "Use this Mac on its own" to test without an iPhone.
+3. Notifications step: click Continue, then Allow or Don't Allow in the system prompt. The app works either way. Lock step: choose Touch ID or the login password, or set an app passcode (required once).
+4. Add a contact: File, New Chat (Command-N). The Mac has no camera and no QR scanner; "My code" shows your contact card and QR code, and "Paste contact from clipboard" takes a contact card (text starting with pizzini1://). Chat unlocks when both people have added each other, so the easiest test uses a second device with Pizzini (for example an iPhone or a second Mac): copy the card on one, paste it on the other, then do the same the other way round, compare the fingerprint, and chat both ways. Messages show delivery ticks.
+
+FEATURES IN VERSION 1.0 (all of them)
+- One-to-one chats with delivery ticks, reply, reaction, edit, delete for everyone, read receipts switchable per chat, search.
+- Groups: create, invite, admin roles, member removal.
+- Voice messages (hold the microphone button, up to 5 minutes), photos and files chosen in the open panel or dropped into a chat. Nothing is previewed or downloaded automatically.
+- Safety number check per contact, block list.
+- Security settings: Touch ID or login password, app passcode, duress passcode that erases the data, privacy shield while the app is inactive, screenshot and screen recording protection (windows are excluded from capture).
+- Linked devices: link this Mac to an iPhone over the local network; encrypted backup file.
+- Settings (Command-comma): relay list, transparency log of relay releases, in-app FAQ.
+
+PURCHASE
+Pizzini is a paid app (one purchase, price in App Store Connect). The same purchase covers iPhone, iPad and Mac. There are no in-app purchases, no subscription and no ads.
+
+WINDOW AND MENUS
+Closing the window keeps the app running so messages can arrive. The window comes back through Window, Open Pizzini (Command-0) or a click on the Dock icon.
+
+PERMISSIONS AND SANDBOX
+Microphone: voice messages. Network client: relay connections over Tor. Network server and local network: only while linking this Mac to an iPhone. Files the user selects: attachments and backup files chosen in open and save panels. No other folders, no camera, no contacts, no location.
+
+NETWORK
+All messages travel through the Tor network to onion-service relays; the relays only forward sealed messages. If the progress bar stalls on a restricted network, switch to another network and reopen the app. Push notifications are not required for the app to function; they carry only the text "New message".

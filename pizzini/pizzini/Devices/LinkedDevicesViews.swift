@@ -141,7 +141,7 @@ struct LinkNewDeviceView: View {
             switch flow.phase {
             case .idle: intro
             case .connecting:
-                ProgressView()
+                ProgressView() // spinner-ok: step of the optional device-linking flow, reachable only after the user started linking a second device; not shown at launch
                 Text(verbatim: String(localized: "Connecting to the new device. Keep both devices unlocked and close together.", comment: "Status on the main device while it looks for the device that is being linked"))
                     .multilineTextAlignment(.center)
                 Button(role: .cancel) { flow.cancel() } label: { Text(verbatim: String(localized: "Cancel", comment: "Cancel button while linking a device")) }
@@ -158,7 +158,7 @@ struct LinkNewDeviceView: View {
                 Text(verbatim: String(localized: "Sending your account to the new device. Do not close Pizzini.", comment: "Status on the main device while the account is copied to a new linked device"))
                     .multilineTextAlignment(.center)
             case .waitingForNewDevice:
-                ProgressView()
+                ProgressView() // spinner-ok: step of the optional device-linking flow, reachable only after the user started linking a second device; not shown at launch
                 Text(verbatim: String(localized: "Waiting for the new device to confirm.", comment: "Status on the main device while it waits for the new linked device to confirm"))
             case .finished:
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
