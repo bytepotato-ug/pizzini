@@ -1,7 +1,7 @@
 # pizzini.app
 
 Static website, English (binding, `/`) and German (`/de/`), no dependencies. Pages: start, business (pilot programme),
-security, journalists, compare (Signal, WhatsApp, Threema Work, Wire, Element, every cell with a dated source), support,
+security, journalists, December 2026 (`/2026-12/`, the news of early December 2026 with dated sources, the timeline and the layer table "what if today's curves fall"), compare (Signal, WhatsApp, Threema Work, Wire, Element, every cell with a dated source), support,
 terms, privacy, imprint. Plus `/.well-known/security.txt` (RFC 9116), `robots.txt`, `sitemap.xml`, `llms.txt`.
 
 - Source: `src/text.mjs` (texts of the new pages, comparison table and its sources), `src/chats.mjs` (the ten example
