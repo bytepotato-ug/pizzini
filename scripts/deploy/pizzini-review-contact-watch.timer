@@ -1,0 +1,10 @@
+[Unit]
+Description=Pizzini review contact check every 5 minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

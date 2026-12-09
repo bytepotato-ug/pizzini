@@ -3,7 +3,9 @@
 category, content rights, copyright, privacy policy URL per language, support URL per language,
 age rating questionnaire, review notes and review contact (iOS and macOS version).
 
-Usage: python3 tools/store/upload-review-info.py [--dry-run]
+Usage: python3 tools/store/upload-review-info.py [--dry-run] [--notes-only]
+  --notes-only  touch nothing but the review notes of the editable versions (the notes carry the card of the review
+                contact, docs/REVIEW-CONTACT.md, and are read back byte for byte)
 The review contact is copied from the editable-or-latest version of another house app
 (FairAuth), never typed here.
 """
@@ -20,6 +22,7 @@ PRIVACY_DEFAULT = "https://pizzini.app/privacy"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"}
 NOTES = {"IOS": HERE / "pruefnotizen.txt", "MAC_OS": HERE / "pruefnotizen-mac.txt"}
 DRY = "--dry-run" in sys.argv
+NOTES_ONLY = "--notes-only" in sys.argv
 
 # Answers, checked against the code: a private messenger (messaging and user content: yes),
 # no location sharing, no web browser, no ads, no gambling, nothing else.
@@ -61,32 +64,35 @@ for v in pages(f"/v1/apps/{src}/appStoreVersions?limit=20"):
         contact = {f: d[f] for f in fields}; break
 assert contact, "no review contact found on the reference app"
 
-print("app")
-patch("apps", APP, {"contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"})
+if not NOTES_ONLY:
+    print("app")
+    patch("apps", APP, {"contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"})
 
-infos = [i for i in pages(f"/v1/apps/{APP}/appInfos") if i["attributes"].get("appStoreState") in EDITABLE]
-for info in infos:
-    print("app info", info["id"][:8])
-    patch("appInfos", info["id"], rels={"primaryCategory": {"data": {"type": "appCategories", "id": "SOCIAL_NETWORKING"}}})
-    for loc in pages(f"/v1/appInfos/{info['id']}/appInfoLocalizations?limit=50"):
-        url = PRIVACY.get(loc["attributes"]["locale"], PRIVACY_DEFAULT)
-        if loc["attributes"].get("privacyPolicyUrl") != url:
-            patch("appInfoLocalizations", loc["id"], {"privacyPolicyUrl": url})
-    decl = asc.call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration")["data"]
-    patch("ageRatingDeclarations", decl["id"], AGE)
+    infos = [i for i in pages(f"/v1/apps/{APP}/appInfos") if i["attributes"].get("appStoreState") in EDITABLE]
+    for info in infos:
+        print("app info", info["id"][:8])
+        patch("appInfos", info["id"], rels={"primaryCategory": {"data": {"type": "appCategories", "id": "SOCIAL_NETWORKING"}}})
+        for loc in pages(f"/v1/appInfos/{info['id']}/appInfoLocalizations?limit=50"):
+            url = PRIVACY.get(loc["attributes"]["locale"], PRIVACY_DEFAULT)
+            if loc["attributes"].get("privacyPolicyUrl") != url:
+                patch("appInfoLocalizations", loc["id"], {"privacyPolicyUrl": url})
+        decl = asc.call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration")["data"]
+        patch("ageRatingDeclarations", decl["id"], AGE)
 
 for ver in pages(f"/v1/apps/{APP}/appStoreVersions"):
     if ver["attributes"]["appStoreState"] not in EDITABLE: continue
     plat = ver["attributes"]["platform"]
     print("version", plat, ver["id"][:8])
-    patch("appStoreVersions", ver["id"], {"copyright": COPYRIGHT, "releaseType": "AFTER_APPROVAL"})
-    for loc in pages(f"/v1/appStoreVersions/{ver['id']}/appStoreVersionLocalizations?limit=50"):
-        if loc["attributes"].get("supportUrl") != SUPPORT:
-            patch("appStoreVersionLocalizations", loc["id"], {"supportUrl": SUPPORT})
+    if not NOTES_ONLY:
+        patch("appStoreVersions", ver["id"], {"copyright": COPYRIGHT, "releaseType": "AFTER_APPROVAL"})
+        for loc in pages(f"/v1/appStoreVersions/{ver['id']}/appStoreVersionLocalizations?limit=50"):
+            if loc["attributes"].get("supportUrl") != SUPPORT:
+                patch("appStoreVersionLocalizations", loc["id"], {"supportUrl": SUPPORT})
     notes = NOTES[plat].read_text(encoding="utf-8").strip()
     assert len(notes) <= 4000, len(notes)
     det = (asc.call("GET", f"/v1/appStoreVersions/{ver['id']}/appStoreReviewDetail").get("data"))
-    attrs = {"notes": notes, "demoAccountRequired": False, **contact}
+    assert det or not NOTES_ONLY, "no review detail exists yet: run without --notes-only first"
+    attrs = {"notes": notes} if NOTES_ONLY else {"notes": notes, "demoAccountRequired": False, **contact}
     if DRY: print(f"  would set review notes ({len(notes)} chars) and contact"); continue
     if det:
         asc.call("PATCH", f"/v1/appStoreReviewDetails/{det['id']}", {"data": {"type": "appStoreReviewDetails", "id": det["id"], "attributes": attrs}})

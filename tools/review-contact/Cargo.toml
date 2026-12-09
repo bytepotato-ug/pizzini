@@ -1,0 +1,44 @@
+[package]
+name = "pizzini-review-contact"
+description = "The Pizzini review contact: a headless client that answers an app reviewer's messages, files and groups (docs/REVIEW-CONTACT.md), and the probe that checks it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pizzini-review-contact"
+path = "src/bin/pizzini-review-contact.rs"
+# The workspace profile aborts on panic; a test harness cannot, and a package that has both bins and test units builds the
+# dependencies twice into the same file names. The tests live in the library (src/e2e_tests.rs) and the bins stay out of them.
+test = false
+
+[[bin]]
+name = "pizzini-review-probe"
+path = "src/bin/pizzini-review-probe.rs"
+test = false
+
+[dependencies]
+pizzini-client-core = { path = "../../client-core" }
+pizzini-crypto-core = { path = "../../crypto-core" }
+# The SQLCipher store of the apps: ratchet snapshot, contacts, groups. Message rows never reach it (see `NoContent`).
+pizzini-storage = { path = "../../storage-core" }
+# Only features that are already compiled elsewhere in the graph; nothing new enters Cargo.lock.
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+rand = "0.9"
+
+[features]
+default = []
+# The probe dials the relays through the in-process Arti client (the path the apps use), not through a SOCKS port.
+arti = ["pizzini-client-core/arti", "pizzini-crypto-core/arti"]
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
