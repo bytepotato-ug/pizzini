@@ -129,35 +129,156 @@ fn the_losing_branch_is_taken_back_with_everything_built_on_it() {
     assert_eq!(apply(&mut g, &stranger).0, ApplyOutcome::RejectedEquivocation { epoch: 3 });
 }
 
-/// The reissue of a taken back op can reach a member before the winner does: it holds the loser at epoch 2 and now sees an op
-/// of the same operator at epoch 3 on the winner's digest. Dropping it as an equivocation left that member one epoch behind
-/// for good (the CI flake of PizziniGroupsTest.twoAdminsAtTheSameEpochEndOnOneChain); it is parked and applies on the winner.
+/// A group where member `holder` holds the loser of a contested epoch 2 (a rename), and the signed reissue of that loser on
+/// top of the winner (what the loser's operator sends after the take back: same kind, same target, epoch 3).
+struct Reissue {
+    holder: ChatGroup,
+    winner: GroupOp,
+    loser: GroupOp,
+    again: GroupOp,
+    loser_by: usize,
+}
+
+fn reissue_scenario(ids: &[Id; 3]) -> Reissue {
+    let (g0, _) = base(&ids[0], &ids[1], &ids[2]);
+    let (winner, loser) = contest(&ids[0], &ids[1], &g0);
+    let loser_by = if loser.operator_identity == ids[0].identity_public() { 0 } else { 1 };
+    let GroupOpKind::Rename { new_name } = loser.kind.clone() else { unreachable!() };
+    let mut at_winner = g0.clone();
+    assert_eq!(apply(&mut at_winner, &winner).0, ApplyOutcome::Applied { epoch: 2 });
+    let again = rename(&ids[loser_by], &at_winner, 3, digest(&winner), at_winner.member_set_root(), &new_name, 3_000);
+    let mut holder = g0;
+    assert_eq!(apply(&mut holder, &loser).0, ApplyOutcome::Applied { epoch: 2 });
+    Reissue { holder, winner, loser, again, loser_by }
+}
+
+/// The reissue of a taken back op can reach a member before the winner does: it holds the loser at epoch 2 and now sees the
+/// same op again at epoch 3 on the winner's digest. Dropping it as an equivocation left that member one epoch behind for good
+/// (the CI flake of PizziniGroupsTest.twoAdminsAtTheSameEpochEndOnOneChain); it is parked and applies on the winner.
 #[test]
 fn a_reissue_that_arrives_before_the_winner_is_parked_and_applies_on_it() {
     for _ in 0..8 {
-        let (a, b, c) = (Id::new(), Id::new(), Id::new());
-        let (g0, _) = base(&a, &b, &c);
-        let (winner, loser) = contest(&a, &b, &g0);
-        let (loser_by, other) = if loser.operator_identity == a.identity_public() { (&a, &b) } else { (&b, &a) };
-        let mut at_winner = g0.clone();
-        assert_eq!(apply(&mut at_winner, &winner).0, ApplyOutcome::Applied { epoch: 2 });
-        let again = rename(loser_by, &at_winner, 3, digest(&winner), at_winner.member_set_root(), "again", 3_000);
-        // A member holds the loser, then gets the reissue, then the winner.
-        let mut g = g0.clone();
-        assert_eq!(apply(&mut g, &loser).0, ApplyOutcome::Applied { epoch: 2 });
-        let (out, sx) = apply(&mut g, &again);
+        let ids = [Id::new(), Id::new(), Id::new()];
+        let Reissue { mut holder, winner, again, .. } = reissue_scenario(&ids);
+        let (out, sx) = apply(&mut holder, &again);
         assert_eq!(out, ApplyOutcome::Queued { epoch: 3 });
         assert_eq!(sx.equivocation_epoch, None);
-        let (out, _) = apply(&mut g, &winner);
+        let (out, _) = apply(&mut holder, &winner);
         assert_eq!(out, ApplyOutcome::Applied { epoch: 2 });
-        assert_eq!((g.current_epoch, g.display_name.as_str(), g.last_op_digest), (3, "again", digest(&again)));
-        assert!(g.pending_ops.is_empty());
-        // Somebody else's op on an unknown parent is still an equivocation.
-        let mut h = g0.clone();
-        assert_eq!(apply(&mut h, &loser).0, ApplyOutcome::Applied { epoch: 2 });
-        let stranger = rename(other, &h, 3, digest(&winner), h.member_set_root(), "stranger", 3_001);
-        assert_eq!(apply(&mut h, &stranger).0, ApplyOutcome::RejectedEquivocation { epoch: 3 });
+        assert_eq!((holder.current_epoch, holder.last_op_digest), (3, digest(&again)));
+        assert!(holder.pending_ops.is_empty());
     }
+}
+
+/// The winner never comes and somebody else's op at epoch 3 is applied on the loser: the parked reissue is dropped silently.
+#[test]
+fn a_parked_reissue_is_dropped_when_another_op_is_applied_at_its_epoch() {
+    let ids = [Id::new(), Id::new(), Id::new()];
+    let Reissue { mut holder, again, .. } = reissue_scenario(&ids);
+    assert_eq!(apply(&mut holder, &again).0, ApplyOutcome::Queued { epoch: 3 });
+    let third = rename(&ids[0], &holder, 3, holder.last_op_digest, holder.member_set_root(), "third", 4_000);
+    let (out, sx) = apply(&mut holder, &third);
+    assert_eq!(out, ApplyOutcome::Applied { epoch: 3 });
+    assert_eq!(sx.equivocation_epoch, None);
+    assert_eq!((holder.last_op_digest, holder.display_name.as_str()), (digest(&third), "third"));
+    assert!(holder.pending_ops.is_empty());
+}
+
+/// A resync that puts the member back on the loser's branch replays the queue at epoch 2: the reissue has the wrong parent
+/// there, is dropped, and is reported as an equivocation (the warning).
+#[test]
+fn a_parked_reissue_is_dropped_with_a_warning_when_replayed_on_the_loser_branch() {
+    let ids = [Id::new(), Id::new(), Id::new()];
+    let Reissue { mut holder, again, .. } = reissue_scenario(&ids);
+    assert_eq!(apply(&mut holder, &again).0, ApplyOutcome::Queued { epoch: 3 });
+    let mut sx = ApplySideEffects::default();
+    holder.replay_pending_with(&mut sx);
+    assert_eq!(sx.equivocation_epoch, Some(3));
+    assert!(holder.pending_ops.is_empty());
+    assert_eq!(holder.current_epoch, 2);
+}
+
+/// The winner takes the authority of the loser's operator away: the parked reissue is not authorised any more when the winner
+/// replaces the held op, and is refused then.
+#[test]
+fn a_parked_reissue_of_a_demoted_admin_is_refused_when_the_winner_arrives() {
+    let ids = [Id::new(), Id::new(), Id::new()];
+    let (a, b, c) = (&ids[0], &ids[1], &ids[2]);
+    let (g0, _) = base(a, b, c);
+    let loser = rename(a, &g0, 2, g0.last_op_digest, g0.member_set_root(), "from a", 2_000);
+    let winner = GroupOp::sign(b, GID, 2, g0.last_op_digest, b.identity_public(), 2_001, g0.member_set_root(), GroupOpKind::DemoteAdmin { peer_id: a.identity_public() }).unwrap();
+    let mut at_winner = g0.clone();
+    assert_eq!(apply(&mut at_winner, &winner).0, ApplyOutcome::Applied { epoch: 2 });
+    let again = rename(a, &at_winner, 3, digest(&winner), at_winner.member_set_root(), "from a", 3_000);
+    let mut holder = g0.clone();
+    assert_eq!(apply(&mut holder, &loser).0, ApplyOutcome::Applied { epoch: 2 });
+    assert_eq!(apply(&mut holder, &again).0, ApplyOutcome::Queued { epoch: 3 });
+    let (out, sx) = apply(&mut holder, &winner);
+    assert_eq!(out, ApplyOutcome::Applied { epoch: 2 });
+    assert_eq!(sx.equivocation_epoch, None);
+    assert_eq!((holder.current_epoch, holder.last_op_digest), (2, digest(&winner)));
+    assert_eq!(holder.display_name, "team");
+    assert_eq!(holder.role_of(&a.identity_public()), Some(GroupRole::Member));
+    assert!(holder.pending_ops.is_empty());
+}
+
+/// An operator cannot fill the queue through this door: the per operator limit holds.
+#[test]
+fn reissues_on_unknown_parents_stay_within_the_queue_limit() {
+    let ids = [Id::new(), Id::new(), Id::new()];
+    let Reissue { mut holder, loser, loser_by, .. } = reissue_scenario(&ids);
+    let GroupOpKind::Rename { new_name } = loser.kind.clone() else { unreachable!() };
+    for i in 0..(PENDING_OPS_PER_OPERATOR_CAP as u8 + 20) {
+        let y = rename(&ids[loser_by], &holder, 3, [i + 1; 32], holder.member_set_root(), &new_name, 5_000 + u64::from(i));
+        assert_eq!(apply(&mut holder, &y).0, ApplyOutcome::Queued { epoch: 3 });
+    }
+    assert_eq!(holder.pending_ops.len(), PENDING_OPS_PER_OPERATOR_CAP);
+    assert_eq!((holder.current_epoch, holder.last_op_digest), (2, digest(&loser)));
+}
+
+/// What stays an equivocation: another kind or another target by the same operator, an op of somebody else (an admin who
+/// signs on the winner before the winner reached us), and any op once the held state is gone (a restart).
+#[test]
+fn only_the_reissue_itself_is_parked() {
+    for _ in 0..4 {
+        let ids = [Id::new(), Id::new(), Id::new()];
+        let Reissue { holder, winner, loser, again, loser_by } = reissue_scenario(&ids);
+        let by = &ids[loser_by];
+        let other = &ids[1 - loser_by];
+        let GroupOpKind::Rename { new_name } = loser.kind.clone() else { unreachable!() };
+        let eq = ApplyOutcome::RejectedEquivocation { epoch: 3 };
+        // The operator's op on the winner with another name, another kind, a rotation.
+        let other_name = rename(by, &holder, 3, digest(&winner), holder.member_set_root(), &format!("{new_name} 2"), 6_000);
+        let promote_c = GroupOp::sign(by, GID, 3, digest(&winner), by.identity_public(), 6_001, holder.member_set_root(), GroupOpKind::PromoteAdmin { peer_id: ids[2].identity_public() }).unwrap();
+        let rotate = GroupOp::sign(by, GID, 3, digest(&winner), by.identity_public(), 6_002, holder.member_set_root(), GroupOpKind::RotateSenderKey { new_distribution_id: [5; 16] }).unwrap();
+        // The other admin signs the same rename on the winner.
+        let by_other = rename(other, &holder, 3, digest(&winner), holder.member_set_root(), &new_name, 6_003);
+        for op in [&other_name, &promote_c, &rotate, &by_other] {
+            let mut g = holder.clone();
+            assert_eq!(apply(&mut g, op).0, eq);
+            assert!(g.pending_ops.is_empty());
+        }
+        // Without the held state the reissue itself is an equivocation too.
+        let mut restarted = holder.clone();
+        restarted.undo = Default::default();
+        assert_eq!(apply(&mut restarted, &again).0, eq);
+    }
+}
+
+/// Parked, never applied: an op of the loser's operator on a parent that never shows up changes nothing, even where the old
+/// rule called it an equivocation.
+#[test]
+fn a_reissue_on_a_parent_that_never_comes_is_never_applied() {
+    let ids = [Id::new(), Id::new(), Id::new()];
+    let Reissue { mut holder, loser, loser_by, .. } = reissue_scenario(&ids);
+    let GroupOpKind::Rename { new_name } = loser.kind.clone() else { unreachable!() };
+    let stranger = rename(&ids[loser_by], &holder, 3, [9; 32], holder.member_set_root(), &new_name, 5_001);
+    assert_eq!(apply(&mut holder, &stranger).0, ApplyOutcome::Queued { epoch: 3 });
+    assert_eq!((holder.current_epoch, holder.last_op_digest), (2, digest(&loser)));
+    let next = rename(&ids[loser_by], &holder, 3, holder.last_op_digest, holder.member_set_root(), "real", 5_002);
+    assert_eq!(apply(&mut holder, &next).0, ApplyOutcome::Applied { epoch: 3 });
+    assert_eq!(holder.display_name, "real");
+    assert!(holder.pending_ops.is_empty());
 }
 
 #[test]

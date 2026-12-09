@@ -130,10 +130,9 @@ impl ChatGroup {
                 self.undo.note_lost(op_digest);
                 return ApplyOutcome::RejectedLostFork { epoch: op.epoch };
             }
-            if self.signed_the_op_held_at_current_epoch(op) {
-                // The operator of the op we hold at `current_epoch` signs the next one on another parent: it took its own op
-                // back at a contested epoch (13.3) and signed again on top of the winner, whose op has not reached us yet.
-                // Park it: when the winner arrives and replaces ours, the parked op applies on top of it; if the parent never
+            if self.is_reissue_of_held_op(op) {
+                // The reissue of the op we hold: its operator took the op back at a contested epoch (13.3) and signed it
+                // again on top of the winner, whose op has not reached us yet. Park it: when the winner arrives and replaces ours, the parked op applies on top of it; if the parent never
                 // shows up it is dropped on the next replay. A parked op changes nothing until its parent is the last digest.
                 self.queue_pending(&signed_bytes);
                 return ApplyOutcome::Queued { epoch: op.epoch };
@@ -161,14 +160,29 @@ impl ChatGroup {
         }
     }
 
-    /// Did `op`'s operator sign the op this member applied at `current_epoch`? Needs the held state (memory only).
-    fn signed_the_op_held_at_current_epoch(&self, op: &GroupOp) -> bool {
-        self.undo
+    /// Is `op` the reissue of the op we hold at `current_epoch` (PROTOCOL 13.3, "A reissue ahead of the winner")? The same
+    /// operator, a kind the host signs again after a take back (AddMember, RemoveMember, PromoteAdmin, DemoteAdmin, Rename), the
+    /// same kind with the same target (the peer, or the new name of a rename), and the operator is authorised here now.
+    /// Needs the held state (memory only).
+    fn is_reissue_of_held_op(&self, op: &GroupOp) -> bool {
+        let Some(held) = self
+            .undo
             .points
             .last()
             .filter(|u| u.epoch == self.current_epoch)
             .and_then(|u| GroupOp::decode(&u.op_bytes))
-            .is_some_and(|held| held.operator_identity == op.operator_identity)
+        else {
+            return false;
+        };
+        let same_target = match (&held.kind, &op.kind) {
+            (GroupOpKind::AddMember { peer_id: a, .. }, GroupOpKind::AddMember { peer_id: b, .. })
+            | (GroupOpKind::RemoveMember { peer_id: a }, GroupOpKind::RemoveMember { peer_id: b })
+            | (GroupOpKind::PromoteAdmin { peer_id: a }, GroupOpKind::PromoteAdmin { peer_id: b })
+            | (GroupOpKind::DemoteAdmin { peer_id: a }, GroupOpKind::DemoteAdmin { peer_id: b }) => a == b,
+            (GroupOpKind::Rename { new_name: a }, GroupOpKind::Rename { new_name: b }) => a == b,
+            _ => false,
+        };
+        held.operator_identity == op.operator_identity && same_target && self.is_authorised(&op.operator_identity, &op.kind)
     }
 
     /// `replayPending()` (`GroupApply.swift:276`).

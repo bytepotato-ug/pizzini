@@ -246,6 +246,13 @@ extension ChatGroup {
                 undo.noteLost(opDigest)
                 return .rejectedLostFork(epoch: op.epoch)
             }
+            if isReissueOfHeldOp(op) {
+                // The reissue of the op we hold: its operator took the op back at a contested epoch (docs/PROTOCOL.md 13.3)
+                // and signed it again on top of the winner, whose op has not reached us yet. Park it: when the winner
+                // replaces the held op it applies on top of it; without the winner it is dropped on the next replay.
+                queuePending(signedBytes: signedBytes)
+                return .queued(epoch: op.epoch)
+            }
             sx.equivocationEpoch = op.epoch
             return .rejectedEquivocation(epoch: op.epoch)
         }
@@ -377,6 +384,29 @@ extension ChatGroup {
     /// take a slot of the first lane: a flood of ops signed by throwaway keys used
     /// to fill all slots and no genuine op was parked any more. Neither lane
     /// evicts. A copy is not parked twice; a Create is never parked.
+    /// Is `op` the reissue of the op we hold at `currentEpoch` (PROTOCOL 13.3, "A reissue ahead of the winner")? The same
+    /// operator, a kind the host signs again after a take back (add, remove, promote, demote, rename), the same kind with the
+    /// same target (the peer, or the new name of a rename), and the operator is authorised here now. Needs the held state
+    /// (memory only).
+    private func isReissueOfHeldOp(_ op: GroupOp) -> Bool {
+        guard let point = undo.points.last, point.epoch == currentEpoch,
+              let held = GroupOp.decode(point.opBytes),
+              held.operatorIdentity == op.operatorIdentity else { return false }
+        let sameTarget: Bool
+        switch (held.kind, op.kind) {
+        case let (.addMember(a, _, _), .addMember(b, _, _)),
+             let (.removeMember(a), .removeMember(b)),
+             let (.promoteAdmin(a), .promoteAdmin(b)),
+             let (.demoteAdmin(a), .demoteAdmin(b)):
+            sameTarget = a == b
+        case let (.rename(a), .rename(b)):
+            sameTarget = a == b
+        default:
+            sameTarget = false
+        }
+        return sameTarget && isAuthorised(operatorIdentity: op.operatorIdentity, kind: op.kind)
+    }
+
     private mutating func queuePending(signedBytes: Data) {
         if pendingOps.contains(signedBytes) { return }
         guard let incoming = GroupOp.decode(signedBytes) else { return }
