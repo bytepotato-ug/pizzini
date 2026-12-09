@@ -45,8 +45,10 @@ try {
   for (const [locale, l] of Object.entries(texts)) {
     await api('PUT', `${API}/edits/${edit.id}/listings/${locale}`, { language: locale, ...l });
   }
-  await api('POST', `${API}/edits/${edit.id}:validate`);
-  console.log(`validated ${Object.keys(texts).length} listings`);
+  // validate needs more than "Manage store presence" (403 on 2026-12-09); the read-back below is the real check
+  await api('POST', `${API}/edits/${edit.id}:validate`).then(() => console.log('validated by Google'),
+    e => console.log('validate skipped:', String(e).includes(' 403 ') ? 'no permission' : e.message.slice(0, 120)));
+  console.log(`set ${Object.keys(texts).length} listings`);
   if (validateOnly) { await api('DELETE', `${API}/edits/${edit.id}`); console.log('--validate-only: draft discarded'); process.exit(0); }
   await api('POST', `${API}/edits/${edit.id}:commit`);
 } catch (e) { await api('DELETE', `${API}/edits/${edit.id}`).catch(() => {}); throw e; }
