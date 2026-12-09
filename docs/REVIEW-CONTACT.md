@@ -144,3 +144,11 @@ the last message if it never wrote, 14 days after the last message otherwise; a 
   conversations are forgotten.
 * `pizzini-review-probe <card> --socks 127.0.0.1:9050` (or built with `--features arti`, embedded Tor, no daemon) is the same
   reviewer against the real fleet. Exit 0 only if pairing, text, file and group were each answered. Run it after every deploy.
+
+## 9. State
+
+Live on `affiliate-3` since 2026-12-09, binary SHA-256 `dbe62bc74d7775483ea53cf8229da649ddbe32a5050c8711b3aea0434d49a04e`
+(commit eda64ae, two `relay-build` runs identical). `pizzini-review-probe` from a Mac over embedded Tor against the real fleet:
+paired in 2.0 s, text echoed in 0.8 s, file confirmed in 0.5 s, group joined and echoed in 5.2 s. The card is in the Notes for
+Review (`Marketing/appstore/pruefnotizen*.txt`, stored in App Store Connect) and in the Play app access instructions
+(`docs/PLAY-FORMULARE.md`). Kuma monitor 204 "Pizzini Pruefkontakt (affiliate-3)" in group 200.
