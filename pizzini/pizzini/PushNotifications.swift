@@ -133,18 +133,6 @@ final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificati
         BackgroundRefresh.register { task in
             BackgroundRefresh.handle(task: task)
         }
-        // Optional support purchases — start the Transaction.updates
-        // listener early so a renewal landing in the background or
-        // an Ask-to-Buy approval that arrived overnight is reflected
-        // in the UI on first foreground. Idempotent; safe across
-        // re-launches.
-        SubscriptionService.shared.start()
-        // First-run install date — single-shot UserDefaults write
-        // on the first launch. Triggering construction here means
-        // the timer starts the instant the user opens the app for
-        // the first time, not whenever they happen to scroll to the
-        // chat list.
-        _ = SupportBannerState.shared
         return true
     }
     #endif
@@ -328,8 +316,6 @@ extension AppDelegate {
             options: [.userInitiatedAllowingIdleSystemSleep],
             reason: "Keeping the relay connection open"
         )
-        SubscriptionService.shared.start()
-        _ = SupportBannerState.shared
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -146,7 +146,6 @@ apart), or UI and OS glue (stays per platform)?
 | Orchestrator | `ChatStore.swift` (5,793) | relay connections, receive path, send path, contacts, onboarding, wipes, import; holds UI state | split: protocol parts to Rust, UI state stays |
 | Platform security | `DBKey.swift` (612), `AppPasscode.swift` (512), `PasscodeLockout*` (186), `LockManager.swift` (418), `DeviceIntegrity.swift` (271), screen capture and secure window files (about 900), `TextInputHardening.swift` (195) | Secure Enclave, Keychain, LocalAuthentication, UIKit window tricks | per platform (section 4) |
 | Push | `PushNotifications.swift` (255), `BackgroundRefresh.swift` (191), `pizziniNotificationService` | APNs registration, badge counting | per platform (section 4.3) |
-| Purchases | `Subscription.swift` (464) | optional StoreKit support purchases | per platform (Play Billing on Play, nothing on F-Droid) |
 | UI | the remaining views (about 17,600 lines of SwiftUI and UIKit in total) | screens | per platform |
 | C ABI wrapper | `PizziniCryptoCore.swift` (1,299) | Swift side of the C ABI | replaced by the UniFFI Swift bindings when iOS migrates |
 | Tor | `PizziniTor` 2,335 (C tor controller 1,612, Arti controller 355), `PizziniTorObjC` 3,944 | C tor is the legacy path, Arti the target | C tor goes away; Arti control moves into the Rust client |
@@ -938,7 +937,7 @@ reproducible, F-Droid can publish the APK signed with the project's own key,
 which is the strongest result: users get the developer signature and a build
 anyone could redo. Things to verify against F-Droid's scanner before the first
 submission: the JNA AAR and any other prebuilt binary, `antifeatures` for the
-optional support purchases (none in the `fdroid` flavor), and that no Google
+paid-app distribution (the app has no in-app purchases in any flavor), and that no Google
 Play Services class is in the `fdroid` flavor.
 
 ### 5.3 Google Play and Play App Signing

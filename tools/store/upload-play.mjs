@@ -18,7 +18,7 @@ if (!dir) { console.error('usage: upload-play.mjs <folder> [--validate-only]'); 
 const texts = {};
 for (const [code, locale] of Object.entries(LOCALES)) {
   const t = JSON.parse(fs.readFileSync(path.join(dir, `${code}.json`), 'utf8'));
-  const l = { title: t.name, shortDescription: t.playShortDescription, fullDescription: t.description };
+  const l = { title: t.name, shortDescription: t.playShortDescription, fullDescription: t.playDescription ?? t.description };
   if ([...l.title].length > 30 || [...l.shortDescription].length > 80 || [...l.fullDescription].length > 4000) throw new Error(`${code}: text too long`);
   texts[locale] = l;
 }

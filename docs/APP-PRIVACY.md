@@ -19,7 +19,7 @@ exactly what is below.
 | If notifications are on, the **APNs device token** is stored at the relay (encrypted at rest) so the relay can send a content-free wake-up. It is removed when the person turns notifications off or removes the device. The visible push text is only "New message". | `docs/PROTOCOL.md` 7.10, `PushNotifications.swift` |
 | No analytics, no advertising, no tracking, no crash reporting SDK, no third-party code that sends data. | `Package.swift`, `docs/store/texts/en.json`, section "Your device, locked down" |
 | Two requests go to the open internet without Tor, each without any identifier: Apple's captive portal check and the public transparency log file. | `ClearnetSession.swift`, `CaptivePortalProbe.swift`, `TransparencyLog.swift` |
-| The purchase is handled by Apple; the app has no purchase code that talks to us (see the open item in the submission notes: the Support Pizzini section must be removed first). | `Marketing/appstore/einreichung.json`, answer 3.1 |
+| The purchase is handled by Apple; the app has no purchase code that talks to us; the app contains no in-app purchase, no subscription and no StoreKit code. | `Marketing/appstore/einreichung.json`, answer 3.1 |
 
 ## Answers
 

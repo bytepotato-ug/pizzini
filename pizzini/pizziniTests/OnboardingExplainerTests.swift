@@ -103,3 +103,29 @@ struct RelayLabelPartsTests {
         #expect(!list.isEmpty)
     }
 }
+
+/// The rule behind "Continue anyway" on the onboarding network step:
+/// no waiting screen without a way out (App Review 2.1).
+@Suite("OnboardingTorGate")
+struct OnboardingTorGateTests {
+
+    @Test func delayIsNinetySeconds() {
+        #expect(OnboardingTorGate.continueAnywayDelay == 90)
+    }
+
+    @Test func noEscapeBeforeTheDelay() {
+        #expect(!OnboardingTorGate.continueAnywayAvailable(waited: 0, progress: 0))
+        #expect(!OnboardingTorGate.continueAnywayAvailable(waited: 89.9, progress: 40))
+    }
+
+    @Test func escapeAfterTheDelayWhileTorIsNotReady() {
+        #expect(OnboardingTorGate.continueAnywayAvailable(waited: 90, progress: 0))
+        #expect(OnboardingTorGate.continueAnywayAvailable(waited: 600, progress: 99))
+    }
+
+    @Test func noEscapeNeededOnceTorIsReady() {
+        #expect(OnboardingTorGate.isReady(progress: 100))
+        #expect(!OnboardingTorGate.isReady(progress: 99))
+        #expect(!OnboardingTorGate.continueAnywayAvailable(waited: 600, progress: 100))
+    }
+}
