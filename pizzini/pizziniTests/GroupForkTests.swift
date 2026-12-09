@@ -110,6 +110,139 @@ struct GroupForkTests {
         #expect(Self.apply(&g, stranger).0 == .rejectedEquivocation(epoch: 3))
     }
 
+    /// A group where a member holds the loser of a contested epoch 2 (a rename), and the signed reissue of that loser on top of
+    /// the winner (what the loser's operator sends after the take back: same kind, same target, epoch 3).
+    private struct Reissue {
+        var holder: ChatGroup
+        let win: GroupOp
+        let lose: GroupOp
+        let again: GroupOp
+        let loserBy: Party
+        let otherAdmin: Party
+        let newName: String
+    }
+
+    private static func reissueScenario(_ a: Party, _ b: Party, _ c: Party) throws -> Reissue {
+        let g0 = try base(a, b, c)
+        let (win, lose) = try contest(a, b, g0)
+        let loserIsA = lose.operatorIdentity == a.id
+        let loserBy = loserIsA ? a : b
+        guard case let .rename(newName) = lose.kind else { throw GroupForkTestError.unexpected }
+        var atWinner = g0
+        #expect(apply(&atWinner, win).0 == .applied(epoch: 2))
+        let again = try sign(loserBy, atWinner, .rename(newName: newName))
+        var holder = g0
+        #expect(apply(&holder, lose).0 == .applied(epoch: 2))
+        return Reissue(holder: holder, win: win, lose: lose, again: again, loserBy: loserBy, otherAdmin: loserIsA ? b : a, newName: newName)
+    }
+
+    private enum GroupForkTestError: Error { case unexpected }
+
+    @Test("a reissue that arrives before the winner is parked and applies on it")
+    func reissueBeforeWinnerIsParked() throws {
+        for _ in 0..<4 {
+            var r = try Self.reissueScenario(Party(), Party(), Party())
+            let (out, sx) = Self.apply(&r.holder, r.again)
+            #expect(out == .queued(epoch: 3))
+            #expect(sx.equivocationEpoch == nil)
+            #expect(Self.apply(&r.holder, r.win).0 == .applied(epoch: 2))
+            #expect(try r.holder.currentEpoch == 3 && r.holder.lastOpDigest == r.again.digest())
+            #expect(r.holder.pendingOps.isEmpty)
+        }
+    }
+
+    @Test("a parked reissue is dropped silently when another op is applied at its epoch")
+    func parkedReissueDroppedByOtherOp() throws {
+        let (a, b, c) = try (Party(), Party(), Party())
+        var r = try Self.reissueScenario(a, b, c)
+        #expect(Self.apply(&r.holder, r.again).0 == .queued(epoch: 3))
+        let third = try Self.sign(a, r.holder, .rename(newName: "third"))
+        let (out, sx) = Self.apply(&r.holder, third)
+        #expect(out == .applied(epoch: 3))
+        #expect(sx.equivocationEpoch == nil)
+        #expect(try r.holder.lastOpDigest == third.digest() && r.holder.displayName == "third")
+        #expect(r.holder.pendingOps.isEmpty)
+    }
+
+    @Test("a parked reissue is dropped with a warning when replayed on the loser branch")
+    func parkedReissueWarnsWhenReplayedAtItsParentEpoch() throws {
+        var r = try Self.reissueScenario(Party(), Party(), Party())
+        #expect(Self.apply(&r.holder, r.again).0 == .queued(epoch: 3))
+        var sx = ChatGroup.ApplySideEffects()
+        r.holder.replayPending(sideEffects: &sx)
+        #expect(sx.equivocationEpoch == 3)
+        #expect(r.holder.pendingOps.isEmpty)
+        #expect(r.holder.currentEpoch == 2)
+    }
+
+    @Test("a parked reissue of an admin the winner demotes is refused when the winner arrives")
+    func parkedReissueOfDemotedAdminRefused() throws {
+        let (a, b, c) = try (Party(), Party(), Party())
+        let g0 = try Self.base(a, b, c)
+        let lose = try Self.sign(a, g0, .rename(newName: "from a"))
+        let win = try Self.sign(b, g0, .demoteAdmin(peerId: a.id))
+        var atWinner = g0
+        #expect(Self.apply(&atWinner, win).0 == .applied(epoch: 2))
+        let again = try Self.sign(a, atWinner, .rename(newName: "from a"))
+        var holder = g0
+        #expect(Self.apply(&holder, lose).0 == .applied(epoch: 2))
+        #expect(Self.apply(&holder, again).0 == .queued(epoch: 3))
+        let (out, sx) = Self.apply(&holder, win)
+        #expect(out == .applied(epoch: 2))
+        #expect(sx.equivocationEpoch == nil)
+        #expect(try holder.currentEpoch == 2 && holder.lastOpDigest == win.digest())
+        #expect(holder.displayName == "team")
+        #expect(holder.role(of: a.id) == .member)
+        #expect(holder.pendingOps.isEmpty)
+    }
+
+    @Test("reissues on unknown parents stay within the per operator queue limit")
+    func reissuesRespectQueueLimit() throws {
+        var r = try Self.reissueScenario(Party(), Party(), Party())
+        for i in 0..<(ChatGroup.pendingOpsPerOperatorCap + 20) {
+            let y = try Self.sign(r.loserBy, r.holder, .rename(newName: r.newName), epoch: 3, parent: Data(repeating: UInt8(i + 1), count: 32))
+            #expect(Self.apply(&r.holder, y).0 == .queued(epoch: 3))
+        }
+        #expect(r.holder.pendingOps.count == ChatGroup.pendingOpsPerOperatorCap)
+        #expect(try r.holder.currentEpoch == 2 && r.holder.lastOpDigest == r.lose.digest())
+    }
+
+    @Test("only the reissue itself is parked, anything else on an unknown parent is an equivocation")
+    func onlyTheReissueIsParked() throws {
+        for _ in 0..<2 {
+            let (a, b, c) = try (Party(), Party(), Party())
+            let r = try Self.reissueScenario(a, b, c)
+            let onWinner = try r.win.digest()
+            let ops = try [
+                Self.sign(r.loserBy, r.holder, .rename(newName: r.newName + " 2"), epoch: 3, parent: onWinner),
+                Self.sign(r.loserBy, r.holder, .promoteAdmin(peerId: c.id), epoch: 3, parent: onWinner),
+                Self.sign(r.loserBy, r.holder, .rotateSenderKey(newDistributionId: UUID()), epoch: 3, parent: onWinner),
+                Self.sign(r.otherAdmin, r.holder, .rename(newName: r.newName), epoch: 3, parent: onWinner),
+            ]
+            for op in ops {
+                var g = r.holder
+                #expect(Self.apply(&g, op).0 == .rejectedEquivocation(epoch: 3))
+                #expect(g.pendingOps.isEmpty)
+            }
+            // Without the held state the reissue itself is an equivocation.
+            var restarted = r.holder
+            restarted.undo = UndoLog()
+            #expect(Self.apply(&restarted, r.again).0 == .rejectedEquivocation(epoch: 3))
+        }
+    }
+
+    @Test("a reissue on a parent that never comes is parked and never applied")
+    func reissueOnMissingParentNeverApplied() throws {
+        var r = try Self.reissueScenario(Party(), Party(), Party())
+        let stranger = try Self.sign(r.loserBy, r.holder, .rename(newName: r.newName), epoch: 3, parent: Data(repeating: 9, count: 32))
+        #expect(Self.apply(&r.holder, stranger).0 == .queued(epoch: 3))
+        #expect(try r.holder.currentEpoch == 2 && r.holder.lastOpDigest == r.lose.digest())
+        let next = try Self.sign(r.loserBy, r.holder, .rename(newName: "real"))
+        #expect(Self.apply(&r.holder, next).0 == .applied(epoch: 3))
+        #expect(r.holder.displayName == "real")
+        #expect(r.holder.pendingOps.isEmpty)
+    }
+
     @Test("taking away authority outranks anything signed at the same epoch")
     func class0Outranks() throws {
         for _ in 0..<4 {
