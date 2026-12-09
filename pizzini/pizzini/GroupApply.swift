@@ -468,16 +468,16 @@ extension ChatGroup {
         }
         // The new op wins. Try it on a copy of the state before ours, so a bad op
         // changes nothing.
-        var trial = self
-        let undonePoints = Array(trial.undo.points[idx...])
-        trial.undo.points.removeSubrange(idx...)
-        for u in undonePoints { trial.undo.noteLost(Blake3.hash(u.opBytes)) }
+        var candidate = self
+        let undonePoints = Array(candidate.undo.points[idx...])
+        candidate.undo.points.removeSubrange(idx...)
+        for u in undonePoints { candidate.undo.noteLost(Blake3.hash(u.opBytes)) }
         let before = undo.points[idx].before
-        trial.restoreCore(before, atEpoch: op.epoch)
+        candidate.restoreCore(before, atEpoch: op.epoch)
         var inner = ApplySideEffects(localIdentityPub: sx.localIdentityPub, localDevice: sx.localDevice)
-        let out = trial.apply(op, sideEffects: &inner)
+        let out = candidate.apply(op, sideEffects: &inner)
         guard case .applied = out else { return out }
-        self = trial
+        self = candidate
         sx.newActiveMembers.formUnion(inner.newActiveMembers)
         sx.requestSelfRotation = sx.requestSelfRotation || inner.requestSelfRotation
         sx.requestSelfChainClear = sx.requestSelfChainClear || inner.requestSelfChainClear

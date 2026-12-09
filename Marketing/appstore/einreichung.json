@@ -1,0 +1,340 @@
+{
+  "app": "Pizzini",
+  "bundleId": "com.bytepotato.pizzini",
+  "plattform": "iOS",
+  "wurzel": "../..",
+  "xcodeprojekt": "pizzini/pizzini.xcodeproj",
+  "infoPlist": "pizzini/pizzini-Info-Bonjour.plist",
+  "infoPlistKatalog": "pizzini/pizzini/InfoPlist.xcstrings",
+  "privacyManifest": "pizzini/pizzini/PrivacyInfo.xcprivacy",
+  "quellordner": [
+    "pizzini/pizzini",
+    "pizzini/pizziniNotificationService",
+    "swift/Sources"
+  ],
+  "supportUrl": "https://pizzini.app/support",
+  "datenschutzUrl": "https://pizzini.app/privacy",
+  "merkmale": {
+    "kaeufe": true,
+    "abo": false,
+    "konten": false,
+    "fremdanmeldung": false,
+    "nutzerinhalte": true,
+    "kinder": false,
+    "gesundheit": false,
+    "koerperliche-gefahr": false,
+    "standort": false,
+    "gluecksspiel": false,
+    "krypto": false,
+    "werbung": false,
+    "erweiterungen": true,
+    "mitteilungen": true,
+    "hintergrund": true,
+    "netzwerk": true,
+    "biometrie": true,
+    "hardware": true
+  },
+  "antworten": {
+    "1.1": {
+      "befund": "erfuellt",
+      "beleg": "Pizzini shows only what the people in a chat send each other and its own help texts (Localizable.xcstrings, 24 languages, translated and read by a second person); the bundle ships no feed, no media library and no third-party content."
+    },
+    "1.1.1": {
+      "befund": "erfuellt",
+      "beleg": "No statements about groups, religion or persons in the app texts or the store texts (docs/store/texts/*.json read for this)."
+    },
+    "1.1.2": {
+      "befund": "erfuellt",
+      "beleg": "No depiction of violence; the app has no images except its icon, symbols and the QR codes it draws."
+    },
+    "1.1.3": {
+      "befund": "erfuellt",
+      "beleg": "No reference to weapons or dangerous objects in the app or its metadata."
+    },
+    "1.1.4": {
+      "befund": "erfuellt",
+      "beleg": "No sexual material in the app bundle or the store texts."
+    },
+    "1.1.5": {
+      "befund": "erfuellt",
+      "beleg": "No religious commentary or quotations."
+    },
+    "1.1.6": {
+      "befund": "erfuellt",
+      "beleg": "No fake trackers or joke functions. Every security claim in the app and the store texts is backed by code and docs/SECURITY-MODEL.md; the security audit is described as in progress, never as done."
+    },
+    "1.1.7": {
+      "befund": "erfuellt",
+      "beleg": "The texts do not use current events or crises for promotion."
+    },
+    "1.2": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not a user-generated-content app in the sense of 1.2: there is no public or discoverable content, no feed, no search for strangers and no directory. A chat exists only between people who have both added each other (contact gate, docs/PROTOCOL.md section 11); messages are end-to-end encrypted and cannot be read by the developer. The app has blocking (Settings, Blocked contacts, BlockedContactsView.swift), delete for everyone, leaving groups, and published contact information (support page). A report-to-developer function is not possible for sealed content. REVIEW RISK: Apple may still apply 1.2; the answer to a rejection is this paragraph."
+    },
+    "1.2.1": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No creators, no creator content."
+    },
+    "1.7": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not an app for reporting criminal activity."
+    },
+    "2.1": {
+      "befund": "erfuellt",
+      "beleg": "Complete 1.0 build, no placeholder content, no test accounts needed (no account exists). First start: Tor bootstrap with a progress bar and percentage (OnboardingView.swift networkStep), about 30 s, up to 60 s; the Notes for Review say so. Messaging between two people needs two devices that add each other; the notes describe the two-device path (iPhone and iPad of one reviewer). OPEN: the 'Get started' button stays disabled until Tor reaches 100 percent and there is no way past it on a network that blocks Tor; a reviewer on such a network is stuck (risk of a 2.1(a) rejection). No demo contact exists in the app."
+    },
+    "2.2": {
+      "befund": "erfuellt",
+      "beleg": "Final version 1.0, no beta or demo wording (checked by section 4 of the checker); TestFlight is not used as a substitute for release."
+    },
+    "2.3": {
+      "befund": "erfuellt",
+      "beleg": "Name, subtitle, keywords, description and promotional text come from docs/store/texts/*.json and describe what the code does; privacy information is entered in App Store Connect from docs/APP-PRIVACY.md."
+    },
+    "2.3.1": {
+      "befund": "erfuellt",
+      "beleg": "Version 1.0 (MARKETING_VERSION 1.0) is the first release, so every feature is new, and each one is listed concretely in the Notes for Review (Marketing/appstore/pruefnotizen.txt, iOS, and pruefnotizen-mac.txt, macOS): onboarding with Tor setup, notification and lock steps, adding contacts (own code, scan, paste), chats with reply, reaction, edit, delete for everyone and per-chat read receipts, groups with admin roles, voice messages, photos and files, safety numbers and block list, Face ID, app passcode and duress passcode, privacy shield, linked devices, device transfer and encrypted backup, relay information and transparency log, FAQ. Nothing is hidden."
+    },
+    "2.3.2": {
+      "befund": "erfuellt",
+      "beleg": "The first paragraph of every one of the 24 descriptions says that Pizzini is a paid app bought once without a subscription (checked by section 6d of the checker); the promotional text says the same. There are no in-app purchases in the listing. OPEN 2026-12-09: pizzini/pizzini/Subscription.swift and the Support Pizzini section and banner (SettingsView, ContactsListView, ContentView) still offer two purchases (support.monthly, support.lifetime) that do not exist in App Store Connect; this answer is true only after that code is removed from the build that is uploaded. "
+    },
+    "2.3.3": {
+      "befund": "erfuellt",
+      "beleg": "OPEN: no screenshots are uploaded yet. They must show the app in use (chat list, chat, groups, security settings), not only the title or lock screen."
+    },
+    "2.3.4": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No app preview video is used."
+    },
+    "2.3.5": {
+      "befund": "erfuellt",
+      "beleg": "Primary category Social Networking (set 2026-12-09 in App Store Connect and matching LSApplicationCategoryType public.app-category.social-networking); the app is a messenger."
+    },
+    "2.3.6": {
+      "befund": "erfuellt",
+      "beleg": "Age rating questionnaire answered 2026-12-09 from the code: messaging and chat yes, user-generated content yes, no location sharing, no web access, no ads, no gambling, no violence, no sexual or mature content (tools/store/upload-review-info.py, AGE)."
+    },
+    "2.3.7": {
+      "befund": "erfuellt",
+      "beleg": "Name 'Pizzini: Secure PQC Messenger', subtitle 'Encrypted Private Chat via Tor', keywords without trademarks, competitor names or prices (section 6e of the checker is green); Tor is used descriptively only."
+    },
+    "2.3.8": {
+      "befund": "erfuellt",
+      "beleg": "Icon and (future) screenshots contain nothing beyond a 4+ rating."
+    },
+    "2.3.9": {
+      "befund": "erfuellt",
+      "beleg": "The icon and all graphics are the developer's own. Screenshots must use fictional contact names only (open: screenshots not yet created)."
+    },
+    "2.3.10": {
+      "befund": "erfuellt",
+      "beleg": "No other mobile platform or store is named in the app or the store texts (section 6h of the checker is green for the texts)."
+    },
+    "2.3.12": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Version 1.0 is the first release; there is no What's New text to write."
+    },
+    "2.4": {
+      "befund": "erfuellt",
+      "beleg": "Runs on iPhone, iPad (TARGETED_DEVICE_FAMILY 1,2) and, as a separate native build with the same bundle ID, on Mac."
+    },
+    "2.4.1": {
+      "befund": "erfuellt",
+      "beleg": "One target for iPhone and iPad (TARGETED_DEVICE_FAMILY = 1,2); one purchase covers iPhone, iPad and Mac."
+    },
+    "2.4.2": {
+      "befund": "erfuellt",
+      "beleg": "No continuous sensors or heavy background work. On iOS the relay connection is closed in the background and refreshed with one BGAppRefreshTask (BackgroundRefresh.swift); push is a content-free wake-up."
+    },
+    "2.4.4": {
+      "befund": "erfuellt",
+      "beleg": "The app never asks to restart the device and never asks to change system settings other than a link to the Settings app after the person has declined a permission, shown beside a still usable screen."
+    },
+    "2.5": {
+      "befund": "erfuellt",
+      "beleg": "Public APIs only (section 3 of the checker green)."
+    },
+    "2.5.2": {
+      "befund": "erfuellt",
+      "beleg": "Self-contained: data lives in the app container and the shared app group (Notification Service Extension badge counter); the app downloads and executes no code."
+    },
+    "2.5.3": {
+      "befund": "erfuellt",
+      "beleg": "No viruses, no code that harms the system or push; attachments are never opened or previewed automatically."
+    },
+    "2.5.4": {
+      "befund": "erfuellt",
+      "beleg": "Background use: UIBackgroundModes fetch only (BGAppRefreshTask app.pizzini.bgrefresh) to look for waiting messages; no VoIP, no location, no audio in the background."
+    },
+    "2.5.5": {
+      "befund": "erfuellt",
+      "beleg": "No IPv4 literals in the app code except loopback for the local Tor proxy (grep of pizzini/pizzini and swift/Sources); relays are onion hostnames resolved inside Tor. NOT YET MEASURED on a real IPv6-only (NAT64) network."
+    },
+    "2.5.9": {
+      "befund": "erfuellt",
+      "beleg": "No change to standard switches, volume buttons or system UI behavior."
+    },
+    "2.5.13": {
+      "befund": "erfuellt",
+      "beleg": "Face ID goes through LocalAuthentication (LockManager.swift) with the app passcode as the alternative."
+    },
+    "2.5.19": {
+      "befund": "erfuellt",
+      "beleg": "Every feature is described in the Notes for Review and the in-app FAQ (FAQView.swift), including the duress passcode and the transparency log. No hidden or dormant features. OPEN 2026-12-09: pizzini/pizzini/Subscription.swift and the Support Pizzini section and banner (SettingsView, ContactsListView, ContentView) still offer two purchases (support.monthly, support.lifetime) that do not exist in App Store Connect; this answer is true only after that code is removed from the build that is uploaded. "
+    },
+    "3.1": {
+      "befund": "erfuellt",
+      "beleg": "Paid upfront (one price, Apple handles the sale). No in-app purchase, no subscription, no external payment link. OPEN 2026-12-09: pizzini/pizzini/Subscription.swift and the Support Pizzini section and banner (SettingsView, ContactsListView, ContentView) still offer two purchases (support.monthly, support.lifetime) that do not exist in App Store Connect; this answer is true only after that code is removed from the build that is uploaded. "
+    },
+    "3.1.1(a)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No link to other purchase methods."
+    },
+    "3.1.3": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No other purchase methods; the app sells nothing inside."
+    },
+    "3.1.3(a)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not a reader app."
+    },
+    "3.1.3(b)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No access to purchases made on other platforms or on a web site."
+    },
+    "3.1.3(c)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not an enterprise service sold to organizations."
+    },
+    "3.1.3(d)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No person-to-person services purchase."
+    },
+    "3.1.3(e)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No physical goods or services."
+    },
+    "3.1.3(f)": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not a free stand-alone companion app."
+    },
+    "3.1.4": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No hardware-specific content."
+    },
+    "3.2": {
+      "befund": "erfuellt",
+      "beleg": "No unusual business model: one upfront price."
+    },
+    "3.2.1": {
+      "befund": "erfuellt",
+      "beleg": "No gift cards, no incentives, no ads in the app; nothing from the acceptable list is used beyond the paid app itself."
+    },
+    "3.2.2": {
+      "befund": "erfuellt",
+      "beleg": "None of the unacceptable models: no ad-banner, no forced rating, no data selling (the app has no analytics at all)."
+    },
+    "4.1": {
+      "befund": "erfuellt",
+      "beleg": "Original app with its own name, icon and protocol; it does not copy another app's UI or name (the Pizzini name and icon are the developer's)."
+    },
+    "4.2": {
+      "befund": "erfuellt",
+      "beleg": "A native Swift app with its own encrypted database, Tor client, Face ID, push extension and device transfer; not a web page."
+    },
+    "4.2.2": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not a catalog, marketing app or link collection."
+    },
+    "4.2.3": {
+      "befund": "erfuellt",
+      "beleg": "Works on its own; no other app is required."
+    },
+    "4.2.6": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not generated from a template or app service; the code is the developer's own and public (AGPL-3.0)."
+    },
+    "4.3": {
+      "befund": "erfuellt",
+      "beleg": "Nearest apps in the store: private messengers such as Signal and Threema. What differs and can be checked in the public source (docs/SECURITY-MODEL.md, docs/PROTOCOL.md): every message goes only through Tor to onion relays with no fallback to the open internet; a hybrid post-quantum handshake inside the Tor stream (X25519 plus ML-KEM-768) and the Triple Ratchet with its post-quantum stage; no phone number, email or name, contacts are added in person or by card; relay releases are reproducible and recorded in a doubly signed public log. The developer's other apps are not messengers and share no files with this one. OPEN (house rule, ABLEHNUNGEN.md case 13): no external TestFlight round has run yet, so there is no beta feedback to cite for question 4; do not submit while another 4.3 case of the account is open."
+    },
+    "4.4": {
+      "befund": "erfuellt",
+      "beleg": "One app extension, a Notification Service Extension (pizziniNotificationService) that only updates the badge counter; no keyboard, no Safari extension."
+    },
+    "4.4.1": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No keyboard extension."
+    },
+    "4.4.2": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No Safari extension."
+    },
+    "4.5.4": {
+      "befund": "erfuellt",
+      "beleg": "Push is not required for the app to work (the onboarding step and Settings can decline it; the app also refreshes in the background). The push carries no content: the visible text is only 'New message'; no sensitive data goes through APNs."
+    },
+    "4.5.6": {
+      "befund": "erfuellt",
+      "beleg": "Emoji are Unicode characters drawn by the system font; no emoji images are embedded."
+    },
+    "5.1": {
+      "befund": "erfuellt",
+      "beleg": "Privacy policy at https://pizzini.app/privacy (English) and /datenschutz (German), parallel work, must be live before submission (checked 2026-12-09: still redirects to the repository page). Privacy manifest added (PrivacyInfo.xcprivacy, app and extension); App Privacy answers in docs/APP-PRIVACY.md. No tracking, no analytics, no third-party SDK that sends data."
+    },
+    "5.1.2": {
+      "befund": "erfuellt",
+      "beleg": "No data is shared with third parties and none is used for tracking; the relay operator is the developer itself and sees only a pseudonymous peer ID, the push token and sealed messages (docs/APP-PRIVACY.md)."
+    },
+    "5.2": {
+      "befund": "erfuellt",
+      "beleg": "All content in the app is the developer's own or the user's own."
+    },
+    "5.2.1": {
+      "befund": "erfuellt",
+      "beleg": "No third-party trademarks, works or patented ideas; the name Pizzini is the developer's. Tor and Signal's protocol are named descriptively only in the store text."
+    },
+    "5.2.2": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "The app does not display or monetize content from a third-party service."
+    },
+    "5.2.3": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "No audio or video downloading, no file sharing from third-party services."
+    },
+    "5.2.4": {
+      "befund": "erfuellt",
+      "beleg": "Nothing suggests Apple endorses the app."
+    },
+    "5.2.5": {
+      "befund": "erfuellt",
+      "beleg": "The app and icon do not resemble an Apple product, and no Apple trademark is in name, subtitle or keywords."
+    },
+    "5.5": {
+      "befund": "trifft-nicht-zu",
+      "beleg": "Not an MDM app."
+    },
+    "5.6": {
+      "befund": "erfuellt",
+      "beleg": "No review responses or communication so far that breaks the code of conduct."
+    },
+    "5.6.1": {
+      "befund": "erfuellt",
+      "beleg": "No review responses yet; they will be factual and polite."
+    },
+    "5.6.2": {
+      "befund": "erfuellt",
+      "beleg": "Developer identity is the registered company: BYTEPOTATO UG (haftungsbeschränkt), Göttingen, HRB 208225; the copyright line and the store texts use that exact name."
+    },
+    "5.6.3": {
+      "befund": "erfuellt",
+      "beleg": "No manipulation of reviews, rankings or search."
+    },
+    "5.6.4": {
+      "befund": "erfuellt",
+      "beleg": "Quality: unit and UI tests in pizzini/pizziniTests and pizziniUITests, CI on every pull request; first release."
+    }
+  },
+  "beschreibungenAus": "Marketing/appstore/store-texte.py"
+}

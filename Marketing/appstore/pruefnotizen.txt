@@ -1,0 +1,26 @@
+HOW TO TEST (no account, no login, no demo credentials needed)
+
+1. First start. Pizzini has a Tor client built in. The onboarding screen "Setting up the network" shows a progress bar and takes about 30 seconds, up to 60 seconds on a slow connection. "Get started" turns on at 100%. Any normal Wi-Fi or cellular connection works. There is no sign-in, no email address and no phone number.
+2. Notifications step: tap Continue, then Allow or Don't Allow in the system prompt. The app works either way. Lock step: choose Face ID or an app passcode (required once).
+3. Add a contact (the + button on the main screen): "My code" shows your QR code, "Scan a QR" opens the camera (iPhone and iPad), "Paste contact from clipboard" takes a contact card (text starting with pizzini1://). Chat unlocks when both people have added each other, so the easiest test uses two devices of your own (for example iPhone and iPad): show "My code" on one, scan it on the other, then do the same the other way round, compare the fingerprint, and chat both ways. Messages show delivery ticks.
+
+FEATURES IN VERSION 1.0 (all of them)
+- One-to-one chats with delivery ticks, reply, reaction, edit, delete for everyone, read receipts switchable per chat, search.
+- Groups: create, invite, admin roles, member removal.
+- Voice messages (hold the microphone button, up to 5 minutes), photos and files. Nothing is previewed or downloaded automatically.
+- Safety number check per contact, block list.
+- Security settings: Face ID, app passcode, duress passcode that erases the data, privacy shield in the app switcher, screenshot and screen recording protection.
+- Linked devices (Settings, Linked devices): link an iPad or Mac to an iPhone over the local network; transfer to a new phone; encrypted backup file.
+- Settings, relay information: relay list, transparency log of relay releases, in-app FAQ.
+
+PURCHASE
+Pizzini is a paid app (one purchase, price in App Store Connect). The same purchase covers iPhone, iPad and Mac. There are no in-app purchases, no subscription and no ads.
+
+PERMISSIONS (each is requested at the moment of first use)
+Camera: scan a contact's QR code. Microphone: voice messages. Face ID: app lock. Local network: only while linking or transferring devices directly between two of your own devices. Notifications: a content-free wake-up; the visible text is only "New message" and no names or text leave the device.
+
+NETWORK
+All messages travel through the Tor network to onion-service relays; the relays only forward sealed messages. First connection after install needs Tor to be reachable. If the progress bar stalls on a restricted network, switch to another network (for example cellular) and reopen the app.
+Push notifications are not required for the app to function.
+
+macOS: same bundle ID and same purchase. The Mac app has no camera and no QR scanner (contacts are added by pasting a contact card); it can also be linked to an iPhone (Settings, Linked devices on the iPhone).

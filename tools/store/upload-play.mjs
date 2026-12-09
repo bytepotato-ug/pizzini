@@ -1,5 +1,6 @@
 // Sets the Google Play store listing of Pizzini (title, short and full description in every language) from
-// docs/store/texts/*.json via the Play Developer API, then reads it back. Runs on social-1, where the service
+// docs/store/texts/*.json via the Play Developer API (also the contact details and, when play-data-safety.csv is in the
+// folder, the data safety answers), then reads it back. Runs on social-1, where the service
 // account key lives (see upload-play.sh). The service account needs "Manage store presence" for Pizzini.
 //   node upload-play.mjs <folder with the json files> [--validate-only]
 import crypto from 'node:crypto';
@@ -40,8 +41,12 @@ async function api(method, url, body) {
   return t ? JSON.parse(t) : {};
 }
 
+const CONTACT = { contactEmail: 'contact@bytepotato.com', contactWebsite: 'https://pizzini.app', defaultLanguage: 'en-US' };
+const safetyFile = path.join(dir, 'play-data-safety.csv');
+
 const edit = await api('POST', `${API}/edits`, {});
 try {
+  await api('PUT', `${API}/edits/${edit.id}/details`, CONTACT);
   for (const [locale, l] of Object.entries(texts)) {
     await api('PUT', `${API}/edits/${edit.id}/listings/${locale}`, { language: locale, ...l });
   }
@@ -51,10 +56,16 @@ try {
   console.log(`set ${Object.keys(texts).length} listings`);
   if (validateOnly) { await api('DELETE', `${API}/edits/${edit.id}`); console.log('--validate-only: draft discarded'); process.exit(0); }
   await api('POST', `${API}/edits/${edit.id}:commit`);
+  if (fs.existsSync(safetyFile)) {
+    await api('POST', `${API}/dataSafety`, { safetyLabels: fs.readFileSync(safetyFile, 'utf8') });
+    console.log('data safety answers set');
+  }
 } catch (e) { await api('DELETE', `${API}/edits/${edit.id}`).catch(() => {}); throw e; }
 
 const check = await api('POST', `${API}/edits`, {});
 let bad = 0;
+const d = await api('GET', `${API}/edits/${check.id}/details`);
+if (d.contactEmail !== CONTACT.contactEmail || d.contactWebsite !== CONTACT.contactWebsite) { bad++; console.log('MISMATCH details'); }
 for (const [locale, l] of Object.entries(texts)) {
   const got = await api('GET', `${API}/edits/${check.id}/listings/${locale}`);
   if (got.title !== l.title || got.shortDescription !== l.shortDescription || got.fullDescription !== l.fullDescription) { bad++; console.log('MISMATCH', locale); }

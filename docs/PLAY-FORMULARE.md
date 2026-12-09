@@ -1,0 +1,50 @@
+# Google Play: answers for the forms the API cannot set
+
+Status: prepared 2026-12-09 for app `com.bytepotato.pizzini` (Play app ID 4975993663475665913). Everything the Android
+Publisher API can set is set by `bash tools/store/upload-play.sh` (title, short and full description in 24 languages,
+contact email and website, and the **data safety** answers from `docs/store/play-data-safety.csv`). The rest below goes into
+the Play Console, section **Policy and programs, App content** and **Grow, Store presence**, in one sitting.
+Each answer is backed by the Android code or `docs/ANDROID-APP.md`.
+
+## Store settings (Grow, Store presence, Store settings)
+
+| Field | Answer |
+|---|---|
+| App category | Application, **Communication** |
+| Tags | Messaging, Privacy, Security (pick the three closest in the list) |
+| Contact email | `contact@bytepotato.com` (set by the script) |
+| Website | `https://pizzini.app` (set by the script) |
+| Phone | leave empty (house rule: never add a phone number) |
+
+## App content
+
+| Form | Answer |
+|---|---|
+| Privacy policy | `https://pizzini.app/privacy` (must show the real policy; on 2026-12-09 it still redirected to the repository page) |
+| App access | "All functionality is available without special access." Instructions field: "No account or login exists. The first start sets up Tor, about 30 to 60 seconds. Chatting needs two devices that add each other (My code, Scan a QR)." |
+| Ads | No, the app does not contain ads |
+| Content rating (IARC) | Category "Communication, Social Networking" (the closest entry offered). Violence: no. Sexuality: no. Language: no. Controlled substances: no. Gambling: no. **Users can interact or exchange content: yes. Shares user location: no.** Digital purchases: no. Unrestricted internet access: no. Expect an age rating of about 12+ from the user interaction answer |
+| Target audience | **18 and over** only (the house standard for security tools; the store text addresses professionals) |
+| Data safety | Already set by the script from `docs/store/play-data-safety.csv`; read it back in the console. Answers: collects data: **yes**; all collected data encrypted in transit: **yes**; account creation: none; data deletion: "no, data is deleted automatically"; collected **User IDs** (the peer ID: required, app functionality, not shared, not ephemeral) and **Device or other IDs** (the UnifiedPush endpoint: optional, app functionality, not shared, not ephemeral). Not collected: everything else. Messages, photos, files are end-to-end encrypted and unreadable for us, which Google treats as not collected; if you want the cautious label, also tick **Other in-app messages**, **Photos**, **Videos** and **Files and docs** as collected, not shared, optional, app functionality, and regenerate the CSV (`tools/store/play-data-safety.py`) |
+| Government apps | No |
+| Financial features | None |
+| Health apps | No |
+| News app | No |
+| Advertising ID | **No**, the app does not use it (no `AD_ID` permission in `AndroidManifest.xml`; confirm in the merged manifest of the release bundle) |
+| Photo and video permissions | Not used. Photos and files come through the system picker; there is no READ_MEDIA permission |
+| Foreground service permissions | Two declarations, type **Special use**. (1) `ReachabilityService`: "Keeps the end-to-end encrypted messenger connected through Tor so messages arrive while the app is closed. Started only when the user turns on Stay reachable." (2) `WakeSyncService`: "Started by a content free push wake-up from the user's UnifiedPush distributor. Connects through Tor for at most two minutes, fetches waiting end-to-end encrypted messages, acknowledges them and stops." Both texts are the manifest `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` values. Google asks for a **short video** per service that shows the user-visible feature (Settings, Stay reachable, switch on; the persistent notification) and for the reason no other service type fits (no `dataSync` because Android 15 limits it, `docs/ANDROID-APP.md`). The video has to be recorded on a device |
+| Declared permissions | CAMERA (QR scanning, optional hardware), POST_NOTIFICATIONS, INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE; nothing sensitive beyond the camera |
+| Export laws / encryption | The console asks nothing separate; the app uses encryption (end to end, Tor). Keep the answer consistent with the Apple export decision |
+
+## Pricing
+
+Paid app, 99.00 EUR, already set (see `docs/STORE-LISTING.md`, "Play prices"); the per-country rows for the euro countries
+still have to be set to 99.00 EUR by hand where they show 99.99.
+
+## Two things to settle before release (found while preparing)
+
+1. **The shared full description lists voice messages.** The Android app 0.1.0 has none (`docs/ANDROID-APP.md`, "voice notes
+   are not in this version"). Play rejects metadata that promises features the app lacks. Either build voice notes for
+   Android first or remove that bullet from the Play description (the Apple description keeps it).
+2. **The Android versionName is 0.1.0.** Release as 1.0 only if the audit status and the feature list in the store text hold
+   (the text says "Available in 24 languages" and lists app passcode and duress passcode; check each against the Android app).

@@ -147,28 +147,21 @@ struct OnboardingView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer()
-            VStack(spacing: 12) {
-                Button {
-                    enableNotifications()
-                } label: {
-                    Label("Enable notifications", systemImage: "bell.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .prominentLabelText()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(notificationsInFlight)
-                Button {
-                    step = .biometric
-                } label: {
-                    Text("Skip — I'll enable in Settings later")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .buttonStyle(.bordered)
-                .disabled(notificationsInFlight)
+            // One button, "Continue", that always leads to the system prompt
+            // (App Review 5.1.1(iv)): no "Skip" or "Not now" before the prompt.
+            // The person declines in the system prompt itself, and the rest of
+            // the app works without notifications.
+            Button {
+                enableNotifications()
+            } label: {
+                Text("Continue")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .prominentLabelText()
             }
+            .buttonStyle(.borderedProminent)
+            .disabled(notificationsInFlight)
             .padding(.bottom, 24)
         }
     }

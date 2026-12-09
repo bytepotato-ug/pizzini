@@ -18,7 +18,7 @@ final class PairAndSendUITests: XCTestCase {
     @MainActor
     private func dismissOnboardingIfPresent(_ app: XCUIApplication) {
         // Welcome → Continue, Icons → Continue, Notifications →
-        // Skip, Biometric → "Use app passcode instead" → set passcode.
+        // Continue (system prompt: Don't Allow), Biometric → "Use app passcode instead" → set passcode.
         //
         // onboarding no longer offers "Skip — I'll add it
         // later" on the biometric step. The user must enable Face ID
@@ -33,12 +33,12 @@ final class PairAndSendUITests: XCTestCase {
                 break
             }
         }
-        // Notifications step has a "Skip — I'll enable in Settings
-        // later" button — that one IS still present (notifications
-        // are non-essential, the lock posture is essential).
-        let skipNotif = app.buttons["Skip — I'll enable in Settings later"].firstMatch
-        if skipNotif.waitForExistence(timeout: 2) {
-            skipNotif.tap()
+        // The notifications step has the same single "Continue" button as the
+        // steps before; it opens the system prompt, which the test declines.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let decline = springboard.alerts.buttons["Don\u{2019}t Allow"].firstMatch
+        if decline.waitForExistence(timeout: 5) {
+            decline.tap()
         }
         // Biometric step — fall through to "Use app passcode instead"
         // so the simulator can complete onboarding deterministically.
