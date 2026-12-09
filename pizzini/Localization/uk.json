@@ -950,5 +950,6 @@
  "Setting up a new secure session…": "Встановлюємо новий захищений сеанс…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Встановлюємо новий захищений сеанс із цим контактом. Це відбувається автоматично й може тривати кілька годин.",
  "Continue anyway": "Все одно продовжити",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "Це триває довше, ніж зазвичай. Pizzini й далі підключається у фоні."
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "Це триває довше, ніж зазвичай. Pizzini й далі підключається у фоні.",
+ "Loading…": "Завантаження…"
 }

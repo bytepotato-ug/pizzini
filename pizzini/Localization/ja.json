@@ -924,5 +924,6 @@
  "Setting up a new secure session…": "新しいセキュアなセッションを確立しています…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "この連絡先との新しいセキュアなセッションを確立しています。自動的に行われ、数時間かかる場合があります。",
  "Continue anyway": "このまま続ける",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "通常より時間がかかっています。Pizzini はバックグラウンドで接続を続けます。"
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "通常より時間がかかっています。Pizzini はバックグラウンドで接続を続けます。",
+ "Loading…": "読み込み中…"
 }

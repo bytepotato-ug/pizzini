@@ -924,5 +924,6 @@
  "Setting up a new secure session…": "正在建立新的安全工作階段⋯",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "正在與此聯絡人建立新的安全工作階段。這會自動完成，可能需要幾個小時。",
  "Continue anyway": "仍然繼續",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "這比平常花更多時間。Pizzini 會在背景繼續連線。"
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "這比平常花更多時間。Pizzini 會在背景繼續連線。",
+ "Loading…": "載入中⋯"
 }

@@ -934,5 +934,6 @@
  "Setting up a new secure session…": "Établissement d’une nouvelle session sécurisée…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Établissement d’une nouvelle session sécurisée avec ce contact. Cela se fait automatiquement et peut prendre quelques heures.",
  "Continue anyway": "Continuer quand même",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "Cela prend plus de temps que d'habitude. Pizzini continue de se connecter en arrière-plan."
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "Cela prend plus de temps que d'habitude. Pizzini continue de se connecter en arrière-plan.",
+ "Loading…": "Chargement…"
 }

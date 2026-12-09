@@ -950,5 +950,6 @@
  "Setting up a new secure session…": "Vzpostavljanje nove varne seje …",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Vzpostavlja se nova varna seja s tem stikom. To poteka samodejno in lahko traja nekaj ur.",
  "Continue anyway": "Vseeno nadaljuj",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "Traja dlje kot običajno. Pizzini se še naprej povezuje v ozadju."
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "Traja dlje kot običajno. Pizzini se še naprej povezuje v ozadju.",
+ "Loading…": "Nalaganje …"
 }

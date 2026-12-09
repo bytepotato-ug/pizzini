@@ -955,5 +955,6 @@
  "Setting up a new secure session…": "Navazuje se nová zabezpečená relace…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Navazuje se nová zabezpečená relace s tímto kontaktem. Proběhne to automaticky a může to trvat několik hodin.",
  "Continue anyway": "Přesto pokračovat",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "Trvá to déle než obvykle. Pizzini se dál připojuje na pozadí."
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "Trvá to déle než obvykle. Pizzini se dál připojuje na pozadí.",
+ "Loading…": "Načítání…"
 }

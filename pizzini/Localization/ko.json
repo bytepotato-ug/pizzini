@@ -924,5 +924,6 @@
  "Setting up a new secure session…": "새 보안 세션을 설정하는 중…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "이 연락처와 새 보안 세션을 설정하는 중이에요. 자동으로 진행되며 몇 시간이 걸릴 수 있어요.",
  "Continue anyway": "그대로 계속",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "평소보다 오래 걸리고 있습니다. Pizzini는 백그라운드에서 계속 연결합니다."
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "평소보다 오래 걸리고 있습니다. Pizzini는 백그라운드에서 계속 연결합니다.",
+ "Loading…": "불러오는 중…"
 }

@@ -934,5 +934,6 @@
  "Setting up a new secure session…": "Opretter en ny sikker session…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Der oprettes en ny sikker session med denne kontakt. Det sker af sig selv og kan tage nogle timer.",
  "Continue anyway": "Fortsæt alligevel",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "Det tager længere end normalt. Pizzini fortsætter med at oprette forbindelse i baggrunden."
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "Det tager længere end normalt. Pizzini fortsætter med at oprette forbindelse i baggrunden.",
+ "Loading…": "Indlæser…"
 }
