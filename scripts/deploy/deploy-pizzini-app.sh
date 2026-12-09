@@ -1,31 +1,45 @@
 #!/usr/bin/env bash
-# Deploy pizzini.app (security.txt plus a redirect) to web-1.
+# Deploy pizzini.app (static site with legal and support pages) to web-1.
 #
 #   scripts/deploy/deploy-pizzini-app.sh [ssh-host]   (default: web-1)
 #
-# Copies web/pizzini.caddy to /etc/caddy/pizzini.caddy and
-# web/.well-known/security.txt to /var/www/pizzini.app/.well-known/,
-# adds the import to the Caddyfile if missing, validates, reloads, and
-# checks the result on the server itself. One SSH session, so one
-# Keyhatch approval. The previous files are kept as *.bak-<stamp>.
-# Needs the origin certificate /etc/ssl/pizzini.app.pem on the server;
-# the first run installs it with PIZZINI_APP_CERT=<path to the PEM>.
+# Builds web/ into web/dist with the real contact values (KONTAKT_WERTE, see web/build.mjs; the repository is public,
+# so the values live outside it), runs the house contact-protection check when the workspace copy is present, then
+# ships dist/ and web/pizzini.caddy in ONE SSH session (one Keyhatch approval). On the server: backup of the web root,
+# the Caddy file and the Caddyfile under /root/bak-pizzini-app/, swap of the web root, `caddy validate`, reload, and a
+# check on the server itself (pages 200, legal pages 200 for a browser and 403 for automated clients). A failed check
+# restores the Caddy file. Needs the origin certificate /etc/ssl/pizzini.app.pem; the first run installs it with
+# PIZZINI_APP_CERT=<path to the PEM>. Cloudflare cache: HTML is revalidated and assets carry a content hash, so no purge
+# is needed; after a deploy run the workflow "Purge Cloudflare cache" (web-purge.yml) if you want the edge emptied.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HOST="${1:-web-1}"
 "$ROOT/scripts/check-security-txt.sh"
+node "$ROOT/web/build.mjs"
+
+# House check (it knows the values of the operator and finds them in any form). Present on the operator's Macs only.
+PRUEFER="$HOME/Software/workspace/vorlagen/kontaktschutz/pruefe-dist.mjs"
+WERTE="${KONTAKT_WERTE:-$HOME/Software/BytePotato/kontakt/kontakt-werte.json}"
+if [[ -f "$PRUEFER" ]]; then
+    node "$PRUEFER" "$ROOT/web/dist" "$WERTE" \
+        --erlaubt '(^|/)(privacy|datenschutz|imprint|impressum)/index\.html$' \
+        --pflicht '(^|/)(imprint|impressum)/index\.html$=name,strasse,ort,mail' \
+        --pflicht '(^|/)(privacy|datenschutz)/index\.html$=strasse,ort,mail'
+else
+    echo "note: house contact check not found, relying on the check inside web/build.mjs" >&2
+fi
 
 KEYHATCH=/Applications/Keyhatch.app/Contents/Helpers/keyhatch
 SSH=(ssh "$HOST")
 if [[ -x "$KEYHATCH" ]]; then
-    SSH=("$KEYHATCH" with --reason "pizzini.app: security.txt und Caddy-Datei auf $HOST ausrollen" --seconds 120 -- ssh "$HOST")
+    SSH=("$KEYHATCH" with --reason "${KEYHATCH_REASON:-pizzini.app: Website und Caddy-Datei auf $HOST ausrollen}" --seconds 180 -- ssh "$HOST")
 fi
 
-# The files travel inside the script (base64 tar), because ssh forwards
-# only one stdin and that one carries the script.
-PAYLOAD="$(tar -C "$ROOT/web" -cf - pizzini.caddy .well-known/security.txt | base64 | tr -d '\n')"
+# The files travel inside the script (base64 tar), because ssh forwards only one stdin and that one carries the script.
+PAYLOAD="$(tar -C "$ROOT/web/dist" -cf - . | base64 | tr -d '\n')"
+CADDY_B64="$(base64 < "$ROOT/web/pizzini.caddy" | tr -d '\n')"
 CERT_B64=""
 if [[ -n "${PIZZINI_APP_CERT:-}" ]]; then
     # One-time setup: the Cloudflare origin certificate (public data).
@@ -33,13 +47,19 @@ if [[ -n "${PIZZINI_APP_CERT:-}" ]]; then
 fi
 
 {
-printf 'PAYLOAD=%q\nCERT_B64=%q\n' "$PAYLOAD" "$CERT_B64"
+printf 'PAYLOAD=%q\nCADDY_B64=%q\nCERT_B64=%q\n' "$PAYLOAD" "$CADDY_B64" "$CERT_B64"
 cat <<'REMOTE'
 set -euo pipefail
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-printf '%s' "$PAYLOAD" | base64 -d | tar -C "$WORK" -xf -
+BAK="/root/bak-pizzini-app"
+SITE=/var/www/pizzini.app
+install -d -m 700 "$BAK"
+mkdir "$WORK/dist"
+printf '%s' "$PAYLOAD" | base64 -d | tar -C "$WORK/dist" -xf -
+printf '%s' "$CADDY_B64" | base64 -d > "$WORK/pizzini.caddy"
+test -s "$WORK/dist/index.html" -a -s "$WORK/dist/.well-known/security.txt" || { echo "payload incomplete" >&2; exit 1; }
 if [[ -n "$CERT_B64" ]]; then
     printf '%s' "$CERT_B64" | base64 -d > "$WORK/cert.pem"
     # The certificate must belong to the key that stays on this server.
@@ -50,24 +70,55 @@ if [[ -n "$CERT_B64" ]]; then
     install -m 644 "$WORK/cert.pem" /etc/ssl/pizzini.app.pem
 fi
 test -s /etc/ssl/pizzini.app.pem || { echo "missing /etc/ssl/pizzini.app.pem" >&2; exit 1; }
-for f in /etc/caddy/pizzini.caddy /var/www/pizzini.app/.well-known/security.txt; do
-    if [[ -e "$f" ]]; then cp -p "$f" "$f.bak-$STAMP"; fi
-done
-install -d -m 755 /var/www/pizzini.app/.well-known
-install -m 644 "$WORK/.well-known/security.txt" /var/www/pizzini.app/.well-known/security.txt
+
+# Backup: the web root as it is now, the Caddy file, the Caddyfile. Backups never live in the web root.
+[[ -d "$SITE" ]] && tar -C "$SITE" -czf "$BAK/site-$STAMP.tgz" .
+[[ -e /etc/caddy/pizzini.caddy ]] && cp -p /etc/caddy/pizzini.caddy "$BAK/pizzini.caddy-$STAMP"
+cp -p /etc/caddy/Caddyfile "$BAK/Caddyfile-$STAMP"
+
+restore() {
+    echo "check failed, restoring the previous Caddy file and web root" >&2
+    [[ -e "$BAK/pizzini.caddy-$STAMP" ]] && install -m 644 "$BAK/pizzini.caddy-$STAMP" /etc/caddy/pizzini.caddy
+    cp -p "$BAK/Caddyfile-$STAMP" /etc/caddy/Caddyfile
+    if [[ -f "$BAK/site-$STAMP.tgz" ]]; then rm -rf "$SITE.restore"; mkdir "$SITE.restore"; tar -C "$SITE.restore" -xzf "$BAK/site-$STAMP.tgz"; rm -rf "$SITE"; mv "$SITE.restore" "$SITE"; fi
+    systemctl reload caddy || true
+}
+
+# Swap the web root: the new tree goes next to the old one, then the two names trade places.
+rm -rf "$SITE.new"; mkdir -p "$SITE.new"
+cp -a "$WORK/dist/." "$SITE.new/"
+chmod -R a+rX "$SITE.new"
 install -m 644 "$WORK/pizzini.caddy" /etc/caddy/pizzini.caddy
 if ! grep -qx 'import /etc/caddy/pizzini.caddy' /etc/caddy/Caddyfile; then
-    cp -p /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.bak-$STAMP"
     printf '\nimport /etc/caddy/pizzini.caddy\n' >> /etc/caddy/Caddyfile
 fi
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
-    || { caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; exit 1; }
+if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || true
+    restore; rm -rf "$SITE.new"; exit 1
+fi
+[[ -d "$SITE" ]] && mv "$SITE" "$SITE.prev"
+mv "$SITE.new" "$SITE"
 systemctl reload caddy
 sleep 1
-body="$(curl -sS --resolve pizzini.app:443:127.0.0.1 -k https://pizzini.app/.well-known/security.txt)"
-cmp -s <(printf '%s\n' "$body") "$WORK/.well-known/security.txt" || { echo "served security.txt differs" >&2; exit 1; }
-loc="$(curl -sS -o /dev/null -w '%{redirect_url}' --resolve pizzini.app:443:127.0.0.1 -k https://pizzini.app/)"
-[[ "$loc" == "https://github.com/bytepotato-ug/pizzini" ]] || { echo "redirect wrong: $loc" >&2; exit 1; }
-echo "deployed on $(hostname) at $STAMP: security.txt served, / redirects to GitHub"
+
+U_SAFARI='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+code() { curl -sS -o /dev/null -w '%{http_code}' --resolve pizzini.app:443:127.0.0.1 -k -A "$1" "https://pizzini.app$2"; }
+fail=0
+chk() { # expected code, user agent, path
+    local got; got="$(code "$2" "$3")"
+    if [[ "$got" != "$1" ]]; then echo "FAIL $3 (UA ${2:0:12}...): expected $1, got $got" >&2; fail=1; fi
+}
+for p in / /de/ /support/ /hilfe/ /terms/ /nutzungsbedingungen/ /privacy/ /datenschutz/ /imprint/ /impressum/ /robots.txt /sitemap.xml /llms.txt /.well-known/security.txt; do chk 200 "$U_SAFARI" "$p"; done
+for p in /privacy/ /datenschutz/ /imprint/ /impressum/; do
+    chk 403 "Googlebot/2.1 (+http://www.google.com/bot.html)" "$p"
+    chk 403 "Mozilla/5.0 (compatible; GPTBot/1.1; +https://openai.com/gptbot)" "$p"
+    chk 403 "curl/8.7.1" "$p"
+    chk 403 "" "$p"
+done
+chk 404 "$U_SAFARI" /.git/config
+chk 404 "$U_SAFARI" /nope
+if [[ "$fail" -ne 0 ]]; then restore; rm -rf "$SITE.prev"; exit 1; fi
+rm -rf "$SITE.prev"
+echo "deployed on $(hostname) at $STAMP: 10 pages, legal pages 200 for a browser and 403 for automated clients; backup in $BAK"
 REMOTE
 } | "${SSH[@]}" 'bash -s'

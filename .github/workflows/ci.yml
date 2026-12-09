@@ -364,3 +364,9 @@ jobs:
           echo "no ATS exception"
       - name: security.txt is complete and not about to expire
         run: scripts/check-security-txt.sh
+      - name: Website builds, and contact values appear only on the legal pages
+        # The repository is public, so CI builds with fake values (web/test/). The build stops when a value shows
+        # up outside the legal pages, when a required value is missing there, or on a dead link or a dash.
+        run: KONTAKT_WERTE=web/test/kontakt-werte-test.json node web/build.mjs
+      - name: Generated Caddy file is up to date
+        run: git diff --exit-code -- web/pizzini.caddy
