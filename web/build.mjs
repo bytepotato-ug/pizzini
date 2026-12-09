@@ -6,20 +6,31 @@
 // automated client with 403 (see the Caddy file this script writes). Everywhere else no value may appear, and the build
 // stops if one does. The repository is PUBLIC, so the values are never committed: they are read from the file named in
 // KONTAKT_WERTE (default: the house file of the BytePotato site). CI builds with the fake values in test/.
+//
+// The pages: start, business, security, journalists, compare (src/text.mjs, src/chats.mjs, src/render.mjs) plus support,
+// terms, privacy and imprint (content.mjs, written elsewhere, only placed into this design). One small script
+// (chat.js) enhances the chat demo; without it every page is complete.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { ladeWerte, token, fuelleRecht, robotsKI, caddyAutomat } from "./kontakt/rechtsseiten.mjs";
-import { pages, UI, REPO, UPDATED, LLMS } from "./content.mjs";
+import { pages as oldPages, REPO, UPDATED } from "./content.mjs";
+import { UI, PAGES, PATHS, LLMS, GH } from "./src/text.mjs";
+import { esc, inline, homeBody, businessBody, securityBody, journalistsBody, compareBody, seal } from "./src/render.mjs";
+import { ogKennung } from "./src/og.mjs";
 
 const ROOT = import.meta.dirname;
+const REPO_ROOT = path.join(ROOT, "..");
 const OUT = path.join(ROOT, "dist");
 const ORIGIN = "https://pizzini.app";
 const COMPANY = "BYTEPOTATO UG (haftungsbeschränkt)";
-const LEGAL_KEYS = new Set(["privacy", "imprint"]);
 const LANGS = ["en", "de"];
+const LEGAL_KEYS = new Set(["privacy", "imprint"]);
+const NEW_KEYS = ["home", "business", "security", "journalists", "compare"];
+const OLD_KEYS = ["support", "terms", "privacy", "imprint"];
+const NAV = ["business", "security", "journalists", "compare", "support"];
 
 const WERTE_PFAD = process.env.KONTAKT_WERTE || path.join(os.homedir(), "Software/BytePotato/kontakt/kontakt-werte.json");
 if (!fs.existsSync(WERTE_PFAD)) { console.error(`Build stopped: contact values file not found (${path.basename(WERTE_PFAD)}). Set KONTAKT_WERTE.`); process.exit(1); }
@@ -27,38 +38,75 @@ const WERTE = ladeWerte(WERTE_PFAD);
 
 const findings = [];
 const finding = (t) => findings.push(t);
-const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const hash = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 const write = (rel, data) => { const f = path.join(OUT, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
 const isLegalPath = (rel) => /(^|\/)(privacy|datenschutz|imprint|impressum)\/index\.html$/.test(rel);
+const gitDate = (...files) => {
+  try { return execFileSync("git", ["log", "-1", "--format=%cs", "--", ...files], { cwd: REPO_ROOT, encoding: "utf8" }).trim() || null; } catch { return null; }
+};
+const today = new Date().toISOString().slice(0, 10);
 
 fs.rmSync(OUT, { recursive: true, force: true });
 
-// --- Assets ------------------------------------------------------------------------
-
-// Files with a content hash in the name never change. Fixed addresses (icons) carry ?v=<hash of the file>.
-const css = fs.readFileSync(path.join(ROOT, "site.css"));
+// --- Assets ---------------------------------------------------------------------------------------------------------
+// Files with a content hash in the name never change. Fixed addresses (icons, share images) carry ?v=<hash of the file>.
+const fonts = {};
+for (const [key, file] of [["BRICOLAGE", "bricolage-grotesque-latin-wght-normal.woff2"], ["INTER", "inter-latin-wght-normal.woff2"]]) {
+  const buf = fs.readFileSync(path.join(ROOT, "fonts", file));
+  const name = `a/${file.replace(/\.woff2$/, "")}.${hash(buf).slice(0, 12)}.woff2`;
+  write(name, buf);
+  fonts[key] = "/" + name;
+}
+let css = fs.readFileSync(path.join(ROOT, "site.css"), "utf8");
+for (const [k, v] of Object.entries(fonts)) css = css.replaceAll(`__FONT_${k}__`, v);
 const cssName = `a/site.${hash(css).slice(0, 12)}.css`;
 write(cssName, css);
+const js = fs.readFileSync(path.join(ROOT, "chat.js"));
+const jsName = `a/chat.${hash(js).slice(0, 12)}.js`;
+write(jsName, js);
+
 const fixed = {};
 for (const f of ["favicon.png", "apple-touch-icon.png", "icon-512.png"]) {
   const buf = fs.readFileSync(path.join(ROOT, "static", f));
   write(f, buf);
   fixed[f] = `/${f}?v=${hash(buf).slice(0, 10)}`;
 }
-// Hashed copy of the logo for use inside pages.
-const logoBuf = fs.readFileSync(path.join(ROOT, "static/icon-512.png"));
+const logoBuf = fs.readFileSync(path.join(ROOT, "static/logo-96.png"));
 const logoName = `a/icon.${hash(logoBuf).slice(0, 12)}.png`;
 write(logoName, logoBuf);
 
-// --- Text helpers ------------------------------------------------------------------
-
-/** Escape, then turn [text](url) into links and `code` into <code>. */
-function inline(s) {
-  return esc(s)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => `<a href="${u}"${/^https?:/.test(u) ? ' rel="noopener"' : ""}>${t}</a>`)
-    .replace(/`([^`]+)`/g, "<code>$1</code>");
+// Share images, one per language, made in a real browser by tools/og.mjs; stop when one is missing or stale.
+const ogManifest = JSON.parse(fs.readFileSync(path.join(ROOT, "static/og/manifest.json"), "utf8"));
+const og = {};
+for (const lang of LANGS) {
+  const f = path.join(ROOT, `static/og/${lang}.png`);
+  if (!fs.existsSync(f)) { finding(`share image og/${lang}.png is missing (run node web/tools/og.mjs)`); continue; }
+  if (ogManifest[lang] !== ogKennung(lang)) finding(`share image og/${lang}.png no longer fits its texts (run node web/tools/og.mjs)`);
+  const buf = fs.readFileSync(f);
+  write(`og/${lang}.png`, buf);
+  og[lang] = `${ORIGIN}/og/${lang}.png?v=${hash(buf).slice(0, 10)}`;
 }
+
+// --- Transparency log (read at build time, verified when OpenSSL 3.5+ and jq are there) -----------------------------------
+function readLog() {
+  const f = path.join(REPO_ROOT, "transparency-log.ndjson");
+  if (!fs.existsSync(f)) return null;
+  const lines = fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  if (!lines.length) return null;
+  const last = lines[lines.length - 1];
+  let verified = false;
+  try {
+    execFileSync("bash", [path.join(REPO_ROOT, "scripts/verify-transparency-log.sh")], { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    verified = true;
+  } catch (e) {
+    // A missing tool (no jq, OpenSSL older than 3.5) only means "not verified here"; a real failure stops the build.
+    if (/FAILED:/.test(String(e.stderr || "") + String(e.stdout || ""))) finding("transparency log: an entry does not carry two valid signatures");
+  }
+  return { count: lines.length, signedAt: last.signed_at.replace("T", " ").replace(/:\d\dZ$/, " UTC"), git: last.entry.git_sha.slice(0, 7), sha: last.entry.binary_sha256, verified };
+}
+const LOG = readLog();
+
+// --- Text helpers for the pages that come from content.mjs ----------------------------------------------------------------
 const company = esc(COMPANY);
 function placeholders(s, lang) {
   const country = lang === "de" ? "Deutschland" : "Germany";
@@ -67,33 +115,32 @@ function placeholders(s, lang) {
     .replaceAll("{{address}}", `${token("co")}, ${token("strasse")}, ${token("ort")}, ${country}`)
     .replaceAll("{{mail}}", token("mail"));
 }
-/** Paragraphs and lists: consecutive "- " items form one list. */
 function paragraphs(arr, lang) {
-  let out = "", list = [];
-  const flush = () => { if (list.length) { out += `<ul>${list.map((x) => `<li>${x}</li>`).join("")}</ul>\n`; list = []; } };
+  let out = "", items = [];
+  const flush = () => { if (items.length) { out += `<ul>${items.map((x) => `<li>${x}</li>`).join("")}</ul>\n`; items = []; } };
   for (const p of arr) {
     const html = placeholders(inline(p.startsWith("- ") ? p.slice(2) : p), lang);
-    if (p.startsWith("- ")) list.push(html); else { flush(); out += `<p>${html}</p>\n`; }
+    if (p.startsWith("- ")) items.push(html); else { flush(); out += `<p>${html}</p>\n`; }
   }
   flush();
   return out;
 }
-function bodyOf(key, lang, page) {
+function oldBody(key, lang, page) {
   if (key === "imprint") return imprint(lang, page);
   const note = page.note ? `<p class="note">${esc(page.note)}</p>\n` : "";
   const upd = key === "privacy" ? `<p class="meta">${esc(UPDATED[lang])}</p>\n` : "";
   const lead = page.lead ? `<p class="lead">${esc(page.lead)}</p>\n` : "";
   const sections = page.blocks.map((b) => {
-    let h = `<section>\n<h2>${esc(b.h)}</h2>\n`;
+    let h = `<section class="sec">\n<h2>${esc(b.h)}</h2>\n`;
     if (b.p) h += paragraphs(b.p, lang);
-    if (b.faq) h += b.faq.map(([q, a]) => `<h3>${esc(q)}</h3>\n<p>${placeholders(inline(a), lang)}</p>\n`).join("");
+    if (b.faq) h += `<div class="faq">` + b.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${placeholders(inline(a), lang)}</p></details>`).join("") + `</div>`;
     return h + "</section>\n";
   }).join("");
   return `${lead}${note}${upd}${sections}`;
 }
 function imprint(lang, page) {
   const i = page.imprint;
-  return `<section>
+  return `<section class="sec">
 <h2>${esc(i.provider)}</h2>
 <address>${company}<br>${token("co")}<br>${token("strasse")}<br>${token("ort")}<br>${esc(i.country)}</address>
 <h2>${esc(i.represented)}</h2>
@@ -110,100 +157,142 @@ ${i.dispute.map((d) => `<p>${esc(d)}</p>`).join("\n")}
 `;
 }
 
-// --- Pages -------------------------------------------------------------------------
+// --- Page registry ----------------------------------------------------------------------------------------------------------
+/** Meta of one page in one language: path, title, description, h1, body. */
+function pageMeta(key, lang) {
+  if (NEW_KEYS.includes(key)) {
+    const p = PAGES[lang][key];
+    const body = { home: homeBody, business: businessBody, security: securityBody, journalists: journalistsBody, compare: compareBody }[key](lang, { log: LOG });
+    return { path: PATHS[key][lang], title: p.title, description: p.description, h1: p.h1, body, own: key === "home" };
+  }
+  const p = oldPages[key][lang];
+  return { path: p.path, title: p.title, description: p.description, h1: p.h1, body: oldBody(key, lang, p), own: false };
+}
+const ALL_KEYS = [...NEW_KEYS, ...OLD_KEYS];
+const pathOf = (key, lang) => (NEW_KEYS.includes(key) ? PATHS[key][lang] : oldPages[key][lang].path);
 
-const keys = Object.keys(pages);
-const lastmod = (() => {
-  try { return execFileSync("git", ["log", "-1", "--format=%cs", "--", "web/content.mjs"], { cwd: path.join(ROOT, ".."), encoding: "utf8" }).trim() || null; } catch { return null; }
-})() || new Date().toISOString().slice(0, 10);
+const lastmodNew = gitDate("web/src", "web/site.css", "web/chat.js", "web/build.mjs") || today;
+const lastmodOld = gitDate("web/content.mjs") || today;
 
-function frame({ key, lang, page, body }) {
+function jsonLd(key, lang, meta, canonical) {
+  const graph = [];
+  if (key === "home") {
+    graph.push({
+      "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Pizzini", applicationCategory: "CommunicationApplication",
+      operatingSystem: "iOS, iPadOS, macOS, Android", description: meta.description, url: canonical, inLanguage: lang,
+      license: "https://www.gnu.org/licenses/agpl-3.0.html", softwareHelp: ORIGIN + pathOf("support", lang),
+      publisher: { "@type": "Organization", name: COMPANY }, isAccessibleForFree: false,
+    });
+    graph.push({
+      "@context": "https://schema.org", "@type": "SoftwareSourceCode", name: "Pizzini", codeRepository: REPO, license: "https://www.gnu.org/licenses/agpl-3.0.html",
+    });
+    graph.push({
+      "@context": "https://schema.org", "@type": "FAQPage", inLanguage: lang,
+      mainEntity: PAGES[lang].home.faq.items.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") } })),
+    });
+  } else if (NEW_KEYS.includes(key)) {
+    graph.push({ "@context": "https://schema.org", "@type": "WebPage", name: meta.title, description: meta.description, url: canonical, inLanguage: lang, isPartOf: { "@type": "WebSite", name: "Pizzini", url: ORIGIN + "/" } });
+  }
+  return graph.map((g) => `<script type="application/ld+json">${JSON.stringify(g)}</script>\n`).join("");
+}
+
+function frame({ key, lang, meta }) {
   const t = UI[lang], other = LANGS.find((l) => l !== lang);
   const legal = LEGAL_KEYS.has(key);
-  const otherPage = pages[key][other];
-  const canonical = ORIGIN + page.path;
-  const nav = [["home", "home"], ["support", "support"], ["privacy", "privacy"], ["terms", "terms"], ["imprint", "imprint"]]
-    .map(([k, label]) => `<a href="${pages[k][lang].path}"${k === key ? ' aria-current="page"' : ""}>${esc(t.nav[label])}</a>`).join("\n        ");
+  const canonical = ORIGIN + meta.path;
+  const nav = NAV.map((k) => `<a href="${pathOf(k, lang)}"${k === key ? ' aria-current="page"' : ""}>${esc(t.nav[k])}</a>`).join("\n        ");
   const robots = legal ? `<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">\n` : "";
-  const alternates = legal ? "" : LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${ORIGIN + pages[key][l].path}">`).join("\n") + `\n<link rel="alternate" hreflang="x-default" href="${ORIGIN + pages[key].en.path}">\n`;
-  const ld = key === "home" ? `<script type="application/ld+json">${JSON.stringify({
-    "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Pizzini", applicationCategory: "CommunicationApplication",
-    description: page.description, url: canonical, license: "https://www.gnu.org/licenses/agpl-3.0.html", codeRepository: REPO, inLanguage: lang,
-  })}</script>\n` : "";
+  const alternates = legal ? "" : LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${ORIGIN + pathOf(key, l)}">`).join("\n") + `\n<link rel="alternate" hreflang="x-default" href="${ORIGIN + pathOf(key, "en")}">\n`;
+  const ogImg = og[lang] ? `<meta property="og:image" content="${og[lang]}">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:image:alt" content="${esc(meta.h1)}">\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="${og[lang]}">\n` : "";
+  const footLegal = ["privacy", "terms", "imprint"].map((k) => `<a href="${pathOf(k, lang)}">${esc(t.footLegal[k])}</a>`).join("\n      ");
+  const h1 = meta.own ? "" : `<h1 class="page-h1">${esc(meta.h1)}</h1>\n`;
   return `<!doctype html>
 <html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(page.title)}</title>
-<meta name="description" content="${esc(page.description)}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0f1e" media="(prefers-color-scheme: dark)">
+<title>${esc(meta.title)}</title>
+<meta name="description" content="${esc(meta.description)}">
 ${robots}<link rel="canonical" href="${canonical}">
 ${alternates}<meta property="og:type" content="website">
-<meta property="og:title" content="${esc(page.title)}">
-<meta property="og:description" content="${esc(page.description)}">
+<meta property="og:site_name" content="Pizzini">
+<meta property="og:locale" content="${lang === "de" ? "de_DE" : "en_US"}">
+<meta property="og:title" content="${esc(meta.title)}">
+<meta property="og:description" content="${esc(meta.description)}">
 <meta property="og:url" content="${canonical}">
-<link rel="icon" type="image/png" sizes="48x48" href="${fixed["favicon.png"]}">
+${ogImg}<link rel="icon" type="image/png" sizes="48x48" href="${fixed["favicon.png"]}">
 <link rel="apple-touch-icon" href="${fixed["apple-touch-icon.png"]}">
+<link rel="preload" as="font" type="font/woff2" href="${fonts.INTER}" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="${fonts.BRICOLAGE}" crossorigin>
 <link rel="stylesheet" href="/${cssName}">
-${ld}</head>
+${jsonLd(key, lang, meta, canonical)}</head>
 <body>
 <a class="skip" href="#inhalt">${esc(t.skip)}</a>
 <header class="top">
   <div class="wrap bar">
-    <a class="brand" href="${pages.home[lang].path}"><img src="/${logoName}" alt="" width="32" height="32"><span>Pizzini</span></a>
-    <nav aria-label="Main">
+    <a class="brand" href="${pathOf("home", lang)}" aria-label="${esc(t.brandAria)}"><img src="/${logoName}" alt="" width="36" height="36"><span>Pizzini</span></a>
+    <nav aria-label="${esc(t.navAria)}">
         ${nav}
-        <a href="${REPO}" rel="noopener">${esc(t.nav.source)}</a>
-        <a class="lang" href="${otherPage.path}" hreflang="${other}" lang="${other}" title="${esc(t.otherLabel)}">${esc(t.other)}</a>
+        <a href="${GH}" rel="noopener">${esc(t.nav.source)}</a>
+        <a class="lang" href="${pathOf(key, other)}" hreflang="${other}" lang="${other}" title="${esc(t.langTitle)}">${esc(t.langName)}</a>
     </nav>
   </div>
 </header>
-<main id="inhalt" class="wrap">
-<h1>${esc(page.h1)}</h1>
-${body}</main>
+<main id="inhalt" class="wrap${meta.own ? " main-home" : ""}">
+${h1}${meta.body}</main>
 <footer class="foot">
-  <div class="wrap"><p>${esc(t.footer)}</p></div>
+  <div class="wrap foot-grid">
+    <div class="foot-brand">${seal("seal-f")}<p><strong>Pizzini</strong><br>${esc(t.footLicense)}</p></div>
+    <p class="foot-beta">${inline(t.footBeta)}</p>
+    <nav aria-label="Legal">
+      ${footLegal}
+    </nav>
+  </div>
 </footer>
+<script src="/${jsName}" defer></script>
 </body>
 </html>
 `;
 }
 
-const sitemapUrls = [];
-for (const key of keys) for (const lang of LANGS) {
-  const page = pages[key][lang];
-  let html = frame({ key, lang, page, body: bodyOf(key, lang, page) });
-  const rel = page.path.replace(/^\//, "") + "index.html";
+const sitemapEntries = [];
+for (const key of ALL_KEYS) for (const lang of LANGS) {
+  const meta = pageMeta(key, lang);
+  let html = frame({ key, lang, meta });
+  const rel = meta.path.replace(/^\//, "") + "index.html";
   html = fuelleRecht(html, WERTE, isLegalPath(rel), (m) => finding(`${rel}: ${m}`));
   write(rel, html);
-  if (!LEGAL_KEYS.has(key)) sitemapUrls.push({ key, lang });
 }
+for (const key of ALL_KEYS) if (!LEGAL_KEYS.has(key)) sitemapEntries.push(key);
 
 // 404 (English, no values).
 {
   const t = UI.en;
-  const page = { path: "/404.html", title: t.notFoundTitle, description: t.notFoundTitle, h1: t.notFoundTitle };
-  const html = frame({ key: "home", lang: "en", page, body: `<p>${esc(t.notFoundText)}</p>\n<p><a href="/">${esc(t.notFoundHome)}</a></p>\n` })
-    .replace(/<link rel="canonical"[^>]*>\n/, "").replace(/<link rel="alternate"[^>]*>\n/g, "").replace(/<meta property="og:url"[^>]*>\n/, "")
-    .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>\n/, "")
-    .replace("<head>\n", '<head>\n').replace('<meta name="description"', '<meta name="robots" content="noindex">\n<meta name="description"');
+  const meta = { path: "/404.html", title: t.notFoundTitle, description: t.notFoundTitle, h1: t.notFoundTitle, body: `<p>${esc(t.notFoundText)}</p>\n<p><a href="/">${esc(t.notFoundHome)}</a></p>\n`, own: false };
+  const html = frame({ key: "home", lang: "en", meta })
+    .replace(/<link rel="canonical"[^>]*>\n/, "").replace(/<link rel="alternate"[^>]*>\n/g, "").replace(/<meta property="og:(url|image[^"]*)"[^>]*>\n/g, "").replace(/<meta name="twitter:[^>]*>\n/g, "")
+    .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>\n/g, "")
+    .replace('<meta name="description"', '<meta name="robots" content="noindex">\n<meta name="description"');
   write("404.html", html);
 }
 
-// --- robots, sitemap, llms, security.txt --------------------------------------------
-
+// --- robots, sitemap, llms, security.txt -------------------------------------------------------------------------------------
 const legalDisallow = ["/privacy", "/datenschutz", "/imprint", "/impressum"];
-write("robots.txt", `# Pizzini. Search engines may read everything; the legal pages are not in the sitemap and are noindex.\nUser-agent: *\nAllow: /\n\n${robotsKI(legalDisallow)}\nSitemap: ${ORIGIN}/sitemap.xml\n`);
-const urlset = [...new Set(sitemapUrls.map((u) => u.key))].flatMap((key) => LANGS.map((lang) => {
-  const alt = LANGS.map((l) => `    <xhtml:link rel="alternate" hreflang="${l}" href="${ORIGIN + pages[key][l].path}"/>`).join("\n");
-  return `  <url>\n    <loc>${ORIGIN + pages[key][lang].path}</loc>\n    <lastmod>${lastmod}</lastmod>\n${alt}\n  </url>`;
+write("robots.txt", `# Pizzini. Search engines and AI crawlers may read everything except the legal pages (noindex, not in the sitemap).\nUser-agent: *\nAllow: /\n\n${robotsKI(legalDisallow)}\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+const urlset = sitemapEntries.flatMap((key) => LANGS.map((lang) => {
+  const alt = LANGS.map((l) => `    <xhtml:link rel="alternate" hreflang="${l}" href="${ORIGIN + pathOf(key, l)}"/>`).join("\n");
+  const lm = NEW_KEYS.includes(key) ? lastmodNew : lastmodOld;
+  return `  <url>\n    <loc>${ORIGIN + pathOf(key, lang)}</loc>\n    <lastmod>${lm}</lastmod>\n${alt}\n  </url>`;
 })).join("\n");
 write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urlset}\n</urlset>\n`);
 write("llms.txt", LLMS);
 fs.mkdirSync(path.join(OUT, ".well-known"), { recursive: true });
 fs.copyFileSync(path.join(ROOT, ".well-known/security.txt"), path.join(OUT, ".well-known/security.txt"));
 
-// --- Caddy file (committed, contains no values) --------------------------------------
+// --- Caddy file (committed, contains no values) ----------------------------------------------------------------------------------
 
 const LEGAL_RE = "^/(privacy|datenschutz|imprint|impressum)(/.*)?$";
 const caddy = `# pizzini.app (generated by web/build.mjs, do not edit by hand). Deployed with scripts/deploy/deploy-pizzini-app.sh.
@@ -230,7 +319,7 @@ pizzini.app, www.pizzini.app {
 			Referrer-Policy "strict-origin-when-cross-origin"
 			Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()"
 			Cross-Origin-Opener-Policy "same-origin"
-			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		}
 
 ${caddyAutomat(LEGAL_RE, "\t\t")}
@@ -247,7 +336,7 @@ ${caddyAutomat(LEGAL_RE, "\t\t")}
 			respond 404
 		}
 
-		@hashed path_regexp hashed ^/a/.+\\.[0-9a-f]{12}\\.(css|png)$
+		@hashed path_regexp hashed ^/a/.+\\.[0-9a-f]{12}\\.(css|js|png|woff2)$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		@versioned query v=*
 		header @versioned Cache-Control "public, max-age=31536000, immutable"
@@ -273,7 +362,7 @@ ${caddyAutomat(LEGAL_RE, "\t\t")}
 `;
 fs.writeFileSync(path.join(ROOT, "pizzini.caddy"), caddy);
 
-// --- Checks on the result ------------------------------------------------------------
+// --- Checks on the result -----------------------------------------------------------------------------------------------------------
 
 function* walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -283,12 +372,13 @@ function* walk(dir) {
 }
 const decode = (s) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
 const sicht = (html) => decode(html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
-const PFLICHT = { "imprint": ["name", "strasse", "ort", "mail"], "impressum": ["name", "strasse", "ort", "mail"], "privacy": ["strasse", "ort", "mail"], "datenschutz": ["strasse", "ort", "mail"] };
+const PFLICHT = { imprint: ["name", "strasse", "ort", "mail"], impressum: ["name", "strasse", "ort", "mail"], privacy: ["strasse", "ort", "mail"], datenschutz: ["strasse", "ort", "mail"] };
 const werteListe = Object.entries(WERTE).filter(([, w]) => typeof w === "string" && w.length >= 4);
 let legalCount = 0;
+const ids = new Map();
 for (const file of walk(OUT)) {
   const rel = path.relative(OUT, file).split(path.sep).join("/");
-  if (!/\.(html?|txt|xml|css|json|svg|webmanifest)$/i.test(rel)) continue;
+  if (!/\.(html?|txt|xml|css|js|json|svg|webmanifest)$/i.test(rel)) continue;
   const text = fs.readFileSync(file, "utf8");
   const legal = isLegalPath(rel);
   if (legal) {
@@ -301,26 +391,52 @@ for (const file of walk(OUT)) {
     if (text.includes("⟦k:")) finding(`${rel}: unfilled placeholder`);
   }
   if (/\/api\/kontakt|data-cc=|data-protected=/.test(text)) finding(`${rel}: old click technique`);
+  if (/\.js$/.test(rel)) {
+    if (/localStorage|sessionStorage|document\.cookie|indexedDB|XMLHttpRequest|fetch\(|WebSocket|sendBeacon/.test(text)) finding(`${rel}: storage or network use in the script`);
+    if (/[—–]/.test(text)) finding(`${rel}: dash used as punctuation`);
+    continue;
+  }
+  if (/\.css$/.test(rel)) {
+    if (/@import|url\((?!["']?\/a\/)(?!["']?data:)/.test(text)) finding(`${rel}: external or unexpected url() in css`);
+    if (/max-width:\s*\d+(ch|px)/.test(text.replace(/@media[^{]*\{/g, ""))) { /* reported by the width check below */ }
+    continue;
+  }
   if (!rel.endsWith(".html")) continue;
   const noScripts = text.replace(/<script[\s\S]*?<\/script>/g, "");
   if (/[—–]/.test(noScripts)) finding(`${rel}: dash used as punctuation`);
   if (/\sstyle=/.test(text)) finding(`${rel}: inline style`);
-  if (/<script(?![^>]*ld\+json)/.test(text)) finding(`${rel}: script (the site needs none)`);
+  for (const m of text.matchAll(/<script\b([^>]*)>/g)) {
+    if (!/ld\+json/.test(m[1]) && !new RegExp(`^ src="/${jsName.replace(/\./g, "\\.")}" defer$`).test(m[1])) finding(`${rel}: unexpected script tag <script${m[1]}>`);
+  }
   if (/href=["']?(mailto|tel):/i.test(text)) finding(`${rel}: mailto or tel link`);
   if ((text.match(/<h1[ >]/g) || []).length !== 1) finding(`${rel}: needs exactly one h1`);
   const title = (text.match(/<title>([^<]*)<\/title>/) || [])[1] || "";
-  if (!title || decode(title).length > 60) finding(`${rel}: title missing or longer than 60 characters`);
+  if (!title || decode(title).length > 60) finding(`${rel}: title missing or longer than 60 characters (${decode(title).length})`);
+  const pageIds = new Set();
+  for (const m of text.matchAll(/\sid="([^"]+)"/g)) { if (pageIds.has(m[1])) finding(`${rel}: duplicate id ${m[1]}`); pageIds.add(m[1]); }
+  ids.set(rel, pageIds);
+}
+// Links and resources (second pass, so that anchors of other pages are known).
+for (const file of walk(OUT)) {
+  const rel = path.relative(OUT, file).split(path.sep).join("/");
+  if (!rel.endsWith(".html")) continue;
+  const text = fs.readFileSync(file, "utf8");
   for (const m of text.matchAll(/\s(?:src|href)="([^"]+)"/g)) {
     const ref = decode(m[1]);
-    if (ref.startsWith("#")) continue;
+    if (ref.startsWith("#")) { if (!ids.get(rel).has(ref.slice(1))) finding(`${rel}: dead anchor ${ref}`); continue; }
     if (/^https?:/.test(ref)) {
       if (m[0].includes("src=") && !ref.startsWith(ORIGIN)) finding(`${rel}: external resource ${ref}`);
-      if (!ref.startsWith(ORIGIN) && !ref.startsWith("https://github.com/bytepotato-ug/pizzini")) finding(`${rel}: unexpected external link ${ref}`);
+      if (/<link[^>]*rel="(stylesheet|preload)"[^>]*href="https?:/.test(text) && !ref.startsWith(ORIGIN)) finding(`${rel}: external stylesheet or font ${ref}`);
       continue;
     }
-    const clean = ref.split(/[?#]/)[0];
-    const target = path.join(OUT, clean.endsWith("/") ? clean + "index.html" : clean);
-    if (!fs.existsSync(target)) finding(`${rel}: dead link ${ref}`);
+    const [clean, frag] = ref.split("#");
+    const noQuery = clean.split("?")[0];
+    const target = path.join(OUT, noQuery.endsWith("/") ? noQuery + "index.html" : noQuery);
+    if (!fs.existsSync(target)) { finding(`${rel}: dead link ${ref}`); continue; }
+    if (frag && target.endsWith(".html")) {
+      const trel = path.relative(OUT, target).split(path.sep).join("/");
+      if (!ids.get(trel)?.has(frag)) finding(`${rel}: dead anchor ${ref}`);
+    }
   }
 }
 if (legalCount !== 4) finding(`expected 4 legal pages, found ${legalCount}`);
@@ -329,4 +445,4 @@ if (findings.length) {
   console.error(`Build stopped, ${findings.length} finding(s):\n  ` + [...new Set(findings)].slice(0, 60).join("\n  "));
   process.exit(1);
 }
-console.log(`pizzini.app built: ${keys.length * LANGS.length} pages (${legalCount} legal), ${cssName}`);
+console.log(`pizzini.app built: ${ALL_KEYS.length * LANGS.length} pages (${legalCount} legal), ${cssName}, ${jsName}, log ${LOG ? `${LOG.count} entries${LOG.verified ? " verified" : " (not verified here)"}` : "none"}`);

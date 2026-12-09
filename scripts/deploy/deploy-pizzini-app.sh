@@ -108,7 +108,9 @@ chk() { # expected code, user agent, path
     local got; got="$(code "$2" "$3")"
     if [[ "$got" != "$1" ]]; then echo "FAIL $3 (UA ${2:0:12}...): expected $1, got $got" >&2; fail=1; fi
 }
-for p in / /de/ /support/ /hilfe/ /terms/ /nutzungsbedingungen/ /privacy/ /datenschutz/ /imprint/ /impressum/ /robots.txt /sitemap.xml /llms.txt /.well-known/security.txt; do chk 200 "$U_SAFARI" "$p"; done
+for p in / /de/ /business/ /de/unternehmen/ /security/ /de/sicherheit/ /journalists/ /de/journalisten/ /compare/ /de/vergleich/ /support/ /hilfe/ /terms/ /nutzungsbedingungen/ /privacy/ /datenschutz/ /imprint/ /impressum/ /robots.txt /sitemap.xml /llms.txt /.well-known/security.txt /og/en.png /og/de.png; do chk 200 "$U_SAFARI" "$p"; done
+# The page's own script, stylesheet and fonts must be reachable (their names carry a content hash, read from the start page).
+for a in $(curl -sS --resolve pizzini.app:443:127.0.0.1 -k -A "$U_SAFARI" https://pizzini.app/ | grep -oE '/a/[A-Za-z0-9._-]+\.(css|js|woff2)' | sort -u); do chk 200 "$U_SAFARI" "$a"; done
 for p in /privacy/ /datenschutz/ /imprint/ /impressum/; do
     chk 403 "Googlebot/2.1 (+http://www.google.com/bot.html)" "$p"
     chk 403 "Mozilla/5.0 (compatible; GPTBot/1.1; +https://openai.com/gptbot)" "$p"
@@ -119,6 +121,6 @@ chk 404 "$U_SAFARI" /.git/config
 chk 404 "$U_SAFARI" /nope
 if [[ "$fail" -ne 0 ]]; then restore; rm -rf "$SITE.prev"; exit 1; fi
 rm -rf "$SITE.prev"
-echo "deployed on $(hostname) at $STAMP: 10 pages, legal pages 200 for a browser and 403 for automated clients; backup in $BAK"
+echo "deployed on $(hostname) at $STAMP: 18 pages, legal pages 200 for a browser and 403 for automated clients; backup in $BAK"
 REMOTE
 } | "${SSH[@]}" 'bash -s'
