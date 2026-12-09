@@ -16,9 +16,9 @@ import asc
 APP = "6844949173"
 HERE = Path(__file__).resolve().parents[2] / "Marketing/appstore"
 COPYRIGHT = "2026 BYTEPOTATO UG (haftungsbeschränkt)"
-SUPPORT = "https://pizzini.app/support"
-PRIVACY = {"de-DE": "https://pizzini.app/datenschutz"}
-PRIVACY_DEFAULT = "https://pizzini.app/privacy"
+SUPPORT = "https://pizzini.app/support/"
+PRIVACY = {"de-DE": "https://pizzini.app/datenschutz/"}
+PRIVACY_DEFAULT = "https://pizzini.app/privacy/"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"}
 NOTES = {"IOS": HERE / "pruefnotizen.txt", "MAC_OS": HERE / "pruefnotizen-mac.txt"}
 DRY = "--dry-run" in sys.argv
