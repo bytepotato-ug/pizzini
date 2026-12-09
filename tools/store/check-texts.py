@@ -3,16 +3,19 @@
 
 Usage: python3 tools/store/check-texts.py [dir]   (exit 1 on any problem)
 """
-import json, re, sys
+import importlib.util, json, re, sys
 from pathlib import Path
 
 LIMITS = {"name": 30, "subtitle": 30, "keywords": 100, "promotionalText": 170,
-          "playShortDescription": 80, "description": 4000}
+          "playShortDescription": 80, "description": 4000, "playDescription": 4000}
 LANGS = "en de cs da el es fi fr hr hu it ja ko nb nl pl pt-PT ro sk sl sv tr uk zh-Hant".split()
 COMPANY = "BYTEPOTATO UG (haftungsbeschränkt)"
 # Apple texts must not name another platform (2.3.10); Apple trademarks not in name, subtitle, keywords (5.2.5).
 OTHER_PLATFORMS = re.compile(r"android|google play|play store|f-droid", re.I)
 APPLE_MARKS = re.compile(r"iphone|ipad|\bmac\b|macos|\bios\b|apple|face id|touch id|app store", re.I)
+
+_spec = importlib.util.spec_from_file_location("mpd", Path(__file__).with_name("make-play-descriptions.py"))
+_mpd = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_mpd)
 
 d = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/store/texts")
 problems = []
@@ -31,6 +34,8 @@ for lang in LANGS:
             problems.append(f"{lang}: {k} contains a dash (– or —)")
         if OTHER_PLATFORMS.search(v):
             problems.append(f"{lang}: {k} names another platform")
+    if t.get("description") and t.get("playDescription") != _mpd.play_description(lang, t["description"]):
+        problems.append(f"{lang}: playDescription is stale, run tools/store/make-play-descriptions.py")
     if t.get("name") != "Pizzini: Secure PQC Messenger":
         problems.append(f"{lang}: name must stay 'Pizzini: Secure PQC Messenger'")
     for k in ("subtitle", "keywords"):
