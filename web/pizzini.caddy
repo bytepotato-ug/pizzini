@@ -22,7 +22,7 @@ pizzini.app, www.pizzini.app {
 			Referrer-Policy "strict-origin-when-cross-origin"
 			Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()"
 			Cross-Origin-Opener-Policy "same-origin"
-			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		}
 
 		# Rechtsseiten (Impressum, Datenschutz, Widerruf): Menschen sehen die Angaben als Text, jeder Automat (Suchmaschinen, KI,
@@ -52,7 +52,7 @@ pizzini.app, www.pizzini.app {
 			respond 404
 		}
 
-		@hashed path_regexp hashed ^/a/.+\.[0-9a-f]{12}\.(css|png)$
+		@hashed path_regexp hashed ^/a/.+\.[0-9a-f]{12}\.(css|js|png|woff2)$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		@versioned query v=*
 		header @versioned Cache-Control "public, max-age=31536000, immutable"
