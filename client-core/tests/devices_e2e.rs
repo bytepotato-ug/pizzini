@@ -426,23 +426,55 @@ async fn a_restored_primary_is_accepted_by_its_contacts() {
         read_receipts: Default::default(),
     };
     b1r.m.import_contact(kept).unwrap();
+    // A's 6 hour cooldown for bundle requests of that requester (PROTOCOL 7.6) would hide the refresh. Its stamp is taken
+    // from A's own clock, and any request of the restored device that reaches A before the clock moved is dropped by it (the
+    // restored device can send several after it connects: the refresh, and the reverse request after it served A's bundle).
+    // Whether one of them beats the clock jump depends on scheduling and was seen once on a loaded CI runner, so the jump comes
+    // before the restored device connects, not after.
+    a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
     b1r.connected().await;
     b1r.m.after_import(pizzini_client_core::devices::restore::ImportKind::Backup).await;
     // The restored list names the new key (counter above what the contacts hold).
     assert!(b1r.m.device_list_wire(&b1r.id).is_some());
-    // A's 6 hour cooldown for bundle requests of that requester would hide the refresh.
-    a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
-    // `after_import` may already have started the refresh for a restore (proactive refresh); either way it runs.
-    let start = b1r.m.start_session_refresh(&a.id, true).await;
-    assert!(matches!(start, pizzini_client_core::refresh::Start::Started | pizzini_client_core::refresh::Start::AlreadyPending), "{start:?}");
     let bid = b1.id.clone();
-    a.ev.wait(60, "A: the restored primary is accepted", move |e| matches!(e, MessengerEvent::SessionRenewed { peer, show_row: true } if *peer == bid).then_some(())).await;
+    // `after_import` may already have started the refresh for a restore (proactive refresh); either way it runs. If the single
+    // request is lost anyway (relay hiccup), the refresh stays pending for 5 minutes (refresh.rs BUNDLE_WAIT_LIMIT) and is then
+    // started again: that is what the app does, so the test does the same instead of waiting 60 s on a request that is gone.
+    let mut accepted = false;
+    for _attempt in 0..3 {
+        let start = b1r.m.start_session_refresh(&a.id, true).await;
+        assert!(matches!(start, pizzini_client_core::refresh::Start::Started | pizzini_client_core::refresh::Start::AlreadyPending), "{start:?}");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline && !accepted {
+            {
+                let mut g = a.ev.log.lock().unwrap();
+                if let Some(i) = g.iter().position(|e| matches!(e, MessengerEvent::SessionRenewed { peer, show_row: true } if *peer == bid)) {
+                    g.remove(i);
+                    accepted = true;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        if accepted {
+            break;
+        }
+        b1r.clock.fetch_add(301, Ordering::SeqCst);
+        a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
+    }
+    if !accepted {
+        let g = a.ev.log.lock().unwrap();
+        let diag: Vec<String> = g.iter().filter_map(|e| if let MessengerEvent::Diag(d) = e { Some(d.clone()) } else { None }).rev().take(25).collect();
+        panic!("A: the restored primary is not accepted after 3 attempts; last diag lines: {diag:#?}");
+    }
     let counter_at_a = a.m.device_list_wire(&b1.id).map(|w| pizzini_device_list::decode_signed(&w, 5).unwrap().body.counter);
     assert!(counter_at_a.is_some());
     // The chain A served during the refresh was sealed with the old session, which the restored device cannot read (PROTOCOL 11.8,
-    // "Chain served during a refresh"): the next bundle request, 6 hours later, brings a readable one. The text waits for it.
+    // "Chain served during a refresh"): the next bundle request, 6 hours later, brings a readable one. The text waits for it
+    // (`Queued`); if A already served a readable chain after the refresh (it depends on which of the restored device's requests
+    // A saw first) the text goes out at once (`Sent`). Either way it must arrive.
     a.clock.fetch_add(7 * 3600, Ordering::SeqCst);
-    assert!(matches!(b1r.m.send_text(&a.id, "welcome back").await.unwrap(), SendOutcome::Queued));
+    let outcome = b1r.m.send_text(&a.id, "welcome back").await.unwrap();
+    assert!(matches!(outcome, SendOutcome::Queued | SendOutcome::Sent { .. }), "{outcome:?}");
     let (r, _) = a.expect_text(&b1.id, "welcome back").await;
     a.m.confirm_received(r).await.unwrap();
     // And the other way round.
