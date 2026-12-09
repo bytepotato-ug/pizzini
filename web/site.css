@@ -1,4 +1,4 @@
-/* pizzini.app. Deep ink blue, warm paper, one gold accent (the seal). Light and dark are equal citizens (prefers-color-scheme).
+/* pizzini.app. Deep ink blue, warm paper, one black and white accent like the app icon (the seal). Light and dark are equal citizens (prefers-color-scheme).
    Fonts are served from this site only: Bricolage Grotesque (headings), Inter (text), SIL OFL, see web/fonts/README.md.
    House rules: no max-width on text or boxes (the .wrap container is the one limit), nothing is stored in the browser. */
 
@@ -13,14 +13,14 @@
   --text: #121829;
   --muted: #465068;
   --line: #d6ccb6;
-  --accent: #7d5200;          /* text and lines on paper */
-  --accent-fill: #c98a1b;     /* buttons, discs */
-  --on-accent: #1a1204;
+  --accent: #111111;          /* text and lines on paper */
+  --accent-fill: #0a0a0a;     /* buttons, discs */
+  --on-accent: #ffffff;
   --focus: #1740c0;
-  --tint: rgba(201, 138, 27, 0.13);
+  --tint: rgba(10, 10, 10, 0.07);
   --good: #1d6b3a;
-  --ctrl: #766c52;            /* track of switches: 3:1 against the page */
-  --warn-bg: #fbeed1;
+  --ctrl: #767676;            /* track of switches: 3:1 against the page */
+  --warn-bg: #ececec;
   /* the chat window follows the app: system fills over the system background */
   --ph-bg: #ffffff; --ph-text: #000000; --ph-sec: #5f5f66; --ph-me: rgba(120, 120, 128, 0.20); --ph-them: rgba(120, 120, 128, 0.12); --ph-bar: rgba(249, 249, 249, 0.94); --ph-line: rgba(60, 60, 67, 0.18);
   --font-head: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
@@ -36,14 +36,14 @@
     --text: #f2ebdd;
     --muted: #aeb6cc;
     --line: #263050;
-    --accent: #e6b862;
-    --accent-fill: #e6b862;
-    --on-accent: #14100a;
+    --accent: #f2f2f2;
+    --accent-fill: #ffffff;
+    --on-accent: #0a0a0a;
     --focus: #9dbcff;
-    --tint: rgba(230, 184, 98, 0.11);
+    --tint: rgba(255, 255, 255, 0.10);
     --good: #7fd49b;
-    --ctrl: #5a6a99;
-    --warn-bg: #2a2412;
+    --ctrl: #7a8196;
+    --warn-bg: #232838;
     --ph-bg: #000000; --ph-text: #ffffff; --ph-sec: #a1a1aa; --ph-me: rgba(120, 120, 128, 0.36); --ph-them: rgba(120, 120, 128, 0.24); --ph-bar: rgba(22, 22, 24, 0.94); --ph-line: rgba(84, 84, 88, 0.55);
   }
 }

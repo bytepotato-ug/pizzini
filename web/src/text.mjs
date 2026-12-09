@@ -415,7 +415,7 @@ export const PAGES = {
         h: "For companies",
         intro: "Confidential work is where Pizzini is meant to be used: law firms, medical practices, boards, research, human resources, critical infrastructure. We are looking for pilot partners.",
         points: [
-          ["Pilot programme", "We introduce Pizzini to your team in person and stay in direct contact with the people who build it. Terms of the pilot are agreed individually."],
+          ["What pilot companies get", "The app, the documents (security model, protocol description, instructions for checking the relay builds) and written contact through the address in the imprint. Nothing beyond that."],
           ["99 EUR once per person", "Planned price at release: one purchase covers iPhone, iPad and Mac. No subscription, no in-app purchase, no per-seat fee. Not on sale yet."],
           ["No server at your site", "Install the app, exchange a contact card by QR code. There is nothing to run."],
         ],
@@ -440,7 +440,7 @@ export const PAGES = {
           ["Open source", "Apps, crypto core and relay are published under the AGPL-3.0-or-later.", "Source code"],
           ["Reproducible relay builds", "The relay program is built reproducibly in a pinned toolchain. The pins that let an outsider rebuild it are not published yet; the log can be checked today.", "How to verify"],
           ["Signed transparency log", "Every released relay binary is signed twice (Ed25519 and the hash-based SLH-DSA). The app accepts an entry only if both signatures verify.", "The log"],
-          ["Report a flaw", "Reports go through GitHub, are answered, and credited in a public hall of fame if you wish.", "Security policy"],
+          ["Report a flaw", "Reports go through GitHub and are credited in a public hall of fame if you wish.", "Security policy"],
         ],
         logLabel: "Latest log entry", logOf: "entries", logSigned: "signed", logBuild: "build", logHash: "SHA-256 of the relay binary", logVerified: "Both signatures of all entries were verified when this page was built.",
       },
@@ -471,15 +471,15 @@ export const PAGES = {
       lead: "A messenger for the conversations that must not leak: today, in ten years, or if a method falls sooner than expected. Offered to pilot partners in beta, with open eyes about what is still missing.",
       pilotH: "Pilot programme",
       pilot: [
-        "We are looking for companies that want to try Pizzini for real, confidential work: a small team, a few weeks, honest feedback.",
-        "You get a personal introduction, a direct line to the people who build it, and an open ear for what your IT and your compliance people need.",
-        "Terms are agreed individually. Pizzini is a beta without an external audit; we say that before you start, not after.",
+        "We are looking for companies that want to try Pizzini for real, confidential work: a small team, a few weeks.",
+        "A pilot company gets the app, the documents (security model, protocol description, instructions for checking the relay builds) and written contact through the address in the [imprint](/imprint/). Nothing beyond that.",
+        "Pizzini is a beta without an external audit; we say that before you start, not after.",
       ],
       howH: "How to get in touch",
       how: [
         "Write to us at the address in the [imprint](/imprint/), subject \u201cPilot\u201d.",
         "Tell us your sector, how many people would use it, and on which devices.",
-        "We answer in writing.",
+        "All contact is in writing.",
       ],
       howNote: "We deliberately publish no email address on this page, only in the imprint. The imprint is for people: automated clients receive an error there.",
       whyH: "Where it fits",
@@ -595,7 +595,7 @@ export const PAGES = {
       check: [
         "Relay log: `scripts/verify-transparency-log.sh` in the repository, needs OpenSSL 3.5 or later. [How to verify](https://github.com/bytepotato-ug/pizzini/blob/main/docs/VERIFYING.md).",
         "Specification: [PROTOCOL.md](https://github.com/bytepotato-ug/pizzini/blob/main/docs/PROTOCOL.md). Security model: [SECURITY-MODEL.md](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md).",
-        "A false security claim in the model or on this site is a vulnerability under the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Report privately through GitHub; we confirm within 7 days and give an assessment within 30. Machine-readable: [security.txt](/.well-known/security.txt).",
+        "A false security claim in the model or on this site is a vulnerability under the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Report privately through GitHub. Machine-readable: [security.txt](/.well-known/security.txt).",
       ],
     },
 
@@ -698,7 +698,7 @@ export const PAGES = {
         h: "Für Unternehmen",
         intro: "Pizzini ist für vertrauliche Arbeit gedacht: Kanzleien, Arztpraxen, Vorstände, Forschung, Personalabteilungen, kritische Infrastruktur. Wir suchen Pilotpartner.",
         points: [
-          ["Pilotprogramm", "Wir führen Pizzini bei Ihrem Team persönlich ein und bleiben in direktem Kontakt mit denen, die es bauen. Die Bedingungen des Piloten vereinbaren wir individuell."],
+          ["Was Pilotunternehmen bekommen", "Die App, die Unterlagen (Sicherheitsmodell, Protokollbeschreibung, Anleitung zum Prüfen der Relay-Builds) und schriftlichen Kontakt über die im Impressum genannte Adresse. Darüber hinaus nichts."],
           ["99 EUR einmalig je Person", "Geplanter Preis zum Start: Ein Kauf gilt für iPhone, iPad und Mac. Kein Abo, kein In-App-Kauf, keine Gebühr je Platz. Noch nicht im Verkauf."],
           ["Kein Server bei Ihnen", "App installieren, Kontaktkarte per QR-Code austauschen. Es gibt nichts zu betreiben."],
         ],
@@ -723,7 +723,7 @@ export const PAGES = {
           ["Open Source", "Apps, Krypto-Kern und Relay sind unter der AGPL-3.0-or-later veröffentlicht.", "Quellcode"],
           ["Reproduzierbare Relay-Builds", "Das Relay-Programm wird in einer festgelegten Toolchain reproduzierbar gebaut. Die Festlegungen, mit denen Außenstehende es nachbauen können, sind noch nicht veröffentlicht; das Log lässt sich schon heute prüfen.", "So prüfen Sie"],
           ["Signiertes Transparenzlog", "Jedes veröffentlichte Relay-Programm wird zweimal signiert (Ed25519 und das hashbasierte SLH-DSA). Die App akzeptiert einen Eintrag nur, wenn beide Signaturen stimmen.", "Das Log"],
-          ["Fehler melden", "Meldungen laufen über GitHub, werden beantwortet und auf Wunsch in einer öffentlichen Ehrenliste genannt.", "Sicherheitsrichtlinie"],
+          ["Fehler melden", "Meldungen laufen über GitHub und werden auf Wunsch in einer öffentlichen Ehrenliste genannt.", "Sicherheitsrichtlinie"],
         ],
         logLabel: "Letzter Logeintrag", logOf: "Einträge", logSigned: "signiert", logBuild: "Build", logHash: "SHA-256 des Relay-Programms", logVerified: "Beide Signaturen aller Einträge wurden beim Bauen dieser Seite geprüft.",
       },
@@ -754,15 +754,15 @@ export const PAGES = {
       lead: "Ein Messenger für die Gespräche, die nicht undicht werden dürfen: heute, in zehn Jahren, oder wenn ein Verfahren früher fällt als erwartet. Angeboten an Pilotpartner in der Beta, mit offenem Blick darauf, was noch fehlt.",
       pilotH: "Pilotprogramm",
       pilot: [
-        "Wir suchen Unternehmen, die Pizzini für echte, vertrauliche Arbeit ausprobieren wollen: ein kleines Team, ein paar Wochen, ehrliche Rückmeldung.",
-        "Sie bekommen eine persönliche Einführung, einen direkten Draht zu denen, die es bauen, und ein offenes Ohr für das, was Ihre IT und Ihre Compliance brauchen.",
-        "Die Bedingungen vereinbaren wir individuell. Pizzini ist eine Beta ohne externes Audit; das sagen wir vor dem Start, nicht danach.",
+        "Wir suchen Unternehmen, die Pizzini für echte, vertrauliche Arbeit ausprobieren wollen: ein kleines Team, ein paar Wochen.",
+        "Ein Pilotunternehmen bekommt die App, die Unterlagen (Sicherheitsmodell, Protokollbeschreibung, Anleitung zum Prüfen der Relay-Builds) und schriftlichen Kontakt über die im [Impressum](/impressum/) genannte Adresse. Darüber hinaus nichts.",
+        "Pizzini ist eine Beta ohne externes Audit; das sagen wir vor dem Start, nicht danach.",
       ],
       howH: "So nehmen Sie Kontakt auf",
       how: [
         "Schreiben Sie uns an die im [Impressum](/impressum/) genannte Adresse, Betreff \u201ePilot\u201c.",
         "Nennen Sie uns Ihre Branche, wie viele Personen es nutzen würden und auf welchen Geräten.",
-        "Wir antworten schriftlich.",
+        "Der gesamte Kontakt läuft schriftlich.",
       ],
       howNote: "Auf dieser Seite nennen wir bewusst keine E-Mail-Adresse, sondern nur im Impressum. Das Impressum ist für Menschen: Automatische Abrufe bekommen dort eine Fehlermeldung.",
       whyH: "Wo es passt",
@@ -878,7 +878,7 @@ export const PAGES = {
       check: [
         "Relay-Log: `scripts/verify-transparency-log.sh` im Repository, braucht OpenSSL 3.5 oder neuer. [So prüfen Sie](https://github.com/bytepotato-ug/pizzini/blob/main/docs/VERIFYING.md) (auf Englisch).",
         "Spezifikation: [PROTOCOL.md](https://github.com/bytepotato-ug/pizzini/blob/main/docs/PROTOCOL.md). Sicherheitsmodell: [SECURITY-MODEL.md](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (beide auf Englisch).",
-        "Eine falsche Sicherheitsaussage im Modell oder auf dieser Seite ist eine Schwachstelle im Sinn der [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Melden Sie sie vertraulich über GitHub; wir bestätigen binnen 7 Tagen und geben binnen 30 Tagen eine Einschätzung. Maschinenlesbar: [security.txt](/.well-known/security.txt).",
+        "Eine falsche Sicherheitsaussage im Modell oder auf dieser Seite ist eine Schwachstelle im Sinn der [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Melden Sie sie vertraulich über GitHub. Maschinenlesbar: [security.txt](/.well-known/security.txt).",
       ],
     },
 
