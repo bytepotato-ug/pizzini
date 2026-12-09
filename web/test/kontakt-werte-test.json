@@ -1,0 +1,7 @@
+{
+  "name": "Test Person",
+  "co": "c/o Test Firma",
+  "strasse": "Teststrasse 1",
+  "ort": "00000 Testhausen",
+  "mail": "test@example.invalid"
+}
