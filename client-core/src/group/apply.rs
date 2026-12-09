@@ -130,6 +130,14 @@ impl ChatGroup {
                 self.undo.note_lost(op_digest);
                 return ApplyOutcome::RejectedLostFork { epoch: op.epoch };
             }
+            if self.signed_the_op_held_at_current_epoch(op) {
+                // The operator of the op we hold at `current_epoch` signs the next one on another parent: it took its own op
+                // back at a contested epoch (13.3) and signed again on top of the winner, whose op has not reached us yet.
+                // Park it: when the winner arrives and replaces ours, the parked op applies on top of it; if the parent never
+                // shows up it is dropped on the next replay. A parked op changes nothing until its parent is the last digest.
+                self.queue_pending(&signed_bytes);
+                return ApplyOutcome::Queued { epoch: op.epoch };
+            }
             sx.equivocation_epoch = Some(op.epoch);
             return ApplyOutcome::RejectedEquivocation { epoch: op.epoch };
         }
@@ -151,6 +159,16 @@ impl ChatGroup {
             }
             Mutation::Rejected(reason) => ApplyOutcome::RejectedMalformed(reason),
         }
+    }
+
+    /// Did `op`'s operator sign the op this member applied at `current_epoch`? Needs the held state (memory only).
+    fn signed_the_op_held_at_current_epoch(&self, op: &GroupOp) -> bool {
+        self.undo
+            .points
+            .last()
+            .filter(|u| u.epoch == self.current_epoch)
+            .and_then(|u| GroupOp::decode(&u.op_bytes))
+            .is_some_and(|held| held.operator_identity == op.operator_identity)
     }
 
     /// `replayPending()` (`GroupApply.swift:276`).

@@ -125,8 +125,39 @@ fn the_losing_branch_is_taken_back_with_everything_built_on_it() {
     assert_eq!(out, ApplyOutcome::RejectedLostFork { epoch: 3 });
     assert_eq!(sx.equivocation_epoch, None);
     // An op on a parent nobody ever saw is still an equivocation.
-    let stranger = rename(&a, &g, 3, [9; 32], g.member_set_root(), "stranger", 5_001);
+    let stranger = rename(&c, &g, 3, [9; 32], g.member_set_root(), "stranger", 5_001);
     assert_eq!(apply(&mut g, &stranger).0, ApplyOutcome::RejectedEquivocation { epoch: 3 });
+}
+
+/// The reissue of a taken back op can reach a member before the winner does: it holds the loser at epoch 2 and now sees an op
+/// of the same operator at epoch 3 on the winner's digest. Dropping it as an equivocation left that member one epoch behind
+/// for good (the CI flake of PizziniGroupsTest.twoAdminsAtTheSameEpochEndOnOneChain); it is parked and applies on the winner.
+#[test]
+fn a_reissue_that_arrives_before_the_winner_is_parked_and_applies_on_it() {
+    for _ in 0..8 {
+        let (a, b, c) = (Id::new(), Id::new(), Id::new());
+        let (g0, _) = base(&a, &b, &c);
+        let (winner, loser) = contest(&a, &b, &g0);
+        let (loser_by, other) = if loser.operator_identity == a.identity_public() { (&a, &b) } else { (&b, &a) };
+        let mut at_winner = g0.clone();
+        assert_eq!(apply(&mut at_winner, &winner).0, ApplyOutcome::Applied { epoch: 2 });
+        let again = rename(loser_by, &at_winner, 3, digest(&winner), at_winner.member_set_root(), "again", 3_000);
+        // A member holds the loser, then gets the reissue, then the winner.
+        let mut g = g0.clone();
+        assert_eq!(apply(&mut g, &loser).0, ApplyOutcome::Applied { epoch: 2 });
+        let (out, sx) = apply(&mut g, &again);
+        assert_eq!(out, ApplyOutcome::Queued { epoch: 3 });
+        assert_eq!(sx.equivocation_epoch, None);
+        let (out, _) = apply(&mut g, &winner);
+        assert_eq!(out, ApplyOutcome::Applied { epoch: 2 });
+        assert_eq!((g.current_epoch, g.display_name.as_str(), g.last_op_digest), (3, "again", digest(&again)));
+        assert!(g.pending_ops.is_empty());
+        // Somebody else's op on an unknown parent is still an equivocation.
+        let mut h = g0.clone();
+        assert_eq!(apply(&mut h, &loser).0, ApplyOutcome::Applied { epoch: 2 });
+        let stranger = rename(other, &h, 3, digest(&winner), h.member_set_root(), "stranger", 3_001);
+        assert_eq!(apply(&mut h, &stranger).0, ApplyOutcome::RejectedEquivocation { epoch: 3 });
+    }
 }
 
 #[test]
