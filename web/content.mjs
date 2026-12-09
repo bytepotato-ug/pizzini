@@ -69,20 +69,20 @@ export const pages = {
       lead: "Ende-zu-Ende-verschlüsselter, privater Chat über Tor. Post-quantum. Ohne Telefonnummer.",
       blocks: [
         { h: "Was Pizzini ist", p: [
-          "Pizzini ist ein Messenger für Menschen, deren Sicherheit davon abhängen kann. Es gibt keine Telefonnummer und kein Konto: Du fügst einen Kontakt hinzu, indem du einen QR-Code scannst oder eine Kontaktkarte einfügst, am besten persönlich. Nachrichten sind Ende-zu-Ende-verschlüsselt, und die App spricht mit ihren Relay-Servern ausschließlich über Tor.",
+          "Pizzini ist ein Messenger für Menschen, deren Sicherheit davon abhängen kann. Es gibt keine Telefonnummer und kein Konto: Sie fügen einen Kontakt hinzu, indem Sie einen QR-Code scannen oder eine Kontaktkarte einfügen, am besten persönlich. Nachrichten sind Ende-zu-Ende-verschlüsselt, und die App spricht mit ihren Relay-Servern ausschließlich über Tor.",
           "Pizzini ist für iPhone, iPad, Mac und Android gebaut. Es ist Open Source unter der Lizenz AGPL-3.0-or-later, und Code, Protokoll und Sicherheitsmodell sind öffentlich.",
         ] },
-        { h: "Wie Pizzini dich schützt", p: [
+        { h: "Wie Pizzini Sie schützt", p: [
           "- Keine Telefonnummer, kein Konto, kein zentrales Verzeichnis. Kontakte werden außerhalb des Netzes gekoppelt.",
-          "- Nur Tor. Jede Verbindung zu einem Relay läuft über Tor, das Relay sieht deine IP-Adresse also nie. Für Nachrichten gibt es keinen Rückfall auf das offene Internet.",
+          "- Nur Tor. Jede Verbindung zu einem Relay läuft über Tor, das Relay sieht Ihre IP-Adresse also nie. Für Nachrichten gibt es keinen Rückfall auf das offene Internet.",
           "- Post-quantum. Nachrichtenschlüssel werden mit einer Kombination aus X25519 und ML-KEM-1024 vereinbart und mit der Triple Ratchet (libsignal) erneuert. Mitgeschnittener Datenverkehr bleibt so auch gegen einen künftigen Quantencomputer sicher.",
           "- Relays halten nur versiegelte, verschlüsselte Nachrichten und nur, bis sie abgeholt werden, höchstens 7 Tage.",
           "- Keine Analyse, keine Werbung, kein Fremdcode in der App.",
           "- Relay-Programme werden reproduzierbar gebaut, ihre Prüfsummen stehen signiert in einem öffentlichen Transparenzlog.",
         ] },
         { h: "Beta, und was nicht geschützt ist", p: [
-          "Pizzini ist in der Beta. Es hatte noch kein externes Sicherheitsaudit; ein erstes Audit ist geplant. Verlass dich für deine Sicherheit nicht darauf, bevor du gelesen hast, [was es schützt und was nicht](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch).",
-          "Zwei Grenzen, die du kennen solltest: Relays sehen technische Metadaten (die zufällige Adresse eines verbundenen Kontos, Verbindungszeiten, Ziel, Größe und Zeitpunkt jeder Nachricht), und alle drei Relays laufen derzeit auf einem Server in Deutschland, den wir betreiben. Sie auf mehrere Betreiber und Länder zu verteilen, steht auf der Roadmap.",
+          "Pizzini ist in der Beta. Es hatte noch kein externes Sicherheitsaudit; ein erstes Audit ist geplant. Verlassen Sie sich für Ihre Sicherheit nicht darauf, bevor Sie gelesen haben, [was es schützt und was nicht](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch).",
+          "Zwei Grenzen, die Sie kennen sollten: Relays sehen technische Metadaten (die zufällige Adresse eines verbundenen Kontos, Verbindungszeiten, Ziel, Größe und Zeitpunkt jeder Nachricht), und alle drei Relays laufen derzeit auf einem Server in Deutschland, den wir betreiben. Sie auf mehrere Betreiber und Länder zu verteilen, steht auf der Roadmap.",
         ] },
         { h: "Auf dem Laufenden bleiben", p: [
           "Pizzini ist noch in keinem App-Store. Versionen, Roadmap und die vollständige Dokumentation stehen im [GitHub-Repository](https://github.com/bytepotato-ug/pizzini). Fragen und Probleme: siehe [Hilfe](/hilfe/). Wie wir mit Daten umgehen: siehe die [Datenschutzerklärung](/datenschutz/).",
@@ -121,25 +121,25 @@ export const pages = {
     de: {
       path: "/hilfe/",
       title: "Pizzini Hilfe: Fragen und Antworten",
-      description: "So bekommst du Hilfe zu Pizzini, meldest ein Problem oder eine Sicherheitslücke, und Antworten auf häufige Fragen.",
+      description: "So bekommen Sie Hilfe zu Pizzini, melden ein Problem oder eine Sicherheitslücke, und Antworten auf häufige Fragen.",
       h1: "Hilfe",
-      lead: "So bekommst du Hilfe, und kurze Antworten auf die häufigsten Fragen.",
+      lead: "So bekommen Sie Hilfe, und kurze Antworten auf die häufigsten Fragen.",
       blocks: [
         { h: "Hilfe bekommen", p: [
-          "- Fragen, Probleme und Ideen: Eröffne ein Issue unter [github.com/bytepotato-ug/pizzini/issues](https://github.com/bytepotato-ug/pizzini/issues). Englisch oder Deutsch.",
-          "- Sicherheitsprobleme: Bitte kein öffentliches Issue. Melde sie privat unter [github.com/bytepotato-ug/pizzini/security/advisories/new](https://github.com/bytepotato-ug/pizzini/security/advisories/new). Unsere [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) sagt, was danach passiert, und [security.txt](/.well-known/security.txt) nennt denselben Kontakt.",
-          "- Schreib bitte nie Nachrichteninhalte, Sicherheitsnummern, Wiederherstellungsschlüssel oder Codes in ein Issue.",
+          "- Fragen, Probleme und Ideen: Eröffnen Sie ein Issue unter [github.com/bytepotato-ug/pizzini/issues](https://github.com/bytepotato-ug/pizzini/issues). Englisch oder Deutsch.",
+          "- Sicherheitsprobleme: Bitte kein öffentliches Issue. Melden Sie sie privat unter [github.com/bytepotato-ug/pizzini/security/advisories/new](https://github.com/bytepotato-ug/pizzini/security/advisories/new). Unsere [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) sagt, was danach passiert, und [security.txt](/.well-known/security.txt) nennt denselben Kontakt.",
+          "- Schreiben Sie bitte nie Nachrichteninhalte, Sicherheitsnummern, Wiederherstellungsschlüssel oder Codes in ein Issue.",
         ] },
         { h: "Fragen und Antworten", faq: [
-          ["Brauche ich eine Telefonnummer oder ein Konto?", "Nein. Pizzini hat keine Konten. Du fügst einen Kontakt hinzu, indem du einen QR-Code scannst oder eine Kontaktkarte einfügst, am besten persönlich."],
-          ["Wer kann meine Nachrichten lesen?", "Nur du und die Person, der du schreibst. Nachrichten sind Ende-zu-Ende-verschlüsselt. Die Relay-Server sehen technische Metadaten (die zufällige Adresse eines verbundenen Kontos, Verbindungszeiten, Ziel, Größe und Zeitpunkt jeder Nachricht), aber nicht, was geschrieben wird, und nicht deine IP-Adresse, weil die App über Tor verbindet. Die vollständige Liste steht im [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch)."],
+          ["Brauche ich eine Telefonnummer oder ein Konto?", "Nein. Pizzini hat keine Konten. Sie fügen einen Kontakt hinzu, indem Sie einen QR-Code scannen oder eine Kontaktkarte einfügen, am besten persönlich."],
+          ["Wer kann meine Nachrichten lesen?", "Nur Sie und die Person, der Sie schreiben. Nachrichten sind Ende-zu-Ende-verschlüsselt. Die Relay-Server sehen technische Metadaten (die zufällige Adresse eines verbundenen Kontos, Verbindungszeiten, Ziel, Größe und Zeitpunkt jeder Nachricht), aber nicht, was geschrieben wird, und nicht Ihre IP-Adresse, weil die App über Tor verbindet. Die vollständige Liste steht im [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch)."],
           ["Was heißt „Beta“?", "Pizzini hatte noch kein unabhängiges Sicherheitsaudit. Ein erstes Audit ist geplant. Bis dahin ist Pizzini Software, die noch Fehler enthalten kann."],
           ["Warum dauert das Verbinden einen Moment?", "Die App erreicht ihre Relays über Tor, das zuerst eine Verbindung aufbauen muss. Das dauert länger als eine normale Verbindung."],
-          ["Welche Mitteilungen schickt Pizzini?", "Einen Weckruf mit dem festen Text „New message“. Er nennt nie einen Absender und enthält nie Nachrichteninhalt. Auf dem iPhone läuft er über Apples Push-Dienst, auf Android über die Push-App (UnifiedPush), die du wählst. Einzelheiten stehen in der [Datenschutzerklärung](/datenschutz/)."],
-          ["Ich habe ein neues Handy. Wie ziehe ich meine Chats um?", "Pizzini kann alles direkt vom alten Handy über dein lokales Netz übertragen (du scannst einen QR-Code und vergleichst auf beiden Handys eine sechsstellige Zahl), oder du speicherst eine verschlüsselte Sicherungsdatei mit einem 128-Bit-Wiederherstellungsschlüssel. Wir haben keine Kopie deiner Chats und können sie nicht für dich wiederherstellen. Ohne Übertragung oder Sicherung musst du dich mit deinen Kontakten neu koppeln."],
-          ["Könnt ihr meinen Code zurücksetzen oder meine Nachrichten wiederherstellen?", "Nein. Alles ist auf deinem Gerät verschlüsselt, und wir haben weder ein Konto noch einen Schlüssel von dir. Das ist der Sinn der Konstruktion."],
-          ["Wie lösche ich meine Daten?", "Lösche die App: Das entfernt Nachrichten, Kontakte und Schlüssel auf diesem Gerät. Ein Konto, das man schließen müsste, gibt es nicht. Nachrichten, die noch an einem Relay warten, verfallen nach höchstens 7 Tagen, eine gespeicherte Push-Anmeldung nach 30 Tagen ohne Erneuerung. Pizzini hat außerdem einen Not-Code, der die Daten der App kryptografisch löscht."],
-          ["Ist es kostenlos? Gibt es Käufe?", "Pizzini ist eine bezahlte App: Du kaufst sie einmal im App Store oder bei Google Play. Es gibt keine In-App-Käufe und kein Abo. Siehe die [Nutzungsbedingungen](/nutzungsbedingungen/)."],
+          ["Welche Mitteilungen schickt Pizzini?", "Einen Weckruf mit dem festen Text „New message“. Er nennt nie einen Absender und enthält nie Nachrichteninhalt. Auf dem iPhone läuft er über Apples Push-Dienst, auf Android über die Push-App (UnifiedPush), die Sie wählen. Einzelheiten stehen in der [Datenschutzerklärung](/datenschutz/)."],
+          ["Ich habe ein neues Handy. Wie ziehe ich meine Chats um?", "Pizzini kann alles direkt vom alten Handy über Ihr lokales Netz übertragen (Sie scannen einen QR-Code und vergleichen auf beiden Handys eine sechsstellige Zahl), oder Sie speichern eine verschlüsselte Sicherungsdatei mit einem 128-Bit-Wiederherstellungsschlüssel. Wir haben keine Kopie Ihrer Chats und können sie nicht für Sie wiederherstellen. Ohne Übertragung oder Sicherung müssen Sie sich mit Ihren Kontakten neu koppeln."],
+          ["Können Sie meinen Code zurücksetzen oder meine Nachrichten wiederherstellen?", "Nein. Alles ist auf Ihrem Gerät verschlüsselt, und wir haben weder ein Konto noch einen Schlüssel von Ihnen. Das ist der Sinn der Konstruktion."],
+          ["Wie lösche ich meine Daten?", "Löschen Sie die App: Das entfernt Nachrichten, Kontakte und Schlüssel auf diesem Gerät. Ein Konto, das man schließen müsste, gibt es nicht. Nachrichten, die noch an einem Relay warten, verfallen nach höchstens 7 Tagen, eine gespeicherte Push-Anmeldung nach 30 Tagen ohne Erneuerung. Pizzini hat außerdem einen Not-Code, der die Daten der App kryptografisch löscht."],
+          ["Ist es kostenlos? Gibt es Käufe?", "Pizzini ist eine bezahlte App: Sie kaufen sie einmal im App Store oder bei Google Play. Es gibt keine In-App-Käufe und kein Abo. Siehe die [Nutzungsbedingungen](/nutzungsbedingungen/)."],
           ["Wo ist der Quellcode?", "Im [GitHub-Repository](https://github.com/bytepotato-ug/pizzini), unter der Lizenz AGPL-3.0-or-later. Das Relay-Programm wird reproduzierbar gebaut, und seine signierten Prüfsummen stehen im Transparenzlog im selben Repository."],
         ] },
       ],
@@ -182,17 +182,17 @@ export const pages = {
         { h: "Anbieter", p: ["Pizzini wird angeboten von der {{company}}. Kontakt und Anschrift: siehe [Impressum](/impressum/)."] },
         { h: "Lizenz", p: [
           "Der Quellcode von Pizzini ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Die Bedingungen stehen im [Repository](https://github.com/bytepotato-ug/pizzini/blob/main/LICENSE).",
-          "Die App, die du aus dem Apple App Store lädst, wird dir unter Apples Endbenutzer-Lizenzvertrag für lizenzierte Anwendungen (Standard-EULA) lizenziert; du kannst ihn unter https://www.apple.com/legal/internet-services/itunes/dev/stdeula/ lesen. Bei Google Play gelten diese Bedingungen zusammen mit den Nutzungsbedingungen von Google Play.",
+          "Die App, die Sie aus dem Apple App Store laden, wird Ihnen unter Apples Endbenutzer-Lizenzvertrag für lizenzierte Anwendungen (Standard-EULA) lizenziert; Sie können ihn unter https://www.apple.com/legal/internet-services/itunes/dev/stdeula/ lesen. Bei Google Play gelten diese Bedingungen zusammen mit den Nutzungsbedingungen von Google Play.",
         ] },
         { h: "Beta", p: [
-          "Pizzini ist in der Beta und hatte noch kein unabhängiges Sicherheitsaudit. Es kann Fehler enthalten und sich ändern. Lies das [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch), bevor du dich auf Pizzini verlässt, wo deine Sicherheit auf dem Spiel steht.",
+          "Pizzini ist in der Beta und hatte noch kein unabhängiges Sicherheitsaudit. Es kann Fehler enthalten und sich ändern. Lesen Sie das [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch), bevor Sie sich auf Pizzini verlassen, wo Ihre Sicherheit auf dem Spiel steht.",
         ] },
         { h: "Preis und Kauf", p: [
-          "Pizzini ist eine bezahlte App. Du kaufst sie einmal im Apple App Store oder bei Google Play; der Preis steht im Store. Es gibt keine In-App-Käufe und kein Abo, und die App enthält weder eine Kauffunktion noch einen Zahlungslink. Der Quelltext und selbst gebaute Fassungen bleiben freie Software, wie oben beschrieben.",
-          "Zahlung, Erstattungen, Familienfreigabe und dein Widerrufsrecht wickeln Apple oder Google nach ihren Bedingungen ab. Wir erhalten keine Angaben dazu, wer kauft.",
+          "Pizzini ist eine bezahlte App. Sie kaufen sie einmal im Apple App Store oder bei Google Play; der Preis steht im Store. Es gibt keine In-App-Käufe und kein Abo, und die App enthält weder eine Kauffunktion noch einen Zahlungslink. Der Quelltext und selbst gebaute Fassungen bleiben freie Software, wie oben beschrieben.",
+          "Zahlung, Erstattungen, Familienfreigabe und Ihr Widerrufsrecht wickeln Apple oder Google nach ihren Bedingungen ab. Wir erhalten keine Angaben dazu, wer kauft.",
         ] },
-        { h: "Deine Verantwortung", p: [
-          "Bewahre deinen Code, deinen Wiederherstellungsschlüssel und dein Gerät sicher auf. Wir können sie nicht zurücksetzen und deine Nachrichten nicht wiederherstellen, weil wir beides nicht haben. Bitte nutze Pizzini rechtmäßig.",
+        { h: "Ihre Verantwortung", p: [
+          "Bewahren Sie Ihren Code, Ihren Wiederherstellungsschlüssel und Ihr Gerät sicher auf. Wir können sie nicht zurücksetzen und Ihre Nachrichten nicht wiederherstellen, weil wir beides nicht haben. Bitte nutze Pizzini rechtmäßig.",
         ] },
         { h: "Haftung", p: [
           "Wir haften unbeschränkt bei Vorsatz, grober Fahrlässigkeit, Verletzung von Leben, Körper oder Gesundheit und nach dem Produkthaftungsgesetz. Bei leichter Fahrlässigkeit haften wir nur für die Verletzung wesentlicher Vertragspflichten, und dann begrenzt auf den typischen, vorhersehbaren Schaden. Gesetzliche Rechte von Verbrauchern bleiben unberührt.",
@@ -273,58 +273,58 @@ export const pages = {
       note: "Die englische Fassung dieser Erklärung (Privacy policy) ist maßgeblich.",
       blocks: [
         { h: "Kurz gesagt", p: [
-          "Pizzini hat keine Konten und fragt weder nach Telefonnummer noch nach E-Mail-Adresse oder Kontakten. Deine Nachrichten, Kontakte und Schlüssel liegen in einer verschlüsselten Datenbank auf deinem eigenen Gerät. Die App verbindet sich mit unseren Relay-Servern ausschließlich über Tor, wir sehen deine IP-Adresse also nie. Es gibt keine Analyse, keine Werbung und keinen Fremdcode in der App. Diese Website setzt keine Cookies und speichert nichts in deinem Browser.",
+          "Pizzini hat keine Konten und fragt weder nach Telefonnummer noch nach E-Mail-Adresse oder Kontakten. Ihre Nachrichten, Kontakte und Schlüssel liegen in einer verschlüsselten Datenbank auf Ihrem eigenen Gerät. Die App verbindet sich mit unseren Relay-Servern ausschließlich über Tor, wir sehen Ihre IP-Adresse also nie. Es gibt keine Analyse, keine Werbung und keinen Fremdcode in der App. Diese Website setzt keine Cookies und speichert nichts in Ihrem Browser.",
         ] },
         { h: "Verantwortlicher", p: ["{{company}}, {{address}}. E-Mail: {{mail}}."] },
         { h: "Was die App nicht erhebt", p: [
-          "Wir erhalten von der App keinen Namen, keine Telefonnummer, keine E-Mail-Adresse, kein Adressbuch, keinen Standort, keine Werbekennung und keine Nutzungsstatistik, und wir setzen keinen eigenen Absturzberichts-Dienst ein. Nachrichteninhalte, Kontakte, Schlüssel und Anhänge liegen ausschließlich auf deinen Geräten.",
+          "Wir erhalten von der App keinen Namen, keine Telefonnummer, keine E-Mail-Adresse, kein Adressbuch, keinen Standort, keine Werbekennung und keine Nutzungsstatistik, und wir setzen keinen eigenen Absturzberichts-Dienst ein. Nachrichteninhalte, Kontakte, Schlüssel und Anhänge liegen ausschließlich auf Ihren Geräten.",
         ] },
         { h: "Unsere Relay-Server", p: [
           "Die App liefert Nachrichten über Relays aus. Die drei Relays der eingebauten Flotte sind Tor-Onion-Dienste, die alle auf einem Server in Deutschland laufen, den wir betreiben. Der Server ist bei der Hetzner Online GmbH (Deutschland) gemietet.",
-          "Jede Verbindung erreicht ein Relay über Tor. Das Relay sieht deine IP-Adresse deshalb nie.",
-          "Was ein Relay verarbeitet, um deine Nachrichten weiterzuleiten: eine zufällige technische Adresse deines Kontos (nicht dein Name und keine Telefonnummer), die Zeiten, zu denen du verbunden bist, welche deiner Geräte sich verbinden, die Liste deiner gekoppelten Geräte, das Ziel jeder Nachricht sowie ihre Größe und ihren Zeitpunkt. Die Nachricht selbst ist versiegelt und verschlüsselt; ein Relay kann sie nicht lesen und führt den Absender nicht als Feld einer Nachricht. Diese technischen Adressen können wir keiner Person zuordnen.",
+          "Jede Verbindung erreicht ein Relay über Tor. Das Relay sieht Ihre IP-Adresse deshalb nie.",
+          "Was ein Relay verarbeitet, um Ihre Nachrichten weiterzuleiten: eine zufällige technische Adresse Ihres Kontos (nicht Ihr Name und keine Telefonnummer), die Zeiten, zu denen Sie verbunden sind, welche Ihrer Geräte sich verbinden, die Liste Ihrer gekoppelten Geräte, das Ziel jeder Nachricht sowie ihre Größe und ihren Zeitpunkt. Die Nachricht selbst ist versiegelt und verschlüsselt; ein Relay kann sie nicht lesen und führt den Absender nicht als Feld einer Nachricht. Diese technischen Adressen können wir keiner Person zuordnen.",
           "Ist der Empfänger offline, speichert das Relay die versiegelte Nachricht auf seiner Platte, zusätzlich verschlüsselt, bis der Empfänger sie abholt oder bis zum vom Absender gesetzten Ablauf, höchstens 7 Tage. Die Zahl der wartenden Nachrichten je Empfänger ist begrenzt.",
-          "Wenn du Push-Mitteilungen aktivierst, speichert das Relay deine Push-Adresse (ein Apple-Gerätetoken oder die Webadresse deines UnifiedPush-Verteilers), um dein Handy wecken zu können. Es löscht den Eintrag 30 Tage nach der letzten Erneuerung durch die App. Außerdem führt das Relay kleine verschlüsselte Schutzzähler (gegen Wiederholung und Missbrauch). Routing-Tabellen und Wiederholungslisten liegen nur im Arbeitsspeicher und werden beim Neustart des Relays gelöscht.",
+          "Wenn Sie Push-Mitteilungen aktivieren, speichert das Relay Ihre Push-Adresse (ein Apple-Gerätetoken oder die Webadresse Ihres UnifiedPush-Verteilers), um Ihr Handy wecken zu können. Es löscht den Eintrag 30 Tage nach der letzten Erneuerung durch die App. Außerdem führt das Relay kleine verschlüsselte Schutzzähler (gegen Wiederholung und Missbrauch). Routing-Tabellen und Wiederholungslisten liegen nur im Arbeitsspeicher und werden beim Neustart des Relays gelöscht.",
           "Ein Relay schreibt keine Ereignisse einzelner Nutzer in sein Protokoll. Es zeigt nur technische Zeilen wie eine geschlossene Verbindung mit einer internen Adresse. Das Systemprotokoll des Servers wird spätestens nach 14 Tagen gelöscht. Es kann außerdem die IP-Adressen unerwünschter Verbindungsversuche zum Server enthalten, die seine Firewall abgewiesen hat. Sie kommen von außerhalb von Pizzini und nicht von der App, die sich nur über Tor verbindet.",
-          "Rechtsgrundlage: die Erbringung des Nachrichtendienstes, den du nutzt (Art. 6 Abs. 1 lit. b DSGVO), und unser berechtigtes Interesse am Betrieb und Schutz des Dienstes (Art. 6 Abs. 1 lit. f DSGVO).",
+          "Rechtsgrundlage: die Erbringung des Nachrichtendienstes, den Sie nutzen (Art. 6 Abs. 1 lit. b DSGVO), und unser berechtigtes Interesse am Betrieb und Schutz des Dienstes (Art. 6 Abs. 1 lit. f DSGVO).",
         ] },
         { h: "Push-Mitteilungen", p: [
-          "iPhone, iPad und Mac: Um die App zu wecken, schickt das Relay dein Gerätetoken zusammen mit dem festen Text „New message“ an Apples Push-Dienst. Absender, Angaben zur Gegenstelle und Nachrichteninhalt stehen nicht darin. Apple verarbeitet das Token und technische Daten als eigener Verantwortlicher nach seiner eigenen Datenschutzerklärung.",
-          "Android: Pizzini nutzt Googles Push-Dienst nicht. Wählst du einen UnifiedPush-Verteiler, schickt das Relay ihm eine leere Weckanfrage an die Webadresse, die du hinterlegt hast, direkt und nicht über Tor. Der Verteiler erfährt die IP-Adresse unseres Relay-Servers und den Zeitpunkt jedes Weckrufs, sonst nichts. Welchen Verteiler du nutzt, entscheidest du; sein Anbieter ist dafür verantwortlich.",
+          "iPhone, iPad und Mac: Um die App zu wecken, schickt das Relay Ihr Gerätetoken zusammen mit dem festen Text „New message“ an Apples Push-Dienst. Absender, Angaben zur Gegenstelle und Nachrichteninhalt stehen nicht darin. Apple verarbeitet das Token und technische Daten als eigener Verantwortlicher nach seiner eigenen Datenschutzerklärung.",
+          "Android: Pizzini nutzt Googles Push-Dienst nicht. Wählen Sie einen UnifiedPush-Verteiler, schickt das Relay ihm eine leere Weckanfrage an die Webadresse, die Sie hinterlegt haben, direkt und nicht über Tor. Der Verteiler erfährt die IP-Adresse unseres Relay-Servers und den Zeitpunkt jedes Weckrufs, sonst nichts. Welchen Verteiler Sie nutzen, entscheiden Sie; sein Anbieter ist dafür verantwortlich.",
         ] },
         { h: "Verbindungen außerhalb von Tor", p: [
           "Zwei Arten von Verbindungen laufen nicht über Tor. Beide beschränken sich auf das, was hier steht.",
-          "- Die App für iPhone, iPad und Mac prüft die Relay-Programme gegen unser öffentliches Transparenzlog. Sie holt die Logdatei von raw.githubusercontent.com (GitHub, ein Dienst der GitHub, Inc., USA) über HTTPS. GitHub sieht deine IP-Adresse und den Zeitpunkt der Anfrage, aber nichts über deine Chats. Dessen Datenschutzerklärung gilt.",
-          "- Auf dem iPhone fragt die App, wenn die Tor-Verbindung stockt, die Captive-Portal-Adresse von Apple (captive.apple.com), ob du hinter der Anmeldeseite eines WLANs hängst. Apple sieht deine IP-Adresse und den Zeitpunkt der Anfrage.",
+          "- Die App für iPhone, iPad und Mac prüft die Relay-Programme gegen unser öffentliches Transparenzlog. Sie holt die Logdatei von raw.githubusercontent.com (GitHub, ein Dienst der GitHub, Inc., USA) über HTTPS. GitHub sieht Ihre IP-Adresse und den Zeitpunkt der Anfrage, aber nichts über Ihre Chats. Dessen Datenschutzerklärung gilt.",
+          "- Auf dem iPhone fragt die App, wenn die Tor-Verbindung stockt, die Captive-Portal-Adresse von Apple (captive.apple.com), ob Sie hinter der Anmeldeseite eines WLANs hängen. Apple sieht Ihre IP-Adresse und den Zeitpunkt der Anfrage.",
         ] },
-        { h: "Was die App von deinem Gerät braucht", p: [
-          "- Kamera: zum Scannen von QR-Codes, wenn du einen Kontakt hinzufügst oder auf ein neues Gerät umziehst. Nichts wird aufgezeichnet oder hochgeladen.",
-          "- Mikrofon (iPhone, iPad, Mac): um eine Sprachnachricht aufzunehmen, solange du die Taste hältst. Die Aufnahme geht verschlüsselt an den Empfänger und wird außerhalb der App nicht gespeichert.",
-          "- Face ID, Touch ID oder der Gerätecode: zum Entsperren der App. Das erledigt dein Gerät; wir erhalten nichts.",
-          "- Lokales Netzwerk: um deine Daten direkt auf ein neues Handy zu übertragen oder ein zweites Gerät zu koppeln. Die Daten laufen nicht über einen Server.",
-          "- Mitteilungen: um dich auf neue Nachrichten hinzuweisen, wie oben beschrieben.",
-          "Dateien und Fotos, die du sendest, wählst du mit der Auswahl des Systems aus.",
+        { h: "Was die App von Ihrem Gerät braucht", p: [
+          "- Kamera: zum Scannen von QR-Codes, wenn Sie einen Kontakt hinzufügen oder auf ein neues Gerät umziehen. Nichts wird aufgezeichnet oder hochgeladen.",
+          "- Mikrofon (iPhone, iPad, Mac): um eine Sprachnachricht aufzunehmen, solange Sie die Taste halten. Die Aufnahme geht verschlüsselt an den Empfänger und wird außerhalb der App nicht gespeichert.",
+          "- Face ID, Touch ID oder der Gerätecode: zum Entsperren der App. Das erledigt Ihr Gerät; wir erhalten nichts.",
+          "- Lokales Netzwerk: um Ihre Daten direkt auf ein neues Handy zu übertragen oder ein zweites Gerät zu koppeln. Die Daten laufen nicht über einen Server.",
+          "- Mitteilungen: um Sie auf neue Nachrichten hinzuweisen, wie oben beschrieben.",
+          "Dateien und Fotos, die Sie senden, wählen Sie mit der Auswahl des Systems aus.",
         ] },
         { h: "Sicherung und Umzug auf ein neues Gerät", p: [
-          "Eine Sicherungsdatei erstellst du selbst und speicherst sie, wo du willst. Sie ist mit einem Wiederherstellungsschlüssel verschlüsselt, den nur du hast. Pizzini lädt nichts hoch, und wir erhalten nichts. Eine Übertragung auf ein neues Handy läuft direkt zwischen deinen beiden Handys über dein lokales Netz.",
+          "Eine Sicherungsdatei erstellen Sie selbst und speichern sie, wo Sie wollen. Sie ist mit einem Wiederherstellungsschlüssel verschlüsselt, den nur Sie haben. Pizzini lädt nichts hoch, und wir erhalten nichts. Eine Übertragung auf ein neues Handy läuft direkt zwischen Ihren beiden Handys über Ihr lokales Netz.",
         ] },
         { h: "Kauf", p: [
           "Den Verkauf der App wickelt Apple (App Store) bzw. Google (Google Play) als eigener Verantwortlicher ab. Wir erhalten keine personenbezogenen Daten dazu, wer kauft, nur Verkaufszahlen ohne Personenbezug. Die App hat keinen In-App-Kauf und schickt keine Belege an einen Server von uns.",
         ] },
         { h: "Diese Website", p: [
-          "Die Website wird auf einem Server der Hetzner Online GmbH in Finnland gehostet und über Cloudflare, Inc. ausgeliefert (Content Delivery und Schutz vor Angriffen). Cloudflare verarbeitet deine IP-Adresse und technische Daten jeder Anfrage, um die Seite auszuliefern und zu schützen. Rechtsgrundlage ist unser berechtigtes Interesse an einer sicheren und schnellen Website (Art. 6 Abs. 1 lit. f DSGVO). Cloudflare ist nach dem EU-U.S. Data Privacy Framework (EU-US-Datenschutzrahmen) zertifiziert, und für unsere Nutzung des Dienstes gilt der Auftragsverarbeitungsvertrag (Data Processing Addendum) von Cloudflare.",
+          "Die Website wird auf einem Server der Hetzner Online GmbH in Finnland gehostet und über Cloudflare, Inc. ausgeliefert (Content Delivery und Schutz vor Angriffen). Cloudflare verarbeitet Ihre IP-Adresse und technische Daten jeder Anfrage, um die Seite auszuliefern und zu schützen. Rechtsgrundlage ist unser berechtigtes Interesse an einer sicheren und schnellen Website (Art. 6 Abs. 1 lit. f DSGVO). Cloudflare ist nach dem EU-U.S. Data Privacy Framework (EU-US-Datenschutzrahmen) zertifiziert, und für unsere Nutzung des Dienstes gilt der Auftragsverarbeitungsvertrag (Data Processing Addendum) von Cloudflare.",
           "Unser Server speichert keine Zugriffsprotokolle. Fehlerprotokolle können eine IP-Adresse enthalten; sie werden spätestens nach 14 Tagen gelöscht.",
-          "Diese Website verwendet keine Cookies und speichert nichts auf deinem Gerät. Sie lädt keine Schriftarten, Skripte oder Bilder von anderen Servern. Links zu GitHub und anderen Seiten sind gewöhnliche Links: Dorthin wird nichts gesendet, solange du keinem folgst.",
+          "Diese Website verwendet keine Cookies und speichert nichts auf Ihrem Gerät. Sie lädt keine Schriftarten, Skripte oder Bilder von anderen Servern. Links zu GitHub und anderen Seiten sind gewöhnliche Links: Dorthin wird nichts gesendet, solange Sie keinem folgen.",
         ] },
         { h: "Wie lange wir Daten speichern", p: [
-          "Auf deinem Gerät: bis du die App oder die Daten löschst.",
+          "Auf Ihrem Gerät: bis Sie die App oder die Daten löschen.",
           "An einem Relay: wartende Nachrichten höchstens 7 Tage, Push-Anmeldungen 30 Tage nach der letzten Erneuerung, das Systemprotokoll des Servers höchstens 14 Tage.",
           "Auf dieser Website: keine Zugriffsprotokolle; Fehlerprotokolle höchstens 14 Tage.",
         ] },
-        { h: "Deine Rechte", p: [
-          "Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit (Art. 15 bis 20 DSGVO) sowie das Recht, einer Verarbeitung auf Grundlage berechtigter Interessen zu widersprechen (Art. 21 DSGVO). Weil die Relays mit zufälligen technischen Adressen arbeiten und wir sie dir nicht zuordnen können, können wir dich bei einem Antrag womöglich nicht identifizieren, sofern du uns keine solchen Angaben nennst (Art. 11 DSGVO).",
-          "Du kannst dich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel bei der Aufsichtsbehörde „Die Landesbeauftragte für den Datenschutz Niedersachsen“.",
-          "Du bist nicht verpflichtet, personenbezogene Daten bereitzustellen. Eine automatisierte Entscheidungsfindung findet nicht statt.",
+        { h: "Ihre Rechte", p: [
+          "Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit (Art. 15 bis 20 DSGVO) sowie das Recht, einer Verarbeitung auf Grundlage berechtigter Interessen zu widersprechen (Art. 21 DSGVO). Weil die Relays mit zufälligen technischen Adressen arbeiten und wir sie Ihnen nicht zuordnen können, können wir Sie bei einem Antrag womöglich nicht identifizieren, sofern Sie uns keine solchen Angaben nennen (Art. 11 DSGVO).",
+          "Sie können sich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel bei der Aufsichtsbehörde „Die Landesbeauftragte für den Datenschutz Niedersachsen“.",
+          "Sie sind nicht verpflichtet, personenbezogene Daten bereitzustellen. Eine automatisierte Entscheidungsfindung findet nicht statt.",
         ] },
         { h: "Änderungen", p: ["Wir aktualisieren diese Erklärung, wenn sich App oder Server ändern. Das Datum steht oben."] },
       ],
