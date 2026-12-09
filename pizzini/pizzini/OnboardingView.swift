@@ -9,7 +9,8 @@ import PizziniTor
 /// The network step is what U2 added: tor bootstrap runs concurrently
 /// with the rest of onboarding (kicked off when `ChatStore.shared`
 /// initialises in ContentView), and this dedicated screen explains
-/// what the user is waiting for. The "Get started" button only enables
+/// what the user is waiting for. After 90 seconds without Tor, "Continue anyway"
+/// offers a way on (`OnboardingTorGate`). The "Get started" button only enables
 /// once `TorController.bootstrapProgress` hits 100. Before that, the
 /// user reads the explainer instead of staring at a generic
 /// "Connecting…" pill.
@@ -39,6 +40,9 @@ struct OnboardingView: View {
     /// init time because the controller is `@MainActor`-isolated and
     /// `@State` defaults aren't.
     @State private var torProgress: Int = 0
+    /// Seconds the network step has been on screen. Drives the
+    /// "Continue anyway" escape (`OnboardingTorGate`).
+    @State private var networkWaited: TimeInterval = 0
     /// "Transfer from my old phone" / "Restore from backup", offered on the
     /// welcome step. Either one brings the user's data over; onboarding then
     /// continues at the notifications step (lock choice follows), because the
@@ -341,7 +345,8 @@ struct OnboardingView: View {
     /// or removing a relay updates onboarding copy in the same
     /// release. See `onboardingExplainerText(jurisdictions:)`.
     private var networkStep: some View {
-        let isReady = torProgress >= 100
+        let isReady = OnboardingTorGate.isReady(progress: torProgress)
+        let canContinueAnyway = OnboardingTorGate.continueAnywayAvailable(waited: networkWaited, progress: torProgress)
         return VStack(spacing: 18) {
             Spacer()
             Image(systemName: "lock.shield.fill")
@@ -366,6 +371,12 @@ struct OnboardingView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.top, 8)
+            if canContinueAnyway {
+                Text("This is taking longer than usual. Pizzini keeps connecting in the background.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
             Spacer()
             Button {
                 step = .icons
@@ -378,7 +389,33 @@ struct OnboardingView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!isReady)
-            .padding(.bottom, 24)
+            .padding(.bottom, canContinueAnyway ? 0 : 24)
+            if canContinueAnyway {
+                // The way out on a network that blocks Tor (App Review 2.1:
+                // no waiting screen without an exit). Same path as "Get
+                // started"; the app keeps connecting in the background and
+                // the chat list shows the connection status.
+                Button {
+                    step = .icons
+                } label: {
+                    Text("Continue anyway")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                }
+                .buttonStyle(.bordered)
+                .padding(.bottom, 24)
+            }
+        }
+        .task {
+            // Count the time on this step. Stops once the escape is open
+            // or the step is left (the task is cancelled with the view).
+            let start = Date()
+            while !Task.isCancelled {
+                networkWaited = Date().timeIntervalSince(start)
+                if networkWaited >= OnboardingTorGate.continueAnywayDelay { break }
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 
@@ -477,6 +514,20 @@ struct OnboardingView: View {
                 .font(.body)
             Text(text)
         }
+    }
+}
+
+/// When the network step of onboarding lets the person on. "Get started"
+/// needs Tor at 100 percent; if that does not happen within
+/// `continueAnywayDelay` (a network that blocks Tor, a reviewer behind
+/// one), "Continue anyway" appears. Pure functions so a test pins the rule.
+enum OnboardingTorGate {
+    static let continueAnywayDelay: TimeInterval = 90
+
+    static func isReady(progress: Int) -> Bool { progress >= 100 }
+
+    static func continueAnywayAvailable(waited: TimeInterval, progress: Int) -> Bool {
+        !isReady(progress: progress) && waited >= continueAnywayDelay
     }
 }
 

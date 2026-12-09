@@ -56,7 +56,7 @@ enum NotificationRetentionAdvisory {
 }
 
 /// Dismissal persistence for the advisory banner. `UserDefaults
-/// .standard` on purpose (same rationale as `SupportBannerState`):
+/// .standard` on purpose (device-lifecycle state):
 /// this is device-lifecycle state, not identity state, and it carries
 /// nothing sensitive.
 ///

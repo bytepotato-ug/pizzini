@@ -303,8 +303,7 @@ struct ContentView: View {
                         onPasteContact: { card in
                             promptForName(card: card, source: .pastedText)
                         },
-                        onRevealMyQR: { selectedTab = .profile },
-                        onOpenSupport: { selectedTab = .settings }
+                        onRevealMyQR: { selectedTab = .profile }
                     )
                 }
             }
@@ -359,8 +358,7 @@ struct ContentView: View {
                 onPasteContact: { card in
                     promptForName(card: card, source: .pastedText)
                 },
-                onRevealMyQR: { showMyCode = true },
-                onOpenSupport: { openSettings() }
+                onRevealMyQR: { showMyCode = true }
             )
             .navigationSplitViewColumnWidth(min: 270, ideal: 320, max: 460)
             .safeAreaInset(edge: .bottom, spacing: 0) {

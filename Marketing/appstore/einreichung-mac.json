@@ -97,7 +97,7 @@
     },
     "2.3.2": {
       "befund": "erfuellt",
-      "beleg": "The first paragraph of every one of the 24 descriptions says that Pizzini is a paid app bought once without a subscription (checked by section 6d of the checker); the promotional text says the same. There are no in-app purchases in the listing. OPEN 2026-12-09: pizzini/pizzini/Subscription.swift and the Support Pizzini section and banner (SettingsView, ContactsListView, ContentView) still offer two purchases (support.monthly, support.lifetime) that do not exist in App Store Connect; this answer is true only after that code is removed from the build that is uploaded. "
+      "beleg": "The first paragraph of every one of the 24 descriptions says that Pizzini is a paid app bought once without a subscription (checked by section 6d of the checker); the promotional text says the same. There are no in-app purchases in the listing. "
     },
     "2.3.3": {
       "befund": "erfuellt",
@@ -181,11 +181,11 @@
     },
     "2.5.19": {
       "befund": "erfuellt",
-      "beleg": "Every feature is described in the Notes for Review and the in-app FAQ (FAQView.swift), including the duress passcode and the transparency log. No hidden or dormant features. OPEN 2026-12-09: pizzini/pizzini/Subscription.swift and the Support Pizzini section and banner (SettingsView, ContactsListView, ContentView) still offer two purchases (support.monthly, support.lifetime) that do not exist in App Store Connect; this answer is true only after that code is removed from the build that is uploaded. "
+      "beleg": "Every feature is described in the Notes for Review and the in-app FAQ (FAQView.swift), including the duress passcode and the transparency log. No hidden or dormant features. "
     },
     "3.1": {
       "befund": "erfuellt",
-      "beleg": "Paid upfront (one price, Apple handles the sale). No in-app purchase, no subscription, no external payment link. OPEN 2026-12-09: pizzini/pizzini/Subscription.swift and the Support Pizzini section and banner (SettingsView, ContactsListView, ContentView) still offer two purchases (support.monthly, support.lifetime) that do not exist in App Store Connect; this answer is true only after that code is removed from the build that is uploaded. "
+      "beleg": "Paid upfront (one price, Apple handles the sale). No in-app purchase, no subscription, no external payment link. "
     },
     "3.1.1(a)": {
       "befund": "trifft-nicht-zu",
