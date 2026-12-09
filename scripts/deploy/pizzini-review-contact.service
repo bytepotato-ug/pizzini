@@ -1,0 +1,50 @@
+# The Pizzini review contact (docs/REVIEW-CONTACT.md): a headless client that a store reviewer with one device can talk
+# to. It dials the relays' onion addresses through the host's tor like any phone. No inbound port.
+# Same sandbox as the relays; only the state directory is writable.
+[Unit]
+Description=Pizzini review contact (headless client for app reviewers)
+Documentation=https://github.com/bytepotato-ug/pizzini/blob/main/docs/REVIEW-CONTACT.md
+After=network-online.target tor.service pizzini-relay@de.service pizzini-relay@no.service pizzini-relay@us.service
+Wants=network-online.target tor.service
+
+[Service]
+Type=simple
+User=pizzini-rc
+Group=pizzini-rc
+# /var/lib/pizzini-review-contact (0700): the identity, the database key and the database. Do not delete it.
+StateDirectory=pizzini-review-contact
+StateDirectoryMode=0700
+RuntimeDirectory=pizzini-review-contact
+RuntimeDirectoryMode=0755
+Environment=PIZZINI_RC_STATE_DIR=/var/lib/pizzini-review-contact
+Environment=PIZZINI_RC_SOCKS=127.0.0.1:9050
+Environment=PIZZINI_RC_STATUS_FILE=/run/pizzini-review-contact/status
+ExecStart=/usr/local/bin/pizzini-review-contact
+Restart=always
+RestartSec=10
+TimeoutStopSec=15
+LimitNOFILE=4096
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+# A reply is small; a runaway should hit this before it hits the relays on the same host.
+MemoryMax=768M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=Pizzini review contact check (Kuma push)
+After=pizzini-review-contact.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pizzini-review-contact-watch
