@@ -13,7 +13,7 @@ export const CHATS = [
         ["me", "Due diligence report, page 18: the patent dispute in the US has not been disclosed yet."],
         ["them", "Then nobody outside the team sees this before signing. Only here."],
       ],
-      caption: "A mandate is secret by profession. Here the content is sealed against a later quantum computer, and there is no phone number that links the conversation to a person.",
+      caption: "A mandate is secret by profession. Here the content is sealed against a later quantum computer and against a break of today's curves, and there is no phone number that links the conversation to a person.",
     },
     de: {
       tab: "Kanzlei", with: "Dr. K.", role: "Partnerin, M&A",
@@ -22,7 +22,7 @@ export const CHATS = [
         ["me", "Due-Diligence-Bericht Seite 18: Die Patentstreitigkeit in den USA ist noch nicht offengelegt."],
         ["them", "Dann darf das vor dem Signing niemand außerhalb des Teams sehen. Nur hier."],
       ],
-      caption: "Ein Mandat ist von Berufs wegen geheim. Hier ist der Inhalt gegen einen späteren Quantencomputer versiegelt, und keine Telefonnummer verbindet das Gespräch mit einer Person.",
+      caption: "Ein Mandat ist von Berufs wegen geheim. Hier ist der Inhalt gegen einen späteren Quantencomputer und gegen einen Bruch der heutigen Kurven versiegelt, und keine Telefonnummer verbindet das Gespräch mit einer Person.",
     },
   },
   {

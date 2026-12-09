@@ -359,7 +359,9 @@ impl Client {
             if left.is_zero() {
                 return None;
             }
-            self.s.set_read_timeout(Some(left)).unwrap();
+            if self.s.set_read_timeout(Some(left)).is_err() {
+                return None;
+            }
             let mut buf = [0u8; 4096];
             match self.s.read(&mut buf) {
                 Ok(0) | Err(_) => return None,

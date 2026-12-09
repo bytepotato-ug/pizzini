@@ -10,7 +10,7 @@ export const OG_VERSION = "1"; // raise when the design changes: every image the
 
 export function ogTexts(lang) {
   const p = PAGES[lang].home;
-  return { h1: p.h1, lead: p.lead, tagline: p.tagline, status: p.status };
+  return { h1: p.h1, lead: p.ogLead, tagline: p.tagline, status: p.status };
 }
 
 export function ogKennung(lang) {

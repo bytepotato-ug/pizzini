@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { ladeWerte, token, fuelleRecht, robotsKI, caddyAutomat } from "./kontakt/rechtsseiten.mjs";
 import { pages as oldPages, REPO, UPDATED } from "./content.mjs";
 import { UI, PAGES, PATHS, LLMS, GH } from "./src/text.mjs";
-import { esc, inline, homeBody, businessBody, securityBody, journalistsBody, compareBody, seal } from "./src/render.mjs";
+import { esc, inline, homeBody, businessBody, securityBody, journalistsBody, compareBody, lageBody, seal } from "./src/render.mjs";
 import { ogKennung } from "./src/og.mjs";
 
 const ROOT = import.meta.dirname;
@@ -28,9 +28,9 @@ const ORIGIN = "https://pizzini.app";
 const COMPANY = "BYTEPOTATO UG (haftungsbeschränkt)";
 const LANGS = ["en", "de"];
 const LEGAL_KEYS = new Set(["privacy", "imprint"]);
-const NEW_KEYS = ["home", "business", "security", "journalists", "compare"];
+const NEW_KEYS = ["home", "business", "security", "journalists", "lage", "compare"];
 const OLD_KEYS = ["support", "terms", "privacy", "imprint"];
-const NAV = ["business", "security", "journalists", "compare", "support"];
+const NAV = ["business", "security", "journalists", "lage", "compare", "support"];
 
 const WERTE_PFAD = process.env.KONTAKT_WERTE || path.join(os.homedir(), "Software/BytePotato/kontakt/kontakt-werte.json");
 if (!fs.existsSync(WERTE_PFAD)) { console.error(`Build stopped: contact values file not found (${path.basename(WERTE_PFAD)}). Set KONTAKT_WERTE.`); process.exit(1); }
@@ -162,7 +162,7 @@ ${i.dispute.map((d) => `<p>${esc(d)}</p>`).join("\n")}
 function pageMeta(key, lang) {
   if (NEW_KEYS.includes(key)) {
     const p = PAGES[lang][key];
-    const body = { home: homeBody, business: businessBody, security: securityBody, journalists: journalistsBody, compare: compareBody }[key](lang, { log: LOG });
+    const body = { home: homeBody, business: businessBody, security: securityBody, journalists: journalistsBody, lage: lageBody, compare: compareBody }[key](lang, { log: LOG });
     return { path: PATHS[key][lang], title: p.title, description: p.description, h1: p.h1, body, own: key === "home" };
   }
   const p = oldPages[key][lang];

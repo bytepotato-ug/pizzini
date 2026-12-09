@@ -2,7 +2,7 @@
 // Everything here is static markup. The one small script (chat.js) only enhances it; without it every page is complete.
 import crypto from "node:crypto";
 import { CHATS } from "./chats.mjs";
-import { COMPARE, SOURCES, UI, DEMO, PAGES, PATHS, GH, GHB, STAND } from "./text.mjs";
+import { COMPARE, SOURCES, UI, DEMO, PAGES, PATHS, GH, GHB, STAND, LAGE_SOURCES, TIMELINE, WHATIF } from "./text.mjs";
 
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -113,7 +113,7 @@ ${attacker(chat, lang, i)}
 </div>
 </article>`;
   }).join("\n");
-  return `<div class="demo" data-demo data-tabs-aria="${esc(d.tabsAria)}" data-yes="${esc(d.readable)}" data-no="${esc(d.stillSealed)}" data-break="2033">
+  return `<div class="demo" data-demo data-tabs-aria="${esc(d.tabsAria)}" data-yes="${esc(d.readable)}" data-no="${esc(d.stillSealed)}" data-break="2028">
 <p class="demo-note">${esc(d.exampleNote)}</p>
 ${panels}
 </div>`;
@@ -151,6 +151,26 @@ function logInfo(log, lang, t) {
 ${log.verified ? `<p class="logbox-v">${esc(t.logVerified)}</p>` : ""}</div>`;
 }
 
+
+// ---- December 2026: timeline, layer table, limits ---------------------------------------------------------------------------
+function timeline(lang) {
+  const lage = PATHS.lage[lang];
+  return `<ol class="timeline">${TIMELINE.map((e, i) => {
+    const t = e[lang];
+    const refs = e.refs.map((n) => `<a href="${lage}#s-${n}" aria-label="${esc(lang === "de" ? "Quelle" : "Source")} ${n}">${n}</a>`).join(" ");
+    return `<li${i === TIMELINE.length - 1 ? ' class="last"' : ""}><span class="when">${esc(t.when)}</span><h3>${esc(t.h)}</h3><p>${esc(t.t)} <sup class="ref">${refs}</sup></p></li>`;
+  }).join("")}</ol>`;
+}
+function whatifBlock(lang, label) {
+  const w = WHATIF[lang];
+  return `<div class="tablewrap" role="region" tabindex="0" aria-label="${esc(label)}"><table class="plain"><thead><tr>${w.cols.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>
+${w.rows.map(([a, b, c, d]) => `<tr><th scope="row">${esc(a)}</th><td>${inline(b)}</td><td>${inline(c)}</td><td>${inline(d)}</td></tr>`).join("\n")}
+</tbody></table></div>
+<h3 class="sub-h">${esc(w.limitsH)}</h3>
+${list(w.limits)}
+<p class="note">${inline(w.note)}</p>`;
+}
+
 // ---- pages ----------------------------------------------------------------------------------------------------------------
 export function homeBody(lang, ctx) {
   const p = PAGES[lang].home, d = DEMO[lang], u = UI[lang];
@@ -171,8 +191,12 @@ ${phone(CHATS[0], lang, "hero", { hero: true })}
 </section>`;
 
   const problem = sec("problem", p.problem.h, `<p class="sec-intro">${esc(p.problem.intro)}</p>
-<ol class="timeline">${p.problem.steps.map(([when, h, t], i) => `<li${i === p.problem.steps.length - 1 ? ' class="last"' : ""}><span class="when">${esc(when)}</span><h3>${esc(h)}</h3><p>${esc(t)}</p></li>`).join("")}</ol>
+${timeline(lang)}
 <p class="srcs">${inline(p.problem.srcs)}</p>`);
+
+  const whatif = sec("whatif", p.whatif.h, `<p class="sec-intro">${esc(WHATIF[lang].intro)}</p>
+${whatifBlock(lang, p.whatif.h)}
+<p class="more"><a href="${PATHS.lage[lang]}">${esc(p.whatif.more)}</a></p>`);
 
   const chats = sec("chats", p.chats.h, `<p class="sec-intro">${esc(p.chats.intro)}</p>\n${chatDemo(lang)}`, "sec-chats");
 
@@ -197,7 +221,7 @@ ${logInfo(ctx.log, lang, p.verify)}`);
 
   const faq = sec("faq", p.faq.h, `<div class="faq">${p.faq.items.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${inline(a)}</p></details>`).join("\n")}</div>`);
 
-  return [hero, problem, rule(), chats, rule(), layers, cmp, biz, cant, verify, faq].join("\n");
+  return [hero, problem, whatif, rule(), chats, rule(), layers, cmp, biz, cant, verify, faq].join("\n");
 }
 
 export function businessBody(lang) {
@@ -226,6 +250,7 @@ export function securityBody(lang) {
     sec("layers", p.layersH, `<div class="tablewrap" role="region" tabindex="0" aria-label="${esc(p.layersH)}"><table class="plain"><thead><tr>${p.layersCols.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>
 ${p.layers.map(([a, b, c]) => `<tr><th scope="row">${esc(a)}</th><td>${esc(b)}</td><td>${esc(c)}</td></tr>`).join("\n")}
 </tbody></table></div>`),
+    sec("whatif", PAGES[lang].home.whatif.h, `<p class="sec-intro">${esc(WHATIF[lang].intro)}</p>\n${whatifBlock(lang, PAGES[lang].home.whatif.h)}`),
     sec("content", p.contentH, paras(p.content)),
     sec("identity", p.identityH, paras(p.identity)),
     sec("relay", p.relayH, paras(p.relay)),
@@ -261,6 +286,21 @@ export function compareBody(lang) {
     `<section class="sec" id="table"><h2>${esc(lang === "de" ? "Die Tabelle" : "The table")}</h2>\n${compareTable(lang, base)}</section>`,
     sec("behind", p.honestH, list(p.honest), "sec-honest"),
     sec("not", p.notH, `<p>${esc(p.notText)}</p>`),
+    sec("sources", p.sourcesH, `<p>${esc(p.sourcesNote)}</p>\n<ol class="sources">${src}</ol>`),
+  ].join("\n");
+}
+
+export function lageBody(lang) {
+  const p = PAGES[lang].lage;
+  const src = [...LAGE_SOURCES].sort((a, b) => a[0] - b[0]).map(([n, title, url, date, what]) => `<li id="s-${n}" value="${n}"><a href="${url}" rel="noopener">${esc(title)}</a> <span class="meta">${esc(date ? (lang === "de" ? `veröffentlicht ${date.split("-").reverse().join(".")}, ` : `published ${date}, `) : "")}${esc(lang === "de" ? "gelesen am 09.12.2026" : "read on 2026-12-09")}</span><br>${esc(what[lang])}</li>`).join("\n");
+  return [
+    `<p class="lead">${esc(p.lead)}</p>`,
+    `<p class="stand">${esc(STAND[lang])}</p>`,
+    sec("status", p.statusH, list(p.status)),
+    sec("timeline", p.timeH, `<p class="sec-intro">${esc(p.timeNote)}</p>\n${timeline(lang)}`),
+    sec("whatif", PAGES[lang].home.whatif.h, `<p class="sec-intro">${esc(WHATIF[lang].intro)}</p>\n${whatifBlock(lang, PAGES[lang].home.whatif.h)}`),
+    sec("means", p.meansH, list(p.means)),
+    `<p class="note">${inline(p.related)}</p>`,
     sec("sources", p.sourcesH, `<p>${esc(p.sourcesNote)}</p>\n<ol class="sources">${src}</ol>`),
   ].join("\n");
 }

@@ -1,4 +1,4 @@
-/* pizzini.app. Deep ink blue, warm paper, one gold accent (the seal). Light and dark are equal citizens (prefers-color-scheme).
+/* pizzini.app. Deep ink blue, warm paper, one black and white accent like the app icon (the seal). Light and dark are equal citizens (prefers-color-scheme).
    Fonts are served from this site only: Bricolage Grotesque (headings), Inter (text), SIL OFL, see web/fonts/README.md.
    House rules: no max-width on text or boxes (the .wrap container is the one limit), nothing is stored in the browser. */
 
@@ -13,14 +13,14 @@
   --text: #121829;
   --muted: #465068;
   --line: #d6ccb6;
-  --accent: #7d5200;          /* text and lines on paper */
-  --accent-fill: #c98a1b;     /* buttons, discs */
-  --on-accent: #1a1204;
+  --accent: #111111;          /* text and lines on paper */
+  --accent-fill: #0a0a0a;     /* buttons, discs */
+  --on-accent: #ffffff;
   --focus: #1740c0;
-  --tint: rgba(201, 138, 27, 0.13);
+  --tint: rgba(10, 10, 10, 0.07);
   --good: #1d6b3a;
-  --ctrl: #766c52;            /* track of switches: 3:1 against the page */
-  --warn-bg: #fbeed1;
+  --ctrl: #767676;            /* track of switches: 3:1 against the page */
+  --warn-bg: #ececec;
   /* the chat window follows the app: system fills over the system background */
   --ph-bg: #ffffff; --ph-text: #000000; --ph-sec: #5f5f66; --ph-me: rgba(120, 120, 128, 0.20); --ph-them: rgba(120, 120, 128, 0.12); --ph-bar: rgba(249, 249, 249, 0.94); --ph-line: rgba(60, 60, 67, 0.18);
   --font-head: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
@@ -36,14 +36,14 @@
     --text: #f2ebdd;
     --muted: #aeb6cc;
     --line: #263050;
-    --accent: #e6b862;
-    --accent-fill: #e6b862;
-    --on-accent: #14100a;
+    --accent: #f2f2f2;
+    --accent-fill: #ffffff;
+    --on-accent: #0a0a0a;
     --focus: #9dbcff;
-    --tint: rgba(230, 184, 98, 0.11);
+    --tint: rgba(255, 255, 255, 0.10);
     --good: #7fd49b;
-    --ctrl: #5a6a99;
-    --warn-bg: #2a2412;
+    --ctrl: #7a8196;
+    --warn-bg: #232838;
     --ph-bg: #000000; --ph-text: #ffffff; --ph-sec: #a1a1aa; --ph-me: rgba(120, 120, 128, 0.36); --ph-them: rgba(120, 120, 128, 0.24); --ph-bar: rgba(22, 22, 24, 0.94); --ph-line: rgba(84, 84, 88, 0.55);
   }
 }
@@ -106,7 +106,8 @@ li { margin-bottom: 0.4em; }
 .hero { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: clamp(32px, 6vw, 80px); align-items: center; padding-bottom: clamp(24px, 4vw, 56px); }
 .eyebrow { display: inline-flex; max-width: 100%; align-items: center; gap: 10px; font-size: 0.88rem; font-weight: 600; color: var(--accent); border: 1px solid var(--line); background: var(--surface); padding: 6px 14px 6px 12px; border-radius: 999px; margin-bottom: 1.6rem; }
 .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-fill); }
-.hero h1 { font-size: clamp(2.5rem, 5.8vw, 4.9rem); line-height: 1.0; letter-spacing: -0.03em; font-weight: 800; margin-bottom: 0.5em; }
+.hero > * { min-width: 0; }
+.hero h1 { overflow-wrap: anywhere; font-size: clamp(2.5rem, 5.8vw, 4.9rem); line-height: 1.0; letter-spacing: -0.03em; font-weight: 800; margin-bottom: 0.5em; }
 .hero .lead { font: 500 clamp(1.2rem, 2.1vw, 1.65rem)/1.35 var(--font-head); margin-bottom: 0.8em; }
 .hero .tagline { font-size: 1.15rem; color: var(--muted); margin: 0; }
 .hero-visual { display: flex; flex-direction: column; align-items: center; gap: 14px; }
@@ -127,14 +128,15 @@ li { margin-bottom: 0.4em; }
 main > .sec:first-of-type { margin-top: clamp(28px, 4vw, 48px); }
 
 /* ---- timeline ---- */
-.timeline { list-style: none; padding: 0; margin: 2.4rem 0 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0 24px; }
-.timeline li { position: relative; padding: 30px 0 0; border-top: 2px solid var(--line); margin: 0; }
-.timeline li::before { content: ""; position: absolute; top: -8px; left: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--accent-fill); }
-.timeline li.last { border-top-style: dashed; }
+.timeline { list-style: none; padding: 0; margin: 2.4rem 0 0 8px; display: grid; grid-template-columns: 1fr; gap: 0; }
+.timeline li { position: relative; margin: 0; border-left: 2px solid var(--line); padding: 0 0 30px 30px; }
+.timeline li::before { content: ""; position: absolute; top: 2px; left: -8px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent-fill); }
+.timeline li.last { border-left-style: dashed; padding-bottom: 0; }
 .timeline li.last::before { background: var(--bg); border: 3px solid var(--accent-fill); }
 .timeline .when { display: block; font: 600 0.85rem var(--font-mono); color: var(--accent); margin-bottom: 0.5rem; }
 .timeline h3 { margin-bottom: 0.5rem; }
 .timeline p { color: var(--muted); font-size: 0.97rem; margin: 0; }
+.sub-h { margin-top: 1.8rem; }
 
 /* ---- cards ---- */
 .cards3, .cards4 { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
@@ -274,10 +276,6 @@ address { font-style: normal; margin-bottom: 1em; }
   .hero { grid-template-columns: 1fr; }
   .panel-grid { grid-template-columns: 1fr; }
   .phone { margin-inline: auto; }
-  .timeline { grid-template-columns: 1fr; gap: 0; }
-  .timeline li { border-top: 0; border-left: 2px solid var(--line); padding: 0 0 28px 28px; }
-  .timeline li.last { border-left-style: dashed; padding-bottom: 0; }
-  .timeline li::before { top: 2px; left: -8px; }
   .foot-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
