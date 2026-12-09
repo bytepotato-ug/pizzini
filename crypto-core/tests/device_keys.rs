@@ -14,15 +14,8 @@ use rand::TryRngCore as _;
 
 /// Start of the test clock: the real clock, rounded down (the receiver also
 /// bounds list counters against its own clock when a list rides on an envelope).
-/// The test's "now", rounded down to 1000 s and read from the clock once per
-/// test binary. Reading the clock on every call made the tests flaky: a run that
-/// crossed a 1000-second boundary saw a newer t0() halfway through, so "the same
-/// list again" carried a higher counter and was accepted instead of Stale.
 fn t0() -> u64 {
-    static T0: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *T0.get_or_init(|| {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 1000 * 1000
-    })
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 1000 * 1000
 }
 
 fn id(n: u8) -> [u8; 16] {
