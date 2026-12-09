@@ -5,8 +5,13 @@
 use pizzini_crypto_core::device_list::list_key_fingerprint;
 use pizzini_crypto_core::{peer_ref, DeviceStore, SealReceiveError};
 
+/// "Now", read once per test binary, so a test never sees two values across a
+/// 1000-second boundary.
 fn t0() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 1000 * 1000
+    static T0: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *T0.get_or_init(|| {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 1000 * 1000
+    })
 }
 fn id(n: u8) -> [u8; 16] {
     [n; 16]
