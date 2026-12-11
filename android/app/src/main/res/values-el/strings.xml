@@ -31,6 +31,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"Δεν ήταν δυνατή η ενεργοποίηση των αντιγράφων ασφαλείας. Δοκιμάστε ξανά."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"Τα αντίγραφα ασφαλείας που κάνατε με το παλιό κλειδί δεν ανοίγουν με το νέο. Κρατήστε το παλιό κλειδί αν τα χρειάζεστε ακόμη."</string>
     <string name="binary_digest_935df8">"Κατακερματισμός δυαδικού αρχείου"</string>
+    <string name="block_211d0b">"Αποκλεισμός"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"Να αποκλειστεί αυτή η επαφή; Δεν θα μπορεί να επικοινωνήσει ξανά μαζί σας αν δεν άρετε τον αποκλεισμό. Σε αντίθεση με τη διαγραφή, ο αποκλεισμός ισχύει ακόμη κι αν προσπαθήσει να κάνει νέα σύζευξη."</string>
+    <string name="blocked_6973dd">"αποκλεισμένο"</string>
+    <string name="blocked_contacts_a7940c">"Αποκλεισμένες επαφές"</string>
     <string name="both_devices_keep_working_586fd3">"Και οι δύο συσκευές συνεχίζουν να λειτουργούν. Οι επαφές στέλνουν κάθε μήνυμα σε κάθε συσκευή."</string>
     <string name="both_phones_must_show_the_same_e62c38">"Και τα δύο τηλέφωνα πρέπει να εμφανίζουν τον ίδιο αριθμό. Αν διαφέρουν, μπορεί να είναι συνδεδεμένο κάποιο άλλο άτομο. Σταματήστε και ξεκινήστε από την αρχή."</string>
     <string name="build_state_129182">"Κατάσταση έκδοσης"</string>
@@ -48,6 +52,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"Επιλέξτε το μόνο αν το νέο τηλέφωνο εμφανίζει σφάλμα ή καμία συνομιλία. Αν και τα δύο τηλέφωνα συνδεθούν στο διαδίκτυο με το Pizzini σας, χάνονται μηνύματα."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"Επιλέξτε το αρχείο αντιγράφου και πληκτρολογήστε το κλειδί ανάκτησης που σημειώσατε όταν ενεργοποιήσατε τα αντίγραφα ασφαλείας."</string>
     <string name="clean_reproducible_build_69d63f">"Καθαρή (κατάλληλη για αναπαραγώγιμη έκδοση)"</string>
+    <string name="clear_search_3b7ea5">"Εκκαθάριση αναζήτησης"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Συγκρίνετε τον αριθμό ασφαλείας για πλήρη επαλήθευση"</string>
     <string name="compare_the_numbers_b01a0c">"Συγκρίνετε τους αριθμούς"</string>
@@ -115,10 +120,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"Διαγραφή αυτού του αντιγράφου και νέα αρχή"</string>
     <string name="erase_this_phone_1df520">"Διαγραφή αυτού του τηλεφώνου"</string>
     <string name="every_linked_device_can_read_4f1e6d">"Κάθε συνδεδεμένη συσκευή μπορεί να διαβάζει τα νέα σας μηνύματα και να γράφει εξ ονόματός σας μέχρι να την αφαιρέσετε. Η αφαίρεση ισχύει για κάθε επαφή όταν λάβει τη νέα λίστα. Μια αφαιρεθείσα συσκευή που μένει εκτός σύνδεσης κρατά ό,τι έχει ήδη λάβει, μέχρι να συνδεθεί και να διαγράψει τον εαυτό της."</string>
+    <string name="exit_search_1655ed">"Έξοδος από την αναζήτηση"</string>
     <string name="expired_before_reaching_them_2b5970">"Έληξε πριν φτάσει στην επαφή"</string>
     <string name="failed_5d28a9">"απέτυχε"</string>
     <string name="faq_dbc468">"Συχνές ερωτήσεις"</string>
     <string name="file_50009c">"Αρχείο"</string>
+    <string name="find_in_chat_df9554">"Εύρεση στη συνομιλία"</string>
+    <string name="find_in_this_chat_49be9b">"Εύρεση σε αυτή τη συνομιλία"</string>
     <string name="from_the_device_list_sent_both_720344">"Από τη λίστα συσκευών που έστειλε η επαφή %1$s. Και τα δύο τηλέφωνα δείχνουν την ίδια γραμμή όταν όλα είναι σωστά. Δεν αλλάζει όταν η επαφή %2$s συνδέει άλλη συσκευή."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"Από τον κωδικό QR που σαρώσατε. Η επαφή %1$s δεν έχει στείλει ακόμη λίστα συσκευών."</string>
     <string name="generates_a_fresh_chain_and_031211">"Δημιουργεί νέα αλυσίδα και τη μεταδίδει στα υπόλοιπα μέλη. Περιορίζει το παράθυρο μετά την παραβίαση αν υποψιάζεστε ότι αυτή η συσκευή έχει παραβιαστεί."</string>
@@ -171,6 +179,7 @@
         <item quantity="one">"%1$d μέλος"</item>
         <item quantity="other">"%1$d μέλη"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d από %2$d"</string>
     <string name="loading_ba3bbb">"Φόρτωση…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Δημιουργία νέας ταυτότητας και διατήρηση αυτού του τηλεφώνου"</string>
     <string name="make_a_new_key_fbba45">"Δημιουργία νέου κλειδιού"</string>
@@ -178,6 +187,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"Δημιουργία νέου κλειδιού ανάκτησης"</string>
     <string name="mark_as_not_verified_54d86d">"Σήμανση ως μη επαληθευμένη"</string>
     <string name="members_1044a4">"Μέλη"</string>
+    <string name="messages_04d7b4">"Μηνύματα"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Τα μηνύματα και τα κλειδιά αποθηκεύονται κρυπτογραφημένα μόνο σε αυτό το τηλέφωνο. Τα αντίγραφα ασφαλείας Android της εφαρμογής είναι απενεργοποιημένα. Το κλειδί που τα προστατεύει κρυπτογραφείται από το Android Keystore και δεν φεύγει ποτέ από αυτό το τηλέφωνο."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"Τα μηνύματα που σας στάλθηκαν μετά από εκείνο το αντίγραφο δεν περιλαμβάνονται σε αυτό. Το Pizzini ανανεώνει τώρα την ασφαλή συνεδρία με κάθε επαφή σας."</string>
     <string name="more_about_unifiedpush_488055">"Περισσότερα για το UnifiedPush: unifiedpush.org"</string>
@@ -192,11 +202,16 @@
     <string name="new_group_df796c">"Νέα ομάδα"</string>
     <string name="new_message_78f597">"Νέο μήνυμα"</string>
     <string name="new_name_04eea2">"Νέο όνομα"</string>
+    <string name="next_match_825e5a">"Επόμενο αποτέλεσμα"</string>
     <string name="no_contacts_yet_645a0f">"Καμία επαφή ακόμη."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Δεν έχει εγκατασταθεί εφαρμογή διανομέα. Εγκαταστήστε μία για να χρησιμοποιήσετε push. Χωρίς αυτήν, το Pizzini λαμβάνει μηνύματα μόνο όσο είναι ανοιχτό ή όσο είναι ενεργή η «Διαρκής διαθεσιμότητα»."</string>
+    <string name="no_matches_2df01a">"Κανένα αποτέλεσμα"</string>
+    <string name="no_matches_for_9bfc3f">"Κανένα αποτέλεσμα για «%1$s»"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Δεν υπάρχουν άλλες επαφές για προσθήκη: κάθε επαφή με σύζευξη ένας προς έναν βρίσκεται ήδη σε αυτή την ομάδα. Για περισσότερες, κάντε πρώτα σύζευξη με περισσότερες επαφές."</string>
+    <string name="no_one_is_blocked_a0c785">"Δεν υπάρχουν αποκλεισμένες επαφές."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Χωρίς αριθμούς τηλεφώνου. Σύζευξη με κωδικούς QR αυτοπροσώπως."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Χωρίς τηλεμετρία, χωρίς αναλυτικά στοιχεία, χωρίς SDK τρίτων."</string>
+    <string name="none_dc937b">"Καμία"</string>
     <string name="none_of_your_relays_has_572814">"Κανένας από τους αναμεταδότες σας δεν έχει επιβεβαιώσει ακόμη ότι υποστηρίζει συνδεδεμένες συσκευές. Η σύνδεση είναι παρ’ όλα αυτά δυνατή. Τα μηνύματα φτάνουν στη νέα συσκευή μόλις την υποστηρίξει κάποιος αναμεταδότης."</string>
     <string name="not_a_contact_card_301fcb">"Δεν είναι κάρτα επαφής"</string>
     <string name="not_now_a0e63d">"Όχι τώρα"</string>
@@ -232,6 +247,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"Η μετακβαντική ταυτότητα ταιριάζει με κωδικό επαλήθευσης"</string>
     <string name="post_quantum_identity_not_147ee8">"Η μετακβαντική ταυτότητα δεν έχει εδραιωθεί"</string>
     <string name="preparing_identity_d1134b">"προετοιμασία ταυτότητας…"</string>
+    <string name="previous_match_daa2f8">"Προηγούμενο αποτέλεσμα"</string>
     <string name="privacy_54a57c">"Απόρρητο"</string>
     <string name="promote_to_admin_ae687c">"Προαγωγή σε διαχειριστή"</string>
     <string name="protocol_cf0883">"Πρωτόκολλο"</string>
@@ -293,6 +309,9 @@
     <string name="scan_their_code_5d0587">"Σάρωση του κωδικού της επαφής"</string>
     <string name="scanned_in_person_75789b">"Σαρώθηκε αυτοπροσώπως"</string>
     <string name="scanned_post_quantum_identity_35409c">"Η σαρωμένη μετακβαντική ταυτότητα περιμένει απόδειξη"</string>
+    <string name="search_49c266">"Αναζήτηση"</string>
+    <string name="search_chats_and_messages_f3cf8d">"Αναζήτηση σε συνομιλίες και μηνύματα"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"Η αναζήτηση γίνεται σε όλες τις συνομιλίες. Τα κεφαλαία/πεζά και οι τόνοι αγνοούνται."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Ασφαλές τσιπ υλικού (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Η ασφαλής συνεδρία δημιουργήθηκε."</string>
     <string name="security_8f6fb4">"Ασφάλεια"</string>
@@ -404,6 +423,8 @@
     <string name="turn_on_backups_d21bb0">"Ενεργοποίηση αντιγράφων ασφαλείας"</string>
     <string name="turn_on_encrypted_backups_004aa2">"Ενεργοποίηση κρυπτογραφημένων αντιγράφων"</string>
     <string name="type_a_message_745cbc">"Πληκτρολογήστε μήνυμα"</string>
+    <string name="unblock_712da6">"Άρση αποκλεισμού"</string>
+    <string name="unblock_them_from_settings_9b6828">"Άρετε τον αποκλεισμό της από τις Ρυθμίσεις → Αποκλεισμένες επαφές πριν την προσθέσετε ξανά."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Άγνωστη (έκδοση εκτός checkout git)"</string>
     <string name="use_pizzini_on_another_device_13578c">"Χρήση του Pizzini σε άλλη συσκευή"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Χρησιμοποιήστε το Pizzini σε περισσότερες από μία συσκευές. Κάθε συνδεδεμένη συσκευή μπορεί να διαβάζει τα νέα σας μηνύματα μέχρι να την αφαιρέσετε."</string>
@@ -430,6 +451,7 @@
     <string name="you_08b041">"Εσείς"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Δεν είστε πλέον μέλος αυτής της ομάδας."</string>
     <string name="you_bb0347">"εσάς"</string>
+    <string name="you_blocked_this_contact_424287">"Έχετε αποκλείσει αυτή την επαφή"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"Επιβεβαιώσατε αυτόν τον αριθμό ασφαλείας με την επαφή %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Διαγράψατε αυτό το μήνυμα"</string>
     <string name="you_re_added_as_admin_443686">"Προστίθεστε αυτόματα ως διαχειριστής. Έως %1$d μέλη ανά ομάδα."</string>

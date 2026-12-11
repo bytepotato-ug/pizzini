@@ -37,11 +37,12 @@ import app.pizzini.android.engine.Verification
 
 /** One contact: its name (changeable) and the safety number to compare in person (PROTOCOL 4.4). */
 @Composable
-fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit) {
+fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit, onBlocked: () -> Unit = onBack) {
     val vm: ChatViewModel = viewModel(key = "chat-$peerHex", factory = PizziniViewModelFactory(messaging, peerHex))
     val contact by vm.contact.collectAsState()
     var name by rememberSaveable { mutableStateOf(contact?.name.orEmpty()) }
     val number = vm.safetyNumber()
+    var confirmBlock by remember { mutableStateOf(false) }
     ScreenFrame(title = stringResource(R.string.safety_number_97a2aa), onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             val who0 = contact?.let { displayName(it) } ?: ""
@@ -140,8 +141,29 @@ fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit)
             } else {
                 OutlinedButton(onClick = { vm.setVerified(false) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.mark_as_not_verified_54d86d)) }
             }
+
+            // Block (ChatView.swift, the Block entry of the menu): what the user is told is the text of the iOS dialog.
+            if (contact?.blocked == true) {
+                OutlinedButton(onClick = { vm.setBlocked(false) }, modifier = Modifier.fillMaxWidth().padding(top = 32.dp)) { Text(stringResource(R.string.unblock_712da6)) }
+            } else {
+                OutlinedButton(onClick = { confirmBlock = true }, modifier = Modifier.fillMaxWidth().padding(top = 32.dp)) {
+                    Text(stringResource(R.string.block_211d0b), color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
+    if (confirmBlock) BlockDialog(onConfirm = { confirmBlock = false; vm.setBlocked(true) { onBlocked() } }, onDismiss = { confirmBlock = false })
+}
+
+@Composable
+private fun BlockDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    SecureAlertDialog(
+        title = stringResource(R.string.block_211d0b),
+        text = stringResource(R.string.block_this_contact_they_won_t_be_edbeaf),
+        confirm = stringResource(R.string.block_211d0b),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
 }
 
 /** The status banner at the top of the safety number screen: verified (green), scanned in person (orange), pasted (red). Nothing for a contact whose origin is unknown. */

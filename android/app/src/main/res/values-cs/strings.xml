@@ -31,6 +31,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"Zálohy se nepodařilo zapnout. Zkuste to znovu."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"Zálohy vytvořené starým klíčem nelze otevřít novým. Starý klíč uchovejte, pokud je ještě potřebujete."</string>
     <string name="binary_digest_935df8">"Digest binárního souboru"</string>
+    <string name="block_211d0b">"Blokovat"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"Zablokovat tento kontakt? Nebude vás moci znovu kontaktovat, dokud ho neodblokujete. Na rozdíl od smazání blokování přetrvá, i když se pokusí o nové spárování."</string>
+    <string name="blocked_6973dd">"blokováno"</string>
+    <string name="blocked_contacts_a7940c">"Blokované kontakty"</string>
     <string name="both_devices_keep_working_586fd3">"Obě zařízení fungují dál. Kontakty posílají každou zprávu na každé zařízení."</string>
     <string name="both_phones_must_show_the_same_e62c38">"Oba telefony musí zobrazit stejné číslo. Pokud se liší, může být připojen někdo jiný. Zastavte a začněte znovu."</string>
     <string name="build_state_129182">"Stav sestavení"</string>
@@ -48,6 +52,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"Zvolte to, jen pokud nový telefon zobrazuje chybu nebo žádné konverzace. Pokud půjdou oba telefony s vaším Pizzini online, zprávy se ztratí."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"Vyberte soubor zálohy a zadejte klíč pro obnovení zapsaný při zapnutí záloh."</string>
     <string name="clean_reproducible_build_69d63f">"Čisté (vhodné pro reprodukovatelné sestavení)"</string>
+    <string name="clear_search_3b7ea5">"Vymazat hledání"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Pro úplné ověření porovnejte bezpečnostní číslo"</string>
     <string name="compare_the_numbers_b01a0c">"Porovnejte čísla"</string>
@@ -115,10 +120,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"Smazat tuto kopii a začít znovu"</string>
     <string name="erase_this_phone_1df520">"Smazat tento telefon"</string>
     <string name="every_linked_device_can_read_4f1e6d">"Každé propojené zařízení může číst vaše nové zprávy a psát jako vy, dokud ho neodeberete. Odebrání se u každého kontaktu projeví, jakmile obdrží nový seznam. Odebrané zařízení, které zůstane offline, si ponechá, co už přijalo, dokud se nepřipojí a samo se nesmaže."</string>
+    <string name="exit_search_1655ed">"Ukončit hledání"</string>
     <string name="expired_before_reaching_them_2b5970">"Vypršelo, než zpráva dorazila"</string>
     <string name="failed_5d28a9">"selhalo"</string>
     <string name="faq_dbc468">"Časté dotazy"</string>
     <string name="file_50009c">"Soubor"</string>
+    <string name="find_in_chat_df9554">"Hledat v konverzaci"</string>
+    <string name="find_in_this_chat_49be9b">"Hledat v této konverzaci"</string>
     <string name="from_the_device_list_sent_both_720344">"Ze seznamu zařízení, který odeslal kontakt %1$s. Pokud je vše v pořádku, oba telefony zobrazují stejný řádek. Nemění se, když kontakt %2$s propojí další zařízení."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"Z naskenovaného QR kódu. Kontakt %1$s zatím neodeslal seznam zařízení."</string>
     <string name="generates_a_fresh_chain_and_031211">"Vytvoří nový řetězec a rozešle ho zbývajícím členům. Omezí okno po napadení, pokud máte podezření, že je toto zařízení napadeno."</string>
@@ -175,6 +183,7 @@
         <item quantity="many">"%1$d člena"</item>
         <item quantity="other">"%1$d členů"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d z %2$d"</string>
     <string name="loading_ba3bbb">"Načítání…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Vytvořit novou identitu a ponechat tento telefon"</string>
     <string name="make_a_new_key_fbba45">"Vytvořit nový klíč"</string>
@@ -182,6 +191,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"Vytvořit nový klíč pro obnovení"</string>
     <string name="mark_as_not_verified_54d86d">"Označit jako neověřené"</string>
     <string name="members_1044a4">"Členové"</string>
+    <string name="messages_04d7b4">"Zprávy"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Zprávy a klíče jsou uloženy zašifrované pouze v tomto telefonu. Zálohy aplikace v Androidu jsou vypnuté. Klíč, který je chrání, je zašifrován pomocí Android Keystore a tento telefon nikdy neopustí."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"Zprávy, které vám byly odeslány po této záloze, v ní nejsou. Pizzini nyní obnovuje zabezpečenou relaci s každým z vašich kontaktů."</string>
     <string name="more_about_unifiedpush_488055">"Více o UnifiedPush: unifiedpush.org"</string>
@@ -196,11 +206,16 @@
     <string name="new_group_df796c">"Nová skupina"</string>
     <string name="new_message_78f597">"Nová zpráva"</string>
     <string name="new_name_04eea2">"Nový název"</string>
+    <string name="next_match_825e5a">"Další shoda"</string>
     <string name="no_contacts_yet_645a0f">"Zatím žádné kontakty."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Není nainstalována žádná aplikace distributora. Pro používání push nějakou nainstalujte. Bez ní Pizzini přijímá zprávy, jen dokud je otevřený nebo je zapnutá „Trvalá dostupnost“."</string>
+    <string name="no_matches_2df01a">"Žádné shody"</string>
+    <string name="no_matches_for_9bfc3f">"Žádné výsledky pro „%1$s“"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Už není koho přidat: každý kontakt spárovaný 1:1 už ve skupině je, nebo nejdřív spárujte další kontakty."</string>
+    <string name="no_one_is_blocked_a0c785">"Nikdo není blokován."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Žádná telefonní čísla. Párujte osobně přes QR kódy."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Žádná telemetrie, žádná analytika, žádné SDK třetích stran."</string>
+    <string name="none_dc937b">"Žádné"</string>
     <string name="none_of_your_relays_has_572814">"Žádný z vašich relayů zatím nepotvrdil podporu propojených zařízení. Propojení je přesto možné; zprávy dorazí na nové zařízení, jakmile ho některý relay podpoří."</string>
     <string name="not_a_contact_card_301fcb">"Není to kontaktní karta"</string>
     <string name="not_now_a0e63d">"Teď ne"</string>
@@ -236,6 +251,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"Postkvantová identita odpovídá ověřovacímu kódu"</string>
     <string name="post_quantum_identity_not_147ee8">"Postkvantová identita není potvrzena"</string>
     <string name="preparing_identity_d1134b">"připravuje se identita…"</string>
+    <string name="previous_match_daa2f8">"Předchozí shoda"</string>
     <string name="privacy_54a57c">"Soukromí"</string>
     <string name="promote_to_admin_ae687c">"Povýšit na správce"</string>
     <string name="protocol_cf0883">"Protokol"</string>
@@ -297,6 +313,9 @@
     <string name="scan_their_code_5d0587">"Naskenovat kód kontaktu"</string>
     <string name="scanned_in_person_75789b">"Naskenováno osobně"</string>
     <string name="scanned_post_quantum_identity_35409c">"Naskenovaná postkvantová identita čeká na důkaz"</string>
+    <string name="search_49c266">"Hledat"</string>
+    <string name="search_chats_and_messages_f3cf8d">"Hledat v konverzacích a zprávách"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"Hledání probíhá ve všech konverzacích. Velikost písmen a diakritika se ignorují."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Zabezpečený hardwarový čip (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Zabezpečená relace navázána."</string>
     <string name="security_8f6fb4">"Zabezpečení"</string>
@@ -410,6 +429,8 @@
     <string name="turn_on_backups_d21bb0">"Zapnout zálohy"</string>
     <string name="turn_on_encrypted_backups_004aa2">"Zapnout šifrované zálohy"</string>
     <string name="type_a_message_745cbc">"napište zprávu"</string>
+    <string name="unblock_712da6">"Odblokovat"</string>
+    <string name="unblock_them_from_settings_9b6828">"Než kontakt přidáte znovu, odblokujte ho v Nastavení → Blokované kontakty."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Neznámé (sestaveno mimo git checkout)"</string>
     <string name="use_pizzini_on_another_device_13578c">"Používejte Pizzini na dalším zařízení"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Používejte Pizzini na více než jednom zařízení. Každé propojené zařízení může číst vaše nové zprávy, dokud ho neodeberete."</string>
@@ -436,6 +457,7 @@
     <string name="you_08b041">"Vy"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Členství v této skupině vám skončilo."</string>
     <string name="you_bb0347">"vy"</string>
+    <string name="you_blocked_this_contact_424287">"Tento kontakt je zablokován"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"Bezpečnostní číslo s kontaktem %1$s potvrzeno (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Smazali jste tuto zprávu"</string>
     <string name="you_re_added_as_admin_443686">"Správcem se stanete automaticky. Maximální počet členů ve skupině: %1$d."</string>

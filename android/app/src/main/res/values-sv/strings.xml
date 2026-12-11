@@ -31,6 +31,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"Säkerhetskopiering kunde inte slås på. Försök igen."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"Säkerhetskopior som du har gjort med den gamla nyckeln kan inte öppnas med den nya. Behåll den gamla nyckeln om du fortfarande behöver dem."</string>
     <string name="binary_digest_935df8">"Binärfilens sammanfattning"</string>
+    <string name="block_211d0b">"Blockera"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"Blockera kontakten? Personen kan inte nå dig igen om du inte häver blockeringen. Till skillnad från Radera gäller blockeringen även om personen försöker para ihop sig på nytt."</string>
+    <string name="blocked_6973dd">"blockerad"</string>
+    <string name="blocked_contacts_a7940c">"Blockerade kontakter"</string>
     <string name="both_devices_keep_working_586fd3">"Båda enheterna fortsätter att fungera. Dina kontakter skickar varje meddelande till alla enheter."</string>
     <string name="both_phones_must_show_the_same_e62c38">"Båda telefonerna måste visa samma nummer. Om de skiljer sig kan någon annan vara ansluten. Avbryt och börja om."</string>
     <string name="build_state_129182">"Byggstatus"</string>
@@ -48,6 +52,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"Välj detta bara om den nya telefonen visar ett fel eller inga chattar. Om båda telefonerna går online med din Pizzini går meddelanden förlorade."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"Välj din säkerhetskopiefil och skriv in återställningsnyckeln som du skrev ned när du slog på säkerhetskopiering."</string>
     <string name="clean_reproducible_build_69d63f">"Ren (kan användas för reproducerbara byggen)"</string>
+    <string name="clear_search_3b7ea5">"Rensa sökning"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Jämför säkerhetsnumret för full verifiering"</string>
     <string name="compare_the_numbers_b01a0c">"Jämför numren"</string>
@@ -115,10 +120,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"Radera den här kopian och börja om"</string>
     <string name="erase_this_phone_1df520">"Radera den här telefonen"</string>
     <string name="every_linked_device_can_read_4f1e6d">"Varje länkad enhet kan läsa dina nya meddelanden och skriva som du tills du tar bort den. Borttagningen gäller för varje kontakt när den tar emot den nya listan. En borttagen enhet som förblir offline behåller det den redan har tagit emot tills den ansluter och raderar sig själv."</string>
+    <string name="exit_search_1655ed">"Avsluta sökning"</string>
     <string name="expired_before_reaching_them_2b5970">"Gick ut innan det nådde fram"</string>
     <string name="failed_5d28a9">"misslyckades"</string>
     <string name="faq_dbc468">"FAQ"</string>
     <string name="file_50009c">"Fil"</string>
+    <string name="find_in_chat_df9554">"Sök i chatten"</string>
+    <string name="find_in_this_chat_49be9b">"Sök i den här chatten"</string>
     <string name="from_the_device_list_sent_both_720344">"Från enhetslistan som %1$s skickade. Båda telefonerna visar samma rad när allt är som det ska. Den ändras inte när %2$s länkar en annan enhet."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"Från QR-koden du skannade. %1$s har ännu inte skickat någon enhetslista."</string>
     <string name="generates_a_fresh_chain_and_031211">"Skapar en ny kedja och skickar ut den till kvarvarande medlemmar. Begränsar tidsfönstret efter ett intrång om du misstänker att enheten är komprometterad."</string>
@@ -171,6 +179,7 @@
         <item quantity="one">"%1$d medlem"</item>
         <item quantity="other">"%1$d medlemmar"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d av %2$d"</string>
     <string name="loading_ba3bbb">"Läser in…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Skapa en ny identitet och behåll den här telefonen"</string>
     <string name="make_a_new_key_fbba45">"Skapa en ny nyckel"</string>
@@ -178,6 +187,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"Skapa en ny återställningsnyckel"</string>
     <string name="mark_as_not_verified_54d86d">"Markera som inte verifierad"</string>
     <string name="members_1044a4">"Medlemmar"</string>
+    <string name="messages_04d7b4">"Meddelanden"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Meddelanden och nycklar lagras krypterade enbart på den här telefonen. Androids säkerhetskopiering av appen är avstängd. Nyckeln som skyddar dem är krypterad av Android Keystore och lämnar aldrig den här telefonen."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"Meddelanden som skickats till dig efter den säkerhetskopian finns inte med i den. Pizzini förnyar nu den säkra sessionen med var och en av dina kontakter."</string>
     <string name="more_about_unifiedpush_488055">"Mer om UnifiedPush: unifiedpush.org"</string>
@@ -192,11 +202,16 @@
     <string name="new_group_df796c">"Ny grupp"</string>
     <string name="new_message_78f597">"Nytt meddelande"</string>
     <string name="new_name_04eea2">"Nytt namn"</string>
+    <string name="next_match_825e5a">"Nästa träff"</string>
     <string name="no_contacts_yet_645a0f">"Inga kontakter än."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Ingen distributörsapp är installerad. Installera en för att använda push. Utan en tar Pizzini bara emot meddelanden medan appen är öppen eller ”Förbli nåbar” är på."</string>
+    <string name="no_matches_2df01a">"Inga träffar"</string>
+    <string name="no_matches_for_9bfc3f">"Inga träffar för ”%1$s”"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Inga fler kontakter att lägga till. Alla kontakter som du parat ihop dig med personligen finns redan i gruppen, eller så får du para ihop fler kontakter först."</string>
+    <string name="no_one_is_blocked_a0c785">"Ingen är blockerad."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Inga telefonnummer. Para ihop med QR-koder personligen."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Ingen telemetri, ingen användaranalys, inga SDK:er från tredje part."</string>
+    <string name="none_dc937b">"Inga"</string>
     <string name="none_of_your_relays_has_572814">"Inget av dina reläer har ännu bekräftat stöd för länkade enheter. Det går fortfarande att länka; meddelandena når den nya enheten när ett relä stöder det."</string>
     <string name="not_a_contact_card_301fcb">"Inte ett kontaktkort"</string>
     <string name="not_now_a0e63d">"Inte nu"</string>
@@ -232,6 +247,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"Postkvantidentiteten matchar en verifieringskod"</string>
     <string name="post_quantum_identity_not_147ee8">"Postkvantidentiteten är inte fastställd"</string>
     <string name="preparing_identity_d1134b">"förbereder identitet…"</string>
+    <string name="previous_match_daa2f8">"Föregående träff"</string>
     <string name="privacy_54a57c">"Integritet"</string>
     <string name="promote_to_admin_ae687c">"Gör till administratör"</string>
     <string name="protocol_cf0883">"Protokoll"</string>
@@ -293,6 +309,9 @@
     <string name="scan_their_code_5d0587">"Skanna kontaktens kod"</string>
     <string name="scanned_in_person_75789b">"Skannad personligen"</string>
     <string name="scanned_post_quantum_identity_35409c">"Skannad postkvantidentitet väntar på bevis"</string>
+    <string name="search_49c266">"Sök"</string>
+    <string name="search_chats_and_messages_f3cf8d">"Sök i chattar och meddelanden"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"Sökningen gäller alla chattar. Versaler och accenter ignoreras."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Säker maskinvarukrets (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Säker session upprättad."</string>
     <string name="security_8f6fb4">"Säkerhet"</string>
@@ -404,6 +423,8 @@
     <string name="turn_on_backups_d21bb0">"Slå på säkerhetskopiering"</string>
     <string name="turn_on_encrypted_backups_004aa2">"Slå på krypterade säkerhetskopior"</string>
     <string name="type_a_message_745cbc">"skriv ett meddelande"</string>
+    <string name="unblock_712da6">"Häv blockering"</string>
+    <string name="unblock_them_from_settings_9b6828">"Häv blockeringen i Inställningar → Blockerade kontakter innan du lägger till personen igen."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Okänd (byggd utanför en git-utcheckning)"</string>
     <string name="use_pizzini_on_another_device_13578c">"Använd Pizzini på en annan enhet"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Använd Pizzini på mer än en enhet. Varje länkad enhet kan läsa dina nya meddelanden tills du tar bort den."</string>
@@ -430,6 +451,7 @@
     <string name="you_08b041">"Du"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Du är inte längre medlem i den här gruppen."</string>
     <string name="you_bb0347">"dig"</string>
+    <string name="you_blocked_this_contact_424287">"Du har blockerat kontakten"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"Du bekräftade det här säkerhetsnumret med %1$s, %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Du raderade det här meddelandet"</string>
     <string name="you_re_added_as_admin_443686">"Du läggs till som administratör automatiskt. Högst %1$d medlemmar per grupp."</string>

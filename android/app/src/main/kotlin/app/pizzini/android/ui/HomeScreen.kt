@@ -23,6 +23,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -34,6 +37,7 @@ import app.pizzini.android.engine.ConnectionState
 import app.pizzini.android.engine.ContactInfo
 import app.pizzini.android.engine.GroupInfo
 import app.pizzini.android.engine.Messaging
+import app.pizzini.android.search.ChatSearch
 
 /** The line under the title that says how far the connection is. Null when nothing is running. */
 @Composable
@@ -55,6 +59,7 @@ fun HomeScreen(
     onMyCard: () -> Unit,
     onSettings: () -> Unit,
     onNewGroup: () -> Unit = {},
+    onOpenHit: (String, ChatSearch.Focus) -> Unit = { _, _ -> },
     storageNotice: Boolean = false,
     rollbackNotice: Boolean = false,
     onRollbackNoticeSeen: () -> Unit = {},
@@ -66,9 +71,15 @@ fun HomeScreen(
     val invitations = groups.filter { it.invitation }
     val chats = (contacts.map { it.lastTimeMillis to (it as Any) } + groups.filter { !it.invitation }.map { it.lastTimeMillis to (it as Any) }).sortedByDescending { it.first }.map { it.second }
     val connection by messaging.connection.collectAsState()
+    // The search of the chat list. The query is plain state: it is not saved with the screen.
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     ScreenFrame(
         title = stringResource(R.string.chats_ef5b40),
-        actions = { TextButton(onClick = onSettings) { Text(stringResource(R.string.settings_74a883)) } },
+        actions = {
+            TextButton(onClick = { searching = true }) { Text(stringResource(R.string.search_49c266)) }
+            TextButton(onClick = onSettings) { Text(stringResource(R.string.settings_74a883)) }
+        },
     ) {
         Column(Modifier.fillMaxSize()) {
             if (storageNotice) {
@@ -94,7 +105,12 @@ fun HomeScreen(
             connectionLabel(connection)?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (searching) Box(Modifier.weight(1f).fillMaxWidth()) {
+                ChatSearchPanel(
+                    messaging, query, onQuery = { query = it }, onClose = { searching = false; query = "" },
+                    onOpenChat = onOpenChat, onOpenHit = onOpenHit,
+                )
+            } else Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (contacts.isEmpty() && groups.isEmpty()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.no_contacts_yet_645a0f), style = MaterialTheme.typography.titleMedium)

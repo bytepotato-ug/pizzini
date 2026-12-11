@@ -31,6 +31,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"Не вдалося ввімкнути резервні копії. Спробуйте ще раз."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"Резервні копії, зроблені зі старим ключем, не відкриються новим. Збережіть старий ключ, якщо вони ще потрібні."</string>
     <string name="binary_digest_935df8">"Хеш бінарного файлу"</string>
+    <string name="block_211d0b">"Заблокувати"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"Заблокувати цей контакт? Контакт не зможе знову звернутися до вас, доки ви його не розблокуєте. На відміну від видалення, блокування зберігається, навіть якщо контакт спробує знову додати вас."</string>
+    <string name="blocked_6973dd">"заблоковано"</string>
+    <string name="blocked_contacts_a7940c">"Заблоковані контакти"</string>
     <string name="both_devices_keep_working_586fd3">"Обидва пристрої продовжують працювати. Ваші контакти надсилають кожне повідомлення на всі пристрої."</string>
     <string name="both_phones_must_show_the_same_e62c38">"Обидва телефони мають показувати однаковий номер. Якщо вони різні, можливо, підключився хтось інший. Зупиніться й почніть спочатку."</string>
     <string name="build_state_129182">"Стан збірки"</string>
@@ -48,6 +52,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"Обирайте це лише якщо новий телефон показує помилку або жодного чату. Якщо обидва телефони вийдуть онлайн з вашими даними Pizzini, повідомлення буде втрачено."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"Виберіть файл резервної копії та введіть ключ відновлення, який ви записали під час ввімкнення резервних копій."</string>
     <string name="clean_reproducible_build_69d63f">"Чиста (підходить для відтворюваної збірки)"</string>
+    <string name="clear_search_3b7ea5">"Очистити пошук"</string>
     <string name="commit_82a9c4">"Коміт"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Порівняйте номер безпеки для повної перевірки"</string>
     <string name="compare_the_numbers_b01a0c">"Порівняйте номери"</string>
@@ -115,10 +120,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"Стерти цю копію й почати спочатку"</string>
     <string name="erase_this_phone_1df520">"Стерти цей телефон"</string>
     <string name="every_linked_device_can_read_4f1e6d">"Кожен пов’язаний пристрій може читати ваші нові повідомлення й писати від вашого імені, доки ви його не вилучите. Вилучення діє для кожного контакту, коли той отримає новий список. Вилучений пристрій, що лишається офлайн, зберігає те, що вже отримав, доки не під’єднається й не сотре себе."</string>
+    <string name="exit_search_1655ed">"Вийти з пошуку"</string>
     <string name="expired_before_reaching_them_2b5970">"Термін минув, повідомлення не дійшло"</string>
     <string name="failed_5d28a9">"помилка"</string>
     <string name="faq_dbc468">"Поширені запитання"</string>
     <string name="file_50009c">"Файл"</string>
+    <string name="find_in_chat_df9554">"Знайти в чаті"</string>
+    <string name="find_in_this_chat_49be9b">"Знайти в цьому чаті"</string>
     <string name="from_the_device_list_sent_both_720344">"Зі списку пристроїв, який надіслав контакт %1$s. Коли все гаразд, обидва телефони показують однаковий рядок. Він не змінюється, коли контакт %2$s пов’язує інший пристрій."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"Із QR-коду, який ви відсканували. Контакт %1$s ще не надіслав списку пристроїв."</string>
     <string name="generates_a_fresh_chain_and_031211">"Створює новий ланцюжок і розсилає його решті учасників. Обмежує вікно після компрометації, якщо ви підозрюєте, що цей пристрій скомпрометовано."</string>
@@ -175,6 +183,7 @@
         <item quantity="many">"%1$d учасників"</item>
         <item quantity="other">"%1$d учасника"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d з %2$d"</string>
     <string name="loading_ba3bbb">"Завантаження…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Створити нову ідентичність і залишити цей телефон"</string>
     <string name="make_a_new_key_fbba45">"Створити новий ключ"</string>
@@ -182,6 +191,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"Створити новий ключ відновлення"</string>
     <string name="mark_as_not_verified_54d86d">"Позначити як неперевірене"</string>
     <string name="members_1044a4">"Учасники"</string>
+    <string name="messages_04d7b4">"Повідомлення"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Повідомлення й ключі зберігаються в зашифрованому вигляді лише на цьому телефоні. Резервні копії застосунку в Android вимкнено. Ключ, що їх захищає, зашифровано за допомогою Android Keystore, і він ніколи не залишає цей телефон."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"Повідомлення, надіслані вам після тієї резервної копії, в ній відсутні. Pizzini зараз створює заново захищений сеанс з кожним із ваших контактів."</string>
     <string name="more_about_unifiedpush_488055">"Докладніше про UnifiedPush: unifiedpush.org"</string>
@@ -196,11 +206,16 @@
     <string name="new_group_df796c">"Нова група"</string>
     <string name="new_message_78f597">"Нове повідомлення"</string>
     <string name="new_name_04eea2">"Нова назва"</string>
+    <string name="next_match_825e5a">"Наступний збіг"</string>
     <string name="no_contacts_yet_645a0f">"Контактів ще немає."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Застосунок-дистриб’ютор не встановлено. Установіть його, щоб користуватися push. Без нього Pizzini отримує повідомлення, лише поки відкритий або ввімкнено «Постійна доступність»."</string>
+    <string name="no_matches_2df01a">"Немає збігів"</string>
+    <string name="no_matches_for_9bfc3f">"Немає збігів для «%1$s»"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Більше немає контактів для додавання: кожен контакт, доданий особисто, уже в цій групі, або спершу додайте більше контактів."</string>
+    <string name="no_one_is_blocked_a0c785">"Нікого не заблоковано."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Жодних номерів телефонів. Додавайте контакти за QR-кодами особисто."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Жодної телеметрії, жодної аналітики, жодних сторонніх SDK."</string>
+    <string name="none_dc937b">"Немає"</string>
     <string name="none_of_your_relays_has_572814">"Жоден із ваших ретрансляторів ще не підтвердив підтримку пов’язаних пристроїв. Пов’язати пристрій усе ж можна; повідомлення дійдуть до нового пристрою, коли ретранслятор це підтримає."</string>
     <string name="not_a_contact_card_301fcb">"Це не контактна картка"</string>
     <string name="not_now_a0e63d">"Не зараз"</string>
@@ -236,6 +251,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"Постквантова ідентичність збігається з кодом перевірки"</string>
     <string name="post_quantum_identity_not_147ee8">"Постквантову ідентичність не встановлено"</string>
     <string name="preparing_identity_d1134b">"підготовка ідентичності…"</string>
+    <string name="previous_match_daa2f8">"Попередній збіг"</string>
     <string name="privacy_54a57c">"Приватність"</string>
     <string name="promote_to_admin_ae687c">"Призначити адміністратором"</string>
     <string name="protocol_cf0883">"Протокол"</string>
@@ -297,6 +313,9 @@
     <string name="scan_their_code_5d0587">"Сканувати код контакту"</string>
     <string name="scanned_in_person_75789b">"Відскановано особисто"</string>
     <string name="scanned_post_quantum_identity_35409c">"Відсканована постквантова ідентичність очікує доказу"</string>
+    <string name="search_49c266">"Пошук"</string>
+    <string name="search_chats_and_messages_f3cf8d">"Пошук у чатах і повідомленнях"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"Пошук іде по всіх чатах. Регістр і діакритичні знаки ігноруються."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Захищена апаратна мікросхема (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Безпечний сеанс встановлено."</string>
     <string name="security_8f6fb4">"Безпека"</string>
@@ -410,6 +429,8 @@
     <string name="turn_on_backups_d21bb0">"Увімкнути резервні копії"</string>
     <string name="turn_on_encrypted_backups_004aa2">"Увімкнути зашифровані резервні копії"</string>
     <string name="type_a_message_745cbc">"введіть повідомлення"</string>
+    <string name="unblock_712da6">"Розблокувати"</string>
+    <string name="unblock_them_from_settings_9b6828">"Розблокуйте контакт у розділі Параметри → Заблоковані контакти, перш ніж знову додавати цей контакт."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Невідома (зібрано поза git-репозиторієм)"</string>
     <string name="use_pizzini_on_another_device_13578c">"Користуйтеся Pizzini на іншому пристрої"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Користуйтеся Pizzini на кількох пристроях. Кожен пов’язаний пристрій може читати ваші нові повідомлення, доки ви його не вилучите."</string>
@@ -436,6 +457,7 @@
     <string name="you_08b041">"Ви"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Вас більше немає серед учасників цієї групи."</string>
     <string name="you_bb0347">"вами"</string>
+    <string name="you_blocked_this_contact_424287">"Ви заблокували цей контакт"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"Ви підтвердили цей номер безпеки з контактом %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Ви видалили це повідомлення"</string>
     <string name="you_re_added_as_admin_443686">"Вас автоматично призначено адміністратором. Максимальна кількість учасників у групі: %1$d."</string>

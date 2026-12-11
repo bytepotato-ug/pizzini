@@ -31,6 +31,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"バックアップをオンにできませんでした。もう一度お試しください。"</string>
     <string name="backups_you_made_with_the_old_a68f1b">"古いキーで作成したバックアップは、新しいキーでは開けません。まだ必要な場合は、古いキーを保管してください。"</string>
     <string name="binary_digest_935df8">"バイナリのダイジェスト"</string>
+    <string name="block_211d0b">"ブロック"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"この連絡先をブロックしますか？ブロックを解除しない限り、相手は二度とあなたに連絡できません。削除とは異なり、相手が再ペアリングを試みても、ブロックは維持されます。"</string>
+    <string name="blocked_6973dd">"ブロック済み"</string>
+    <string name="blocked_contacts_a7940c">"ブロックした連絡先"</string>
     <string name="both_devices_keep_working_586fd3">"どちらの端末も引き続き使えます。連絡先は、すべてのメッセージを各端末に送信します。"</string>
     <string name="both_phones_must_show_the_same_e62c38">"2台の端末は同じ番号を表示している必要があります。異なる場合は、ほかの誰かが接続している可能性があります。中止して、最初からやり直してください。"</string>
     <string name="build_state_129182">"ビルド状態"</string>
@@ -48,6 +52,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"これを選ぶのは、新しい端末がエラーを表示している場合か、チャットが何も表示されていない場合だけにしてください。2台とも同じPizziniでオンラインになると、メッセージが失われます。"</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"バックアップファイルを選び、バックアップをオンにしたときに書き留めたリカバリキーを入力してください。"</string>
     <string name="clean_reproducible_build_69d63f">"クリーン(再現可能なビルドの対象)"</string>
+    <string name="clear_search_3b7ea5">"検索をクリア"</string>
     <string name="commit_82a9c4">"コミット"</string>
     <string name="compare_safety_number_to_fully_72c23c">"安全番号を比較して、完全に確認"</string>
     <string name="compare_the_numbers_b01a0c">"番号を比べる"</string>
@@ -115,10 +120,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"このコピーを消去して最初からやり直す"</string>
     <string name="erase_this_phone_1df520">"この端末を消去"</string>
     <string name="every_linked_device_can_read_4f1e6d">"リンクした端末は、削除するまで、新しいメッセージを読み、あなたとして書き込むことができます。削除は、各連絡先が新しいリストを受信した時点で有効になります。オフラインのままの削除済み端末は、接続して自身を消去するまで、すでに受信した内容を保持します。"</string>
+    <string name="exit_search_1655ed">"検索を終了"</string>
     <string name="expired_before_reaching_them_2b5970">"届く前に期限が切れました"</string>
     <string name="failed_5d28a9">"失敗"</string>
     <string name="faq_dbc468">"FAQ"</string>
     <string name="file_50009c">"ファイル"</string>
+    <string name="find_in_chat_df9554">"チャット内を検索"</string>
+    <string name="find_in_this_chat_49be9b">"このチャット内を検索"</string>
     <string name="from_the_device_list_sent_both_720344">"相手(%1$s)から届いた端末リストの値です。問題がなければ、2台の端末に同じ行が表示されます。相手(%2$s)が別の端末をリンクしても変わりません。"</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"読み取ったQRコードから取得した値です。相手(%1$s)からの端末リストは、まだ届いていません。"</string>
     <string name="generates_a_fresh_chain_and_031211">"新しいチェーンを生成し、残りのメンバーに配信します。この端末が侵害されたと疑う場合に、侵害後の危険な期間を限定します。"</string>
@@ -169,6 +177,7 @@
     <plurals name="lld_members_52eea2">
         <item quantity="other">"%1$d人のメンバー"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d / %2$d"</string>
     <string name="loading_ba3bbb">"読み込み中…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"新しいアイデンティティを作成し、この端末を使い続ける"</string>
     <string name="make_a_new_key_fbba45">"新しいキーを作成"</string>
@@ -176,6 +185,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"新しいリカバリキーを作成"</string>
     <string name="mark_as_not_verified_54d86d">"未確認に戻す"</string>
     <string name="members_1044a4">"メンバー"</string>
+    <string name="messages_04d7b4">"メッセージ"</string>
     <string name="messages_and_keys_are_stored_44d47c">"メッセージと鍵は、この端末にのみ暗号化して保存されます。アプリのAndroidバックアップはオフです。それらを守る鍵はAndroid Keystoreによって暗号化され、この端末の外に出ることはありません。"</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"そのバックアップのあとにあなたへ送られたメッセージは、バックアップに含まれていません。Pizziniは今、すべての連絡先とのセキュアなセッションを更新しています。"</string>
     <string name="more_about_unifiedpush_488055">"UnifiedPushの詳細：unifiedpush.org"</string>
@@ -190,11 +200,16 @@
     <string name="new_group_df796c">"新規グループ"</string>
     <string name="new_message_78f597">"新着メッセージ"</string>
     <string name="new_name_04eea2">"新しい名前"</string>
+    <string name="next_match_825e5a">"次の一致"</string>
     <string name="no_contacts_yet_645a0f">"連絡先はまだありません。"</string>
     <string name="no_distributor_app_is_installed_758dd4">"ディストリビューターアプリがインストールされていません。プッシュを使うにはインストールしてください。インストールしない場合、Pizziniがメッセージを受信するのは、アプリを開いている間か「常に受信可能」がオンの間だけです。"</string>
+    <string name="no_matches_2df01a">"一致なし"</string>
+    <string name="no_matches_for_9bfc3f">"「%1$s」に一致する結果はありません"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"追加できる連絡先がもうありません。1対1でペアリングした連絡先は、すべてこのグループに入っています。先に連絡先をペアリングしてください。"</string>
+    <string name="no_one_is_blocked_a0c785">"ブロック中の相手はいません。"</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"電話番号は不要です。直接会ってQRコードでペアリングします。"</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"テレメトリも、分析も、サードパーティのSDKもありません。"</string>
+    <string name="none_dc937b">"なし"</string>
     <string name="none_of_your_relays_has_572814">"リンク済みの端末への対応を確認できたリレーが、まだありません。リンクは可能です。リレーが対応した時点で、メッセージが新しい端末に届きます。"</string>
     <string name="not_a_contact_card_301fcb">"連絡先カードではありません"</string>
     <string name="not_now_a0e63d">"今はしない"</string>
@@ -230,6 +245,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"耐量子アイデンティティが確認コードと一致"</string>
     <string name="post_quantum_identity_not_147ee8">"耐量子アイデンティティは未確立"</string>
     <string name="preparing_identity_d1134b">"アイデンティティを準備中…"</string>
+    <string name="previous_match_daa2f8">"前の一致"</string>
     <string name="privacy_54a57c">"プライバシー"</string>
     <string name="promote_to_admin_ae687c">"管理者に昇格"</string>
     <string name="protocol_cf0883">"プロトコル"</string>
@@ -291,6 +307,9 @@
     <string name="scan_their_code_5d0587">"相手のコードを読み取る"</string>
     <string name="scanned_in_person_75789b">"直接会って読み取り済み"</string>
     <string name="scanned_post_quantum_identity_35409c">"読み取った耐量子アイデンティティは証明待ち"</string>
+    <string name="search_49c266">"検索"</string>
+    <string name="search_chats_and_messages_f3cf8d">"チャットとメッセージを検索"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"すべてのチャットを検索します。大文字と小文字、アクセント記号の違いは区別されません。"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"セキュアなハードウェアチップ(StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"セキュアなセッションを確立しました。"</string>
     <string name="security_8f6fb4">"セキュリティ"</string>
@@ -401,6 +420,8 @@
     <string name="turn_on_backups_d21bb0">"バックアップをオンにする"</string>
     <string name="turn_on_encrypted_backups_004aa2">"暗号化バックアップをオンにする"</string>
     <string name="type_a_message_745cbc">"メッセージを入力"</string>
+    <string name="unblock_712da6">"ブロック解除"</string>
+    <string name="unblock_them_from_settings_9b6828">"もう一度追加するには、先に設定 → ブロックした連絡先で解除してください。"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"不明(gitのチェックアウト外でビルド)"</string>
     <string name="use_pizzini_on_another_device_13578c">"別の端末でPizziniを使う"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Pizziniを複数の端末で使えます。リンクした端末は、削除するまで、新しいメッセージを読めます。"</string>
@@ -427,6 +448,7 @@
     <string name="you_08b041">"あなた"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"このグループのメンバーではなくなりました。"</string>
     <string name="you_bb0347">"自分"</string>
+    <string name="you_blocked_this_contact_424287">"この連絡先をブロックしています"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"この安全番号を確認済みです(相手: %1$s、日付: %2$s)。"</string>
     <string name="you_deleted_this_message_531e1c">"このメッセージを削除しました"</string>
     <string name="you_re_added_as_admin_443686">"あなたは自動的に管理者になります。1グループあたり最大%1$d人のメンバーです。"</string>

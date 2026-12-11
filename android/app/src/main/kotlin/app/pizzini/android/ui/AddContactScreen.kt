@@ -91,6 +91,7 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
             val message: String? = when (val s = state) {
                 AddState.NotACard -> stringResource(R.string.this_is_not_a_pizzini_contact_900d10)
                 AddState.OwnCard -> stringResource(R.string.that_s_your_own_card_72757f)
+                AddState.Blocked -> stringResource(R.string.you_blocked_this_contact_424287) + " " + stringResource(R.string.unblock_them_from_settings_9b6828)
                 is AddState.Failed -> s.message
                 else -> if (clipboardEmpty) stringResource(R.string.your_clipboard_is_empty_7939cd) else null
             }

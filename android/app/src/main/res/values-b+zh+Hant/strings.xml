@@ -31,6 +31,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"備份功能無法開啟。請再試一次。"</string>
     <string name="backups_you_made_with_the_old_a68f1b">"用舊金鑰建立的備份無法用新金鑰解開。如果你仍需要那些備份，請保留舊金鑰。"</string>
     <string name="binary_digest_935df8">"程式摘要值"</string>
+    <string name="block_211d0b">"封鎖"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"要封鎖這位聯絡人嗎？除非你解除封鎖，否則對方無法再聯絡你。與「刪除」不同，即使對方嘗試重新配對，封鎖仍然有效。"</string>
+    <string name="blocked_6973dd">"已封鎖"</string>
+    <string name="blocked_contacts_a7940c">"已封鎖的聯絡人"</string>
     <string name="both_devices_keep_working_586fd3">"兩台裝置都會繼續運作。你的聯絡人會把每則訊息傳給所有裝置。"</string>
     <string name="both_phones_must_show_the_same_e62c38">"兩支手機必須顯示相同的數字。如果不同，可能有其他人連上了。請停止並重新開始。"</string>
     <string name="build_state_129182">"建置狀態"</string>
@@ -48,6 +52,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"只有在新手機顯示錯誤或沒有聊天內容時，才選擇這個。如果兩支手機都帶著你的 Pizzini 上線，訊息就會遺失。"</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"選擇你的備份檔案，並輸入你開啟備份時記下的復原金鑰。"</string>
     <string name="clean_reproducible_build_69d63f">"乾淨（符合可重現建置條件）"</string>
+    <string name="clear_search_3b7ea5">"清除搜尋"</string>
     <string name="commit_82a9c4">"提交"</string>
     <string name="compare_safety_number_to_fully_72c23c">"請比對安全碼以完整驗證"</string>
     <string name="compare_the_numbers_b01a0c">"比對數字"</string>
@@ -115,10 +120,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"抹除此副本並重新開始"</string>
     <string name="erase_this_phone_1df520">"抹除這支手機"</string>
     <string name="every_linked_device_can_read_4f1e6d">"每台已連結的裝置都能讀取你的新訊息並以你的身分寫入，直到你移除它為止。移除對每位聯絡人在收到新清單時生效。離線的被移除裝置會保留它已收到的內容，直到它連線並自行清除。"</string>
+    <string name="exit_search_1655ed">"結束搜尋"</string>
     <string name="expired_before_reaching_them_2b5970">"在送達之前已過期"</string>
     <string name="failed_5d28a9">"失敗"</string>
     <string name="faq_dbc468">"常見問題"</string>
     <string name="file_50009c">"檔案"</string>
+    <string name="find_in_chat_df9554">"在聊天中尋找"</string>
+    <string name="find_in_this_chat_49be9b">"在這個聊天中尋找"</string>
     <string name="from_the_device_list_sent_both_720344">"來自 %1$s 的裝置清單。一切正常時，兩支手機會顯示相同的這一行。%2$s 連結另一台裝置時，它不會改變。"</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"來自你掃描的 QR Code。%1$s 尚未傳來裝置清單。"</string>
     <string name="generates_a_fresh_chain_and_031211">"產生一條新的鏈，並廣播給其餘成員。如果你懷疑這台裝置已遭入侵，這能限縮入侵後的暴露期間。"</string>
@@ -169,6 +177,7 @@
     <plurals name="lld_members_52eea2">
         <item quantity="other">"%1$d 位成員"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"第 %1$d 筆，共 %2$d 筆"</string>
     <string name="loading_ba3bbb">"載入中⋯"</string>
     <string name="make_a_new_identity_and_keep_e13613">"建立新身分並保留這支手機"</string>
     <string name="make_a_new_key_fbba45">"建立新金鑰"</string>
@@ -176,6 +185,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"建立新的復原金鑰"</string>
     <string name="mark_as_not_verified_54d86d">"標示為未驗證"</string>
     <string name="members_1044a4">"成員"</string>
+    <string name="messages_04d7b4">"訊息"</string>
     <string name="messages_and_keys_are_stored_44d47c">"訊息與金鑰只會加密儲存在這支手機上。App 的 Android 備份已關閉。保護它們的金鑰由 Android Keystore 加密，且絕不會離開這支手機。"</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"該備份之後傳給你的訊息不在其中。Pizzini 現在會與你的每位聯絡人重新建立安全工作階段。"</string>
     <string name="more_about_unifiedpush_488055">"進一步了解 UnifiedPush：unifiedpush.org"</string>
@@ -190,11 +200,16 @@
     <string name="new_group_df796c">"新群組"</string>
     <string name="new_message_78f597">"新訊息"</string>
     <string name="new_name_04eea2">"新名稱"</string>
+    <string name="next_match_825e5a">"下一個符合的結果"</string>
     <string name="no_contacts_yet_645a0f">"還沒有聯絡人。"</string>
     <string name="no_distributor_app_is_installed_758dd4">"尚未安裝分發器應用程式。請安裝一個以使用推播。沒有的話，Pizzini 只會在開啟時，或「隨時接收訊息」開啟時接收訊息。"</string>
+    <string name="no_matches_2df01a">"沒有符合的結果"</string>
+    <string name="no_matches_for_9bfc3f">"找不到「%1$s」的結果"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"沒有更多可加入的聯絡人：每位一對一配對的聯絡人都已在這個群組中，或請先配對更多聯絡人。"</string>
+    <string name="no_one_is_blocked_a0c785">"沒有封鎖任何人。"</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"沒有電話號碼。當面以 QR Code 配對。"</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"沒有遙測，沒有分析，沒有第三方 SDK。"</string>
+    <string name="none_dc937b">"無"</string>
     <string name="none_of_your_relays_has_572814">"你的中繼站都還沒有確認支援已連結的裝置。仍然可以連結；等有中繼站支援之後，訊息才會送到新裝置。"</string>
     <string name="not_a_contact_card_301fcb">"不是聯絡人名片"</string>
     <string name="not_now_a0e63d">"暫時不要"</string>
@@ -230,6 +245,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"後量子身分與驗證碼相符"</string>
     <string name="post_quantum_identity_not_147ee8">"尚未建立後量子身分"</string>
     <string name="preparing_identity_d1134b">"正在準備身分⋯"</string>
+    <string name="previous_match_daa2f8">"上一個符合的結果"</string>
     <string name="privacy_54a57c">"隱私"</string>
     <string name="promote_to_admin_ae687c">"升為管理員"</string>
     <string name="protocol_cf0883">"協定"</string>
@@ -291,6 +307,9 @@
     <string name="scan_their_code_5d0587">"掃描對方的代碼"</string>
     <string name="scanned_in_person_75789b">"當面掃描"</string>
     <string name="scanned_post_quantum_identity_35409c">"已掃描的後量子身分正等待證明"</string>
+    <string name="search_49c266">"搜尋"</string>
+    <string name="search_chats_and_messages_f3cf8d">"搜尋聊天和訊息"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"搜尋會涵蓋所有聊天。不區分大小寫和重音符號。"</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"安全硬體晶片（StrongBox）"</string>
     <string name="secure_session_established_22bf6f">"安全工作階段已建立。"</string>
     <string name="security_8f6fb4">"安全性"</string>
@@ -401,6 +420,8 @@
     <string name="turn_on_backups_d21bb0">"開啟備份"</string>
     <string name="turn_on_encrypted_backups_004aa2">"開啟加密備份"</string>
     <string name="type_a_message_745cbc">"輸入訊息"</string>
+    <string name="unblock_712da6">"解除封鎖"</string>
+    <string name="unblock_them_from_settings_9b6828">"請先到「設定 → 已封鎖的聯絡人」解除封鎖，再重新加入對方。"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"未知（在 git checkout 之外建置）"</string>
     <string name="use_pizzini_on_another_device_13578c">"在另一台裝置上使用 Pizzini"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"在多台裝置上使用 Pizzini。每台已連結的裝置都能讀取你的新訊息，直到你移除它為止。"</string>
@@ -427,6 +448,7 @@
     <string name="you_08b041">"你"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"你已不再是這個群組的成員。"</string>
     <string name="you_bb0347">"你"</string>
+    <string name="you_blocked_this_contact_424287">"你已封鎖這位聯絡人"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"你與 %1$s 確認過這組安全碼（%2$s）。"</string>
     <string name="you_deleted_this_message_531e1c">"你已刪除這則訊息"</string>
     <string name="you_re_added_as_admin_443686">"你會自動成為管理員。每個群組最多 %1$d 位成員。"</string>

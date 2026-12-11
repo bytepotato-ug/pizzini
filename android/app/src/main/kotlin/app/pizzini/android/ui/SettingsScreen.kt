@@ -50,6 +50,7 @@ fun SettingsScreen(
     onTransfer: () -> Unit = {},
     onRecoveryKey: () -> Unit = {},
     onBackupSetup: () -> Unit = {},
+    onBlocked: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val connection by engine.connection.collectAsState()
@@ -95,6 +96,8 @@ fun SettingsScreen(
                     Switch(checked = receipts, onCheckedChange = engine::setDefaultReadReceipts)
                 }
             }
+            HorizontalDivider()
+            BlockedContactsSection(engine, onOpen = onBlocked)
             HorizontalDivider()
             Section(stringResource(R.string.relays_df8ebc)) {
                 Row(Modifier.fillMaxWidth().clickable(onClick = onRelays).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {

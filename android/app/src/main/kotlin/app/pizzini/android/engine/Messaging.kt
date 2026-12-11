@@ -105,6 +105,8 @@ data class ContactInfo(
     val verification: Verification = Verification.UNKNOWN,
     /** When the safety number was marked as compared; 0 when not. */
     val verifiedAtMillis: Long = 0,
+    /** The user blocked this contact: the core drops everything it sends and sends nothing to it. Such a contact is not in [Messaging.contacts]. */
+    val blocked: Boolean = false,
 )
 
 /** [UNKNOWN]: a contact the core learned without the app seeing how (someone who scanned this phone first). */
@@ -174,6 +176,9 @@ data class RelayReport(
 sealed interface AddResult {
     data class Added(val idHex: String) : AddResult
     data object OwnCard : AddResult
+
+    /** The card is of a contact the user blocked (`MessengerError::Blocked`): unblock first. */
+    data object Blocked : AddResult
     data object NotACard : AddResult
     data class Failed(val message: String) : AddResult
 }
@@ -186,6 +191,9 @@ sealed interface SendResultUi {
     data object NoRelay : SendResultUi
     data object QueueFull : SendResultUi
     data object EncryptFailed : SendResultUi
+
+    /** The user blocked this contact: nothing is sent until the block is lifted. */
+    data object Blocked : SendResultUi
 
     /** Group: no sender key chain yet, waiting for the members' keys. */
     data object GroupNotReady : SendResultUi
@@ -260,7 +268,12 @@ data class RelayRefusal(val reason: Int, val days: Int)
  */
 interface Messaging {
     val connection: StateFlow<ConnectionState>
+
+    /** The chats of the list: every contact that is not blocked. */
     val contacts: StateFlow<List<ContactInfo>>
+
+    /** Contacts the user blocked (their `blocked` flag is set), by name. The core keeps the contact, so a name is shown and unblocking restores the chat. */
+    val blockedContacts: StateFlow<List<ContactInfo>> get() = MutableStateFlow(emptyList())
     val groups: StateFlow<List<GroupInfo>>
     val relayReports: StateFlow<List<RelayReport>>
 
@@ -297,6 +310,12 @@ interface Messaging {
     suspend fun groupAction(groupHex: String, action: GroupAction): GroupResultUi
     fun setDefaultReadReceipts(on: Boolean)
     fun setReadReceipts(peerHex: String, mode: ReceiptMode)
+
+    /**
+     * Block or unblock a contact (`PizziniMessenger.set_blocked`) and tell the other devices of the account (`sync_block_changed`).
+     * False when the core knows no such contact. A blocked contact leaves [contacts] and shows in [blockedContacts].
+     */
+    suspend fun setBlocked(peerHex: String, blocked: Boolean): Boolean = false
     fun rename(peerHex: String, name: String)
     fun markRead(scopeHex: String)
     fun safetyNumber(peerHex: String): String?
