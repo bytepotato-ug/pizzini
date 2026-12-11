@@ -241,6 +241,20 @@ use `java.net.Socket`, `ServerSocket`, `InetSocketAddress` and `android.net.nsd`
 is tested and that the network is Wi-Fi or Ethernet without a VPN. They move bytes the core has already encrypted (Noise NKpsk0 with
 the code of the QR); they never touch the internet, a relay or Tor. No new permission or dependency.
 
+## FAQ (Settings, FAQ)
+
+`ui/Faq.kt` (model, text splitter) and `ui/FaqScreen.kt` (screen) port `FAQView.swift`: same questions, order and groups, a Basics/Advanced
+switch (kept in the saved screen state only, nothing is stored), plain text, no links, no pop ups. Texts come through the normal string
+pipeline: the iOS key where the answer is true on Android too, an Android text under "new" in `keys.json` where it is not. Left out:
+panic mode and device integrity warnings (no Android counterpart); the advanced part of "Running your own relay" (it tells how to enter a
+custom relay, which Android has not). Android texts: QR code, notifications (UnifiedPush), screenshots (FLAG_SECURE), deleting, message
+actions, relay visibility (advanced), own relay, transparency log (bundled, never fetched, shown only), received files, media stripping,
+documents, blocked types, executable files, backup and transfer, linked devices, crypto primitives, threat model. The duress passcode
+answer is the iOS text until the Android passcode work lands and must then get an Android variant (it names Face ID, Secure Enclave,
+APNs, Notification Center). Voice notes are not in the message actions answer yet; add a paragraph with that feature.
+`FaqTest` pins the section list against `FAQView.swift` (a new iOS section fails it until placed), iPhone-only wording, and facts
+that tie to the code (48 hours, thumbnail limits, FLAG_SECURE).
+
 ## Known limits (also in the app)
 
 * Risk (a) of docs/ANDROID.md 3.5 (a kill between a ratchet snapshot and the next write of the group state) is closed on the
