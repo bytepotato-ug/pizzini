@@ -24,6 +24,7 @@
     <string name="ask_the_new_phone_again_a4f97d">"新しい端末にもう一度確認する"</string>
     <string name="attach_a_file_21298c">"ファイルを添付"</string>
     <string name="attachment_is_no_longer_8f1127">"この添付ファイルは、この端末ではもう利用できません。"</string>
+    <string name="audio_is_no_longer_on_this_phone_21c782">"音声はこの端末にありません"</string>
     <string name="back_76900f">"戻る"</string>
     <string name="backup_and_transfer_669cea">"バックアップと転送"</string>
     <string name="backup_reminder_111a70">"バックアップのリマインダー"</string>
@@ -35,6 +36,7 @@
     <string name="both_phones_must_show_the_same_e62c38">"2台の端末は同じ番号を表示している必要があります。異なる場合は、ほかの誰かが接続している可能性があります。中止して、最初からやり直してください。"</string>
     <string name="build_state_129182">"ビルド状態"</string>
     <string name="camera_unavailable_06cc3b">"カメラを利用できません"</string>
+    <string name="can_t_play_this_voice_message_19855a">"このボイスメッセージは再生できません"</string>
     <string name="can_t_send_files_of_this_type_7c0af4">"ファイルを送信できません: %1$s。この種類のファイルは、iOSでタップすると実行される可能性があるため、Pizziniは送信時にブロックします。"</string>
     <string name="cancel_19766e">"キャンセル"</string>
     <string name="cancel_editing_d07a5a">"編集をキャンセル"</string>
@@ -84,6 +86,7 @@
     <string name="couldn_t_rename_the_group_try_d46f27">"グループの名前を変更できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"鍵を再送できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_save_this_file_940df9">"このファイルを保存できませんでした。"</string>
+    <string name="couldn_t_send_the_voice_message_a19e79">"ボイスメッセージを送信できませんでした。送信するか破棄するまで、ここに保持されます。"</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"今は送信できません。しばらくしてからもう一度お試しください。"</string>
     <string name="couldn_t_verify_group_history_6ae84a">"参加前のグループ履歴を確認できませんでした。この操作は無視されました。"</string>
     <string name="crate_version_db3249">"クレートのバージョン"</string>
@@ -100,6 +103,7 @@
     <string name="demote_to_member_67b5c7">"メンバーに降格"</string>
     <string name="device_list_key_d64ed8">"端末リストの鍵"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"ダーティ(開発ビルド。展開しないでください)"</string>
+    <string name="discard_voice_message_61fd2b">"ボイスメッセージを破棄"</string>
     <string name="dismiss_48845b">"閉じる"</string>
     <string name="distributor_8ab054">"ディストリビューター：%1$s"</string>
     <string name="done_11a676">"完了"</string>
@@ -178,6 +182,7 @@
     <string name="members_1044a4">"メンバー"</string>
     <string name="messages_and_keys_are_stored_44d47c">"メッセージと鍵は、この端末にのみ暗号化して保存されます。アプリのAndroidバックアップはオフです。それらを守る鍵はAndroid Keystoreによって暗号化され、この端末の外に出ることはありません。"</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"そのバックアップのあとにあなたへ送られたメッセージは、バックアップに含まれていません。Pizziniは今、すべての連絡先とのセキュアなセッションを更新しています。"</string>
+    <string name="microphone_access_is_off_turn_it_33a1c7">"マイクへのアクセスがオフです。ボイスメッセージを録音するには、設定でオンにしてください。"</string>
     <string name="more_about_unifiedpush_488055">"UnifiedPushの詳細：unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"その他の絵文字"</string>
     <string name="move_pizzini_to_a_new_phone_ed43e2">"Pizziniを新しい端末に移す"</string>
@@ -212,6 +217,7 @@
     <string name="pair_some_contacts_first_groups_8adf55">"先に連絡先をペアリングしてください。グループに招待できるのは、直接会ってQRでペアリングした相手だけです。"</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"クリップボードから連絡先を貼り付け"</string>
     <string name="pasted_not_yet_verified_1da517">"貼り付け済み、未確認"</string>
+    <string name="pause_voice_message_bc3690">"ボイスメッセージを一時停止"</string>
     <string name="photo_or_video_4e9145">"写真またはビデオ"</string>
     <string name="pizzini_a05644">"Pizzini"</string>
     <string name="pizzini_already_has_data_on_this_240bcf">"この端末のPizziniにはすでにデータがあります。バックアップを復元できるのは、インストールしたばかりの状態だけです。"</string>
@@ -224,6 +230,7 @@
     <string name="pizzini_is_connected_a729db">"Pizziniは接続中です"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"連絡先のQRコードを読み取るには、Pizziniにカメラへのアクセスが必要です。設定で有効にするか、読み取らずに連絡先を追加してください。相手にあなたのQRコードを読み取ってもらうか、相手の連絡先カードを「連絡先を追加」に貼り付けます。"</string>
     <string name="pizzini_removed_location_and_40dec8">"送信前に、位置情報とカメラ情報はPizziniが削除しています。ピクセルには、センサー固有の特徴が残っている可能性があります。"</string>
+    <string name="play_voice_message_85e5f0">"ボイスメッセージを再生"</string>
     <string name="post_quantum_group_5c3520">"グループの耐量子認証"</string>
     <string name="post_quantum_identity_463c3e">"耐量子アイデンティティ"</string>
     <string name="post_quantum_identity_first_seen_4d3250">"耐量子アイデンティティをオンラインで初めて確認。直接会って照合してください。"</string>
@@ -244,12 +251,15 @@
     <string name="read_receipts_on_for_this_chat_dc2f9b">"開封通知: このチャットではオン"</string>
     <string name="receiving_your_data_do_not_close_84be83">"データを受信しています。Pizziniを閉じないでください。"</string>
     <string name="reconnect_now_f786f0">"今すぐ再接続"</string>
+    <string name="record_a_voice_message_970f8d">"ボイスメッセージを録音"</string>
+    <string name="recording_16c188">"録音中、%1$s"</string>
     <string name="recovery_key_69b969">"リカバリキー"</string>
     <string name="refreshing_connection_re_attach_62cca0">"接続を更新中です。オンラインに戻ったら、このファイルをもう一度添付してください。"</string>
     <string name="relay_attestation_395a8a">"リレー認証"</string>
     <string name="relay_is_offline_e8e8ab">"リレーはオフラインです"</string>
     <string name="relay_lld_291381">"リレー %1$s %2$d"</string>
     <string name="relays_df8ebc">"リレー"</string>
+    <string name="release_to_cancel_c7386f">"指を離すとキャンセル"</string>
     <string name="remove_all_other_devices_620ac7">"他のすべての端末を削除しますか?"</string>
     <string name="remove_all_other_devices_7ae122">"他のすべての端末を削除"</string>
     <string name="remove_c3812f">"削除"</string>
@@ -317,6 +327,7 @@
     <string name="show_the_key_again_e0a05a">"キーをもう一度表示"</string>
     <string name="show_this_code_to_your_contact_07c686">"このコードを、直接会って連絡先に見せてください。相手はPizziniで読み取ります。有効期間は10分です。"</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"チャットしたい相手にだけ見せてください。"</string>
+    <string name="slide_to_cancel_9dbad6">"スライドしてキャンセル"</string>
     <string name="software_only_this_phone_does_1d8742">"ソフトウェアのみ: この端末は、データを守る鍵をハードウェアでは保護していません。"</string>
     <string name="source_commit_08bcf7">"ソースのコミット"</string>
     <string name="starting_tor_0b3bc8">"Torを起動中…"</string>
@@ -338,6 +349,7 @@
     <string name="the_digits_above_include_the_c56e9d">"上の数字には、あなたと相手(%1$s)の耐量子アイデンティティが含まれています。上の行は、相手(%2$s)が送ってきたときに初めて確認した値です。確実にするため、数字を見比べてください。"</string>
     <string name="the_distributor_could_not_392997">"ディストリビューターがPizziniを登録できませんでした。"</string>
     <string name="the_distributor_removed_pizzini_7918ff">"ディストリビューターがPizziniを削除したか、ディストリビューターがアンインストールされました。"</string>
+    <string name="the_five_minute_limit_was_b3c4cb">"5分の上限に達しました。ボイスメッセージを送信するか、破棄してください。"</string>
     <string name="the_group_disappears_from_this_08eee1">"このグループは、この端末から消えます。管理者があなたを削除するまで、ほかのメンバーには、あなたが保留中のまま表示される場合があります。"</string>
     <string name="the_group_disappears_from_this_fd3fc7">"このグループは、この端末から消えます。ほかのメンバーの端末には残り、管理者があなたを削除するまで、あなたはメンバーのまま表示されます。"</string>
     <string name="the_new_device_in_front_of_you_b10d2d">"目の前の新しい端末に、いま同じ番号が表示されている必要があります。"</string>
@@ -388,6 +400,8 @@
     <string name="time_for_a_backup_31c53d">"バックアップの時間です"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"正しく書き留めたかを確認するため、この3つのグループを入力してください。"</string>
     <string name="too_many_messages_queued_while_0960b9">"再接続中にキューに入ったメッセージが多すぎます。しばらくしてからもう一度お試しください。"</string>
+    <string name="touch_and_hold_the_microphone_to_099160">"録音するには、マイクを長押ししてください。"</string>
+    <string name="touch_and_hold_to_record_slide_d1eb5a">"長押しで録音、左にスライドでキャンセル"</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"古い端末用の転送コード"</string>
     <string name="transfer_from_my_old_phone_d726c7">"古い端末から転送"</string>
     <string name="transfer_to_a_new_phone_f11f40">"新しい端末に転送"</string>
@@ -410,6 +424,8 @@
     <string name="verified_against_transparency_576964">"透明性ログと照合済み"</string>
     <string name="verifying_this_relay_against_the_52e758">"このリレーを透明性ログと照合しています…"</string>
     <string name="version_69ea5a">"バージョン %1$s"</string>
+    <string name="voice_message_830c1e">"ボイスメッセージ %1$s"</string>
+    <string name="voice_message_f6933d">"ボイスメッセージ"</string>
     <string name="waiting_for_keys_80b699">"鍵を待っています"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Tor経由でメッセージを待っています。"</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"ディストリビューターの応答を待っています。"</string>

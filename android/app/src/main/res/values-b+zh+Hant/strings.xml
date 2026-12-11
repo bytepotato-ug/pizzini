@@ -24,6 +24,7 @@
     <string name="ask_the_new_phone_again_a4f97d">"再次詢問新手機"</string>
     <string name="attach_a_file_21298c">"附加檔案"</string>
     <string name="attachment_is_no_longer_8f1127">"這個附件已不在這台裝置上。"</string>
+    <string name="audio_is_no_longer_on_this_phone_21c782">"這支手機上已沒有這段音訊"</string>
     <string name="back_76900f">"返回"</string>
     <string name="backup_and_transfer_669cea">"備份與轉移"</string>
     <string name="backup_reminder_111a70">"備份提醒"</string>
@@ -35,6 +36,7 @@
     <string name="both_phones_must_show_the_same_e62c38">"兩支手機必須顯示相同的數字。如果不同，可能有其他人連上了。請停止並重新開始。"</string>
     <string name="build_state_129182">"建置狀態"</string>
     <string name="camera_unavailable_06cc3b">"相機無法使用"</string>
+    <string name="can_t_play_this_voice_message_19855a">"無法播放這則語音訊息"</string>
     <string name="can_t_send_files_of_this_type_7c0af4">"無法傳送 %1$s：這類檔案在 iOS 上點一下就可能執行。Pizzini 會在傳送時阻擋。"</string>
     <string name="cancel_19766e">"取消"</string>
     <string name="cancel_editing_d07a5a">"取消編輯"</string>
@@ -84,6 +86,7 @@
     <string name="couldn_t_rename_the_group_try_d46f27">"無法重新命名群組。請再試一次。"</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"無法重新傳送金鑰。請再試一次。"</string>
     <string name="couldn_t_save_this_file_940df9">"無法儲存這個檔案。"</string>
+    <string name="couldn_t_send_the_voice_message_a19e79">"無法傳送這則語音訊息。它會保留在這裡，直到你傳送或捨棄它。"</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"目前無法傳送。請稍後再試。"</string>
     <string name="couldn_t_verify_group_history_6ae84a">"無法驗證你加入這個群組之前的群組歷史。該操作已被忽略。"</string>
     <string name="crate_version_db3249">"Crate 版本"</string>
@@ -100,6 +103,7 @@
     <string name="demote_to_member_67b5c7">"降為成員"</string>
     <string name="device_list_key_d64ed8">"裝置清單金鑰"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"未提交變更（開發版，請勿部署）"</string>
+    <string name="discard_voice_message_61fd2b">"捨棄語音訊息"</string>
     <string name="dismiss_48845b">"關閉"</string>
     <string name="distributor_8ab054">"分發器：%1$s"</string>
     <string name="done_11a676">"完成"</string>
@@ -178,6 +182,7 @@
     <string name="members_1044a4">"成員"</string>
     <string name="messages_and_keys_are_stored_44d47c">"訊息與金鑰只會加密儲存在這支手機上。App 的 Android 備份已關閉。保護它們的金鑰由 Android Keystore 加密，且絕不會離開這支手機。"</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"該備份之後傳給你的訊息不在其中。Pizzini 現在會與你的每位聯絡人重新建立安全工作階段。"</string>
+    <string name="microphone_access_is_off_turn_it_33a1c7">"麥克風存取已關閉。請在「設定」中開啟，才能錄製語音訊息。"</string>
     <string name="more_about_unifiedpush_488055">"進一步了解 UnifiedPush：unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"更多表情符號"</string>
     <string name="move_pizzini_to_a_new_phone_ed43e2">"將 Pizzini 移到新手機"</string>
@@ -212,6 +217,7 @@
     <string name="pair_some_contacts_first_groups_8adf55">"請先配對一些聯絡人：群組只能邀請你當面以 QR Code 配對過的人。"</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"從剪貼簿貼上聯絡人"</string>
     <string name="pasted_not_yet_verified_1da517">"已貼上，尚未驗證"</string>
+    <string name="pause_voice_message_bc3690">"暫停語音訊息"</string>
     <string name="photo_or_video_4e9145">"照片或影片"</string>
     <string name="pizzini_a05644">"Pizzini"</string>
     <string name="pizzini_already_has_data_on_this_240bcf">"這支手機上的 Pizzini 已有資料。備份只能還原到全新安裝的 Pizzini 上。"</string>
@@ -224,6 +230,7 @@
     <string name="pizzini_is_connected_a729db">"Pizzini 已連線"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini 需要相機權限才能掃描聯絡人的 QR Code。請在「設定」中啟用，或不掃描就加入聯絡人：請對方掃描你的 QR Code，或把對方的聯絡人名片貼到「加入聯絡人」。"</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini 已在傳送前移除位置和相機資訊。像素本身仍可能帶有獨特的感光元件特徵。"</string>
+    <string name="play_voice_message_85e5f0">"播放語音訊息"</string>
     <string name="post_quantum_group_5c3520">"群組後量子驗證"</string>
     <string name="post_quantum_identity_463c3e">"後量子身分"</string>
     <string name="post_quantum_identity_first_seen_4d3250">"首次在線上看到後量子身分。請當面比對。"</string>
@@ -244,12 +251,15 @@
     <string name="read_receipts_on_for_this_chat_dc2f9b">"已讀回條：此聊天開啟"</string>
     <string name="receiving_your_data_do_not_close_84be83">"正在接收你的資料。請不要關閉 Pizzini。"</string>
     <string name="reconnect_now_f786f0">"立即重新連線"</string>
+    <string name="record_a_voice_message_970f8d">"錄製語音訊息"</string>
+    <string name="recording_16c188">"錄音中，%1$s"</string>
     <string name="recovery_key_69b969">"復原金鑰"</string>
     <string name="refreshing_connection_re_attach_62cca0">"正在更新連線，請在恢復連線後重新附加這個檔案。"</string>
     <string name="relay_attestation_395a8a">"中繼站認證"</string>
     <string name="relay_is_offline_e8e8ab">"中繼站離線"</string>
     <string name="relay_lld_291381">"%1$s中繼站 %2$d"</string>
     <string name="relays_df8ebc">"中繼站"</string>
+    <string name="release_to_cancel_c7386f">"放開即可取消"</string>
     <string name="remove_all_other_devices_620ac7">"要移除所有其他裝置嗎？"</string>
     <string name="remove_all_other_devices_7ae122">"移除所有其他裝置"</string>
     <string name="remove_c3812f">"移除"</string>
@@ -317,6 +327,7 @@
     <string name="show_the_key_again_e0a05a">"再次顯示金鑰"</string>
     <string name="show_this_code_to_your_contact_07c686">"請當面向你的聯絡人出示這個代碼。對方用 Pizzini 掃描即可。代碼有效十分鐘。"</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"只給你想聊天的對象看。"</string>
+    <string name="slide_to_cancel_9dbad6">"滑動即可取消"</string>
     <string name="software_only_this_phone_does_1d8742">"僅軟體：這支手機不會以硬體保護守護你資料的金鑰。"</string>
     <string name="source_commit_08bcf7">"原始碼提交"</string>
     <string name="starting_tor_0b3bc8">"正在啟動 Tor⋯"</string>
@@ -338,6 +349,7 @@
     <string name="the_digits_above_include_the_c56e9d">"上方的數字包含你與 %1$s 的後量子身分。上方那一行是在 %2$s 傳送時第一次看到的，所以請比對數字以確認。"</string>
     <string name="the_distributor_could_not_392997">"分發器無法註冊 Pizzini。"</string>
     <string name="the_distributor_removed_pizzini_7918ff">"分發器已移除 Pizzini，或已被解除安裝。"</string>
+    <string name="the_five_minute_limit_was_b3c4cb">"已達五分鐘上限。請傳送語音訊息或捨棄它。"</string>
     <string name="the_group_disappears_from_this_08eee1">"這個群組會從這台裝置消失。在管理員把你移除之前，其他成員可能仍會把你顯示為待處理。"</string>
     <string name="the_group_disappears_from_this_fd3fc7">"這個群組會從這台裝置消失。其他成員保有他們的副本，在管理員把你移除之前，仍會看到你是成員。"</string>
     <string name="the_new_device_in_front_of_you_b10d2d">"你面前的新裝置現在必須顯示這個相同的數字。"</string>
@@ -388,6 +400,8 @@
     <string name="time_for_a_backup_31c53d">"該備份了"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"為確保你寫對了，請輸入這三組。"</string>
     <string name="too_many_messages_queued_while_0960b9">"重新連線期間排隊的訊息太多。請稍後再試。"</string>
+    <string name="touch_and_hold_the_microphone_to_099160">"按住麥克風即可錄音。"</string>
+    <string name="touch_and_hold_to_record_slide_d1eb5a">"按住即可錄音，向左滑動即可取消"</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"舊手機用的轉移代碼"</string>
     <string name="transfer_from_my_old_phone_d726c7">"從舊手機轉移"</string>
     <string name="transfer_to_a_new_phone_f11f40">"轉移到新手機"</string>
@@ -410,6 +424,8 @@
     <string name="verified_against_transparency_576964">"已對照透明度日誌驗證"</string>
     <string name="verifying_this_relay_against_the_52e758">"正在對照透明度日誌驗證這個中繼站⋯"</string>
     <string name="version_69ea5a">"版本 %1$s"</string>
+    <string name="voice_message_830c1e">"語音訊息 %1$s"</string>
+    <string name="voice_message_f6933d">"語音訊息"</string>
     <string name="waiting_for_keys_80b699">"等待金鑰"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"正在透過 Tor 等待訊息。"</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"正在等待分發器回應。"</string>

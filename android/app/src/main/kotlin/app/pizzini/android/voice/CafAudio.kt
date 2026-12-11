@@ -283,3 +283,10 @@ object CafAudio {
         return null
     }
 }
+
+/** A voice note is an ordinary attachment with this name and type (docs/PROTOCOL.md 12.4, `client-core/src/attachment.rs`). */
+const val VOICE_NOTE_FILENAME = "voice-note.caf"
+const val VOICE_NOTE_MIME = "audio/opus"
+
+/** True when an attachment row is a voice note. */
+fun isVoiceNote(filename: String, mime: String): Boolean = filename == VOICE_NOTE_FILENAME && mime.startsWith(VOICE_NOTE_MIME)

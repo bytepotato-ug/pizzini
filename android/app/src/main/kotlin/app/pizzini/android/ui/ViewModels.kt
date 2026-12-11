@@ -18,6 +18,10 @@ import app.pizzini.android.engine.PreparedFile
 import app.pizzini.android.engine.ReceiptMode
 import app.pizzini.android.engine.RelayReport
 import app.pizzini.android.engine.SendResultUi
+import app.pizzini.android.voice.CafAudio
+import app.pizzini.android.voice.VOICE_NOTE_FILENAME
+import app.pizzini.android.voice.VOICE_NOTE_MIME
+import app.pizzini.android.voice.VoiceNotes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -180,6 +184,30 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
     /** A prepared file: sent at once when nothing needs saying, otherwise [confirm] asks first. */
     fun fileReady(file: PreparedFile) {
         if (file.metadataStripped || file.warning != FileWarning.NONE) _confirm.value = FileConfirm(file) else sendFile(file)
+    }
+
+    /**
+     * A finished voice note (docs/PROTOCOL.md 12.4: an ordinary attachment, `audio/opus`, `voice-note.caf`). Only the chunks
+     * that play are sent, and a CAF that does not parse is never sent. A send that fails keeps the note as a draft.
+     */
+    fun sendVoice(d: VoiceNotes.Draft): Boolean {
+        val clean = try {
+            CafAudio.stripped(d.caf).also { CafAudio.info(it) }
+        } catch (e: CafAudio.CafException) {
+            return false
+        }
+        val file = PreparedFile(VOICE_NOTE_FILENAME, VOICE_NOTE_MIME, clean, metadataStripped = false, warning = FileWarning.NONE)
+        viewModelScope.launch {
+            _fileIssue.value = null
+            _problem.value = null
+            when (messaging.sendFile(scopeHex, file, "")) {
+                FileResultUi.Sent -> Unit
+                FileResultUi.NoRelay -> { _problem.value = SendProblem.NO_RELAY; VoiceNotes.keepAsDraft(d) }
+                FileResultUi.NoSession -> { _problem.value = SendProblem.NO_SESSION; VoiceNotes.keepAsDraft(d) }
+                else -> VoiceNotes.keepAsDraft(d)
+            }
+        }
+        return true
     }
 
     fun confirmFile() {

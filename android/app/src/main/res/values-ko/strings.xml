@@ -24,6 +24,7 @@
     <string name="ask_the_new_phone_again_a4f97d">"새 휴대폰에 다시 묻기"</string>
     <string name="attach_a_file_21298c">"파일 첨부"</string>
     <string name="attachment_is_no_longer_8f1127">"이 기기에서 더 이상 첨부 파일을 사용할 수 없어요."</string>
+    <string name="audio_is_no_longer_on_this_phone_21c782">"이 휴대폰에 오디오가 더 이상 없어요"</string>
     <string name="back_76900f">"뒤로"</string>
     <string name="backup_and_transfer_669cea">"백업 및 전송"</string>
     <string name="backup_reminder_111a70">"백업 알림"</string>
@@ -35,6 +36,7 @@
     <string name="both_phones_must_show_the_same_e62c38">"두 휴대폰에 같은 번호가 보여야 해요. 다르면 다른 사람이 연결되어 있을 수 있어요. 중단하고 처음부터 다시 시작하세요."</string>
     <string name="build_state_129182">"빌드 상태"</string>
     <string name="camera_unavailable_06cc3b">"카메라를 사용할 수 없어요"</string>
+    <string name="can_t_play_this_voice_message_19855a">"이 음성 메시지를 재생할 수 없어요"</string>
     <string name="can_t_send_files_of_this_type_7c0af4">"파일을 보낼 수 없어요: %1$s. 이 유형의 파일은 iOS에서 탭하면 실행될 수 있어서 Pizzini가 전송 시 차단해요."</string>
     <string name="cancel_19766e">"취소"</string>
     <string name="cancel_editing_d07a5a">"편집 취소"</string>
@@ -84,6 +86,7 @@
     <string name="couldn_t_rename_the_group_try_d46f27">"그룹 이름을 바꾸지 못했어요. 다시 시도하세요."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"키를 다시 보내지 못했어요. 다시 시도하세요."</string>
     <string name="couldn_t_save_this_file_940df9">"이 파일을 저장하지 못했어요."</string>
+    <string name="couldn_t_send_the_voice_message_a19e79">"음성 메시지를 보내지 못했어요. 보내거나 폐기할 때까지 여기에 보관돼요."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"지금은 보낼 수 없어요. 잠시 후 다시 시도해 주세요."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"이 그룹에 참여하기 전의 그룹 기록을 확인하지 못했어요. 해당 작업은 무시했어요."</string>
     <string name="crate_version_db3249">"크레이트 버전"</string>
@@ -100,6 +103,7 @@
     <string name="demote_to_member_67b5c7">"멤버로 변경"</string>
     <string name="device_list_key_d64ed8">"기기 목록 키"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"수정됨(개발 빌드, 배포 금지)"</string>
+    <string name="discard_voice_message_61fd2b">"음성 메시지 폐기"</string>
     <string name="dismiss_48845b">"닫기"</string>
     <string name="distributor_8ab054">"배포자: %1$s"</string>
     <string name="done_11a676">"완료"</string>
@@ -178,6 +182,7 @@
     <string name="members_1044a4">"멤버"</string>
     <string name="messages_and_keys_are_stored_44d47c">"메시지와 키는 이 휴대전화에만 암호화되어 저장돼요. 앱의 Android 백업은 꺼져 있어요. 이를 보호하는 키는 Android Keystore로 암호화되며 이 휴대전화를 절대 벗어나지 않아요."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"그 백업 이후에 받은 메시지는 백업에 들어 있지 않아요. Pizzini가 이제 모든 연락처와의 보안 세션을 새로 만들어요."</string>
+    <string name="microphone_access_is_off_turn_it_33a1c7">"마이크 접근이 꺼져 있어요. 음성 메시지를 녹음하려면 설정에서 켜 주세요."</string>
     <string name="more_about_unifiedpush_488055">"UnifiedPush 자세히 알아보기: unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"이모지 더 보기"</string>
     <string name="move_pizzini_to_a_new_phone_ed43e2">"Pizzini를 새 휴대폰으로 옮기기"</string>
@@ -212,6 +217,7 @@
     <string name="pair_some_contacts_first_groups_8adf55">"먼저 연락처를 페어링하세요. 그룹에는 직접 만나 QR로 페어링한 사람만 초대할 수 있어요."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"클립보드에서 연락처 붙여넣기"</string>
     <string name="pasted_not_yet_verified_1da517">"붙여넣음, 아직 확인하지 않음"</string>
+    <string name="pause_voice_message_bc3690">"음성 메시지 일시 정지"</string>
     <string name="photo_or_video_4e9145">"사진 또는 동영상"</string>
     <string name="pizzini_a05644">"Pizzini"</string>
     <string name="pizzini_already_has_data_on_this_240bcf">"이 휴대폰의 Pizzini에 이미 데이터가 있어요. 백업은 새로 설치한 상태에서만 복원할 수 있어요."</string>
@@ -224,6 +230,7 @@
     <string name="pizzini_is_connected_a729db">"Pizzini가 연결되어 있어요"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"연락처의 QR 코드를 스캔하려면 Pizzini에 카메라 접근 권한이 필요해요. 설정에서 켜세요. 스캔하지 않고 연락처를 추가할 수도 있어요. 상대가 내 QR 코드를 스캔하게 하거나, 상대의 연락처 카드를 ‘연락처 추가’에 붙여넣으세요."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini가 보내기 전에 위치와 카메라 정보를 제거했어요. 픽셀에는 여전히 고유한 센서 서명이 남아 있을 수 있어요."</string>
+    <string name="play_voice_message_85e5f0">"음성 메시지 재생"</string>
     <string name="post_quantum_group_5c3520">"그룹 양자 내성 인증"</string>
     <string name="post_quantum_identity_463c3e">"양자 내성 신원"</string>
     <string name="post_quantum_identity_first_seen_4d3250">"양자 내성 신원을 온라인에서 처음 확인했어요. 직접 만나서 비교하세요."</string>
@@ -244,12 +251,15 @@
     <string name="read_receipts_on_for_this_chat_dc2f9b">"읽음 확인: 이 대화에서는 켜짐"</string>
     <string name="receiving_your_data_do_not_close_84be83">"데이터를 받는 중이에요. Pizzini를 닫지 마세요."</string>
     <string name="reconnect_now_f786f0">"지금 다시 연결"</string>
+    <string name="record_a_voice_message_970f8d">"음성 메시지 녹음"</string>
+    <string name="recording_16c188">"녹음 중, %1$s"</string>
     <string name="recovery_key_69b969">"복구 키"</string>
     <string name="refreshing_connection_re_attach_62cca0">"연결을 새로 고치는 중이에요. 다시 온라인이 되면 이 파일을 다시 첨부하세요."</string>
     <string name="relay_attestation_395a8a">"릴레이 증명"</string>
     <string name="relay_is_offline_e8e8ab">"릴레이가 오프라인이에요"</string>
     <string name="relay_lld_291381">"릴레이 %1$s %2$d"</string>
     <string name="relays_df8ebc">"릴레이"</string>
+    <string name="release_to_cancel_c7386f">"손을 떼면 취소돼요"</string>
     <string name="remove_all_other_devices_620ac7">"다른 기기를 모두 제거할까요?"</string>
     <string name="remove_all_other_devices_7ae122">"다른 기기 모두 제거"</string>
     <string name="remove_c3812f">"제거"</string>
@@ -317,6 +327,7 @@
     <string name="show_the_key_again_e0a05a">"키 다시 표시"</string>
     <string name="show_this_code_to_your_contact_07c686">"이 코드를 직접 만나 연락처에 보여 주세요. 상대가 Pizzini로 스캔해요. 10분 동안 유효해요."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"대화하려는 사람에게만 보여 주세요."</string>
+    <string name="slide_to_cancel_9dbad6">"밀어서 취소"</string>
     <string name="software_only_this_phone_does_1d8742">"소프트웨어만: 이 휴대전화는 데이터를 지키는 키를 하드웨어로 보호하지 않아요."</string>
     <string name="source_commit_08bcf7">"소스 커밋"</string>
     <string name="starting_tor_0b3bc8">"Tor 시작 중…"</string>
@@ -338,6 +349,7 @@
     <string name="the_digits_above_include_the_c56e9d">"위 숫자에는 나와 상대(%1$s)의 양자 내성 신원이 포함돼 있어요. 위 줄은 상대(%2$s)가 보냈을 때 처음 확인된 값이니, 숫자를 비교해서 확실히 하세요."</string>
     <string name="the_distributor_could_not_392997">"배포자가 Pizzini를 등록하지 못했어요."</string>
     <string name="the_distributor_removed_pizzini_7918ff">"배포자가 Pizzini를 제거했거나 배포자 앱이 삭제되었어요."</string>
+    <string name="the_five_minute_limit_was_b3c4cb">"5분 제한에 도달했어요. 음성 메시지를 보내거나 폐기해 주세요."</string>
     <string name="the_group_disappears_from_this_08eee1">"그룹이 이 기기에서 사라져요. 관리자가 나를 삭제하기 전까지 다른 멤버에게는 내가 계속 대기 중으로 보일 수 있어요."</string>
     <string name="the_group_disappears_from_this_fd3fc7">"그룹이 이 기기에서 사라져요. 다른 멤버는 자기 사본을 그대로 갖고 있고, 관리자가 나를 삭제하기 전까지 나를 계속 멤버로 봐요."</string>
     <string name="the_new_device_in_front_of_you_b10d2d">"내 앞에 있는 새 기기에도 지금 이 번호와 같은 번호가 표시돼야 해요."</string>
@@ -388,6 +400,8 @@
     <string name="time_for_a_backup_31c53d">"백업할 시간이에요"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"제대로 적었는지 확인하려면 이 세 그룹을 입력하세요."</string>
     <string name="too_many_messages_queued_while_0960b9">"다시 연결하는 동안 대기 중인 메시지가 너무 많아요. 나중에 다시 시도하세요."</string>
+    <string name="touch_and_hold_the_microphone_to_099160">"녹음하려면 마이크를 길게 누르세요."</string>
+    <string name="touch_and_hold_to_record_slide_d1eb5a">"길게 눌러 녹음, 왼쪽으로 밀어서 취소"</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"예전 휴대폰용 전송 코드"</string>
     <string name="transfer_from_my_old_phone_d726c7">"예전 휴대폰에서 전송"</string>
     <string name="transfer_to_a_new_phone_f11f40">"새 휴대폰으로 전송"</string>
@@ -410,6 +424,8 @@
     <string name="verified_against_transparency_576964">"투명성 로그로 확인됨"</string>
     <string name="verifying_this_relay_against_the_52e758">"투명성 로그로 이 릴레이를 확인하는 중…"</string>
     <string name="version_69ea5a">"버전 %1$s"</string>
+    <string name="voice_message_830c1e">"음성 메시지 %1$s"</string>
+    <string name="voice_message_f6933d">"음성 메시지"</string>
     <string name="waiting_for_keys_80b699">"키를 기다리는 중"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Tor로 메시지를 기다리는 중이에요."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"배포자의 응답을 기다리는 중이에요."</string>

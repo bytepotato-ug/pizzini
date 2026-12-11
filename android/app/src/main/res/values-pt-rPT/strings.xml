@@ -24,6 +24,7 @@
     <string name="ask_the_new_phone_again_a4f97d">"Perguntar de novo ao telemóvel novo"</string>
     <string name="attach_a_file_21298c">"Anexar um ficheiro"</string>
     <string name="attachment_is_no_longer_8f1127">"O anexo já não está disponível neste dispositivo."</string>
+    <string name="audio_is_no_longer_on_this_phone_21c782">"O áudio já não está neste telemóvel"</string>
     <string name="back_76900f">"Voltar"</string>
     <string name="backup_and_transfer_669cea">"Cópia de segurança e transferência"</string>
     <string name="backup_reminder_111a70">"Lembrete de cópia de segurança"</string>
@@ -35,6 +36,7 @@
     <string name="both_phones_must_show_the_same_e62c38">"Os dois telemóveis têm de mostrar o mesmo número. Se forem diferentes, alguém pode estar ligado. Pare e comece de novo."</string>
     <string name="build_state_129182">"Estado da compilação"</string>
     <string name="camera_unavailable_06cc3b">"Câmara indisponível"</string>
+    <string name="can_t_play_this_voice_message_19855a">"Não é possível reproduzir esta mensagem de voz"</string>
     <string name="can_t_send_files_of_this_type_7c0af4">"Não é possível enviar %1$s: ficheiros deste tipo podem ser executados ao tocar neles no iOS. O Pizzini bloqueia-os no envio."</string>
     <string name="cancel_19766e">"Cancelar"</string>
     <string name="cancel_editing_d07a5a">"Cancelar edição"</string>
@@ -84,6 +86,7 @@
     <string name="couldn_t_rename_the_group_try_d46f27">"Não foi possível mudar o nome do grupo. Tente de novo."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Não foi possível reenviar as chaves. Tente de novo."</string>
     <string name="couldn_t_save_this_file_940df9">"Não foi possível guardar este ficheiro."</string>
+    <string name="couldn_t_send_the_voice_message_a19e79">"Não foi possível enviar a mensagem de voz. Fica aqui guardada até a enviar ou descartar."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Não foi possível enviar isto agora. Tente novamente dentro de instantes."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Não foi possível verificar o histórico do grupo anterior à sua entrada. A ação foi ignorada."</string>
     <string name="crate_version_db3249">"Versão da crate"</string>
@@ -100,6 +103,7 @@
     <string name="demote_to_member_67b5c7">"Despromover a membro"</string>
     <string name="device_list_key_d64ed8">"Chave da lista de dispositivos"</string>
     <string name="dirty_dev_build_do_not_deploy_b1d24a">"Modificado (compilação de desenvolvimento: não instalar)"</string>
+    <string name="discard_voice_message_61fd2b">"Descartar mensagem de voz"</string>
     <string name="dismiss_48845b">"Dispensar"</string>
     <string name="distributor_8ab054">"Distribuidor: %1$s"</string>
     <string name="done_11a676">"Concluído"</string>
@@ -180,6 +184,7 @@
     <string name="members_1044a4">"Membros"</string>
     <string name="messages_and_keys_are_stored_44d47c">"As mensagens e as chaves são guardadas cifradas apenas neste telemóvel. As cópias de segurança do Android da app estão desativadas. A chave que as protege é cifrada pelo Android Keystore e nunca sai deste telemóvel."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"As mensagens que lhe foram enviadas depois dessa cópia de segurança não estão incluídas. O Pizzini renova agora a sessão segura com cada um dos seus contactos."</string>
+    <string name="microphone_access_is_off_turn_it_33a1c7">"O acesso ao microfone está desativado. Ative-o em Definições para gravar mensagens de voz."</string>
     <string name="more_about_unifiedpush_488055">"Saiba mais sobre o UnifiedPush: unifiedpush.org"</string>
     <string name="more_emoji_28d6ab">"Mais emojis"</string>
     <string name="move_pizzini_to_a_new_phone_ed43e2">"Passar o Pizzini para um telemóvel novo"</string>
@@ -214,6 +219,7 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Emparelhe primeiro alguns contactos: os grupos só podem convidar pessoas com quem emparelhou presencialmente por código QR."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Colar contacto da área de transferência"</string>
     <string name="pasted_not_yet_verified_1da517">"Colada: ainda não verificada"</string>
+    <string name="pause_voice_message_bc3690">"Pausar mensagem de voz"</string>
     <string name="photo_or_video_4e9145">"Fotografia ou vídeo"</string>
     <string name="pizzini_a05644">"Pizzini"</string>
     <string name="pizzini_already_has_data_on_this_240bcf">"O Pizzini já tem dados neste telemóvel. Uma cópia de segurança só pode ser restaurada numa instalação nova."</string>
@@ -226,6 +232,7 @@
     <string name="pizzini_is_connected_a729db">"O Pizzini está ligado"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"O Pizzini precisa de acesso à câmara para ler o código QR de um contacto. Ative-o nas Definições ou adicione um contacto sem ler o código: peça à pessoa que leia o seu código QR ou cole o cartão de contacto dessa pessoa em Adicionar contacto."</string>
     <string name="pizzini_removed_location_and_40dec8">"O Pizzini removeu a localização e os dados da câmara antes do envio. Os píxeis ainda podem conter uma assinatura única do sensor."</string>
+    <string name="play_voice_message_85e5f0">"Reproduzir mensagem de voz"</string>
     <string name="post_quantum_group_5c3520">"Autenticação pós-quântica do grupo"</string>
     <string name="post_quantum_identity_463c3e">"Identidade pós-quântica"</string>
     <string name="post_quantum_identity_first_seen_4d3250">"Identidade pós-quântica vista pela primeira vez online. Compare em pessoa."</string>
@@ -246,12 +253,15 @@
     <string name="read_receipts_on_for_this_chat_dc2f9b">"Confirmações de leitura: ativadas nesta conversa"</string>
     <string name="receiving_your_data_do_not_close_84be83">"A receber os seus dados. Não feche o Pizzini."</string>
     <string name="reconnect_now_f786f0">"Religar agora"</string>
+    <string name="record_a_voice_message_970f8d">"Gravar uma mensagem de voz"</string>
+    <string name="recording_16c188">"A gravar, %1$s"</string>
     <string name="recovery_key_69b969">"Chave de recuperação"</string>
     <string name="refreshing_connection_re_attach_62cca0">"A atualizar a ligação. Volte a anexar este ficheiro quando voltar a estar online."</string>
     <string name="relay_attestation_395a8a">"Atestação do retransmissor"</string>
     <string name="relay_is_offline_e8e8ab">"O retransmissor está offline"</string>
     <string name="relay_lld_291381">"Retransmissor %1$s %2$d"</string>
     <string name="relays_df8ebc">"Retransmissores"</string>
+    <string name="release_to_cancel_c7386f">"Largue para cancelar"</string>
     <string name="remove_all_other_devices_620ac7">"Remover todos os outros dispositivos?"</string>
     <string name="remove_all_other_devices_7ae122">"Remover todos os outros dispositivos"</string>
     <string name="remove_c3812f">"Remover"</string>
@@ -319,6 +329,7 @@
     <string name="show_the_key_again_e0a05a">"Mostrar a chave outra vez"</string>
     <string name="show_this_code_to_your_contact_07c686">"Mostre este código ao seu contacto, pessoalmente. O contacto lê-o com o Pizzini. Funciona durante dez minutos."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Mostre isto apenas à pessoa com quem quer conversar."</string>
+    <string name="slide_to_cancel_9dbad6">"Deslize para cancelar"</string>
     <string name="software_only_this_phone_does_1d8742">"Apenas software: este telemóvel não protege com hardware a chave que guarda os seus dados."</string>
     <string name="source_commit_08bcf7">"Commit de origem"</string>
     <string name="starting_tor_0b3bc8">"A arrancar o Tor…"</string>
@@ -340,6 +351,7 @@
     <string name="the_digits_above_include_the_c56e9d">"Os dígitos acima incluem as identidades pós-quânticas suas e de %1$s. A linha acima foi vista pela primeira vez quando %2$s a enviou, por isso compare os dígitos para ter a certeza."</string>
     <string name="the_distributor_could_not_392997">"O distribuidor não conseguiu registar o Pizzini."</string>
     <string name="the_distributor_removed_pizzini_7918ff">"O distribuidor removeu o Pizzini ou foi desinstalado."</string>
+    <string name="the_five_minute_limit_was_b3c4cb">"Foi atingido o limite de cinco minutos. Envie a mensagem de voz ou descarte-a."</string>
     <string name="the_group_disappears_from_this_08eee1">"O grupo desaparece deste dispositivo. Os outros membros podem continuar a mostrar o seu convite como pendente até o admin o retirar."</string>
     <string name="the_group_disappears_from_this_fd3fc7">"O grupo desaparece deste dispositivo. Os outros membros mantêm a sua cópia e continuam a ver a sua participação até um admin a retirar."</string>
     <string name="the_new_device_in_front_of_you_b10d2d">"O dispositivo novo, à sua frente, tem de mostrar agora este mesmo número."</string>
@@ -390,6 +402,8 @@
     <string name="time_for_a_backup_31c53d">"Hora de fazer uma cópia de segurança"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Para garantir que a anotou corretamente, escreva estes três grupos."</string>
     <string name="too_many_messages_queued_while_0960b9">"Demasiadas mensagens em fila durante a religação. Tente de novo mais tarde."</string>
+    <string name="touch_and_hold_the_microphone_to_099160">"Mantenha o microfone premido para gravar."</string>
+    <string name="touch_and_hold_to_record_slide_d1eb5a">"Mantenha premido para gravar, deslize para a esquerda para cancelar"</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"Código de transferência para o seu telemóvel antigo"</string>
     <string name="transfer_from_my_old_phone_d726c7">"Transferir do meu telemóvel antigo"</string>
     <string name="transfer_to_a_new_phone_f11f40">"Transferir para um telemóvel novo"</string>
@@ -413,6 +427,8 @@
     <string name="verified_against_transparency_576964">"Verificado face ao registo de transparência"</string>
     <string name="verifying_this_relay_against_the_52e758">"A verificar este retransmissor face ao registo de transparência…"</string>
     <string name="version_69ea5a">"Versão %1$s"</string>
+    <string name="voice_message_830c1e">"Mensagem de voz %1$s"</string>
+    <string name="voice_message_f6933d">"Mensagem de voz"</string>
     <string name="waiting_for_keys_80b699">"a aguardar chaves"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"A aguardar mensagens através do Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"A aguardar a resposta do distribuidor."</string>

@@ -8,6 +8,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import android.content.Context
+import app.pizzini.android.voice.VoiceNotes
+import app.pizzini.android.voice.isVoiceNote
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -125,6 +127,8 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     var attachMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    VoiceNoteBinding(onSend = vm::sendVoice)
+    val voice by VoiceNotes.ui.collectAsState()
 
     // The picked file is read, checked and cleaned off the main thread; the user is asked only when something needs saying.
     fun picked(uri: Uri?) {
@@ -245,7 +249,18 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     if (b is Banner.Edit) draft = ""
                 })
             }
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            voice.hint?.let { VoiceHint(it) }
+            val voiceDraft = voice.draftSeconds
+            if (voice.recording || voiceDraft != null) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (voice.recording) {
+                        RecordingStrip(voice, Modifier.weight(1f))
+                        MicButton()
+                    } else if (voiceDraft != null) {
+                        DraftStrip(voiceDraft, Modifier.weight(1f))
+                    }
+                }
+            } else Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (banner !is Banner.Edit) {
                     val attachLabel = stringResource(R.string.attach_a_file_21298c)
                     OutlinedButton(onClick = { attachMenu = true }, modifier = Modifier.semantics { contentDescription = attachLabel }) { Text("+") }
@@ -261,7 +276,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     )
                 }
                 val sendLabel = if (banner is Banner.Edit) stringResource(R.string.save_edit_a7fde1) else stringResource(R.string.send_message_93a26b)
-                Button(
+                if (draft.isBlank() && banner !is Banner.Edit) MicButton() else Button(
                     onClick = { vm.send(draft) { draft = "" } },
                     enabled = draft.isNotBlank(),
                     modifier = Modifier.semantics { contentDescription = sendLabel },
@@ -426,7 +441,10 @@ private fun Bubble(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    m.attachment?.let { AttachmentTile(m.rowId, it, onClick = onFile, bytes = bytes) }
+                    m.attachment?.let {
+                        if (isVoiceNote(it.filename, it.mime)) VoiceNoteTile(m.rowId, it, onFile = onFile, bytes = bytes)
+                        else AttachmentTile(m.rowId, it, onClick = onFile, bytes = bytes)
+                    }
                     if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge)
                 }
                 Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

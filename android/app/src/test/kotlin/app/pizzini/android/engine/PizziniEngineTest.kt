@@ -1,5 +1,10 @@
 package app.pizzini.android.engine
 
+import app.pizzini.android.voice.CafAudio
+import app.pizzini.android.voice.VOICE_NOTE_FILENAME
+import app.pizzini.android.voice.VOICE_NOTE_MIME
+import app.pizzini.android.voice.isVoiceNote
+
 import app.pizzini.android.LoopbackRelay
 import app.pizzini.android.PlainKeyWrapper
 import app.pizzini.android.await
@@ -635,6 +640,38 @@ class PizziniEngineTest {
             await("Bob got the new chain's message") { msg(bob, gid, "with the new chain") }
             send(bob, gid, "and back")
             await("Alice got it") { msg(alice, gid, "and back") }
+        }
+    }
+
+    /**
+     * A voice note is the attachment iOS sends (PROTOCOL 12.4): `voice-note.caf`, `audio/opus`, only the chunks that play.
+     * The note here is a real one from Apple's AudioToolbox, so this is also what an iPhone's note looks like on arrival.
+     */
+    @Test
+    fun aVoiceNoteTravelsAsTheAttachmentAnIphoneSends() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            val apple = javaClass.getResourceAsStream("/voice/apple-16k-mono.caf")!!.readBytes()
+            val clean = CafAudio.stripped(apple)
+            assertFalse(app.pizzini.ffi.attachmentBlockedAtSend(VOICE_NOTE_FILENAME))
+            assertEquals(VOICE_NOTE_FILENAME, app.pizzini.ffi.attachmentSanitizeFilename(VOICE_NOTE_FILENAME))
+            val note = PreparedFile(VOICE_NOTE_FILENAME, VOICE_NOTE_MIME, clean, metadataStripped = false, warning = FileWarning.NONE)
+            assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(bob.id, note, "") })
+            val atBob = await("Bob got the voice note") { msgs(bob, alice.id).firstOrNull { it.attachment != null } }
+            val info = atBob.attachment!!
+            assertTrue(isVoiceNote(info.filename, info.mime))
+            assertFalse(info.isImage)
+            assertEquals(FileWarning.NONE, info.warning)
+            val received = bob.engine.attachmentBytes(atBob.rowId)!!
+            assertArrayEquals(clean, received)
+            val header = CafAudio.info(received)
+            assertTrue(CafAudio.isPlayableVoiceNote(header))
+            assertEquals(3.031625, header.durationSeconds!!, 1e-9)
+            // Alice sees her own note as a voice note too.
+            val atAlice = msgs(alice, bob.id).first { it.attachment != null }
+            assertTrue(isVoiceNote(atAlice.attachment!!.filename, atAlice.attachment!!.mime))
         }
     }
 
