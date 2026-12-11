@@ -13,6 +13,9 @@
     <string name="added_by_not_verified_in_person_f9ded9">"追加者: %1$s(対面では未確認)"</string>
     <string name="admin_8c6976">"管理者"</string>
     <string name="advanced_9f088d">"詳細設定"</string>
+    <string name="after_15_minutes_a93357">"15分後"</string>
+    <string name="after_1_minute_2c3dc5">"1分後"</string>
+    <string name="after_5_minutes_2584b3">"5分後"</string>
     <string name="after_pairing_you_mint_a_32_byte_539831">"ペアリングが済むと、連絡先ごとに32バイトのチェーンシードを生成し、その根元を、組み込みリレー群の各リレーにリレー固有のチェーンIDで登録します。送信するメッセージごとに、チェーンを1段進めたハッシュ(BLAKE3)から配信トークンを1つ導きます。\n\nリレーは、そのトークンが登録済みの根元までハッシュチェーンでさかのぼれることを検証します。シードを持たない悪意のある相手は、有効なトークンを偽造できません。使い回されたトークンは、リレーが受信者ごとに持つリプレイ検出用の集合によって拒否されます。\n\nHashcashは、初回の接続にだけ上乗せしています。まだチェーンを持たない送信者は、バンドル要求のたびに約1秒分のCPU計算を行います。受信側のバンドル要求を実際に抑えているのは、リレー側の受信者ごと・1時間ごとの上限です。Hashcashは小さな足止めにすぎません。"</string>
     <string name="after_you_confirm_here_and_on_b33b37">"ここと新しい端末の両方で確認すると、転送が始まります。"</string>
     <string name="all_device_numbers_of_this_3bfca1">"このアイデンティティの端末番号はすべて使用済みです。削除した端末の番号も含まれ、同じ番号が2度使われることはありません。さらに端末をリンクするには新しいアイデンティティが必要で、安全番号が変わります。"</string>
@@ -23,10 +26,13 @@
     <string name="also_copy_the_text_of_the_last_970886">"直近30日分のテキストもコピーする"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"1つのアカウントで使える端末は最大5台です。"</string>
     <string name="another_admin_a7539f">"別の管理者"</string>
+    <string name="app_passcode_31ebda">"アプリのパスコード"</string>
     <string name="ask_the_new_phone_again_a4f97d">"新しい端末にもう一度確認する"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"%1$d文字以上。ロック画面でこのパスコードを入力すると、Pizziniはすべてのメッセージ、連絡先、鍵を消去し、空の状態で開き直します。覚えやすく、通常のパスコードとははっきり違うものを選んでください。"</string>
     <string name="attach_a_file_21298c">"ファイルを添付"</string>
     <string name="attachment_is_no_longer_8f1127">"この添付ファイルは、この端末ではもう利用できません。"</string>
     <string name="audio_is_no_longer_on_this_phone_21c782">"音声はこの端末にありません"</string>
+    <string name="auto_lock_e0a303">"自動ロック"</string>
     <string name="back_76900f">"戻る"</string>
     <string name="backup_and_transfer_669cea">"バックアップと転送"</string>
     <string name="backup_reminder_111a70">"バックアップのリマインダー"</string>
@@ -48,6 +54,8 @@
     <string name="cancel_19766e">"キャンセル"</string>
     <string name="cancel_editing_d07a5a">"編集をキャンセル"</string>
     <string name="cancel_reply_2355f7">"返信をキャンセル"</string>
+    <string name="change_duress_passcode_87c97b">"強要時パスコードを変更"</string>
+    <string name="change_passcode_026515">"パスコードを変更"</string>
     <string name="chats_ef5b40">"チャット"</string>
     <string name="checking_and_setting_up_your_090244">"データを確認して設定しています。"</string>
     <string name="checking_for_new_messages_c7bbab">"新着メッセージを確認中"</string>
@@ -61,10 +69,12 @@
     <string name="commit_82a9c4">"コミット"</string>
     <string name="compare_safety_number_to_fully_72c23c">"安全番号を比較して、完全に確認"</string>
     <string name="compare_the_numbers_b01a0c">"番号を比べる"</string>
+    <string name="confirm_eebdd2">"確認"</string>
     <string name="confirm_it_is_you_before_another_423606">"別の端末をリンクするには、本人確認が必要です"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Pizziniがバックアップを作成する前に、ご本人であることを確認します"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Pizziniがバックアップのキーを変更する前に、ご本人であることを確認します"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Pizziniが新しい端末に移る前に、ご本人であることを確認します"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"強要時パスコードを設定するため、通常のパスコードを確認してください。"</string>
     <string name="connected_12a7bd">"接続済み"</string>
     <string name="connected_229655">"接続済み"</string>
     <string name="connecting_3d6df2">"接続中"</string>
@@ -93,6 +103,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"メンバーを削除できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"グループの名前を変更できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"鍵を再送できませんでした。もう一度お試しください。"</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"パスコードを保存できませんでした。もう一度お試しください。"</string>
     <string name="couldn_t_save_this_file_940df9">"このファイルを保存できませんでした。"</string>
     <string name="couldn_t_send_the_voice_message_a19e79">"ボイスメッセージを送信できませんでした。送信するか破棄するまで、ここに保持されます。"</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"今は送信できません。しばらくしてからもう一度お試しください。"</string>
@@ -102,6 +113,7 @@
     <string name="create_backup_now_26c8ce">"今すぐバックアップを作成"</string>
     <string name="created_d70b9e">"作成日"</string>
     <string name="cryptography_primitives_591bb3">"暗号プリミティブ"</string>
+    <string name="current_passcode_ff27d4">"現在のパスコード"</string>
     <string name="daily_b36c26">"毎日"</string>
     <string name="decline_a2d285">"辞退"</string>
     <string name="decline_this_invitation_d7a34b">"この招待を辞退しますか？"</string>
@@ -119,6 +131,8 @@
     <string name="distributor_8ab054">"ディストリビューター：%1$s"</string>
     <string name="done_11a676">"完了"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"完了しました。この端末上のPizziniを消去しました。"</string>
+    <string name="duress_passcode_can_t_match_your_122641">"強要時パスコードを、通常のパスコードと同じにすることはできません。"</string>
+    <string name="duress_passcode_f8eff2">"強要時パスコード"</string>
     <string name="earlier_2a51d3">"以前"</string>
     <string name="edit_464c4f">"編集"</string>
     <string name="edited_1fb9f4">"編集済み"</string>
@@ -126,6 +140,8 @@
     <string name="encrypted_backups_are_off_731eb5">"暗号化バックアップはオフです。オンにすると、書き留めておくリカバリキーが作成されます。"</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"暗号化バックアップはオンです。Pizziniは、新しいバックアップを作れるように、リカバリキーから導いたキーをこの端末に保持しますが、リカバリキー自体は保持しません。バックアップを新しい端末で復元するには、リカバリキーが必要です。バックアップの作成やキーの変更では、本人であることの確認が必要です。"</string>
     <string name="end_to_end_encrypted_by_3afdc6">"libsignalによるエンドツーエンド暗号化。Signalと同じプロトコルで、同じ耐量子の強化も入っています。"</string>
+    <string name="enter_your_passcode_to_read_your_285850">"メッセージを読むには、パスコードを入力してください。"</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"ロック画面でこのパスコードを入力すると、すべてのメッセージ、連絡先、鍵が消去され、Pizziniは空の状態で開き直します。消去は無言で行われ、警告の確認はありません。"</string>
     <string name="erase_now_817a30">"今すぐ消去"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"このコピーを消去して最初からやり直す"</string>
     <string name="erase_this_phone_1df520">"この端末を消去"</string>
@@ -160,6 +176,7 @@
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s: まだ端末リストがありません。リストが届くまでは、この連絡先(%2$s)のアイデンティティのコピーが新しい端末になりすましても、この会話にはそれを防ぐ手段がありません。また、読み取ったQRコードには端末リストの鍵が含まれていませんでした。直接会ってQRコードをもう一度読み取るか、相手(%3$s)がアプリを更新したあとで安全番号を比べてください。"</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"相手(%1$s)の耐量子アイデンティティはまだ確認できていないため、上の数字は2つのアイデンティティの鍵だけをもとにしています。確認できると数字が変わり、チャットにお知らせが表示されます。"</string>
     <string name="hash_chain_delivery_tokens_55eec0">"ハッシュチェーン式の配信トークン"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Pizziniから離れたあと、ロックされずに維持される時間です。"</string>
     <string name="how_pizzini_encrypts_your_7098d6">"Pizziniがメッセージを暗号化する仕組み"</string>
     <string name="how_to_compare_deab2b">"比較の方法"</string>
     <string name="i_erased_the_old_phone_a03641">"古い端末を消去しました"</string>
@@ -167,6 +184,8 @@
     <string name="identity_was_pasted_verify_5fffe1">"アイデンティティが貼り付けられました。共有する前に安全番号を確認してください"</string>
     <string name="idle_4fb623">"待機中"</string>
     <string name="ignore_fce77c">"無視"</string>
+    <string name="immediately_0fe556">"すぐに"</string>
+    <string name="incorrect_passcode_fa9b45">"パスコードが違います。"</string>
     <string name="invitation_af4ea0">"招待"</string>
     <string name="invitations_14210e">"招待"</string>
     <string name="invited_by_c7a6f1">"招待者"</string>
@@ -218,10 +237,12 @@
     <string name="name_of_the_new_device_8018dd">"新しい端末の名前"</string>
     <string name="needs_attention_ca25ba">"要確認"</string>
     <string name="never_6300ef">"なし"</string>
+    <string name="new_duress_passcode_644072">"新しい強要時パスコード"</string>
     <string name="new_group_ce58c1">"新規グループ…"</string>
     <string name="new_group_df796c">"新規グループ"</string>
     <string name="new_message_78f597">"新着メッセージ"</string>
     <string name="new_name_04eea2">"新しい名前"</string>
+    <string name="new_passcode_b3e041">"新しいパスコード"</string>
     <string name="new_phone_and_backups_f1a28b">"新しい端末とバックアップ"</string>
     <string name="next_match_825e5a">"次の一致"</string>
     <string name="no_contacts_yet_645a0f">"連絡先はまだありません。"</string>
@@ -246,8 +267,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"古い端末で「設定」を開き、「新しい端末に転送」を選んで、このコードを読み取ります。"</string>
     <string name="only_this_device_keeps_your_683a7c">"アカウントが残るのは、この端末だけです。"</string>
     <string name="open_settings_3f9401">"設定を開く"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"任意です。ロック画面でこのパスコードを入力すると、Pizziniはすべてのメッセージ、連絡先、鍵を消去し、空の状態で開き直します。意に反してアプリのロック解除を強要されたときのために使います。"</string>
     <string name="original_message_not_available_b86ef4">"元のメッセージは利用できません"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"先に連絡先をペアリングしてください。グループに招待できるのは、直接会ってQRでペアリングした相手だけです。"</string>
+    <string name="passcode_56c371">"パスコード"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"パスコードは%1$d文字以上にしてください。"</string>
+    <string name="passcode_permanently_locked_c0f41f">"失敗した回数が多すぎるため、パスコードは完全にロックされました。復旧するには、アプリを再インストールしてください。"</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"クリップボードから連絡先を貼り付け"</string>
     <string name="pasted_not_yet_verified_1da517">"貼り付け済み、未確認"</string>
     <string name="pause_voice_message_bc3690">"ボイスメッセージを一時停止"</string>
@@ -262,6 +287,7 @@
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"</string>
     <string name="pizzini_is_connected_a729db">"Pizziniは接続中です"</string>
     <string name="pizzini_is_in_pre_audit_private_1431ef">"Pizziniは、監査前の限定ベータ版です。プロトコル、ストレージ層、リレー群の機能は一通りそろっています。正直にお伝えする未了の項目は次のとおりです。\n\n• 初の有償の外部セキュリティ監査。プロトコルは、社内で32件の指摘事項への修正を終えていますが、独立した外部の会社による確認は、まだ受けていません。\n• 透明性ログの複数メンテナによる署名。現在は、1人の運用者がすべてのリレーのリリースに署名しています。共同署名が望ましい形ですが、まだ実装していません。\n• 独立したリレー運用者。現在、3つのオニオンはすべて、1社の1台のサーバで稼働しています。複数の法域に分散するには、独立した運用者がN ≥ 3必要です。\n• 耐量子のアイデンティティ署名。ハンドシェイクとラチェットは、libsignalにより、すでに耐量子です。アイデンティティ鍵は、まだXEd25519です。耐量子署名方式(ML-DSA-65またはSLH-DSA-SHA2-128s)は今後の予定です。\n\nこれらのいずれかがあなたの脅威モデルに関わるなら、利用を見合わせてください。公式の最新状況は、GitHubのREADMEに記載されています。"</string>
+    <string name="pizzini_is_locked_01d76d">"Pizziniはロックされています"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"連絡先のQRコードを読み取るには、Pizziniにカメラへのアクセスが必要です。設定で有効にするか、読み取らずに連絡先を追加してください。相手にあなたのQRコードを読み取ってもらうか、相手の連絡先カードを「連絡先を追加」に貼り付けます。"</string>
     <string name="pizzini_removed_location_and_40dec8">"送信前に、位置情報とカメラ情報はPizziniが削除しています。ピクセルには、センサー固有の特徴が残っている可能性があります。"</string>
     <string name="plain_language_answers_to_the_ce5f20">"よくある質問への、わかりやすい答えです。技術的な内容は「詳細」に切り替えてご覧ください。"</string>
@@ -301,6 +327,8 @@
     <string name="remove_all_other_devices_7ae122">"他のすべての端末を削除"</string>
     <string name="remove_c3812f">"削除"</string>
     <string name="remove_device_b6083c">"端末を削除"</string>
+    <string name="remove_duress_passcode_750a92">"強要時パスコードを削除"</string>
+    <string name="remove_passcode_9c1926">"パスコードを削除"</string>
     <string name="remove_this_device_7be060">"この端末を削除しますか?"</string>
     <string name="removes_the_group_from_this_64462d">"この端末からだけ、グループを削除します。退出する前に、まず送信者鍵を更新するため、残ったメンバーは、あなたが放棄したチェーンでは、メッセージを復号できなくなります。ほかのメンバーには、あなたは引き続きメンバーとして表示されます。正式に退出するには、管理者に削除を依頼してください。"</string>
     <string name="rename_3064d7">"名前を変更"</string>
@@ -357,6 +385,10 @@
     <string name="sent_to_the_relay_af2efe">"リレーに送信済みです。"</string>
     <string name="session_not_established_yet_37766f">"セッションがまだ確立されていません。相手がこちらを読み取るのを待っています。"</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"先に、この端末で画面ロックを設定してください。Pizziniは、アカウントを移す前に画面ロックを求めます。"</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"先にアプリのパスコードを設定してください。強要時パスコードは、それと並べて照合されます。通常のパスコードがないと、どちらも入力する手段がありません。"</string>
+    <string name="set_app_passcode_5d0944">"アプリのパスコードを設定"</string>
+    <string name="set_duress_passcode_1441e2">"強要時パスコードを設定"</string>
+    <string name="set_passcode_a98a6f">"パスコードを設定"</string>
     <string name="setting_up_a_new_secure_session_892999">"新しいセキュアなセッションを確立しています…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"この連絡先との新しいセキュアなセッションを確立しています。自動的に行われ、数時間かかる場合があります。"</string>
     <string name="setting_up_a_private_network_706f11">"プライベートなネットワーク接続を準備しています。約30秒かかります。"</string>
@@ -378,6 +410,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"中止、これは自分の端末ではありません"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Pizziniのコードではありません。新しい端末で「メインの端末とリンク」を選び、表示されたコードを読み取ってください。"</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"これはPizziniの転送コードではありません。新しい端末で「古い端末から転送」を選び、表示されるコードを読み取ってください。"</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"現在のパスコードではありません。"</string>
     <string name="that_recovery_key_has_a_typing_42b799">"このリカバリキーには入力ミスがあります。書き留めたものと見比べてください。"</string>
     <string name="that_s_your_own_card_72757f">"これはご自身のカードです"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"下の60桁の数字は、あなたと相手(%1$s)のアイデンティティから計算されます。何も問題がなければ、両方のiPhoneに同じ数字が表示されます。アイデンティティを共有している途中で、SMS、別のメッセンジャー、QRの写真などを経由して誰かがすり替えた場合は、数字が一致しません。"</string>
@@ -448,6 +481,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%1$sです。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
     <string name="time_for_a_backup_31c53d">"バックアップの時間です"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"正しく書き留めたかを確認するため、この3つのグループを入力してください。"</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"通常のパスコードに近すぎます。1文字の打ち間違いで、誤って消去されるおそれがあります。もっとはっきり違うものを選んでください。"</string>
+    <string name="too_many_failed_attempts_try_009a74">"失敗した回数が多すぎます。%1$s以降にもう一度お試しください。"</string>
     <string name="too_many_messages_queued_while_0960b9">"再接続中にキューに入ったメッセージが多すぎます。しばらくしてからもう一度お試しください。"</string>
     <string name="touch_and_hold_the_microphone_to_099160">"録音するには、マイクを長押ししてください。"</string>
     <string name="touch_and_hold_to_record_slide_d1eb5a">"長押しで録音、左にスライドでキャンセル"</string>
@@ -467,6 +502,7 @@
     <string name="unblock_712da6">"ブロック解除"</string>
     <string name="unblock_them_from_settings_9b6828">"もう一度追加するには、先に設定 → ブロックした連絡先で解除してください。"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"不明(gitのチェックアウト外でビルド)"</string>
+    <string name="unlock_4ac709">"ロック解除"</string>
     <string name="use_pizzini_on_another_device_13578c">"別の端末でPizziniを使う"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Pizziniを複数の端末で使えます。リンクした端末は、削除するまで、新しいメッセージを読めます。"</string>
     <string name="use_push_notifications_d7111d">"プッシュ通知を使う"</string>

@@ -138,6 +138,8 @@ fun SettingsScreen(
                 Text(stringResource(R.string.messages_and_keys_are_stored_44d47c), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
             HorizontalDivider()
+            PasscodeSection(graph, engine)
+            HorizontalDivider()
             Section(stringResource(R.string.privacy_54a57c)) {
                 Text(stringResource(R.string.no_telemetry_no_analytics_no_cb734d), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = onFaq) { Text(stringResource(R.string.faq_dbc468)) }

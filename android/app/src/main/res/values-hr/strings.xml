@@ -13,6 +13,9 @@
     <string name="added_by_not_verified_in_person_f9ded9">"dodavatelj: %1$s, nije osobno provjereno"</string>
     <string name="admin_8c6976">"administrator"</string>
     <string name="advanced_9f088d">"Napredno"</string>
+    <string name="after_15_minutes_a93357">"Nakon 15 minuta"</string>
+    <string name="after_1_minute_2c3dc5">"Nakon 1 minute"</string>
+    <string name="after_5_minutes_2584b3">"Nakon 5 minuta"</string>
     <string name="after_pairing_you_mint_a_32_byte_539831">"Nakon povezivanja za svaki kontakt stvarate početnu vrijednost lanca od 32 bajta i registrirate korijen na svakom od pouzdanih releja, pod ID-om lanca koji je za svaki relej poseban. Svaka odlazna poruka izvodi jedan token za isporuku tako da se lanac hashira za jedan korak (BLAKE3).\n\nRelej provjerava vodi li hash lanca token natrag do vašeg registriranog korijena. Zlonamjerni sugovornik ne može krivotvoriti valjan token bez vaše početne vrijednosti, a ponovljeni token odbacuje skup već viđenih tokena po primatelju na releju.\n\nHashcash se dodaje samo za prvi kontakt: pošiljatelj koji još nije držatelj lanca plaća oko 1 sekunde procesorskog rada po zahtjevu za paketom. Ono što stvarno ograničava pritisak dolaznih zahtjeva jest satno ograničenje po primatelju na releju; hashcash je tek mala prepreka."</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Nakon što potvrdite ovdje i na novom telefonu, prijenos počinje."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Svi brojevi uređaja ovog identiteta su iskorišteni, uključujući brojeve uklonjenih uređaja, a nijedan se nikad ne koristi dvaput. Za povezivanje još jednog uređaja trebate novi identitet, čime se mijenja vaš sigurnosni broj."</string>
@@ -23,10 +26,13 @@
     <string name="also_copy_the_text_of_the_last_970886">"Kopiraj i tekst posljednjih 30 dana"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Račun može imati do 5 uređaja."</string>
     <string name="another_admin_a7539f">"drugi administrator"</string>
+    <string name="app_passcode_31ebda">"Šifra aplikacije"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Ponovno pitaj novi telefon"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Najmanji broj znakova: %1$d. Ako ikad unesete ovu šifru na zaslonu zaključavanja, Pizzini briše svaku poruku, kontakt i ključ te se ponovno otvara u praznom stanju. Odaberite nešto čega se lako sjetiti, ali jasno različito od prave šifre."</string>
     <string name="attach_a_file_21298c">"Priloži datoteku"</string>
     <string name="attachment_is_no_longer_8f1127">"Privitak više nije dostupan na ovom uređaju."</string>
     <string name="audio_is_no_longer_on_this_phone_21c782">"Zvuka više nema na ovom telefonu"</string>
+    <string name="auto_lock_e0a303">"Automatsko zaključavanje"</string>
     <string name="back_76900f">"Natrag"</string>
     <string name="backup_and_transfer_669cea">"Sigurnosna kopija i prijenos"</string>
     <string name="backup_reminder_111a70">"Podsjetnik na sigurnosnu kopiju"</string>
@@ -48,6 +54,8 @@
     <string name="cancel_19766e">"Otkaži"</string>
     <string name="cancel_editing_d07a5a">"Otkaži uređivanje"</string>
     <string name="cancel_reply_2355f7">"Otkaži odgovor"</string>
+    <string name="change_duress_passcode_87c97b">"Promijeni šifru pod prisilom"</string>
+    <string name="change_passcode_026515">"Promijeni šifru"</string>
     <string name="chats_ef5b40">"Razgovori"</string>
     <string name="checking_and_setting_up_your_090244">"Provjera i postavljanje vaših podataka."</string>
     <string name="checking_for_new_messages_c7bbab">"Provjera novih poruka"</string>
@@ -61,10 +69,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Usporedite sigurnosni broj za potpunu provjeru"</string>
     <string name="compare_the_numbers_b01a0c">"Usporedite brojeve"</string>
+    <string name="confirm_eebdd2">"Potvrdi"</string>
     <string name="confirm_it_is_you_before_another_423606">"Potvrdite da ste to vi prije povezivanja drugog uređaja"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Potvrdite svoj identitet prije nego što Pizzini izradi sigurnosnu kopiju"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Potvrdite svoj identitet prije nego što Pizzini promijeni ključ sigurnosne kopije"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Potvrdite svoj identitet prije nego što Pizzini prijeđe na novi telefon"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Potvrdite pravu šifru za postavljanje šifre pod prisilom."</string>
     <string name="connected_12a7bd">"povezano"</string>
     <string name="connected_229655">"Povezano"</string>
     <string name="connecting_3d6df2">"povezivanje"</string>
@@ -93,6 +103,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Člana nije moguće ukloniti. Pokušajte ponovno."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Grupu nije moguće preimenovati. Pokušajte ponovno."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Ključeve nije moguće ponovno poslati. Pokušajte ponovno."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Šifru nije moguće spremiti. Pokušajte ponovno."</string>
     <string name="couldn_t_save_this_file_940df9">"Ovu datoteku nije bilo moguće spremiti."</string>
     <string name="couldn_t_send_the_voice_message_a19e79">"Glasovna poruka nije mogla biti poslana. Ostaje ovdje dok je ne pošaljete ili odbacite."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Trenutačno nije moguće poslati. Pokušajte ponovno za trenutak."</string>
@@ -102,6 +113,7 @@
     <string name="create_backup_now_26c8ce">"Izradi sigurnosnu kopiju"</string>
     <string name="created_d70b9e">"Stvoreno"</string>
     <string name="cryptography_primitives_591bb3">"Kriptografski primitivi"</string>
+    <string name="current_passcode_ff27d4">"Trenutačna šifra"</string>
     <string name="daily_b36c26">"Svaki dan"</string>
     <string name="decline_a2d285">"Odbij"</string>
     <string name="decline_this_invitation_d7a34b">"Odbiti ovaj poziv?"</string>
@@ -119,6 +131,8 @@
     <string name="distributor_8ab054">"Distributer: %1$s"</string>
     <string name="done_11a676">"Gotovo"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Gotovo. Pizzini je obrisan s ovog telefona."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Šifra pod prisilom ne može biti ista kao prava šifra."</string>
+    <string name="duress_passcode_f8eff2">"Šifra pod prisilom"</string>
     <string name="earlier_2a51d3">"ranije"</string>
     <string name="edit_464c4f">"Uredi"</string>
     <string name="edited_1fb9f4">"uređeno"</string>
@@ -126,6 +140,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Šifrirane sigurnosne kopije su isključene. Njihovim uključivanjem nastaje ključ za oporavak koji zapisujete."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Šifrirane sigurnosne kopije su uključene. Pizzini na ovom telefonu čuva ključ izveden iz vašeg ključa za oporavak kako bi mogao izrađivati nove sigurnosne kopije, ali nikad sam ključ za oporavak. Za vraćanje sigurnosne kopije na novi telefon potreban vam je ključ za oporavak. Izrada sigurnosne kopije ili promjena ključa traži potvrdu da ste to vi."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"End-to-end šifrirano pomoću libsignala, istim protokolom koji koristi Signal, s istim postkvantnim nadogradnjama."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Unesite šifru za čitanje poruka."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Unos ove šifre na zaslonu zaključavanja briše svaku poruku, kontakt i ključ te ponovno otvara Pizzini u praznom stanju. Brisanje je tiho: nema upozorenja."</string>
     <string name="erase_now_817a30">"Obriši odmah"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Obriši ovu kopiju i počni ispočetka"</string>
     <string name="erase_this_phone_1df520">"Obriši ovaj telefon"</string>
@@ -160,6 +176,7 @@
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s još nema popis uređaja. Dok popis ne stigne, ništa ne štiti ovaj razgovor od toga da se kopija identiteta kontakta %2$s lažno predstavi kao novi uređaj, a QR kod koji ste skenirali nije sadržavao ključ popisa uređaja. Ponovno osobno skenirajte QR kod ili usporedite sigurnosni broj kad kontakt %3$s ažurira aplikaciju."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"Kontakt %1$s još nije pokazao postkvantni identitet, pa gornje znamenke obuhvaćaju samo dva ključa identiteta. Promijenit će se čim ga pokaže, a u razgovoru ćete vidjeti redak."</string>
     <string name="hash_chain_delivery_tokens_55eec0">"Tokeni za isporuku u hash lancu"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Koliko dugo Pizzini ostaje otključan nakon što ga napustite."</string>
     <string name="how_pizzini_encrypts_your_7098d6">"Kako Pizzini šifrira vaše poruke"</string>
     <string name="how_to_compare_deab2b">"Kako usporediti"</string>
     <string name="i_erased_the_old_phone_a03641">"Stari telefon je obrisan"</string>
@@ -167,6 +184,8 @@
     <string name="identity_was_pasted_verify_5fffe1">"Identitet je zalijepljen: provjerite sigurnosni broj prije dijeljenja"</string>
     <string name="idle_4fb623">"u mirovanju"</string>
     <string name="ignore_fce77c">"Zanemari"</string>
+    <string name="immediately_0fe556">"Odmah"</string>
+    <string name="incorrect_passcode_fa9b45">"Netočna šifra."</string>
     <string name="invitation_af4ea0">"Poziv"</string>
     <string name="invitations_14210e">"Pozivi"</string>
     <string name="invited_by_c7a6f1">"Pozivatelj"</string>
@@ -222,10 +241,12 @@
     <string name="name_of_the_new_device_8018dd">"Naziv novog uređaja"</string>
     <string name="needs_attention_ca25ba">"zahtijeva pažnju"</string>
     <string name="never_6300ef">"Nikad"</string>
+    <string name="new_duress_passcode_644072">"Nova šifra pod prisilom"</string>
     <string name="new_group_ce58c1">"Nova grupa…"</string>
     <string name="new_group_df796c">"Nova grupa"</string>
     <string name="new_message_78f597">"Nova poruka"</string>
     <string name="new_name_04eea2">"Novi naziv"</string>
+    <string name="new_passcode_b3e041">"Nova šifra"</string>
     <string name="new_phone_and_backups_f1a28b">"Novi telefon i sigurnosne kopije"</string>
     <string name="next_match_825e5a">"Sljedeći rezultat"</string>
     <string name="no_contacts_yet_645a0f">"Još nema kontakata."</string>
@@ -250,8 +271,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"Na starom telefonu otvorite Postavke, zatim „Prenesi na novi telefon” i skenirajte ovaj kod."</string>
     <string name="only_this_device_keeps_your_683a7c">"Samo ovaj uređaj zadržava vaš račun."</string>
     <string name="open_settings_3f9401">"Otvori Postavke"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Neobavezno. Ako ikad unesete ovu šifru na zaslonu zaključavanja, Pizzini briše svaku poruku, kontakt i ključ te se ponovno otvara u praznom stanju. Koristite je ako vas ikad netko prisili da otključate aplikaciju protiv svoje volje."</string>
     <string name="original_message_not_available_b86ef4">"Izvorna poruka nije dostupna"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Prvo povežite nekoliko kontakata: u grupu je moguće pozvati samo osobe s kojima je veza uspostavljena QR kodom uživo."</string>
+    <string name="passcode_56c371">"Šifra"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Najmanji broj znakova u šifri: %1$d."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Šifra je trajno zaključana nakon previše neuspjelih pokušaja. Za oporavak ponovno instalirajte aplikaciju."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Zalijepi kontakt iz međuspremnika"</string>
     <string name="pasted_not_yet_verified_1da517">"Zalijepljeno, još nije provjereno"</string>
     <string name="pause_voice_message_bc3690">"Pauziraj glasovnu poruku"</string>
@@ -266,6 +291,7 @@
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini je utvrdio da su spremljeni podaci na ovom uređaju bili stariji od posljednje promjene ovdje. Najvjerojatnije je vraćena stara kopija. Radi sigurnosti, vaše sigurne sesije sa svakim kontaktom se obnavljaju. Poruke iz međuvremena mogu nedostajati."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini je povezan"</string>
     <string name="pizzini_is_in_pre_audit_private_1431ef">"Pizzini je u privatnoj beta fazi prije revizije. Sloj protokola, sloj pohrane i releji funkcionalno su gotovi. Otvorene stavke, iskreno:\n\n• Prva plaćena vanjska sigurnosna revizija. Protokol je prošao internu sanaciju s 32 nalaza; neovisna tvrtka još ga nije pregledala.\n• Potpisivanje dnevnika transparentnosti od više održavatelja. Danas svako izdanje releja potpisuje jedan operater; supotpisivanje je pravi smjer, ali još nije izgrađeno.\n• Neovisni operateri releja. Sva tri onion releja danas rade na jednom poslužitelju jednog pružatelja. Za raspoređivanje po jurisdikcijama potrebno je N ≥ 3 neovisnih operatera.\n• Postkvantni potpis identiteta. Rukovanje i ratchet već su postkvantni preko libsignala; identitetski ključevi i dalje su XEd25519. Postkvantna shema potpisa (ML-DSA-65 ili SLH-DSA-SHA2-128s) je u planu.\n\nAko vam je bilo što od ovoga važno u modelu prijetnji, pričekajte: README na GitHubu mjerodavan je izvor stanja."</string>
+    <string name="pizzini_is_locked_01d76d">"Pizzini je zaključan"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini treba pristup kameri za skeniranje QR koda kontakta. Uključite ga u Postavkama ili dodajte kontakt bez skeniranja: neka druga osoba skenira vaš QR kod ili zalijepite kontaktnu karticu te osobe u „Dodaj kontakt“."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini je prije slanja uklonio podatke o lokaciji i kameri. Pikseli i dalje mogu nositi jedinstveni potpis senzora."</string>
     <string name="plain_language_answers_to_the_ce5f20">"Odgovori jednostavnim jezikom na pitanja koja se najčešće postavljaju. Za tehničku inačicu prijeđite na Napredno."</string>
@@ -305,6 +331,8 @@
     <string name="remove_all_other_devices_7ae122">"Ukloni sve ostale uređaje"</string>
     <string name="remove_c3812f">"Ukloni"</string>
     <string name="remove_device_b6083c">"Ukloni uređaj"</string>
+    <string name="remove_duress_passcode_750a92">"Ukloni šifru pod prisilom"</string>
+    <string name="remove_passcode_9c1926">"Ukloni šifru"</string>
     <string name="remove_this_device_7be060">"Ukloniti ovaj uređaj?"</string>
     <string name="removes_the_group_from_this_64462d">"Uklanja grupu samo s ovog uređaja. Napuštanjem se prvo zamjenjuje vaš ključ pošiljatelja, pa preostali članovi više ne mogu dešifrirati poruke napuštenim lancem. Ostali članovi dalje vas vide kao člana; za pravilno napuštanje zatražite od administratora da vas ukloni."</string>
     <string name="rename_3064d7">"Preimenuj"</string>
@@ -361,6 +389,10 @@
     <string name="sent_to_the_relay_af2efe">"Poslano releju."</string>
     <string name="session_not_established_yet_37766f">"Sesija još nije uspostavljena: čeka se da druga strana skenira vaš kod."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Najprije postavite zaključavanje zaslona na ovom telefonu. Pizzini ga traži prije nego što prenese vaš račun."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Prvo postavite šifru aplikacije. Šifra pod prisilom provjerava se uz nju: bez prave šifre nema puta za unos ijedne."</string>
+    <string name="set_app_passcode_5d0944">"Postavi šifru aplikacije"</string>
+    <string name="set_duress_passcode_1441e2">"Postavi šifru pod prisilom"</string>
+    <string name="set_passcode_a98a6f">"Postavi šifru"</string>
     <string name="setting_up_a_new_secure_session_892999">"Uspostavlja se nova sigurna sesija…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Uspostavlja se nova sigurna sesija s ovim kontaktom. To se događa samo od sebe i može potrajati nekoliko sati."</string>
     <string name="setting_up_a_private_network_706f11">"Postavlja se privatna mrežna veza. Traje oko 30 sekundi."</string>
@@ -382,6 +414,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Stop, ovo nije moj telefon"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"To nije kod aplikacije Pizzini. Na novom uređaju odaberite „Poveži s mojim glavnim uređajem” i skenirajte kod koji prikazuje."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Ovo nije kod za prijenos iz aplikacije Pizzini. Na novom telefonu odaberite „Prenesi sa starog telefona” i skenirajte kod koji prikazuje."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"To nije vaša trenutačna šifra."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Ovaj ključ za oporavak sadrži grešku u tipkanju. Usporedite ga s onim što ste zapisali."</string>
     <string name="that_s_your_own_card_72757f">"To je vaša vlastita kartica"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"60 znamenki u nastavku izračunato je iz vašeg identiteta i identiteta kontakta %1$s. Oba telefona prikazuju iste znamenke kad je sve u redu. Ako je tijekom dijeljenja identitet zamijenjen (putem SMS-a, drugog messengera ili fotografije QR koda), znamenke se neće podudarati."</string>
@@ -452,6 +485,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Ovaj relej pamti drukčiji postkvantni identitet za ovaj račun. To se može dogoditi nakon vraćanja starije sigurnosne kopije ili ponovne instalacije. Relej ga zaboravlja sam ako se taj identitet ponovno ne poveže. Okvirno vrijeme: %1$s. Nakon toga se ovaj račun povezuje normalno. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."</string>
     <string name="time_for_a_backup_31c53d">"Vrijeme za sigurnosnu kopiju"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Da biste bili sigurni da je ključ ispravno zapisan, upišite ove tri skupine."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Preslična pravoj šifri: jedna greška pri tipkanju mogla bi slučajno pokrenuti brisanje. Odaberite nešto jasno drukčije."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Previše neuspjelih pokušaja. Pokušajte ponovno u %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Previše poruka čeka na ponovno povezivanje. Pokušajte kasnije."</string>
     <string name="touch_and_hold_the_microphone_to_099160">"Držite mikrofon pritisnutim za snimanje."</string>
     <string name="touch_and_hold_to_record_slide_d1eb5a">"Držite pritisnuto za snimanje, povucite ulijevo za otkazivanje"</string>
@@ -473,6 +508,7 @@
     <string name="unblock_712da6">"Deblokiraj"</string>
     <string name="unblock_them_from_settings_9b6828">"Prije ponovnog dodavanja deblokirajte kontakt u Postavkama → Blokirani kontakti."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Nepoznato (izgrađeno izvan git repozitorija)"</string>
+    <string name="unlock_4ac709">"Otključaj"</string>
     <string name="use_pizzini_on_another_device_13578c">"Koristite Pizzini na drugom uređaju"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Koristite Pizzini na više od jednog uređaja. Svaki povezani uređaj može čitati vaše nove poruke dok ga ne uklonite."</string>
     <string name="use_push_notifications_d7111d">"Korištenje push obavijesti"</string>

@@ -13,6 +13,9 @@
     <string name="added_by_not_verified_in_person_f9ded9">"adăugare de către %1$s, fără verificare personală"</string>
     <string name="admin_8c6976">"administrator"</string>
     <string name="advanced_9f088d">"Avansat"</string>
+    <string name="after_15_minutes_a93357">"După 15 minute"</string>
+    <string name="after_1_minute_2c3dc5">"După 1 minut"</string>
+    <string name="after_5_minutes_2584b3">"După 5 minute"</string>
     <string name="after_pairing_you_mint_a_32_byte_539831">"După asociere, generați pentru fiecare contact un seed de lanț de 32 de octeți și înregistrați rădăcina la fiecare releu din flotă, sub un ID de lanț specific releului. Fiecare mesaj trimis derivă un token de livrare prin aplicarea unui pas de hash de-a lungul lanțului (BLAKE3).\n\nReleul verifică dacă tokenul revine prin lanțul de hash la rădăcina dumneavoastră înregistrată. Un partener ostil nu poate falsifica un token valid fără seed-ul dumneavoastră, iar un token reluat este respins de setul de reluări al releului, ținut pentru fiecare destinatar.\n\nHashcash se adaugă peste acestea doar pentru primul contact: un expeditor care nu deține încă un lanț plătește aproximativ 1 secundă de calcul pe procesor pentru fiecare cerere de pachet. Plafonul orar al releului, aplicat fiecărui destinatar, este cel care limitează de fapt presiunea pachetelor primite; hashcash este doar o mică piedică."</string>
     <string name="after_you_confirm_here_and_on_b33b37">"După ce confirmați aici și pe telefonul nou, transferul începe."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Toate numerele de dispozitiv ale acestei identități au fost folosite, inclusiv cele ale dispozitivelor pe care le-ați eliminat, și niciun număr nu se folosește de două ori. Pentru a conecta încă un dispozitiv aveți nevoie de o identitate nouă, ceea ce vă schimbă numărul de siguranță."</string>
@@ -23,10 +26,13 @@
     <string name="also_copy_the_text_of_the_last_970886">"Copiază și textul din ultimele 30 de zile"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Un cont poate avea cel mult 5 dispozitive."</string>
     <string name="another_admin_a7539f">"alt administrator"</string>
+    <string name="app_passcode_31ebda">"Cod al aplicației"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Întreabă din nou telefonul nou"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Minimum de caractere: %1$d. Dacă introduceți vreodată acest cod pe ecranul de blocare, Pizzini șterge toate mesajele, contactele și cheile și se redeschide într-o stare goală. Alegeți ceva memorabil, dar clar diferit de codul real."</string>
     <string name="attach_a_file_21298c">"Atașează un fișier"</string>
     <string name="attachment_is_no_longer_8f1127">"Atașamentul nu mai este disponibil pe acest dispozitiv."</string>
     <string name="audio_is_no_longer_on_this_phone_21c782">"Sunetul nu mai este pe acest telefon"</string>
+    <string name="auto_lock_e0a303">"Blocare automată"</string>
     <string name="back_76900f">"Înapoi"</string>
     <string name="backup_and_transfer_669cea">"Copie de rezervă și transfer"</string>
     <string name="backup_reminder_111a70">"Memento pentru copie de rezervă"</string>
@@ -48,6 +54,8 @@
     <string name="cancel_19766e">"Anulează"</string>
     <string name="cancel_editing_d07a5a">"Anulează editarea"</string>
     <string name="cancel_reply_2355f7">"Anulează răspunsul"</string>
+    <string name="change_duress_passcode_87c97b">"Schimbă codul de constrângere"</string>
+    <string name="change_passcode_026515">"Schimbă codul"</string>
     <string name="chats_ef5b40">"Conversații"</string>
     <string name="checking_and_setting_up_your_090244">"Se verifică și se configurează datele dumneavoastră."</string>
     <string name="checking_for_new_messages_c7bbab">"Se verifică mesajele noi"</string>
@@ -61,10 +69,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Comparați numărul de siguranță pentru verificare completă"</string>
     <string name="compare_the_numbers_b01a0c">"Comparați numerele"</string>
+    <string name="confirm_eebdd2">"Confirmă"</string>
     <string name="confirm_it_is_you_before_another_423606">"Confirmați că sunteți dvs. înainte de conectarea altui dispozitiv"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Confirmați că sunteți dumneavoastră înainte ca Pizzini să creeze o copie de rezervă"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Confirmați că sunteți dumneavoastră înainte ca Pizzini să schimbe cheia copiilor de rezervă"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Confirmați că sunteți dumneavoastră înainte ca Pizzini să se mute pe un telefon nou"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Confirmați codul real pentru a seta codul de constrângere."</string>
     <string name="connected_12a7bd">"conectat"</string>
     <string name="connected_229655">"Conectat"</string>
     <string name="connecting_3d6df2">"se conectează"</string>
@@ -93,6 +103,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Membrul nu a putut fi eliminat. Încercați din nou."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Grupul nu a putut fi redenumit. Încercați din nou."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Cheile nu au putut fi retrimise. Încercați din nou."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Codul nu a putut fi salvat. Încercați din nou."</string>
     <string name="couldn_t_save_this_file_940df9">"Acest fișier nu a putut fi salvat."</string>
     <string name="couldn_t_send_the_voice_message_a19e79">"Mesajul vocal nu a putut fi trimis. Rămâne aici până îl trimiteți sau renunțați la el."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Nu s-a putut trimite acum. Încercați din nou peste puțin timp."</string>
@@ -102,6 +113,7 @@
     <string name="create_backup_now_26c8ce">"Creează copia de rezervă acum"</string>
     <string name="created_d70b9e">"Creat"</string>
     <string name="cryptography_primitives_591bb3">"Primitive criptografice"</string>
+    <string name="current_passcode_ff27d4">"Cod actual"</string>
     <string name="daily_b36c26">"Zilnic"</string>
     <string name="decline_a2d285">"Refuză"</string>
     <string name="decline_this_invitation_d7a34b">"Refuzați această invitație?"</string>
@@ -119,6 +131,8 @@
     <string name="distributor_8ab054">"Distribuitor: %1$s"</string>
     <string name="done_11a676">"Gata"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Gata. Pizzini a fost șters de pe acest telefon."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Codul de constrângere nu poate fi identic cu codul real."</string>
+    <string name="duress_passcode_f8eff2">"Cod de constrângere"</string>
     <string name="earlier_2a51d3">"mai devreme"</string>
     <string name="edit_464c4f">"Editează"</string>
     <string name="edited_1fb9f4">"editat"</string>
@@ -126,6 +140,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Copiile de rezervă criptate sunt dezactivate. Când le activați, se creează o cheie de recuperare pe care o notați."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Copiile de rezervă criptate sunt activate. Pizzini păstrează pe acest telefon o cheie derivată din cheia dumneavoastră de recuperare, ca să poată face copii de rezervă noi, dar niciodată cheia de recuperare însăși. Aveți nevoie de cheia de recuperare ca să restaurați o copie de rezervă pe un telefon nou. Crearea unei copii de rezervă sau schimbarea cheii cere confirmarea că sunteți dumneavoastră."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"Criptat end-to-end cu libsignal, același protocol pe care îl folosește Signal, cu aceleași îmbunătățiri post-cuantice."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Introduceți codul pentru a citi mesajele."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Introducerea acestui cod pe ecranul de blocare șterge toate mesajele, contactele și cheile și redeschide Pizzini într-o stare goală. Ștergerea este silențioasă: nu apare nicio solicitare de avertizare."</string>
     <string name="erase_now_817a30">"Șterge acum"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Șterge această copie și începe din nou"</string>
     <string name="erase_this_phone_1df520">"Șterge acest telefon"</string>
@@ -160,6 +176,7 @@
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s nu are încă o listă de dispozitive. Până apare una, nimic nu protejează această conversație de o copie a identității lui %2$s care se dă drept un dispozitiv nou, iar codul QR pe care l-ați scanat nu conținea o cheie a listei de dispozitive. Scanați din nou codul QR, față în față, sau comparați numărul de siguranță, după ce %3$s actualizează aplicația."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"%1$s nu a arătat încă o identitate post-cuantică, așa că cifrele de mai sus acoperă doar cele două chei de identitate. Se vor schimba când o va arăta, iar în conversație veți vedea un rând."</string>
     <string name="hash_chain_delivery_tokens_55eec0">"Tokenuri de livrare în lanț de hash"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Cât timp rămâne Pizzini deblocat după ce treceți la altă aplicație."</string>
     <string name="how_pizzini_encrypts_your_7098d6">"Cum criptează Pizzini mesajele dumneavoastră"</string>
     <string name="how_to_compare_deab2b">"Cum se compară"</string>
     <string name="i_erased_the_old_phone_a03641">"Am șters telefonul vechi"</string>
@@ -167,6 +184,8 @@
     <string name="identity_was_pasted_verify_5fffe1">"Identitate lipită: verificați numărul de siguranță înainte de a partaja"</string>
     <string name="idle_4fb623">"în repaus"</string>
     <string name="ignore_fce77c">"Ignoră"</string>
+    <string name="immediately_0fe556">"Imediat"</string>
+    <string name="incorrect_passcode_fa9b45">"Cod incorect."</string>
     <string name="invitation_af4ea0">"Invitație"</string>
     <string name="invitations_14210e">"Invitații"</string>
     <string name="invited_by_c7a6f1">"Invitație de la"</string>
@@ -222,10 +241,12 @@
     <string name="name_of_the_new_device_8018dd">"Numele dispozitivului nou"</string>
     <string name="needs_attention_ca25ba">"necesită atenție"</string>
     <string name="never_6300ef">"Niciodată"</string>
+    <string name="new_duress_passcode_644072">"Cod de constrângere nou"</string>
     <string name="new_group_ce58c1">"Grup nou…"</string>
     <string name="new_group_df796c">"Grup nou"</string>
     <string name="new_message_78f597">"Mesaj nou"</string>
     <string name="new_name_04eea2">"Nume nou"</string>
+    <string name="new_passcode_b3e041">"Cod nou"</string>
     <string name="new_phone_and_backups_f1a28b">"Telefon nou și copii de rezervă"</string>
     <string name="next_match_825e5a">"Potrivirea următoare"</string>
     <string name="no_contacts_yet_645a0f">"Niciun contact încă."</string>
@@ -250,8 +271,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"Pe telefonul vechi, deschideți Configurări, apoi Transferă pe un telefon nou, și scanați acest cod."</string>
     <string name="only_this_device_keeps_your_683a7c">"Doar acest dispozitiv păstrează contul dvs."</string>
     <string name="open_settings_3f9401">"Deschide Configurări"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Opțional. Dacă introduceți vreodată acest cod pe ecranul de blocare, Pizzini șterge toate mesajele, contactele și cheile și se redeschide într-o stare goală. Folosiți-l dacă vi se cere cu forța să deblocați aplicația împotriva voinței dumneavoastră."</string>
     <string name="original_message_not_available_b86ef4">"Mesajul original nu este disponibil"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Asociați mai întâi câteva contacte: grupurile pot invita doar persoane cu care v-ați asociat prin cod QR, față în față."</string>
+    <string name="passcode_56c371">"Cod"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Lungimea minimă a codului (în caractere): %1$d."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Codul este blocat definitiv după prea multe încercări eșuate. Reinstalați aplicația pentru recuperare."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Lipește contactul din clipboard"</string>
     <string name="pasted_not_yet_verified_1da517">"Lipit, încă neverificat"</string>
     <string name="pause_voice_message_bc3690">"Pune mesajul vocal pe pauză"</string>
@@ -266,6 +291,7 @@
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini a constatat că datele salvate pe acest dispozitiv erau mai vechi decât ultima modificare făcută aici. Cel mai probabil a fost restaurată o copie veche. Pentru siguranță, sesiunile dumneavoastră securizate cu fiecare contact sunt reînnoite. Mesajele din perioada intermediară pot lipsi."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini este conectat"</string>
     <string name="pizzini_is_in_pre_audit_private_1431ef">"Pizzini se află într-o versiune beta privată dinaintea auditului. Suprafața protocolului, stratul de stocare și flota de relee sunt complete din punct de vedere funcțional. Puncte încă deschise, enumerate sincer:\n\n• Primul audit extern de securitate plătit. Protocolul a trecut printr-o rundă internă de remediere a 32 de constatări; o firmă independentă nu l-a evaluat încă.\n• Semnare multiplă a jurnalului de transparență, de mai mulți întreținători. Astăzi un singur operator semnează fiecare versiune de releu; cosemnarea este forma corectă, dar nu a fost construită.\n• Operatori independenți de relee. Toate cele trei adrese onion rulează astăzi pe un singur server al unui singur furnizor. Distribuirea lor în mai multe jurisdicții necesită N ≥ 3 operatori independenți.\n• Semnătură post-cuantică a identității. Handshake-ul și ratchet-ul sunt deja post-cuantice prin libsignal; cheile de identitate sunt încă XEd25519. O schemă de semnătură post-cuantică (ML-DSA-65 sau SLH-DSA-SHA2-128s) este în plan.\n\nDacă oricare dintre acestea contează pentru modelul dumneavoastră de amenințări, așteptați: README-ul de pe GitHub este sursa autorizată a stării proiectului."</string>
+    <string name="pizzini_is_locked_01d76d">"Pizzini este blocat"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini are nevoie de acces la cameră pentru a scana codul QR al unui contact. Activați-l în Configurări sau adăugați un contact fără scanare: contactul vă scanează codul QR sau lipiți cardul său de contact folosind opțiunea „Adaugă contact”."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini a eliminat informațiile despre locație și cameră înainte de trimitere. Pixelii pot conține totuși o semnătură unică a senzorului."</string>
     <string name="plain_language_answers_to_the_ce5f20">"Răspunsuri simple la întrebările cele mai frecvente. Treceți la Avansat pentru versiunea tehnică."</string>
@@ -305,6 +331,8 @@
     <string name="remove_all_other_devices_7ae122">"Elimină toate celelalte dispozitive"</string>
     <string name="remove_c3812f">"Elimină"</string>
     <string name="remove_device_b6083c">"Elimină dispozitivul"</string>
+    <string name="remove_duress_passcode_750a92">"Elimină codul de constrângere"</string>
+    <string name="remove_passcode_9c1926">"Elimină codul"</string>
     <string name="remove_this_device_7be060">"Eliminați acest dispozitiv?"</string>
     <string name="removes_the_group_from_this_64462d">"Se elimină grupul doar de pe acest dispozitiv. Părăsirea rotește mai întâi cheia dumneavoastră de expeditor, astfel încât membrii rămași să nu mai poată decripta mesaje cu lanțul abandonat. Ceilalți membri vă văd în continuare ca membru; cereți unui administrator să vă elimine pentru a părăsi grupul în mod corect."</string>
     <string name="rename_3064d7">"Redenumește"</string>
@@ -361,6 +389,10 @@
     <string name="sent_to_the_relay_af2efe">"Trimis la releu."</string>
     <string name="session_not_established_yet_37766f">"Sesiunea nu este încă stabilită. Se așteaptă ca cealaltă parte să vă scaneze."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Setați mai întâi o blocare a ecranului pe acest telefon. Pizzini o cere înainte de a vă muta contul."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Setați mai întâi un cod al aplicației. Codul de constrângere este verificat alături de el: fără un cod real nu există nicio cale de a introduce niciunul dintre ele."</string>
+    <string name="set_app_passcode_5d0944">"Setează codul aplicației"</string>
+    <string name="set_duress_passcode_1441e2">"Setează codul de constrângere"</string>
+    <string name="set_passcode_a98a6f">"Setează codul"</string>
     <string name="setting_up_a_new_secure_session_892999">"Se stabilește o sesiune securizată nouă…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Se stabilește o sesiune securizată nouă cu acest contact. Se întâmplă automat și poate dura câteva ore."</string>
     <string name="setting_up_a_private_network_706f11">"Se configurează o conexiune privată la rețea. Aproximativ 30 de secunde."</string>
@@ -382,6 +414,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Oprește, nu este telefonul meu"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Acesta nu este un cod de la Pizzini. Pe dispozitivul nou alegeți Conectează la dispozitivul meu principal și scanați codul pe care îl afișează."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Acesta nu este un cod de transfer de la Pizzini. Pe telefonul nou, alegeți Transferă de pe telefonul vechi și scanați codul pe care îl afișează."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"Acesta nu este codul dumneavoastră actual."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Cheia de recuperare are o greșeală de tastare. Comparați-o cu ce ați notat."</string>
     <string name="that_s_your_own_card_72757f">"Este propriul dumneavoastră card"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"Cele 60 de cifre de mai jos sunt calculate din identitatea dumneavoastră și din cea a contactului %1$s. Ambele telefoane afișează aceleași cifre dacă nu este nimic în neregulă. Dacă cineva a înlocuit o identitate în timpul schimbului, prin SMS, un alt messenger sau o fotografie a unui cod QR, cifrele nu vor coincide."</string>
@@ -452,6 +485,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Acest releu reține pentru acest cont o altă identitate post-cuantică. Se poate întâmpla după restaurarea unei copii de rezervă mai vechi sau după o reinstalare. Releul o uită singur dacă acea identitate nu se mai conectează. Durează aproximativ %1$s. După aceea, acest cont se conectează normal. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."</string>
     <string name="time_for_a_backup_31c53d">"E timpul pentru o copie de rezervă"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Ca să vă asigurați că ați notat-o corect, introduceți aceste trei grupuri."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Prea apropiat de codul real: o simplă greșeală de tastare ar putea șterge totul din greșeală. Alegeți ceva clar diferit."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Prea multe încercări eșuate. Încercați din nou la %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Prea multe mesaje în coadă în timpul reconectării. Încercați din nou mai târziu."</string>
     <string name="touch_and_hold_the_microphone_to_099160">"Atingeți și mențineți microfonul pentru a înregistra."</string>
     <string name="touch_and_hold_to_record_slide_d1eb5a">"Atingeți și mențineți pentru a înregistra, glisați spre stânga pentru a anula"</string>
@@ -473,6 +508,7 @@
     <string name="unblock_712da6">"Deblochează"</string>
     <string name="unblock_them_from_settings_9b6828">"Deblocați contactul din Configurări → Contacte blocate înainte de a-l adăuga din nou."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Necunoscut (compilat în afara unui checkout git)"</string>
+    <string name="unlock_4ac709">"Deblochează"</string>
     <string name="use_pizzini_on_another_device_13578c">"Folosiți Pizzini pe alt dispozitiv"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Folosiți Pizzini pe mai multe dispozitive. Fiecare dispozitiv conectat poate citi mesajele dvs. noi până îl eliminați."</string>
     <string name="use_push_notifications_d7111d">"Utilizarea notificărilor push"</string>

@@ -13,6 +13,9 @@
     <string name="added_by_not_verified_in_person_f9ded9">"ajout par %1$s, non vérifié en personne"</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Avancé"</string>
+    <string name="after_15_minutes_a93357">"Après 15 minutes"</string>
+    <string name="after_1_minute_2c3dc5">"Après 1 minute"</string>
+    <string name="after_5_minutes_2584b3">"Après 5 minutes"</string>
     <string name="after_pairing_you_mint_a_32_byte_539831">"Après l’appairage, vous créez une graine de chaîne de 32 octets pour chaque contact et enregistrez la racine auprès de chaque relais de la flotte, sous un identifiant de chaîne propre à ce relais. Chaque message sortant dérive un jeton de remise en hachant un pas de plus le long de la chaîne (BLAKE3).\n\nLe relais vérifie que le jeton remonte par hachage jusqu’à votre racine enregistrée. Un pair hostile ne peut pas forger de jeton valide sans votre graine, et un jeton rejoué est rejeté par l’ensemble anti-rejeu que le relais tient pour chaque destinataire.\n\nHashcash s’ajoute par-dessus, pour le premier contact seulement : un expéditeur qui n’est pas encore détenteur de chaîne paie environ 1 seconde de calcul par demande de bundle. C’est le plafond horaire du relais, par destinataire, qui limite réellement la pression des bundles entrants ; Hashcash n’est qu’un petit ralentisseur."</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Une fois que vous avez confirmé ici et sur le nouveau téléphone, le transfert démarre."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Tous les numéros d’appareil de cette identité sont utilisés, y compris ceux des appareils que vous avez retirés, et aucun n’est jamais réutilisé. Pour associer un autre appareil, il vous faut une nouvelle identité, ce qui change votre numéro de sécurité."</string>
@@ -23,10 +26,13 @@
     <string name="also_copy_the_text_of_the_last_970886">"Copier aussi le texte des 30 derniers jours"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Un compte peut avoir jusqu’à 5 appareils."</string>
     <string name="another_admin_a7539f">"un autre admin"</string>
+    <string name="app_passcode_31ebda">"Code d’app"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Interroger de nouveau le nouveau téléphone"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Au moins %1$d caractères. Si vous saisissez un jour ce code sur l’écran de verrouillage, Pizzini efface chaque message, contact et clé, puis se rouvre à vide. Choisissez quelque chose de mémorisable, mais distinct de votre vrai code."</string>
     <string name="attach_a_file_21298c">"Joindre un fichier"</string>
     <string name="attachment_is_no_longer_8f1127">"La pièce jointe n’est plus disponible sur cet appareil."</string>
     <string name="audio_is_no_longer_on_this_phone_21c782">"L’audio n’est plus sur ce téléphone"</string>
+    <string name="auto_lock_e0a303">"Verrouillage auto"</string>
     <string name="back_76900f">"Retour"</string>
     <string name="backup_and_transfer_669cea">"Sauvegarde et transfert"</string>
     <string name="backup_reminder_111a70">"Rappel de sauvegarde"</string>
@@ -48,6 +54,8 @@
     <string name="cancel_19766e">"Annuler"</string>
     <string name="cancel_editing_d07a5a">"Annuler la modification"</string>
     <string name="cancel_reply_2355f7">"Annuler la réponse"</string>
+    <string name="change_duress_passcode_87c97b">"Modifier le code de contrainte"</string>
+    <string name="change_passcode_026515">"Modifier le code"</string>
     <string name="chats_ef5b40">"Discussions"</string>
     <string name="checking_and_setting_up_your_090244">"Vérification et mise en place de vos données."</string>
     <string name="checking_for_new_messages_c7bbab">"Recherche de nouveaux messages"</string>
@@ -61,10 +69,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Comparez le numéro de sécurité pour vérifier complètement"</string>
     <string name="compare_the_numbers_b01a0c">"Comparer les numéros"</string>
+    <string name="confirm_eebdd2">"Confirmer"</string>
     <string name="confirm_it_is_you_before_another_423606">"Confirmez que c’est vous avant d’associer un autre appareil"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Confirmez votre identité avant que Pizzini ne crée une sauvegarde"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Confirmez votre identité avant que Pizzini ne change la clé de sauvegarde"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Confirmez votre identité avant que Pizzini ne passe sur un nouveau téléphone"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Confirmez votre vrai code pour définir le code de contrainte."</string>
     <string name="connected_12a7bd">"connecté"</string>
     <string name="connected_229655">"Connecté"</string>
     <string name="connecting_3d6df2">"connexion"</string>
@@ -93,6 +103,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Impossible de retirer ce membre. Réessayez."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Impossible de renommer le groupe. Réessayez."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Impossible de renvoyer les clés. Réessayez."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Impossible d’enregistrer le code. Réessayez."</string>
     <string name="couldn_t_save_this_file_940df9">"Impossible d’enregistrer ce fichier."</string>
     <string name="couldn_t_send_the_voice_message_a19e79">"Impossible d’envoyer le message vocal. Il reste ici jusqu’à ce que vous l’envoyiez ou le supprimiez."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Envoi impossible pour le moment. Réessayez dans un instant."</string>
@@ -102,6 +113,7 @@
     <string name="create_backup_now_26c8ce">"Créer une sauvegarde"</string>
     <string name="created_d70b9e">"Créé"</string>
     <string name="cryptography_primitives_591bb3">"Primitives cryptographiques"</string>
+    <string name="current_passcode_ff27d4">"Code actuel"</string>
     <string name="daily_b36c26">"Tous les jours"</string>
     <string name="decline_a2d285">"Refuser"</string>
     <string name="decline_this_invitation_d7a34b">"Refuser cette invitation ?"</string>
@@ -119,6 +131,8 @@
     <string name="distributor_8ab054">"Distributeur : %1$s"</string>
     <string name="done_11a676">"Terminé"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Terminé. Pizzini a été effacé de ce téléphone."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Le code de contrainte ne peut pas être identique à votre vrai code."</string>
+    <string name="duress_passcode_f8eff2">"Code de contrainte"</string>
     <string name="earlier_2a51d3">"inconnue"</string>
     <string name="edit_464c4f">"Modifier"</string>
     <string name="edited_1fb9f4">"modifié"</string>
@@ -126,6 +140,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Les sauvegardes chiffrées sont désactivées. Les activer crée une clé de récupération que vous notez."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Les sauvegardes chiffrées sont activées. Pizzini conserve sur ce téléphone une clé dérivée de votre clé de récupération pour pouvoir créer de nouvelles sauvegardes, mais jamais la clé de récupération elle-même. Il vous faut la clé de récupération pour restaurer une sauvegarde sur un nouveau téléphone. Créer une sauvegarde ou changer la clé demande de confirmer que c’est bien vous."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"Chiffré de bout en bout par libsignal, le même protocole que Signal, avec les mêmes évolutions post-quantiques."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Saisissez votre code pour lire vos messages."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Saisir ce code sur l’écran de verrouillage efface chaque message, contact et clé, et rouvre Pizzini à vide. L’effacement est silencieux : aucun avertissement n’apparaît."</string>
     <string name="erase_now_817a30">"Effacer maintenant"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Effacer cette copie et recommencer"</string>
     <string name="erase_this_phone_1df520">"Effacer ce téléphone"</string>
@@ -160,6 +176,7 @@
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s n’a pas encore de liste d’appareils. Tant qu’aucune n’arrive, rien ne protège cette discussion contre une copie de l’identité de %2$s qui se ferait passer pour un nouvel appareil, et le QR code que vous avez scanné ne contenait pas de clé de liste d’appareils. Scannez de nouveau le QR code en personne, ou comparez le numéro de sécurité, une fois que %3$s aura mis à jour l’app."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"%1$s n’a pas encore présenté d’identité post-quantique, les chiffres ci-dessus ne couvrent donc que les deux clés d’identité. Ils changeront dès que ce sera le cas, et une ligne apparaîtra dans la discussion."</string>
     <string name="hash_chain_delivery_tokens_55eec0">"Jetons de remise à chaîne de hachage"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Durée pendant laquelle Pizzini reste déverrouillé après que vous l’avez quitté."</string>
     <string name="how_pizzini_encrypts_your_7098d6">"Comment Pizzini chiffre vos messages"</string>
     <string name="how_to_compare_deab2b">"Comment comparer"</string>
     <string name="i_erased_the_old_phone_a03641">"J’ai effacé l’ancien téléphone"</string>
@@ -167,6 +184,8 @@
     <string name="identity_was_pasted_verify_5fffe1">"Identité collée : vérifiez le numéro de sécurité avant de partager"</string>
     <string name="idle_4fb623">"inactif"</string>
     <string name="ignore_fce77c">"Ignorer"</string>
+    <string name="immediately_0fe556">"Immédiatement"</string>
+    <string name="incorrect_passcode_fa9b45">"Code incorrect."</string>
     <string name="invitation_af4ea0">"Invitation"</string>
     <string name="invitations_14210e">"Invitations"</string>
     <string name="invited_by_c7a6f1">"Invitation par"</string>
@@ -220,10 +239,12 @@
     <string name="name_of_the_new_device_8018dd">"Nom du nouvel appareil"</string>
     <string name="needs_attention_ca25ba">"à vérifier"</string>
     <string name="never_6300ef">"Jamais"</string>
+    <string name="new_duress_passcode_644072">"Nouveau code de contrainte"</string>
     <string name="new_group_ce58c1">"Nouveau groupe…"</string>
     <string name="new_group_df796c">"Nouveau groupe"</string>
     <string name="new_message_78f597">"Nouveau message"</string>
     <string name="new_name_04eea2">"Nouveau nom"</string>
+    <string name="new_passcode_b3e041">"Nouveau code"</string>
     <string name="new_phone_and_backups_f1a28b">"Nouveau téléphone et sauvegardes"</string>
     <string name="next_match_825e5a">"Résultat suivant"</string>
     <string name="no_contacts_yet_645a0f">"Aucun contact pour l’instant."</string>
@@ -248,8 +269,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"Sur votre ancien téléphone, ouvrez Réglages, puis « Transférer vers un nouveau téléphone », et scannez ce code."</string>
     <string name="only_this_device_keeps_your_683a7c">"Seul cet appareil garde votre compte."</string>
     <string name="open_settings_3f9401">"Ouvrir les Réglages"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Facultatif. Si vous saisissez un jour ce code sur l’écran de verrouillage, Pizzini efface chaque message, contact et clé, et se rouvre à vide. À utiliser si on vous force un jour à déverrouiller l’app contre votre gré."</string>
     <string name="original_message_not_available_b86ef4">"Message d’origine indisponible"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Appairez d’abord quelques contacts : un groupe ne peut inviter que des personnes dont vous avez scanné le QR code en personne."</string>
+    <string name="passcode_56c371">"Code"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Le code doit comporter au moins %1$d caractères."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Code verrouillé définitivement après trop de tentatives échouées. Réinstallez l’app pour récupérer l’accès."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Coller un contact depuis le presse-papiers"</string>
     <string name="pasted_not_yet_verified_1da517">"Collé, pas encore vérifié"</string>
     <string name="pause_voice_message_bc3690">"Mettre le message vocal en pause"</string>
@@ -264,6 +289,7 @@
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini a constaté que les données enregistrées sur cet appareil étaient plus anciennes que la dernière modification effectuée ici. Une ancienne copie a probablement été restaurée. Par mesure de sécurité, vos sessions sécurisées avec chaque contact sont renouvelées. Il est possible que des messages de la période intermédiaire manquent."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini est connecté"</string>
     <string name="pizzini_is_in_pre_audit_private_1431ef">"Pizzini est en bêta privée, avant audit. La surface du protocole, la couche de stockage et la flotte de relais sont complètes. Les points encore ouverts, en toute franchise :\n\n• Un premier audit de sécurité externe payant. Le protocole a subi une passe interne de correction de 32 constats ; un cabinet indépendant ne l’a pas encore examiné.\n• Signature multi-mainteneurs du journal de transparence. Aujourd’hui, un seul opérateur signe chaque version de relais ; la cosignature serait la bonne forme, mais elle n’est pas construite.\n• Des opérateurs de relais indépendants. Les trois onions tournent aujourd’hui sur un seul serveur d’un seul fournisseur. Les répartir entre plusieurs juridictions demande au moins 3 opérateurs indépendants.\n• Une signature d’identité post-quantique. La poignée de main et le ratchet sont déjà post-quantiques grâce à libsignal ; les clés d’identité restent en XEd25519. Un schéma de signature post-quantique (ML-DSA-65 ou SLH-DSA-SHA2-128s) est prévu à la feuille de route.\n\nSi l’un de ces points compte dans votre modèle de menace, patientez : le README sur GitHub fait foi pour l’état d’avancement."</string>
+    <string name="pizzini_is_locked_01d76d">"Pizzini est verrouillé"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini a besoin d’accéder à l’appareil photo pour scanner le QR code d’un contact. Activez l’accès dans les Réglages, ou ajoutez un contact sans scanner : faites scanner votre QR code à cette personne, ou collez sa carte de contact dans Ajouter un contact."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini a retiré les informations de position et d’appareil photo avant l’envoi. Les pixels peuvent encore porter une signature de capteur unique."</string>
     <string name="plain_language_answers_to_the_ce5f20">"Réponses en langage clair aux questions les plus fréquentes. Passez à Avancé pour la version technique."</string>
@@ -303,6 +329,8 @@
     <string name="remove_all_other_devices_7ae122">"Retirer tous les autres appareils"</string>
     <string name="remove_c3812f">"Retirer"</string>
     <string name="remove_device_b6083c">"Retirer l’appareil"</string>
+    <string name="remove_duress_passcode_750a92">"Supprimer le code de contrainte"</string>
+    <string name="remove_passcode_9c1926">"Supprimer le code"</string>
     <string name="remove_this_device_7be060">"Retirer cet appareil ?"</string>
     <string name="removes_the_group_from_this_64462d">"Retire le groupe de cet appareil uniquement. Pour quitter, votre clé d’expéditeur est d’abord renouvelée, afin que les membres restants ne puissent plus déchiffrer de messages avec la chaîne que vous abandonnez. Les autres membres vous voient toujours comme membre ; demandez à un admin de vous retirer pour partir pour de bon."</string>
     <string name="rename_3064d7">"Renommer"</string>
@@ -359,6 +387,10 @@
     <string name="sent_to_the_relay_af2efe">"Envoyé au relais."</string>
     <string name="session_not_established_yet_37766f">"Session pas encore établie. En attente que l’autre personne vous scanne."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Définissez d’abord un verrouillage d’écran sur ce téléphone. Pizzini l’exige avant de transférer votre compte."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Définissez d’abord un code d’app. Le code de contrainte est vérifié avec lui : sans vrai code, aucun des deux ne peut être saisi."</string>
+    <string name="set_app_passcode_5d0944">"Définir un code d’app"</string>
+    <string name="set_duress_passcode_1441e2">"Définir un code de contrainte"</string>
+    <string name="set_passcode_a98a6f">"Définir le code"</string>
     <string name="setting_up_a_new_secure_session_892999">"Établissement d’une nouvelle session sécurisée…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Établissement d’une nouvelle session sécurisée avec ce contact. Cela se fait automatiquement et peut prendre quelques heures."</string>
     <string name="setting_up_a_private_network_706f11">"Mise en place d’une connexion réseau privée. Environ 30 secondes."</string>
@@ -380,6 +412,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Stop, ce n’est pas mon téléphone"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Ce n’est pas un code Pizzini. Sur le nouvel appareil, choisissez « Associer à mon appareil principal » et scannez le code qu’il affiche."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Ce n’est pas un code de transfert Pizzini. Sur le nouveau téléphone, choisissez « Transférer depuis mon ancien téléphone » et scannez le code affiché."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"Ce n’est pas votre code actuel."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Cette clé de récupération contient une faute de frappe. Comparez-la avec ce que vous avez noté."</string>
     <string name="that_s_your_own_card_72757f">"C’est votre propre carte"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"Les 60 chiffres ci-dessous sont calculés à partir de votre identité et de celle de votre contact %1$s. Les deux téléphones affichent les mêmes chiffres quand tout va bien. Si quelqu’un a remplacé une identité pendant que vous les partagiez (par SMS, une autre messagerie ou une photo de QR code), les chiffres ne correspondront pas."</string>
@@ -450,6 +483,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Ce relais garde en mémoire une autre identité post-quantique pour ce compte. Cela peut arriver après la restauration d’une sauvegarde plus ancienne ou après une réinstallation. Le relais l’oublie de lui-même si cette identité ne se reconnecte pas. Cela prend environ %1$s. Ensuite, ce compte se connecte normalement. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."</string>
     <string name="time_for_a_backup_31c53d">"C’est l’heure d’une sauvegarde"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Pour vérifier que vous l’avez bien notée, saisissez ces trois groupes."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Trop proche de votre vrai code : une simple faute de frappe pourrait tout effacer par accident. Choisissez un code nettement différent."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Trop de tentatives échouées. Réessayez à %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Trop de messages en attente pendant la reconnexion. Réessayez plus tard."</string>
     <string name="touch_and_hold_the_microphone_to_099160">"Maintenez le micro touché pour enregistrer."</string>
     <string name="touch_and_hold_to_record_slide_d1eb5a">"Maintenez touché pour enregistrer, faites glisser vers la gauche pour annuler"</string>
@@ -470,6 +505,7 @@
     <string name="unblock_712da6">"Débloquer"</string>
     <string name="unblock_them_from_settings_9b6828">"Débloquez ce contact dans Réglages → Contacts bloqués avant de l’ajouter de nouveau."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Inconnu (compilé hors d’un dépôt git)"</string>
+    <string name="unlock_4ac709">"Déverrouiller"</string>
     <string name="use_pizzini_on_another_device_13578c">"Utiliser Pizzini sur un autre appareil"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Utilisez Pizzini sur plusieurs appareils. Chaque appareil associé peut lire vos nouveaux messages jusqu’à ce que vous le retiriez."</string>
     <string name="use_push_notifications_d7111d">"Utiliser les notifications push"</string>

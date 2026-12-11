@@ -13,6 +13,9 @@
     <string name="added_by_not_verified_in_person_f9ded9">"προστέθηκε από %1$s, δεν επαληθεύτηκε αυτοπροσώπως"</string>
     <string name="admin_8c6976">"διαχειριστής"</string>
     <string name="advanced_9f088d">"Για προχωρημένους"</string>
+    <string name="after_15_minutes_a93357">"Μετά από 15 λεπτά"</string>
+    <string name="after_1_minute_2c3dc5">"Μετά από 1 λεπτό"</string>
+    <string name="after_5_minutes_2584b3">"Μετά από 5 λεπτά"</string>
     <string name="after_pairing_you_mint_a_32_byte_539831">"Μετά τη σύζευξη, δημιουργείτε για κάθε επαφή έναν σπόρο αλυσίδας 32 byte και καταχωρίζετε τη ρίζα σε κάθε αναμεταδότη του συνόλου, με αναγνωριστικό αλυσίδας ειδικό για τον αναμεταδότη. Κάθε εξερχόμενο μήνυμα παράγει ένα διακριτικό παράδοσης κατακερματίζοντας ένα βήμα στην αλυσίδα (BLAKE3).\n\nΟ αναμεταδότης ελέγχει ότι το διακριτικό οδηγεί μέσω της αλυσίδας κατακερματισμού πίσω στη ρίζα που καταχωρίσατε. Ένας εχθρικός συνομιλητής δεν μπορεί να πλαστογραφήσει έγκυρο διακριτικό χωρίς τον σπόρο σας, και ένα διακριτικό που επαναλαμβάνεται απορρίπτεται από το σύνολο επαναλήψεων του αναμεταδότη ανά παραλήπτη.\n\nΤο Hashcash προστίθεται από πάνω μόνο για την πρώτη επαφή: ένας αποστολέας που δεν κατέχει ακόμη αλυσίδα πληρώνει περίπου 1 δευτερόλεπτο υπολογιστικής εργασίας ανά αίτημα πακέτου. Αυτό που περιορίζει πραγματικά την πίεση από εισερχόμενα πακέτα είναι το ωριαίο όριο ανά παραλήπτη στον αναμεταδότη. Το Hashcash είναι απλώς ένα μικρό ανάχωμα."</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Αφού επιβεβαιώσετε εδώ και στο νέο τηλέφωνο, ξεκινά η μεταφορά."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Όλοι οι αριθμοί συσκευών αυτής της ταυτότητας έχουν χρησιμοποιηθεί, συμπεριλαμβανομένων όσων ανήκαν σε συσκευές που αφαιρέσατε, και κανένας δεν χρησιμοποιείται ποτέ δύο φορές. Για να συνδέσετε άλλη συσκευή χρειάζεστε νέα ταυτότητα, κάτι που αλλάζει τον αριθμό ασφαλείας σας."</string>
@@ -23,10 +26,13 @@
     <string name="also_copy_the_text_of_the_last_970886">"Αντιγραφή και του κειμένου των τελευταίων 30 ημερών"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Ένας λογαριασμός μπορεί να έχει έως και 5 συσκευές."</string>
     <string name="another_admin_a7539f">"άλλος διαχειριστής"</string>
+    <string name="app_passcode_31ebda">"Κωδικός εφαρμογής"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Ρωτήστε ξανά το νέο τηλέφωνο"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Τουλάχιστον %1$d χαρακτήρες. Αν πληκτρολογήσετε ποτέ αυτόν τον κωδικό στην οθόνη κλειδώματος, το Pizzini διαγράφει κάθε μήνυμα, επαφή και κλειδί και ανοίγει ξανά σε κενή κατάσταση. Επιλέξτε κάτι αξιομνημόνευτο αλλά διαφορετικό από τον πραγματικό κωδικό σας."</string>
     <string name="attach_a_file_21298c">"Επισύναψη αρχείου"</string>
     <string name="attachment_is_no_longer_8f1127">"Το συνημμένο δεν είναι πλέον διαθέσιμο σε αυτή τη συσκευή."</string>
     <string name="audio_is_no_longer_on_this_phone_21c782">"Ο ήχος δεν υπάρχει πια σε αυτό το τηλέφωνο"</string>
+    <string name="auto_lock_e0a303">"Αυτόματο κλείδωμα"</string>
     <string name="back_76900f">"Πίσω"</string>
     <string name="backup_and_transfer_669cea">"Αντίγραφο ασφαλείας και μεταφορά"</string>
     <string name="backup_reminder_111a70">"Υπενθύμιση αντιγράφου"</string>
@@ -48,6 +54,8 @@
     <string name="cancel_19766e">"Ακύρωση"</string>
     <string name="cancel_editing_d07a5a">"Ακύρωση επεξεργασίας"</string>
     <string name="cancel_reply_2355f7">"Ακύρωση απάντησης"</string>
+    <string name="change_duress_passcode_87c97b">"Αλλαγή κωδικού εξαναγκασμού"</string>
+    <string name="change_passcode_026515">"Αλλαγή κωδικού"</string>
     <string name="chats_ef5b40">"Συνομιλίες"</string>
     <string name="checking_and_setting_up_your_090244">"Έλεγχος και ρύθμιση των δεδομένων σας."</string>
     <string name="checking_for_new_messages_c7bbab">"Έλεγχος για νέα μηνύματα"</string>
@@ -61,10 +69,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Συγκρίνετε τον αριθμό ασφαλείας για πλήρη επαλήθευση"</string>
     <string name="compare_the_numbers_b01a0c">"Συγκρίνετε τους αριθμούς"</string>
+    <string name="confirm_eebdd2">"Επιβεβαίωση"</string>
     <string name="confirm_it_is_you_before_another_423606">"Επιβεβαιώστε ότι είστε εσείς πριν συνδεθεί άλλη συσκευή"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Επιβεβαιώστε την ταυτότητά σας πριν το Pizzini δημιουργήσει αντίγραφο ασφαλείας"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Επιβεβαιώστε την ταυτότητά σας πριν το Pizzini αλλάξει το κλειδί του αντιγράφου"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Επιβεβαιώστε την ταυτότητά σας πριν το Pizzini μετακινηθεί σε νέο τηλέφωνο"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Επιβεβαιώστε τον πραγματικό κωδικό σας για να ορίσετε τον κωδικό εξαναγκασμού."</string>
     <string name="connected_12a7bd">"συνδεδεμένο"</string>
     <string name="connected_229655">"Συνδέθηκε"</string>
     <string name="connecting_3d6df2">"σύνδεση"</string>
@@ -93,6 +103,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Δεν ήταν δυνατή η αφαίρεση αυτού του μέλους. Δοκιμάστε ξανά."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Δεν ήταν δυνατή η μετονομασία της ομάδας. Δοκιμάστε ξανά."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Δεν ήταν δυνατή η νέα αποστολή των κλειδιών. Δοκιμάστε ξανά."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Δεν ήταν δυνατή η αποθήκευση του κωδικού. Δοκιμάστε ξανά."</string>
     <string name="couldn_t_save_this_file_940df9">"Δεν ήταν δυνατή η αποθήκευση αυτού του αρχείου."</string>
     <string name="couldn_t_send_the_voice_message_a19e79">"Δεν ήταν δυνατή η αποστολή του φωνητικού μηνύματος. Παραμένει εδώ μέχρι να το στείλετε ή να το απορρίψετε."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Δεν ήταν δυνατή η αποστολή αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγο."</string>
@@ -102,6 +113,7 @@
     <string name="create_backup_now_26c8ce">"Δημιουργία αντιγράφου τώρα"</string>
     <string name="created_d70b9e">"Δημιουργήθηκε"</string>
     <string name="cryptography_primitives_591bb3">"Κρυπτογραφικά δομικά στοιχεία"</string>
+    <string name="current_passcode_ff27d4">"Τρέχων κωδικός"</string>
     <string name="daily_b36c26">"Καθημερινά"</string>
     <string name="decline_a2d285">"Απόρριψη"</string>
     <string name="decline_this_invitation_d7a34b">"Να απορριφθεί αυτή η πρόσκληση;"</string>
@@ -119,6 +131,8 @@
     <string name="distributor_8ab054">"Διανομέας: %1$s"</string>
     <string name="done_11a676">"Τέλος"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Ολοκληρώθηκε. Το Pizzini διαγράφηκε από αυτό το τηλέφωνο."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Ο κωδικός εξαναγκασμού δεν μπορεί να είναι ίδιος με τον πραγματικό κωδικό σας."</string>
+    <string name="duress_passcode_f8eff2">"Κωδικός εξαναγκασμού"</string>
     <string name="earlier_2a51d3">"νωρίτερα"</string>
     <string name="edit_464c4f">"Επεξεργασία"</string>
     <string name="edited_1fb9f4">"επεξεργασμένο"</string>
@@ -126,6 +140,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Τα κρυπτογραφημένα αντίγραφα ασφαλείας είναι απενεργοποιημένα. Με την ενεργοποίησή τους δημιουργείται ένα κλειδί ανάκτησης που σημειώνετε."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Τα κρυπτογραφημένα αντίγραφα ασφαλείας είναι ενεργοποιημένα. Το Pizzini κρατά σε αυτό το τηλέφωνο ένα κλειδί που προκύπτει από το κλειδί ανάκτησής σας, ώστε να μπορεί να κάνει νέα αντίγραφα, αλλά ποτέ το ίδιο το κλειδί ανάκτησης. Χρειάζεστε το κλειδί ανάκτησης για να επαναφέρετε ένα αντίγραφο σε νέο τηλέφωνο. Η δημιουργία αντιγράφου ή η αλλαγή του κλειδιού ζητά να επιβεβαιώσετε ότι είστε εσείς."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"Κρυπτογράφηση από άκρο σε άκρο με libsignal, το ίδιο πρωτόκολλο που χρησιμοποιεί το Signal, με τις ίδιες μετακβαντικές αναβαθμίσεις."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Πληκτρολογήστε τον κωδικό σας για να διαβάσετε τα μηνύματά σας."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Η εισαγωγή αυτού του κωδικού στην οθόνη κλειδώματος διαγράφει κάθε μήνυμα, επαφή και κλειδί και ανοίγει ξανά το Pizzini σε κενή κατάσταση. Η διαγραφή γίνεται αθόρυβα, χωρίς προειδοποιητικό μήνυμα."</string>
     <string name="erase_now_817a30">"Διαγραφή τώρα"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Διαγραφή αυτού του αντιγράφου και νέα αρχή"</string>
     <string name="erase_this_phone_1df520">"Διαγραφή αυτού του τηλεφώνου"</string>
@@ -160,6 +176,7 @@
     <string name="has_no_device_list_yet_until_one_c36a40">"Η επαφή %1$s δεν έχει ακόμη λίστα συσκευών. Μέχρι να φτάσει κάποια, τίποτα δεν προστατεύει αυτή τη συνομιλία από ένα αντίγραφο της ταυτότητας της επαφής %2$s που θα παρουσιαστεί ως νέα συσκευή, και ο κωδικός QR που σαρώσατε δεν περιείχε κλειδί λίστας συσκευών. Σαρώστε ξανά τον κωδικό QR αυτοπροσώπως ή συγκρίνετε τον αριθμό ασφαλείας, μόλις η επαφή %3$s ενημερώσει την εφαρμογή."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"Η επαφή %1$s δεν έχει δείξει ακόμη μετακβαντική ταυτότητα, για αυτό τα ψηφία παραπάνω καλύπτουν μόνο τα δύο κλειδιά ταυτότητας. Θα αλλάξουν μόλις τη δείξει, και θα δείτε μια γραμμή στη συνομιλία."</string>
     <string name="hash_chain_delivery_tokens_55eec0">"Διακριτικά παράδοσης αλυσίδας κατακερματισμού"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Για πόση ώρα το Pizzini μένει ξεκλείδωτο αφού το αφήσετε."</string>
     <string name="how_pizzini_encrypts_your_7098d6">"Πώς το Pizzini κρυπτογραφεί τα μηνύματά σας"</string>
     <string name="how_to_compare_deab2b">"Πώς γίνεται η σύγκριση"</string>
     <string name="i_erased_the_old_phone_a03641">"Διέγραψα το παλιό τηλέφωνο"</string>
@@ -167,6 +184,8 @@
     <string name="identity_was_pasted_verify_5fffe1">"Η ταυτότητα επικολλήθηκε: επαληθεύστε τον αριθμό ασφαλείας πριν μοιραστείτε οτιδήποτε"</string>
     <string name="idle_4fb623">"αδρανές"</string>
     <string name="ignore_fce77c">"Παράβλεψη"</string>
+    <string name="immediately_0fe556">"Αμέσως"</string>
+    <string name="incorrect_passcode_fa9b45">"Λάθος κωδικός."</string>
     <string name="invitation_af4ea0">"Πρόσκληση"</string>
     <string name="invitations_14210e">"Προσκλήσεις"</string>
     <string name="invited_by_c7a6f1">"Πρόσκληση από"</string>
@@ -220,10 +239,12 @@
     <string name="name_of_the_new_device_8018dd">"Όνομα της νέας συσκευής"</string>
     <string name="needs_attention_ca25ba">"χρειάζεται προσοχή"</string>
     <string name="never_6300ef">"Ποτέ"</string>
+    <string name="new_duress_passcode_644072">"Νέος κωδικός εξαναγκασμού"</string>
     <string name="new_group_ce58c1">"Νέα ομάδα…"</string>
     <string name="new_group_df796c">"Νέα ομάδα"</string>
     <string name="new_message_78f597">"Νέο μήνυμα"</string>
     <string name="new_name_04eea2">"Νέο όνομα"</string>
+    <string name="new_passcode_b3e041">"Νέος κωδικός"</string>
     <string name="new_phone_and_backups_f1a28b">"Νέο τηλέφωνο και αντίγραφα ασφαλείας"</string>
     <string name="next_match_825e5a">"Επόμενο αποτέλεσμα"</string>
     <string name="no_contacts_yet_645a0f">"Καμία επαφή ακόμη."</string>
@@ -248,8 +269,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"Στο παλιό τηλέφωνο ανοίξτε τις Ρυθμίσεις, μετά «Μεταφορά σε νέο τηλέφωνο» και σαρώστε αυτόν τον κωδικό."</string>
     <string name="only_this_device_keeps_your_683a7c">"Μόνο αυτή η συσκευή κρατά τον λογαριασμό σας."</string>
     <string name="open_settings_3f9401">"Άνοιγμα Ρυθμίσεων"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Προαιρετικό. Αν πληκτρολογήσετε ποτέ αυτόν τον κωδικό στην οθόνη κλειδώματος, το Pizzini διαγράφει κάθε μήνυμα, επαφή και κλειδί και ανοίγει ξανά σε κενή κατάσταση. Χρησιμοποιήστε τον αν ποτέ σας αναγκάσουν να ξεκλειδώσετε την εφαρμογή παρά τη θέλησή σας."</string>
     <string name="original_message_not_available_b86ef4">"Το αρχικό μήνυμα δεν είναι διαθέσιμο"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Κάντε πρώτα σύζευξη με κάποιες επαφές. Στις ομάδες μπορείτε να προσκαλέσετε μόνο επαφές με τις οποίες έχετε κάνει σύζευξη μέσω QR αυτοπροσώπως."</string>
+    <string name="passcode_56c371">"Κωδικός"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Ο κωδικός πρέπει να έχει τουλάχιστον %1$d χαρακτήρες."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Ο κωδικός κλειδώθηκε οριστικά μετά από πάρα πολλές αποτυχημένες προσπάθειες. Εγκαταστήστε ξανά την εφαρμογή για ανάκτηση."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Επικόλληση επαφής από το πρόχειρο"</string>
     <string name="pasted_not_yet_verified_1da517">"Επικολλήθηκε, δεν έχει επαληθευτεί ακόμη"</string>
     <string name="pause_voice_message_bc3690">"Παύση φωνητικού μηνύματος"</string>
@@ -264,6 +289,7 @@
     <string name="pizzini_found_that_the_saved_c07bd3">"Το Pizzini εντόπισε ότι τα αποθηκευμένα δεδομένα σε αυτή τη συσκευή ήταν παλαιότερα από την τελευταία αλλαγή που έγινε εδώ. Πιθανότατα επαναφέρθηκε ένα παλιό αντίγραφο. Για ασφάλεια, οι ασφαλείς συνεδρίες σας με κάθε επαφή ανανεώνονται. Μηνύματα από το ενδιάμεσο διάστημα ενδέχεται να λείπουν."</string>
     <string name="pizzini_is_connected_a729db">"Το Pizzini είναι συνδεδεμένο"</string>
     <string name="pizzini_is_in_pre_audit_private_1431ef">"Το Pizzini βρίσκεται σε ιδιωτική beta πριν από έλεγχο ασφαλείας. Η επιφάνεια του πρωτοκόλλου, το επίπεδο αποθήκευσης και το σύνολο αναμεταδοτών είναι ολοκληρωμένα ως προς τις λειτουργίες. Ανοιχτά θέματα, με ειλικρίνεια:\n\n• Ο πρώτος εξωτερικός έλεγχος ασφαλείας επί πληρωμή. Το πρωτόκολλο έχει περάσει από εσωτερική διόρθωση 32 ευρημάτων· ανεξάρτητη εταιρεία δεν το έχει ελέγξει ακόμη.\n• Υπογραφή από πολλούς συντηρητές στο αρχείο διαφάνειας. Σήμερα ένας φορέας υπογράφει κάθε έκδοση αναμεταδότη· η συν-υπογραφή είναι το σωστό σχήμα, αλλά δεν έχει υλοποιηθεί.\n• Ανεξάρτητοι φορείς λειτουργίας αναμεταδοτών. Και οι τρεις υπηρεσίες onion τρέχουν σήμερα σε έναν διακομιστή ενός παρόχου. Για να κατανεμηθούν σε διαφορετικές δικαιοδοσίες χρειάζονται τουλάχιστον 3 ανεξάρτητοι φορείς.\n• Μετακβαντική υπογραφή ταυτότητας. Η χειραψία και το ratchet είναι ήδη μετακβαντικά μέσω libsignal· τα κλειδιά ταυτότητας παραμένουν XEd25519. Ένα μετακβαντικό σχήμα υπογραφής (ML-DSA-65 ή SLH-DSA-SHA2-128s) είναι στον οδικό χάρτη.\n\nΑν κάποιο από αυτά έχει σημασία για το μοντέλο απειλών σας, περιμένετε. Το README στο GitHub είναι η οριστική πηγή για την κατάσταση."</string>
+    <string name="pizzini_is_locked_01d76d">"Το Pizzini είναι κλειδωμένο"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Το Pizzini χρειάζεται πρόσβαση στην κάμερα για να σαρώσει τον κωδικό QR μιας επαφής. Ενεργοποιήστε την στις Ρυθμίσεις ή προσθέστε επαφή χωρίς σάρωση: ζητήστε από την επαφή να σαρώσει τον κωδικό QR σας ή επικολλήστε την κάρτα επαφής της στην Προσθήκη επαφής."</string>
     <string name="pizzini_removed_location_and_40dec8">"Το Pizzini αφαίρεσε τα στοιχεία τοποθεσίας και κάμερας πριν από την αποστολή. Τα εικονοστοιχεία μπορεί να φέρουν ακόμη μοναδική υπογραφή αισθητήρα."</string>
     <string name="plain_language_answers_to_the_ce5f20">"Απαντήσεις σε απλή γλώσσα στις ερωτήσεις που γίνονται συχνότερα. Μεταβείτε στην προβολή «Για προχωρημένους» για την τεχνική εκδοχή."</string>
@@ -303,6 +329,8 @@
     <string name="remove_all_other_devices_7ae122">"Αφαίρεση όλων των άλλων συσκευών"</string>
     <string name="remove_c3812f">"Αφαίρεση"</string>
     <string name="remove_device_b6083c">"Αφαίρεση συσκευής"</string>
+    <string name="remove_duress_passcode_750a92">"Αφαίρεση κωδικού εξαναγκασμού"</string>
+    <string name="remove_passcode_9c1926">"Αφαίρεση κωδικού"</string>
     <string name="remove_this_device_7be060">"Αφαίρεση αυτής της συσκευής;"</string>
     <string name="removes_the_group_from_this_64462d">"Αφαιρεί την ομάδα μόνο από αυτή τη συσκευή. Η αποχώρηση αλλάζει πρώτα το κλειδί αποστολέα σας, ώστε τα υπόλοιπα μέλη να μην μπορούν πλέον να αποκρυπτογραφούν μηνύματα με την αλυσίδα που εγκαταλείψατε. Τα άλλα μέλη σάς βλέπουν ακόμη ως μέλος· ζητήστε από έναν διαχειριστή να σας αφαιρέσει για να αποχωρήσετε σωστά."</string>
     <string name="rename_3064d7">"Μετονομασία"</string>
@@ -359,6 +387,10 @@
     <string name="sent_to_the_relay_af2efe">"Στάλθηκε στον αναμεταδότη."</string>
     <string name="session_not_established_yet_37766f">"Η συνεδρία δεν έχει εδραιωθεί ακόμη. Αναμονή να σας σαρώσει η άλλη πλευρά."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Ορίστε πρώτα ένα κλείδωμα οθόνης σε αυτό το τηλέφωνο. Το Pizzini το ζητά πριν μεταφέρει τον λογαριασμό σας."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Ορίστε πρώτα κωδικό εφαρμογής. Ο κωδικός εξαναγκασμού ελέγχεται μαζί με αυτόν· χωρίς πραγματικό κωδικό δεν υπάρχει τρόπος να πληκτρολογηθεί κανένας από τους δύο."</string>
+    <string name="set_app_passcode_5d0944">"Ορισμός κωδικού εφαρμογής"</string>
+    <string name="set_duress_passcode_1441e2">"Ορισμός κωδικού εξαναγκασμού"</string>
+    <string name="set_passcode_a98a6f">"Ορισμός κωδικού"</string>
     <string name="setting_up_a_new_secure_session_892999">"Δημιουργία νέας ασφαλούς συνεδρίας…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Δημιουργείται νέα ασφαλής συνεδρία με αυτή την επαφή. Αυτό γίνεται αυτόματα και μπορεί να διαρκέσει μερικές ώρες."</string>
     <string name="setting_up_a_private_network_706f11">"Ρύθμιση ιδιωτικής σύνδεσης δικτύου. Περίπου 30 δευτερόλεπτα."</string>
@@ -380,6 +412,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Στοπ, αυτό δεν είναι το τηλέφωνό μου"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Αυτός δεν είναι κωδικός του Pizzini. Στη νέα συσκευή επιλέξτε «Σύνδεση με την κύρια συσκευή μου» και σαρώστε τον κωδικό που εμφανίζει."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Αυτός δεν είναι κωδικός μεταφοράς του Pizzini. Στο νέο τηλέφωνο επιλέξτε «Μεταφορά από το παλιό μου τηλέφωνο» και σαρώστε τον κωδικό που εμφανίζει."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"Αυτός δεν είναι ο τρέχων κωδικός σας."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Αυτό το κλειδί ανάκτησης έχει ένα λάθος πληκτρολόγησης. Συγκρίνετέ το με αυτό που σημειώσατε."</string>
     <string name="that_s_your_own_card_72757f">"Αυτή είναι η δική σας κάρτα"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"Τα 60 ψηφία παρακάτω υπολογίζονται από τη δική σας ταυτότητα και από την ταυτότητα της επαφής %1$s. Και τα δύο τηλέφωνα δείχνουν τα ίδια ψηφία όταν όλα είναι εντάξει. Αν αντικαταστάθηκε μια ταυτότητα ενώ τις μοιραζόσασταν, μέσω SMS, άλλης μηνυματικής εφαρμογής ή φωτογραφίας ενός QR, τα ψηφία δεν θα ταιριάζουν."</string>
@@ -450,6 +483,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Αυτός ο αναμεταδότης θυμάται μια διαφορετική μετακβαντική ταυτότητα για αυτόν τον λογαριασμό. Αυτό μπορεί να συμβεί μετά την επαναφορά ενός παλαιότερου αντιγράφου ή μετά από επανεγκατάσταση. Ο αναμεταδότης την ξεχνά μόνος του αν αυτή η ταυτότητα δεν συνδεθεί ξανά. Αυτό διαρκεί περίπου %1$s. Μετά, ο λογαριασμός αυτός συνδέεται κανονικά. Οι υπόλοιποι αναμεταδότες σας μπορεί να λειτουργούν κανονικά. Το Pizzini ξαναδοκιμάζει περίπου μία φορά την ώρα."</string>
     <string name="time_for_a_backup_31c53d">"Ώρα για αντίγραφο ασφαλείας"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Για να βεβαιωθείτε ότι το σημειώσατε σωστά, πληκτρολογήστε αυτές τις τρεις ομάδες."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Πολύ κοντά στον πραγματικό κωδικό σας: ένα απλό τυπογραφικό λάθος θα μπορούσε να προκαλέσει κατά λάθος διαγραφή. Επιλέξτε κάτι πιο ξεκάθαρα διαφορετικό."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Πάρα πολλές αποτυχημένες προσπάθειες. Δοκιμάστε ξανά στις %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Πάρα πολλά μηνύματα σε αναμονή κατά την επανασύνδεση. Δοκιμάστε ξανά αργότερα."</string>
     <string name="touch_and_hold_the_microphone_to_099160">"Πατήστε παρατεταμένα το μικρόφωνο για ηχογράφηση."</string>
     <string name="touch_and_hold_to_record_slide_d1eb5a">"Πατήστε παρατεταμένα για ηχογράφηση, σύρετε αριστερά για ακύρωση"</string>
@@ -470,6 +505,7 @@
     <string name="unblock_712da6">"Άρση αποκλεισμού"</string>
     <string name="unblock_them_from_settings_9b6828">"Άρετε τον αποκλεισμό της από τις Ρυθμίσεις → Αποκλεισμένες επαφές πριν την προσθέσετε ξανά."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Άγνωστη (έκδοση εκτός checkout git)"</string>
+    <string name="unlock_4ac709">"Ξεκλείδωμα"</string>
     <string name="use_pizzini_on_another_device_13578c">"Χρήση του Pizzini σε άλλη συσκευή"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Χρησιμοποιήστε το Pizzini σε περισσότερες από μία συσκευές. Κάθε συνδεδεμένη συσκευή μπορεί να διαβάζει τα νέα σας μηνύματα μέχρι να την αφαιρέσετε."</string>
     <string name="use_push_notifications_d7111d">"Χρήση ειδοποιήσεων push"</string>

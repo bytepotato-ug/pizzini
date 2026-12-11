@@ -13,6 +13,9 @@
     <string name="added_by_not_verified_in_person_f9ded9">"pridané: %1$s, osobne neoverené"</string>
     <string name="admin_8c6976">"správca"</string>
     <string name="advanced_9f088d">"Pokročilé"</string>
+    <string name="after_15_minutes_a93357">"Po 15 minútach"</string>
+    <string name="after_1_minute_2c3dc5">"Po 1 minúte"</string>
+    <string name="after_5_minutes_2584b3">"Po 5 minútach"</string>
     <string name="after_pairing_you_mint_a_32_byte_539831">"Po spárovaní sa pre každý kontakt vytvorí 32-bajtová počiatočná hodnota reťazca a koreň sa zaregistruje na každom relé v sade pod identifikátorom reťazca špecifickým pre dané relé. Každá odchádzajúca správa odvodí jeden doručovací token zahashovaním jedného kroku po reťazci (BLAKE3).\n\nRelé overí, že token sa cez hashovací reťazec dá vrátiť až k zaregistrovanému koreňu. Nepriateľská protistrana nedokáže bez vašej počiatočnej hodnoty vytvoriť platný token a opakovane použitý token zamietne množina opakovania relé pre každého príjemcu.\n\nHashcash je navrstvený navyše, iba pre prvý kontakt: odosielateľ, ktorý ešte nevlastní reťazec, zaplatí približne 1 sekundu výpočtového času procesora za každú žiadosť o balík. Tlak prichádzajúcich balíkov skutočne obmedzuje hodinový limit na príjemcu na strane relé, Hashcash je len malý spomaľovač."</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Keď potvrdíte tu aj v novom telefóne, prenos sa začne."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Všetky čísla zariadení tejto identity sú použité, vrátane čísel zariadení, ktoré ste odstránili, a žiadne číslo sa nepoužije dvakrát. Na prepojenie ďalšieho zariadenia potrebujete novú identitu, čím sa zmení vaše bezpečnostné číslo."</string>
@@ -23,10 +26,13 @@
     <string name="also_copy_the_text_of_the_last_970886">"Skopírovať aj text z posledných 30 dní"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Jeden účet môže mať najviac 5 zariadení."</string>
     <string name="another_admin_a7539f">"iný správca"</string>
+    <string name="app_passcode_31ebda">"Kód aplikácie"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Znova sa opýtať nového telefónu"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Aspoň %1$d znakov. Ak tento kód niekedy zadáte na zamknutej obrazovke, Pizzini vymaže každú správu, kontakt a kľúč a otvorí sa v prázdnom stave. Zvoľte niečo zapamätateľné, ale odlišné od skutočného kódu."</string>
     <string name="attach_a_file_21298c">"Pripojiť súbor"</string>
     <string name="attachment_is_no_longer_8f1127">"Príloha už nie je na tomto zariadení k dispozícii."</string>
     <string name="audio_is_no_longer_on_this_phone_21c782">"Zvuk už nie je v tomto telefóne"</string>
+    <string name="auto_lock_e0a303">"Automatický zámok"</string>
     <string name="back_76900f">"Späť"</string>
     <string name="backup_and_transfer_669cea">"Záloha a prenos"</string>
     <string name="backup_reminder_111a70">"Pripomienka zálohy"</string>
@@ -48,6 +54,8 @@
     <string name="cancel_19766e">"Zrušiť"</string>
     <string name="cancel_editing_d07a5a">"Zrušiť úpravu"</string>
     <string name="cancel_reply_2355f7">"Zrušiť odpoveď"</string>
+    <string name="change_duress_passcode_87c97b">"Zmeniť nátlakový kód"</string>
+    <string name="change_passcode_026515">"Zmeniť kód"</string>
     <string name="chats_ef5b40">"Konverzácie"</string>
     <string name="checking_and_setting_up_your_090244">"Kontrolujú sa a nastavujú vaše údaje."</string>
     <string name="checking_for_new_messages_c7bbab">"Kontrola nových správ"</string>
@@ -61,10 +69,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Na úplné overenie porovnajte bezpečnostné číslo"</string>
     <string name="compare_the_numbers_b01a0c">"Porovnajte čísla"</string>
+    <string name="confirm_eebdd2">"Potvrdiť"</string>
     <string name="confirm_it_is_you_before_another_423606">"Potvrďte, že ste to vy, skôr než sa prepojí ďalšie zariadenie"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Potvrďte, že ste to vy, kým Pizzini vytvorí zálohu"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Potvrďte, že ste to vy, kým Pizzini zmení kľúč záloh"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Potvrďte, že ste to vy, kým sa Pizzini presunie do nového telefónu"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Na nastavenie nátlakového kódu potvrďte svoj skutočný kód."</string>
     <string name="connected_12a7bd">"pripojené"</string>
     <string name="connected_229655">"Pripojené"</string>
     <string name="connecting_3d6df2">"pripája sa"</string>
@@ -93,6 +103,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Člena sa nepodarilo odstrániť. Skúste znova."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Skupinu sa nepodarilo premenovať. Skúste znova."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Kľúče sa nepodarilo odoslať znova. Skúste znova."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Kód sa nepodarilo uložiť. Skúste znova."</string>
     <string name="couldn_t_save_this_file_940df9">"Tento súbor sa nepodarilo uložiť."</string>
     <string name="couldn_t_send_the_voice_message_a19e79">"Hlasovú správu sa nepodarilo odoslať. Zostáva tu, kým ju neodošlete alebo nezahodíte."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Toto sa teraz nepodarilo odoslať. Skúste to o chvíľu znova."</string>
@@ -102,6 +113,7 @@
     <string name="create_backup_now_26c8ce">"Vytvoriť zálohu teraz"</string>
     <string name="created_d70b9e">"Vytvorené"</string>
     <string name="cryptography_primitives_591bb3">"Kryptografické primitíva"</string>
+    <string name="current_passcode_ff27d4">"Aktuálny kód"</string>
     <string name="daily_b36c26">"Denne"</string>
     <string name="decline_a2d285">"Odmietnuť"</string>
     <string name="decline_this_invitation_d7a34b">"Odmietnuť túto pozvánku?"</string>
@@ -119,6 +131,8 @@
     <string name="distributor_8ab054">"Distribútor: %1$s"</string>
     <string name="done_11a676">"Hotovo"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Hotovo. Pizzini v tomto telefóne bolo vymazané."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Nátlakový kód sa nesmie zhodovať s vaším skutočným kódom."</string>
+    <string name="duress_passcode_f8eff2">"Nátlakový kód"</string>
     <string name="earlier_2a51d3">"skôr"</string>
     <string name="edit_464c4f">"Upraviť"</string>
     <string name="edited_1fb9f4">"upravené"</string>
@@ -126,6 +140,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Šifrované zálohy sú vypnuté. Po zapnutí sa vytvorí kľúč na obnovenie, ktorý si zapíšete."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Šifrované zálohy sú zapnuté. Pizzini si v tomto telefóne ponecháva kľúč odvodený z vášho kľúča na obnovenie, aby mohlo vytvárať nové zálohy, ale nikdy samotný kľúč na obnovenie. Na obnovenie zálohy v novom telefóne potrebujete kľúč na obnovenie. Vytvorenie zálohy alebo zmena kľúča vyžaduje potvrdenie, že ste to vy."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"End-to-end šifrované knižnicou libsignal: rovnaký protokol, aký používa Signal, s rovnakými postkvantovými vylepšeniami."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Na prečítanie správ zadajte kód."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Zadanie tohto kódu na zamknutej obrazovke vymaže každú správu, kontakt a kľúč a Pizzini sa znova otvorí v prázdnom stave. Vymazanie je tiché, bez výzvy."</string>
     <string name="erase_now_817a30">"Vymazať teraz"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Vymazať túto kópiu a začať odznova"</string>
     <string name="erase_this_phone_1df520">"Vymazať tento telefón"</string>
@@ -160,6 +176,7 @@
     <string name="has_no_device_list_yet_until_one_c36a40">"Kontakt %1$s zatiaľ nemá zoznam zariadení. Kým žiadny nepríde, nič nechráni túto konverzáciu pred kópiou identity kontaktu %2$s, ktorá sa vydáva za nové zariadenie, a QR kód, ktorý ste naskenovali, neobsahoval kľúč zoznamu zariadení. Naskenujte QR kód znova osobne alebo porovnajte bezpečnostné číslo, keď kontakt %3$s aktualizuje aplikáciu."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"Kontakt %1$s zatiaľ neukázal postkvantovú identitu, preto číslice vyššie zahŕňajú iba dva identitné kľúče. Zmenia sa, keď ju ukáže, a v konverzácii uvidíte riadok."</string>
     <string name="hash_chain_delivery_tokens_55eec0">"Doručovacie tokeny hashovacieho reťazca"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Ako dlho zostane Pizzini odomknuté po prepnutí inam."</string>
     <string name="how_pizzini_encrypts_your_7098d6">"Ako Pizzini šifruje vaše správy"</string>
     <string name="how_to_compare_deab2b">"Ako porovnávať"</string>
     <string name="i_erased_the_old_phone_a03641">"Starý telefón je vymazaný"</string>
@@ -167,6 +184,8 @@
     <string name="identity_was_pasted_verify_5fffe1">"Identita bola vložená, pred zdieľaním overte bezpečnostné číslo"</string>
     <string name="idle_4fb623">"nečinné"</string>
     <string name="ignore_fce77c">"Ignorovať"</string>
+    <string name="immediately_0fe556">"Okamžite"</string>
+    <string name="incorrect_passcode_fa9b45">"Nesprávny kód."</string>
     <string name="invitation_af4ea0">"Pozvánka"</string>
     <string name="invitations_14210e">"Pozvánky"</string>
     <string name="invited_by_c7a6f1">"Odosielateľ pozvánky"</string>
@@ -224,10 +243,12 @@
     <string name="name_of_the_new_device_8018dd">"Názov nového zariadenia"</string>
     <string name="needs_attention_ca25ba">"vyžaduje pozornosť"</string>
     <string name="never_6300ef">"Nikdy"</string>
+    <string name="new_duress_passcode_644072">"Nový nátlakový kód"</string>
     <string name="new_group_ce58c1">"Nová skupina…"</string>
     <string name="new_group_df796c">"Nová skupina"</string>
     <string name="new_message_78f597">"Nová správa"</string>
     <string name="new_name_04eea2">"Nový názov"</string>
+    <string name="new_passcode_b3e041">"Nový kód"</string>
     <string name="new_phone_and_backups_f1a28b">"Nový telefón a zálohy"</string>
     <string name="next_match_825e5a">"Ďalšia zhoda"</string>
     <string name="no_contacts_yet_645a0f">"Zatiaľ žiadne kontakty."</string>
@@ -252,8 +273,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"V starom telefóne otvorte Nastavenia, potom Preniesť do nového telefónu, a naskenujte tento kód."</string>
     <string name="only_this_device_keeps_your_683a7c">"Iba toto zariadenie si ponechá váš účet."</string>
     <string name="open_settings_3f9401">"Otvoriť Nastavenia"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Voliteľné. Ak tento kód niekedy zadáte na zamknutej obrazovke, Pizzini vymaže každú správu, kontakt a kľúč a otvorí sa v prázdnom stave. Použite ho, ak vás niekto nútí aplikáciu odomknúť proti vašej vôli."</string>
     <string name="original_message_not_available_b86ef4">"Pôvodná správa nie je k dispozícii"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Najprv spárujte nejaké kontakty: do skupiny možno pozvať iba ľudí, s ktorými prebehlo osobné párovanie cez QR."</string>
+    <string name="passcode_56c371">"Kód"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Kód musí mať aspoň %1$d znakov."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Kód je natrvalo zamknutý po príliš mnohých neúspešných pokusoch. Na obnovenie aplikáciu preinštalujte."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Vložiť kontakt zo schránky"</string>
     <string name="pasted_not_yet_verified_1da517">"Vložené, zatiaľ neoverené"</string>
     <string name="pause_voice_message_bc3690">"Pozastaviť hlasovú správu"</string>
@@ -268,6 +293,7 @@
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini zistilo, že uložené údaje v tomto zariadení sú staršie než posledná zmena vykonaná tu. Pravdepodobne bola obnovená stará kópia. Pre istotu sa teraz obnovujú vaše zabezpečené relácie s každým kontaktom. Správy z medziobdobia môžu chýbať."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini je pripojený"</string>
     <string name="pizzini_is_in_pre_audit_private_1431ef">"Pizzini je v súkromnej beta verzii pred auditom. Vrstva protokolu, vrstva úložiska a sada relé sú funkčne úplné. Úprimné otvorené body:\n\n• Prvý platený externý bezpečnostný audit. Protokol prešiel internou nápravou 32 zistení; nezávislá firma ho zatiaľ neprekontrolovala.\n• Podpisovanie viacerými správcami v zázname transparentnosti. Dnes podpisuje každé vydanie relé jeden prevádzkovateľ; spolupodpisovanie je správny smer, ale zatiaľ nie je vytvorené.\n• Nezávislí prevádzkovatelia relé. Všetky tri onion adresy dnes bežia na jednom serveri jedného poskytovateľa. Rozloženie do viacerých jurisdikcií vyžaduje aspoň 3 nezávislých prevádzkovateľov.\n• Postkvantový podpis identity. Handshake a ratchet sú už postkvantové cez libsignal; kľúče identity sú stále XEd25519. Postkvantová podpisová schéma (ML-DSA-65 alebo SLH-DSA-SHA2-128s) je v pláne.\n\nAk na niečom z toho vo vašom modeli hrozieb záleží, počkajte: README na GitHube je smerodajný zdroj stavu."</string>
+    <string name="pizzini_is_locked_01d76d">"Aplikácia Pizzini je zamknutá"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini potrebuje prístup k fotoaparátu na naskenovanie QR kódu kontaktu. Povoľte ho v Nastaveniach alebo pridajte kontakt bez skenovania: nechajte druhú osobu naskenovať váš QR kód, alebo vložte jej kontaktnú kartu v časti Pridať kontakt."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pred odoslaním boli odstránené údaje o polohe a fotoaparáte. Pixely môžu stále nést jedinečný podpis snímača."</string>
     <string name="plain_language_answers_to_the_ce5f20">"Odpovede jednoduchým jazykom na otázky, ktoré ľudia kladú najčastejšie. Technickú verziu nájdete v Pokročilých."</string>
@@ -307,6 +333,8 @@
     <string name="remove_all_other_devices_7ae122">"Odstrániť všetky ostatné zariadenia"</string>
     <string name="remove_c3812f">"Odstrániť"</string>
     <string name="remove_device_b6083c">"Odstrániť zariadenie"</string>
+    <string name="remove_duress_passcode_750a92">"Odstrániť nátlakový kód"</string>
+    <string name="remove_passcode_9c1926">"Odstrániť kód"</string>
     <string name="remove_this_device_7be060">"Odstrániť toto zariadenie?"</string>
     <string name="removes_the_group_from_this_64462d">"Odstráni skupinu iba z tohto zariadenia. Pri odchode sa najprv obmení váš odosielací kľúč, takže zostávajúci členovia už nedokážu dešifrovať správy pôvodným reťazcom, ktorý ste opustili. Ostatní členovia vás stále vidia ako člena; na riadny odchod požiadajte správcu o odstránenie."</string>
     <string name="rename_3064d7">"Premenovať"</string>
@@ -363,6 +391,10 @@
     <string name="sent_to_the_relay_af2efe">"Odoslané na relé."</string>
     <string name="session_not_established_yet_37766f">"Relácia ešte nie je nadviazaná, čaká sa, kým vás druhá strana naskenuje."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Najprv v tomto telefóne nastavte zámok obrazovky. Pizzini ho vyžaduje predtým, ako prenesie váš účet."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Najprv nastavte kód aplikácie. Nátlakový kód sa kontroluje spolu s ním: bez skutočného kódu neexistuje cesta na zadanie ani jedného z nich."</string>
+    <string name="set_app_passcode_5d0944">"Nastaviť kód aplikácie"</string>
+    <string name="set_duress_passcode_1441e2">"Nastaviť nátlakový kód"</string>
+    <string name="set_passcode_a98a6f">"Nastaviť kód"</string>
     <string name="setting_up_a_new_secure_session_892999">"Nadväzuje sa nová zabezpečená relácia…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Nadväzuje sa nová zabezpečená relácia s týmto kontaktom. Prebehne to automaticky a môže to trvať niekoľko hodín."</string>
     <string name="setting_up_a_private_network_706f11">"Nastavuje sa súkromné sieťové pripojenie. Trvá to asi 30 sekúnd."</string>
@@ -384,6 +416,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Stop, toto nie je môj telefón"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Toto nie je kód z Pizzini. Na novom zariadení zvoľte Prepojiť s mojím hlavným zariadením a naskenujte kód, ktorý zobrazuje."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Toto nie je prenosový kód z Pizzini. V novom telefóne zvoľte Preniesť zo starého telefónu a naskenujte kód, ktorý zobrazuje."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"To nie je váš aktuálny kód."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"V kľúči na obnovenie je preklep. Porovnajte ho s tým, čo ste si zapísali."</string>
     <string name="that_s_your_own_card_72757f">"To je vaša vlastná karta"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"60 číslic nižšie sa vypočíta z vašej identity a identity kontaktu %1$s. Keď je všetko v poriadku, oba telefóny zobrazujú rovnaké číslice. Ak bola identita počas zdieľania nahradená (cez SMS, iný messenger alebo fotku QR kódu), číslice sa nezhodujú."</string>
@@ -454,6 +487,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Toto relé si pre tento účet pamätá inú postkvantovú identitu. Môže sa to stať po obnovení staršej zálohy alebo po opätovnej inštalácii. Relé na ňu samo zabudne, ak sa táto identita znova nepripojí. Približná doba: %1$s. Potom sa tento účet pripojí normálne. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."</string>
     <string name="time_for_a_backup_31c53d">"Čas na zálohu"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Aby ste si overili, že ste ho zapísali správne, zadajte tieto tri skupiny."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Príliš podobný vášmu skutočnému kódu: jediný preklep by mohol všetko omylom vymazať. Zvoľte niečo zreteľnejšie odlišné."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Príliš veľa neúspešných pokusov. Skúste znova o %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Počas opätovného pripájania je vo fronte príliš veľa správ. Skúste to neskôr."</string>
     <string name="touch_and_hold_the_microphone_to_099160">"Na nahrávanie podržte mikrofón."</string>
     <string name="touch_and_hold_to_record_slide_d1eb5a">"Podržaním nahrávate, potiahnutím doľava zrušíte"</string>
@@ -476,6 +511,7 @@
     <string name="unblock_712da6">"Odblokovať"</string>
     <string name="unblock_them_from_settings_9b6828">"Pred opätovným pridaním kontakt odblokujte v Nastaveniach → Blokované kontakty."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Neznáma (zostavená mimo git checkoutu)"</string>
+    <string name="unlock_4ac709">"Odomknúť"</string>
     <string name="use_pizzini_on_another_device_13578c">"Používajte Pizzini na inom zariadení"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Používajte Pizzini na viac ako jednom zariadení. Každé prepojené zariadenie môže čítať vaše nové správy, kým ho neodstránite."</string>
     <string name="use_push_notifications_d7111d">"Používať push upozornenia"</string>

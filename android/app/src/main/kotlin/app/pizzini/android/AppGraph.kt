@@ -4,13 +4,24 @@ import android.app.Application
 import android.content.Context
 import app.pizzini.android.engine.ArtiRuntime
 import app.pizzini.android.engine.PizziniEngine
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.SystemClock
+import app.pizzini.android.lock.DuressWipe
+import app.pizzini.android.lock.LockController
+import app.pizzini.android.lock.LockCoordinator
+import app.pizzini.android.lock.PasscodeVerifier
+import app.pizzini.android.lock.SealedLockStore
+import app.pizzini.android.lock.WipeSteps
 import app.pizzini.android.push.AndroidDistributorBus
 import app.pizzini.android.push.PushController
 import app.pizzini.android.push.PushState
 import app.pizzini.android.push.PushStore
 import app.pizzini.android.security.KeyUnavailableException
 import app.pizzini.android.service.Notifications
+import app.pizzini.android.service.ReachabilityService
 import app.pizzini.android.service.SyncPort
+import app.pizzini.android.service.WakeSyncService
 import app.pizzini.android.service.WakeLimits
 import app.pizzini.android.service.WakeNotifier
 import app.pizzini.android.service.wakeSync
@@ -318,6 +329,8 @@ class AppGraph(private val app: Application) {
 
     /** Delete every byte this app stored and the key that protected it; back to onboarding. */
     fun resetIdentity() {
+        // A voice recording or draft in memory belongs to the identity that is going away.
+        app.pizzini.android.voice.VoiceNotes.wipe()
         scope.launch {
             mutex.withLock {
                 // Tell the distributor to forget us (its endpoint then answers 404 or 410 and the relays drop it), then wipe.
@@ -339,6 +352,91 @@ class AppGraph(private val app: Application) {
                 _phase.value = Phase.Loading
             }
             load()
+        }
+    }
+
+    // ───── app passcode and duress passcode (lock/) ─────
+
+    private val lockWrapper by lazy { KeystoreKeyWrapper(app.packageManager, KeystoreKeyWrapper.LOCK_ALIAS) }
+
+    /**
+     * The lock: the lock screen, the passcodes, the auto lock. Created on first use, which is the first frame, so a cold start
+     * is locked before anything is drawn.
+     */
+    val lock: LockCoordinator by lazy {
+        val controller = LockController(
+            store = SealedLockStore(File(app.noBackupFilesDir, "pizzini-lock"), lockWrapper),
+            verifier = PasscodeVerifier(),
+            wallClockMillis = System::currentTimeMillis,
+            uptimeMillis = SystemClock::elapsedRealtime,
+        )
+        LockCoordinator(controller, wipe = ::duressWipe)
+    }
+
+    /**
+     * What the duress passcode does: the cryptographic erasure of `ChatStore.duressWipe`, in its order. Keys first, then the lock state,
+     * then the files, then back to onboarding. Holds the start/stop lock for all of it, so nothing opens the storage in between.
+     * The result is not shown to anyone.
+     */
+    private suspend fun duressWipe(): Boolean = mutex.withLock { DuressWipe(DuressSteps()).run() }
+
+    private inner class DuressSteps : WipeSteps {
+        override fun quiesce() {
+            // Services first: a foreground service keeps the engine and Tor alive and its notification stays on the lock screen.
+            stayReachable = false
+            ReachabilityService.stop(app)
+            app.stopService(Intent(app, WakeSyncService::class.java))
+            // Tell the distributor to forget us and drop the registration (the relays forget it when its endpoint answers 404 or 410).
+            runCatching { _push.value?.disable() }
+            _push.value = null
+            // Whatever the app already posted: the notification record itself is a telltale after a wipe.
+            runCatching { app.getSystemService(NotificationManager::class.java).cancelAll() }
+            // A recording or a draft lives only in memory: drop it, and stop playback (thread-safe).
+            app.pizzini.android.voice.VoiceNotes.wipe()
+            (phase.value as? Phase.Ready)?.engine?.setOfflineHold(true)
+        }
+
+        override fun destroyKeys(): Boolean {
+            var ok = true
+            // The key that wraps the master key of the database and of the sealed files: after this nothing on the disk opens.
+            val w = wrapper ?: KeystoreKeyWrapper(app.packageManager)
+            w.destroy()
+            if (w.keyExists()) ok = false
+            // The HMAC keys of the rollback counter.
+            try {
+                (rollbackCounter ?: RollbackCounterFile(File(File(app.noBackupFilesDir, "pizzini-counter"), "rollback.cnt"), KeystoreEpochKeys())).erase()
+            } catch (e: Exception) {
+                ok = false
+            }
+            // The key that seals the passcode slots.
+            lockWrapper.destroy()
+            if (lockWrapper.keyExists()) ok = false
+            return ok
+        }
+
+        override fun eraseLockState() {
+            lock.controller.eraseAll()
+        }
+
+        override fun eraseData() {
+            (phase.value as? Phase.Ready)?.engine?.close()
+            storage?.wipe()
+            opened = null
+            wrapper = null
+            rollbackCounter = null
+            _doubt.value = null
+            _rollbackNotice.value = false
+            _storageNotice.value = false
+            // Everything else the app keeps on the disk: the Tor state and cache, the transfer scratch space, the import marks.
+            // A fresh install has none of it, and no preference file entry says that the app was ever used.
+            for (dir in listOfNotNull(app.noBackupFilesDir, app.cacheDir, app.filesDir)) dir.listFiles()?.forEach { it.deleteRecursively() }
+            prefs.edit().clear().commit()
+        }
+
+        override suspend fun reinitialize() {
+            // The same as the start of a fresh install, under the lock this function already holds.
+            _phase.value = Phase.Loading
+            loadLocked()
         }
     }
 
