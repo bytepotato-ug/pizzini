@@ -930,7 +930,7 @@
  "Scanned post-quantum identity awaiting proof": "A beolvasott posztkvantum-identitás bizonyítékra vár",
  "Setting up a new secure session…": "Új biztonságos munkamenet létrehozása…",
  "Setting up a new secure session with this contact. This happens on its own and can take a few hours.": "Új biztonságos munkamenet jön létre ezzel a kapcsolattal. Ez magától történik, és néhány óráig is eltarthat.",
- "Continue anyway": "Folytatás mégis",
- "This is taking longer than usual. Pizzini keeps connecting in the background.": "Ez a szokásosnál tovább tart. A Pizzini a háttérben tovább csatlakozik.",
+ "Continue anyway": "Folytatás mindenképp",
+ "This is taking longer than usual. Pizzini keeps connecting in the background.": "Ez a szokásosnál tovább tart. A Pizzini a háttérben továbbra is próbál csatlakozni.",
  "Loading…": "Betöltés…"
 }

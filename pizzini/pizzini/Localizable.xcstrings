@@ -25086,7 +25086,7 @@
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Folytatás mégis"
+            "value" : "Folytatás mindenképp"
           }
         },
         "it" : {
@@ -25104,7 +25104,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "그대로 계속"
+            "value" : "그래도 계속"
           }
         },
         "nb" : {
@@ -110445,7 +110445,7 @@
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Αργεί περισσότερο από το συνηθισμένο. Το Pizzini συνεχίζει τη σύνδεση στο παρασκήνιο."
+            "value" : "Διαρκεί περισσότερο από το συνηθισμένο. Το Pizzini συνεχίζει τη σύνδεση στο παρασκήνιο."
           }
         },
         "es" : {
@@ -110463,7 +110463,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cela prend plus de temps que d'habitude. Pizzini continue de se connecter en arrière-plan."
+            "value" : "Cela prend plus de temps que d’habitude. Pizzini continue de se connecter en arrière-plan."
           }
         },
         "hr" : {
@@ -110475,7 +110475,7 @@
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ez a szokásosnál tovább tart. A Pizzini a háttérben tovább csatlakozik."
+            "value" : "Ez a szokásosnál tovább tart. A Pizzini a háttérben továbbra is próbál csatlakozni."
           }
         },
         "it" : {
@@ -110493,7 +110493,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "평소보다 오래 걸리고 있습니다. Pizzini는 백그라운드에서 계속 연결합니다."
+            "value" : "평소보다 오래 걸리고 있습니다. Pizzini는 백그라운드에서 계속 연결을 시도합니다."
           }
         },
         "nb" : {
@@ -110559,7 +110559,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這比平常花更多時間。Pizzini 會在背景繼續連線。"
+            "value" : "這比平常花的時間更長。Pizzini 會在背景繼續連線。"
           }
         }
       }
