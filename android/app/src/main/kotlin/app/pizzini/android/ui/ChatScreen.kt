@@ -251,36 +251,39 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
             }
             voice.hint?.let { VoiceHint(it) }
             val voiceDraft = voice.draftSeconds
-            if (voice.recording || voiceDraft != null) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (voice.recording) {
-                        RecordingStrip(voice, Modifier.weight(1f))
-                        MicButton()
-                    } else if (voiceDraft != null) {
-                        DraftStrip(voiceDraft, Modifier.weight(1f))
-                    }
-                }
-            } else Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (banner !is Banner.Edit) {
+            // One row whose trailing microphone stays at the same place in the composition while a recording starts: a new
+            // button would end the press gesture, and a cancelled press discards the recording.
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (banner !is Banner.Edit && !voice.recording && voiceDraft == null) {
                     val attachLabel = stringResource(R.string.attach_a_file_21298c)
                     OutlinedButton(onClick = { attachMenu = true }, modifier = Modifier.semantics { contentDescription = attachLabel }) { Text("+") }
                 }
-                NoKeyboardLearning {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
-                        maxLines = 5,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
-                    )
+                if (voice.recording) {
+                    RecordingStrip(voice, Modifier.weight(1f))
+                } else if (voiceDraft != null) {
+                    DraftStrip(voiceDraft, Modifier.weight(1f))
+                } else {
+                    NoKeyboardLearning {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
+                            maxLines = 5,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
+                        )
+                    }
                 }
                 val sendLabel = if (banner is Banner.Edit) stringResource(R.string.save_edit_a7fde1) else stringResource(R.string.send_message_93a26b)
-                if (draft.isBlank() && banner !is Banner.Edit) MicButton() else Button(
-                    onClick = { vm.send(draft) { draft = "" } },
-                    enabled = draft.isNotBlank(),
-                    modifier = Modifier.semantics { contentDescription = sendLabel },
-                ) { Text(if (banner is Banner.Edit) "✓" else "↑") }
+                if (voice.recording || (voiceDraft == null && draft.isBlank() && banner !is Banner.Edit)) {
+                    MicButton()
+                } else if (voiceDraft == null) {
+                    Button(
+                        onClick = { vm.send(draft) { draft = "" } },
+                        enabled = draft.isNotBlank(),
+                        modifier = Modifier.semantics { contentDescription = sendLabel },
+                    ) { Text(if (banner is Banner.Edit) "✓" else "↑") }
+                }
             }
         }
     }
