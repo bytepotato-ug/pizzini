@@ -2,7 +2,7 @@
 
 Status: stage 2 features on the stage 3 database (2026-12-03). Chats with an iPhone running Pizzini over Tor (Arti in process) to the three production
 relays: text, replies, edits, delete for everyone, reactions, read receipts, groups, files and photos. Built on the shared Rust
-client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes are not in this version; linked devices, encrypted backup and device transfer are (section "Moving an account"). Data lives in the
+client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in, and so are voice notes (since 2026-12-12, section "Voice notes"); linked devices, encrypted backup and device transfer are (section "Moving an account"). Data lives in the
 SQLCipher database of the Rust core (the same file format as the iOS app); installs of the earlier releases are moved into it once.
 
 ## What the app does
@@ -50,6 +50,38 @@ SQLCipher database of the Rust core (the same file format as the iOS app); insta
    "not in any signed log entry" until the app is updated. That errs towards distrust.
 9. Stay reachable (Settings): an opt in foreground service keeps Tor and the relay links up while the app is closed.
 10. Push notifications (Settings, [section below](#push-unifiedpush)): wake-ups through a UnifiedPush distributor app.
+
+## Voice notes (since 2026-12-12)
+
+A voice note is an ordinary attachment (docs/PROTOCOL.md 12.4): `voice-note.caf`, `audio/opus`, Opus in a Core Audio Format
+file, 16 kHz mono, about 24 kbit/s, 20 ms packets, at most five minutes. Android records and plays it with the platform Opus
+codec (`c2.android.opus.encoder` and `.decoder`, present on every Android 10+ device, minSdk is 29); there is no library and no
+native code of our own for it. The CAF container is written and read in Kotlin (`voice/CafAudio.kt`).
+
+| Piece | Where | What |
+|---|---|---|
+| Container | `voice/CafAudio.kt` | Bounds-checked reader and filter, rule for rule `CAFAudio.swift` (only `desc`, `chan`, `kuki`, `pakt`, `data` survive; duration from `desc` and `pakt`; a note is playable only when the header says Opus, one or two channels, at most 305 s, and the data chunk is at most `ceil(duration) * 8000 + 16384` bytes). Writer in Apple's layout, including Apple's 28 byte Opus `kuki` and the packet table with priming frames. |
+| Codec | `voice/OpusCodec.kt` | `AudioRecord` (voice communication source) into the Opus encoder, packets kept in memory; the CAF is built from them. Decoding builds `csd-0` (OpusHead), `csd-1` (pre-skip) and `csd-2` (80 ms pre-roll) from the CAF header and plays through `AudioTrack` (media usage, speech). |
+| Rules | `voice/VoiceNoteMachine.kt` | `VoiceNoteMachine.swift` ported: press and hold, slide left 80 dp to cancel, shorter than 1 s is discarded with a hint, the five minute limit keeps a draft that is never sent on its own; going to the background, a lost touch, an interruption, a recorder failure and the wipe discard and never send. |
+| Screen | `voice/VoiceNotes.kt`, `ui/VoiceNoteViews.kt`, `ChatScreen` | The microphone sits where the send button is when the field is empty. The microphone permission is asked at the first press, never at start. A received note shows its duration from the header (no decoder); the audio is decoded only on a tap of play. A tap elsewhere on the tile opens the usual file dialog ("Save a copy"). |
+
+Interop with the iPhone, measured on 2026-12-12 (not on two phones yet):
+
+* A file made by Apple's AudioToolbox (`afconvert -f caff -d opus@16000 -b 24000`, the framework the iPhone recorder uses) is the
+  test fixture. The Android writer, fed Apple's packets, produces Apple's file byte for byte once its `info` and `free` chunks are
+  dropped (`CafAudioTest.theWriterProducesApplesLayoutByteForByte`). The Apple file decodes on the emulator (`VoiceNoteCodecTest`).
+* A note encoded on the emulator was decoded on macOS 27 with `afconvert` (AudioToolbox): 40,000 of 40,000 samples, the level of
+  the input (RMS 11,329 for a half scale sine) and the tone rising from about 440 to 880 Hz as encoded.
+* Engine test over the loopback relay: Apple's note travels as `voice-note.caf`/`audio/opus`, byte for byte, playable at the
+  receiver (`PizziniEngineTest.aVoiceNoteTravelsAsTheAttachmentAnIphoneSends`).
+* In the app on the `android-35` emulator: the permission prompt, a 3 s recording sent over Tor through the production relays to the
+  review contact ("Delivered to their phone"), playback on tap, slide to cancel and the short press hint.
+
+Differences to iOS: iOS plays a received note in process only with the attachment preview setting "Inline thumbnail"; Android has
+no such setting (image thumbnails are decoded on screen too), so a received note is decoded after a tap of play, always after the
+header check. The recording is kept in memory, not in a temporary file. Not tested: a real microphone (the emulator records
+silence), Bluetooth headsets, a call interrupting a recording (Android has no interruption callback here; the recording ends when
+the app leaves the screen).
 
 ## Push (UnifiedPush)
 
