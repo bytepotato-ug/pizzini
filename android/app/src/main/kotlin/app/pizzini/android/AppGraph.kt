@@ -3,6 +3,7 @@ package app.pizzini.android
 import android.app.Application
 import android.content.Context
 import app.pizzini.android.engine.ArtiRuntime
+import app.pizzini.android.voice.VoiceNotes
 import app.pizzini.android.engine.PizziniEngine
 import android.app.NotificationManager
 import android.content.Intent
@@ -330,7 +331,7 @@ class AppGraph(private val app: Application) {
     /** Delete every byte this app stored and the key that protected it; back to onboarding. */
     fun resetIdentity() {
         // A voice recording or draft in memory belongs to the identity that is going away.
-        app.pizzini.android.voice.VoiceNotes.wipe()
+        VoiceNotes.wipe()
         scope.launch {
             mutex.withLock {
                 // Tell the distributor to forget us (its endpoint then answers 404 or 410 and the relays drop it), then wipe.
@@ -392,7 +393,7 @@ class AppGraph(private val app: Application) {
             // Whatever the app already posted: the notification record itself is a telltale after a wipe.
             runCatching { app.getSystemService(NotificationManager::class.java).cancelAll() }
             // A recording or a draft lives only in memory: drop it, and stop playback (thread-safe).
-            app.pizzini.android.voice.VoiceNotes.wipe()
+            VoiceNotes.wipe()
             (phase.value as? Phase.Ready)?.engine?.setOfflineHold(true)
         }
 
