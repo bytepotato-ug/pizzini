@@ -487,6 +487,7 @@
     <string name="version_69ea5a">"Različica %1$s"</string>
     <string name="voice_message_830c1e">"Glasovno sporočilo %1$s"</string>
     <string name="voice_message_f6933d">"Glasovno sporočilo"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Glasovna sporočila, odgovori, reakcije, urejanje"</string>
     <string name="waiting_for_keys_80b699">"čaka na ključe"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Čakanje na sporočila prek Torja."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Čakanje na odgovor distributerja."</string>

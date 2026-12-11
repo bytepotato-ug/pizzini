@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Έκδοση %1$s"</string>
     <string name="voice_message_830c1e">"Φωνητικό μήνυμα %1$s"</string>
     <string name="voice_message_f6933d">"Φωνητικό μήνυμα"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Φωνητικά μηνύματα, απαντήσεις, αντιδράσεις, επεξεργασίες"</string>
     <string name="waiting_for_keys_80b699">"αναμονή για κλειδιά"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Αναμονή μηνυμάτων μέσω Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Αναμονή για απάντηση του διανομέα."</string>

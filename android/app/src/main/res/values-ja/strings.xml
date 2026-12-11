@@ -478,6 +478,7 @@
     <string name="version_69ea5a">"バージョン %1$s"</string>
     <string name="voice_message_830c1e">"ボイスメッセージ %1$s"</string>
     <string name="voice_message_f6933d">"ボイスメッセージ"</string>
+    <string name="voice_messages_replies_reactions_25d239">"ボイスメッセージ、返信、リアクション、編集"</string>
     <string name="waiting_for_keys_80b699">"鍵を待っています"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Tor経由でメッセージを待っています。"</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"ディストリビューターの応答を待っています。"</string>

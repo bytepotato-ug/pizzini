@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Versjon %1$s"</string>
     <string name="voice_message_830c1e">"Talemelding %1$s"</string>
     <string name="voice_message_f6933d">"Talemelding"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Talemeldinger, svar, reaksjoner, redigering"</string>
     <string name="waiting_for_keys_80b699">"venter på nøkler"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Venter på meldinger gjennom Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Venter på svar fra distributøren."</string>

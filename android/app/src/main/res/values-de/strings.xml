@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Version %1$s"</string>
     <string name="voice_message_830c1e">"Sprachnachricht %1$s"</string>
     <string name="voice_message_f6933d">"Sprachnachricht"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Sprachnachrichten, Antworten, Reaktionen, Bearbeitungen"</string>
     <string name="waiting_for_keys_80b699">"wartet auf Schlüssel"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Warte über Tor auf Nachrichten."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Warten auf die Antwort des Distributors."</string>

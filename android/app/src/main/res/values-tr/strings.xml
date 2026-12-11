@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Sürüm %1$s"</string>
     <string name="voice_message_830c1e">"Sesli mesaj %1$s"</string>
     <string name="voice_message_f6933d">"Sesli mesaj"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Sesli mesajlar, yanıtlar, tepkiler, düzenlemeler"</string>
     <string name="waiting_for_keys_80b699">"anahtarlar bekleniyor"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Tor üzerinden mesajlar bekleniyor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Dağıtıcının yanıtı bekleniyor."</string>

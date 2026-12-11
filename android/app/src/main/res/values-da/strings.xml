@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Version %1$s"</string>
     <string name="voice_message_830c1e">"Lydbesked %1$s"</string>
     <string name="voice_message_f6933d">"Lydbesked"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Lydbeskeder, svar, reaktioner, redigeringer"</string>
     <string name="waiting_for_keys_80b699">"venter på nøgler"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Venter på beskeder gennem Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Venter på, at distributøren svarer."</string>

@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Verzió: %1$s"</string>
     <string name="voice_message_830c1e">"Hangüzenet %1$s"</string>
     <string name="voice_message_f6933d">"Hangüzenet"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Hangüzenetek, válaszok, reakciók, szerkesztések"</string>
     <string name="waiting_for_keys_80b699">"várakozás a kulcsokra"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Várakozás üzenetekre a Toron át."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Várakozás a disztribútor válaszára."</string>

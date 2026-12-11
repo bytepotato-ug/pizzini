@@ -478,6 +478,7 @@
     <string name="version_69ea5a">"버전 %1$s"</string>
     <string name="voice_message_830c1e">"음성 메시지 %1$s"</string>
     <string name="voice_message_f6933d">"음성 메시지"</string>
+    <string name="voice_messages_replies_reactions_25d239">"음성 메시지, 답장, 반응, 편집"</string>
     <string name="waiting_for_keys_80b699">"키를 기다리는 중"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Tor로 메시지를 기다리는 중이에요."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"배포자의 응답을 기다리는 중이에요."</string>

@@ -487,6 +487,7 @@
     <string name="version_69ea5a">"Версія %1$s"</string>
     <string name="voice_message_830c1e">"Голосове повідомлення %1$s"</string>
     <string name="voice_message_f6933d">"Голосове повідомлення"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Голосові повідомлення, відповіді, реакції, редагування"</string>
     <string name="waiting_for_keys_80b699">"очікування ключів"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Очікування повідомлень через Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Очікування відповіді дистриб’ютора."</string>

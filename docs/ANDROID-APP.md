@@ -77,6 +77,10 @@ Interop with the iPhone, measured on 2026-12-12 (not on two phones yet):
 * In the app on the `android-35` emulator: the permission prompt, a 3 s recording sent over Tor through the production relays to the
   review contact ("Delivered to their phone"), playback on tap, slide to cancel and the short press hint.
 
+Where the decoding happens: the codec components run in Android's `media.swcodec` process (user `mediacodec`, seccomp-confined), not in the
+app; the app only hands packets over (measured on the emulator: `c2.android.opus.decoder` in pid 484, `media.swcodec`). So a bug in the
+Opus decoder is a bug in a sandboxed system service, not in Pizzini's process.
+
 Differences to iOS: iOS plays a received note in process only with the attachment preview setting "Inline thumbnail"; Android has
 no such setting (image thumbnails are decoded on screen too), so a received note is decoded after a tap of play, always after the
 header check. The recording is kept in memory, not in a temporary file. Not tested: a real microphone (the emulator records

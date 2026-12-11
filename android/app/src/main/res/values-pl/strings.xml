@@ -487,6 +487,7 @@
     <string name="version_69ea5a">"Wersja %1$s"</string>
     <string name="voice_message_830c1e">"Wiadomość głosowa %1$s"</string>
     <string name="voice_message_f6933d">"Wiadomość głosowa"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Wiadomości głosowe, odpowiedzi, reakcje, edycje"</string>
     <string name="waiting_for_keys_80b699">"czekamy na klucze"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Oczekiwanie na wiadomości przez Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Oczekiwanie na odpowiedź dystrybutora."</string>

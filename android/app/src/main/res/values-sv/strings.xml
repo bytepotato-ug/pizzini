@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Version %1$s"</string>
     <string name="voice_message_830c1e">"Röstmeddelande %1$s"</string>
     <string name="voice_message_f6933d">"Röstmeddelande"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Röstmeddelanden, svar, reaktioner, redigeringar"</string>
     <string name="waiting_for_keys_80b699">"väntar på nycklar"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Väntar på meddelanden via Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Väntar på svar från distributören."</string>

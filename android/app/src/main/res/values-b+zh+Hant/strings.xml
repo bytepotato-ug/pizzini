@@ -478,6 +478,7 @@
     <string name="version_69ea5a">"版本 %1$s"</string>
     <string name="voice_message_830c1e">"語音訊息 %1$s"</string>
     <string name="voice_message_f6933d">"語音訊息"</string>
+    <string name="voice_messages_replies_reactions_25d239">"語音訊息、回覆、表情回應、編輯"</string>
     <string name="waiting_for_keys_80b699">"等待金鑰"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"正在透過 Tor 等待訊息。"</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"正在等待分發器回應。"</string>

@@ -487,6 +487,7 @@
     <string name="version_69ea5a">"Verze %1$s"</string>
     <string name="voice_message_830c1e">"Hlasová zpráva %1$s"</string>
     <string name="voice_message_f6933d">"Hlasová zpráva"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Hlasové zprávy, odpovědi, reakce, úpravy"</string>
     <string name="waiting_for_keys_80b699">"čeká se na klíče"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Čekání na zprávy přes Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Čekání na odpověď distributora."</string>

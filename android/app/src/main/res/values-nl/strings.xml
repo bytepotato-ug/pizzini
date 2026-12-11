@@ -481,6 +481,7 @@
     <string name="version_69ea5a">"Versie %1$s"</string>
     <string name="voice_message_830c1e">"Spraakbericht %1$s"</string>
     <string name="voice_message_f6933d">"Spraakbericht"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Spraakberichten, antwoorden, reacties, bewerkingen"</string>
     <string name="waiting_for_keys_80b699">"wacht op sleutels"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Wachten op berichten via Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Wachten op antwoord van de distributeur."</string>

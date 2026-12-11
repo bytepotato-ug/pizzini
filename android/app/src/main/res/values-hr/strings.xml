@@ -484,6 +484,7 @@
     <string name="version_69ea5a">"Inačica %1$s"</string>
     <string name="voice_message_830c1e">"Glasovna poruka %1$s"</string>
     <string name="voice_message_f6933d">"Glasovna poruka"</string>
+    <string name="voice_messages_replies_reactions_25d239">"Glasovne poruke, odgovori, reakcije, izmjene"</string>
     <string name="waiting_for_keys_80b699">"čekanje ključeva"</string>
     <string name="waiting_for_messages_through_tor_a29d4b">"Čekanje poruka putem mreže Tor."</string>
     <string name="waiting_for_the_distributor_to_f5f60b">"Čekanje odgovora distributera."</string>
