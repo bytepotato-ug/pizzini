@@ -278,6 +278,23 @@ the code of the QR); they never touch the internet, a relay or Tor. No new permi
 | Exported components | exactly two besides the launcher activity: `PushReceiver` (every intent needs the secret token) and the empty `RaiseToForegroundService`; `NoDirectNetworkTest` asserts it |
 | Secrets in memory | the JVM heap cannot be wiped (docs/ANDROID.md 4.6); a heap dump of a running, rooted device is out of scope |
 
+## App passcode and duress passcode (2026-12-12)
+
+Port of the iOS lock (`AppPasscode.swift`, `LockManager.swift`, `PasscodeLockoutPolicy.swift`, `LockOverlayView.swift`, `SecuritySettingsView.swift`), code in `lock/`, `ui/LockScreen.kt`, `ui/PasscodeSection.kt`.
+
+| Piece | Where | What |
+|---|---|---|
+| Rules | `lock/PasscodeRules.kt` | minimum 6 characters; duress within one typo (optimal string alignment distance, code points) of the app passcode is refused; lockout policy 5 free attempts, then 1, 2, 4 ... up to 60 s, permanent above 50 (no wipe); real and duress leave the same lockout state |
+| Verifier | `lock/PasscodeVerifier.kt` | Argon2id from the core (`argon2id_derive`, M=64 MiB, T=3, P=1, 32 bytes), slot = salt(32) + hash(32), constant time compare, `check` always runs two derivations (unset slot: zero dummy), duress beats real |
+| Storage | `lock/LockState.kt` | one fixed 144 byte record (both slots, attempts, last failure, auto lock time) sealed with `Sealer` under a random key that the Keystore wraps (alias `pizzini.lock.v1`); written after every attempt in every branch; nothing is created before a passcode is set |
+| Lock | `lock/LockController.kt` | cold start locked when a passcode exists; time away measured with `elapsedRealtime` (not the wall clock); return without a note locks (fail closed); rotation does not lock; entries are serialised |
+| Screen | `ui/LockScreen.kt` | replaces every screen while locked (nothing below is composed), inside the activity window so `FLAG_SECURE` applies; settings forms are `SecureDialog`s |
+| Wipe | `lock/DuressWipe.kt`, `AppGraph.DuressSteps` | order: stop services, push registration, notifications; Keystore keys (database wrapper, rollback epoch keys, lock key; retried, confirmed with `keyExists`); lock state; engine close and all files, caches, preferences; back to onboarding. The lock drops only after the wipe. Real unlock and duress both take 3.0 s (`LATENCY_CEILING_MILLIS`) |
+
+Differences from iOS, on purpose: no Face ID, so the passcode is optional and can be turned off; changing or removing it asks for the current one; setting an app passcode equal to the duress one is refused; a real unlock really waits the 3 s ceiling (on iOS the lock drops at once on a real unlock, which defeats the equalisation). Not ported: the retry of an incomplete wipe at the next foreground (PZ-M13). A regular "Reset identity" keeps the passcodes, as on iOS.
+
+Measured: JVM tests in `src/test/.../lock/` (see Build and test; counts in the commit message). Not run: any emulator or device, so the Keystore paths (`keyExists`, alias deletion), the real lock screen and the rotation rule are untested on Android.
+
 ## Layout
 
 ```

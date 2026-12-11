@@ -12,6 +12,9 @@
     <string name="added_by_another_admin_not_134c67">"másik admin adta hozzá, személyesen nem ellenőrizve"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"hozzáadta: %1$s, személyesen nem ellenőrizve"</string>
     <string name="admin_8c6976">"admin"</string>
+    <string name="after_15_minutes_a93357">"15 perc után"</string>
+    <string name="after_1_minute_2c3dc5">"1 perc után"</string>
+    <string name="after_5_minutes_2584b3">"5 perc után"</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Miután itt és az új telefonon is megerősítette, az átvitel elindul."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Ennek az identitásnak minden eszközszáma el van használva, az eltávolított eszközökéi is, és egyiket sem használják kétszer. Újabb eszköz társításához új identitásra van szüksége, ami megváltoztatja a biztonsági számát."</string>
     <string name="all_pizzini_data_on_this_phone_39e788">"A Pizzini minden adata véglegesen törlődik erről a telefonról. Csak akkor tegye, ha az új telefon megjeleníti a csevegéseit."</string>
@@ -21,9 +24,12 @@
     <string name="also_copy_the_text_of_the_last_970886">"Az utolsó 30 nap szövegének másolása is"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Egy fiókhoz legfeljebb 5 eszköz tartozhat."</string>
     <string name="another_admin_a7539f">"másik admin"</string>
+    <string name="app_passcode_31ebda">"Alkalmazás-jelkód"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Az új telefon újbóli megkérdezése"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Legalább %1$d karakter. Ha ezt a jelkódot valaha megadja a zárolási képernyőn, a Pizzini minden üzenetet, névjegyet és kulcsot töröl, és üres állapotban nyílik meg újra. Válasszon valami megjegyezhetőt, de az igazi jelkódjától eltérőt."</string>
     <string name="attach_a_file_21298c">"Fájl csatolása"</string>
     <string name="attachment_is_no_longer_8f1127">"A melléklet már nem érhető el ezen az eszközön."</string>
+    <string name="auto_lock_e0a303">"Automatikus zárolás"</string>
     <string name="back_76900f">"Vissza"</string>
     <string name="backup_and_transfer_669cea">"Biztonsági mentés és átvitel"</string>
     <string name="backup_reminder_111a70">"Mentési emlékeztető"</string>
@@ -39,6 +45,8 @@
     <string name="cancel_19766e">"Mégse"</string>
     <string name="cancel_editing_d07a5a">"Szerkesztés megszakítása"</string>
     <string name="cancel_reply_2355f7">"Válasz megszakítása"</string>
+    <string name="change_duress_passcode_87c97b">"Kényszerhelyzeti jelkód módosítása"</string>
+    <string name="change_passcode_026515">"Jelkód módosítása"</string>
     <string name="chats_ef5b40">"Csevegések"</string>
     <string name="checking_and_setting_up_your_090244">"Az adatok ellenőrzése és beállítása folyamatban."</string>
     <string name="checking_for_new_messages_c7bbab">"Új üzenetek keresése"</string>
@@ -51,10 +59,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"A teljes ellenőrzéshez hasonlítsa össze a biztonsági számot"</string>
     <string name="compare_the_numbers_b01a0c">"Számok összehasonlítása"</string>
+    <string name="confirm_eebdd2">"Megerősítés"</string>
     <string name="confirm_it_is_you_before_another_423606">"Erősítse meg, hogy Ön az, mielőtt újabb eszközt társít"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Erősítse meg, hogy Ön az, mielőtt a Pizzini biztonsági mentést készít"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Erősítse meg, hogy Ön az, mielőtt a Pizzini megváltoztatja a mentési kulcsot"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Erősítse meg, hogy Ön az, mielőtt a Pizzini átköltözik egy új telefonra"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"A kényszerhelyzeti jelkód beállításához erősítse meg az igazi jelkódját."</string>
     <string name="connected_12a7bd">"csatlakoztatva"</string>
     <string name="connected_229655">"Csatlakoztatva"</string>
     <string name="connecting_3d6df2">"csatlakozás"</string>
@@ -83,6 +93,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"A tag eltávolítása nem sikerült. Próbálja újra."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"A csoport átnevezése nem sikerült. Próbálja újra."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"A kulcsok újraküldése nem sikerült. Próbálja újra."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"A jelkód mentése nem sikerült. Próbálja újra."</string>
     <string name="couldn_t_save_this_file_940df9">"A fájl mentése nem sikerült."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Ezt most nem sikerült elküldeni. Próbálja újra egy pillanat múlva."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"A csoporthoz csatlakozása előtti csoportelőzményeket nem sikerült ellenőrizni. A műveletet figyelmen kívül hagytuk."</string>
@@ -90,6 +101,7 @@
     <string name="create_475949">"Létrehozás"</string>
     <string name="create_backup_now_26c8ce">"Biztonsági mentés most"</string>
     <string name="created_d70b9e">"Létrehozva"</string>
+    <string name="current_passcode_ff27d4">"Jelenlegi jelkód"</string>
     <string name="daily_b36c26">"Naponta"</string>
     <string name="decline_a2d285">"Elutasítás"</string>
     <string name="decline_this_invitation_d7a34b">"Elutasítja ezt a meghívót?"</string>
@@ -104,6 +116,8 @@
     <string name="distributor_8ab054">"Disztribútor: %1$s"</string>
     <string name="done_11a676">"Kész"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Kész. A Pizzini törlődött erről a telefonról."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"A kényszerhelyzeti jelkód nem egyezhet az igazi jelkóddal."</string>
+    <string name="duress_passcode_f8eff2">"Kényszerhelyzeti jelkód"</string>
     <string name="earlier_2a51d3">"korábban"</string>
     <string name="edit_464c4f">"Szerkesztés"</string>
     <string name="edited_1fb9f4">"szerkesztve"</string>
@@ -111,6 +125,8 @@
     <string name="encrypted_backups_are_off_731eb5">"A titkosított biztonsági mentések ki vannak kapcsolva. Bekapcsolásukkor létrejön egy helyreállítási kulcs, amelyet fel kell jegyeznie."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"A titkosított biztonsági mentések be vannak kapcsolva. A Pizzini ezen a telefonon a helyreállítási kulcsból származtatott kulcsot tart meg, hogy új mentéseket tudjon készíteni, de magát a helyreállítási kulcsot soha. Egy mentés új telefonon való visszaállításához szüksége van a helyreállítási kulcsra. Mentés készítése vagy a kulcs cseréje megerősítést kér arról, hogy Ön az."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"Végpontok közötti titkosítás a libsignallal: ugyanaz a protokoll, amelyet a Signal használ, ugyanazokkal a posztkvantum-fejlesztésekkel."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Adja meg a jelkódot az üzenetei elolvasásához."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Ha ezt a jelkódot megadja a zárolási képernyőn, minden üzenet, névjegy és kulcs törlődik, és a Pizzini üres állapotban nyílik meg újra. A törlés néma: nincs figyelmeztető kérdés."</string>
     <string name="erase_now_817a30">"Törlés most"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Másolat törlése és újrakezdés"</string>
     <string name="erase_this_phone_1df520">"Telefon törlése"</string>
@@ -135,12 +151,15 @@
     <string name="group_settings_ba4062">"Csoportbeállítások"</string>
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s még nem rendelkezik eszközlistával. Amíg nem érkezik meg, semmi sem védi ezt a csevegést attól, hogy %2$s identitásának egy másolata új eszköznek adja ki magát, és a beolvasott QR-kód nem tartalmazott eszközlista-kulcsot. Olvassa be újra személyesen a QR-kódot, vagy hasonlítsa össze a biztonsági számot, miután %3$s frissítette az alkalmazást."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"%1$s még nem mutatott be posztkvantum-identitást, ezért a fenti számjegyek csak a két identitáskulcsot fedik le. Megváltoznak, amint bemutatja, és erről egy sort fog látni a csevegésben."</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Mennyi ideig marad feloldva a Pizzini, miután átvált egy másik alkalmazásra."</string>
     <string name="how_to_compare_deab2b">"Hogyan hasonlítsa össze"</string>
     <string name="i_erased_the_old_phone_a03641">"Töröltem a régi telefont"</string>
     <string name="i_wrote_it_down_cd65f6">"Feljegyeztem"</string>
     <string name="identity_was_pasted_verify_5fffe1">"Az identitást beillesztették: megosztás előtt ellenőrizze a biztonsági számot"</string>
     <string name="idle_4fb623">"tétlen"</string>
     <string name="ignore_fce77c">"Mellőzés"</string>
+    <string name="immediately_0fe556">"Azonnal"</string>
+    <string name="incorrect_passcode_fa9b45">"Hibás jelkód."</string>
     <string name="invitation_af4ea0">"Meghívó"</string>
     <string name="invitations_14210e">"Meghívók"</string>
     <string name="invited_by_c7a6f1">"Meghívta"</string>
@@ -188,10 +207,12 @@
     <string name="name_of_the_new_device_8018dd">"Az új eszköz neve"</string>
     <string name="needs_attention_ca25ba">"figyelmet igényel"</string>
     <string name="never_6300ef">"Soha"</string>
+    <string name="new_duress_passcode_644072">"Új kényszerhelyzeti jelkód"</string>
     <string name="new_group_ce58c1">"Új csoport…"</string>
     <string name="new_group_df796c">"Új csoport"</string>
     <string name="new_message_78f597">"Új üzenet"</string>
     <string name="new_name_04eea2">"Új név"</string>
+    <string name="new_passcode_b3e041">"Új jelkód"</string>
     <string name="no_contacts_yet_645a0f">"Még nincs névjegy."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Nincs telepítve disztribútor alkalmazás. A push használatához telepítsen egyet. Enélkül a Pizzini csak addig kap üzeneteket, amíg meg van nyitva, vagy amíg a „Folyamatos elérhetőség” be van kapcsolva."</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nincs több hozzáadható névjegy: minden 1:1-ben párosított névjegy már a csoportban van, vagy előbb párosítson több névjegyet."</string>
@@ -210,8 +231,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"A régi telefonon nyissa meg a Beállításokat, majd az „Átvitel új telefonra” lehetőséget, és olvassa be ezt a kódot."</string>
     <string name="only_this_device_keeps_your_683a7c">"Csak ez az eszköz tartja meg az Ön fiókját."</string>
     <string name="open_settings_3f9401">"Beállítások megnyitása"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Nem kötelező. Ha ezt a jelkódot valaha megadja a zárolási képernyőn, a Pizzini minden üzenetet, névjegyet és kulcsot töröl, és üres állapotban nyílik meg újra. Arra az esetre használja, ha valaki az akarata ellenére kényszerítené az alkalmazás feloldására."</string>
     <string name="original_message_not_available_b86ef4">"Az eredeti üzenet nem érhető el"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Előbb párosítson néhány névjegyet: csoportba csak olyanokat hívhat meg, akikkel személyesen, QR-kóddal párosított."</string>
+    <string name="passcode_56c371">"Jelkód"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"A jelkódnak legalább %1$d karakter hosszúnak kell lennie."</string>
+    <string name="passcode_permanently_locked_c0f41f">"A jelkód véglegesen zárolva lett a túl sok sikertelen kísérlet után. A helyreállításhoz telepítse újra az alkalmazást."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Névjegy beillesztése a vágólapról"</string>
     <string name="pasted_not_yet_verified_1da517">"Beillesztve, még nincs ellenőrizve"</string>
     <string name="photo_or_video_4e9145">"Fénykép vagy videó"</string>
@@ -224,6 +249,7 @@
     <string name="pizzini_for_android_has_no_push_91ac1f">"A Pizzini Androidra még nem támogatja a push-értesítéseket. Az üzenetek addig érkeznek meg, amíg a Pizzini nyitva van, vagy a „Folyamatos elérhetőség” be van kapcsolva. A közben Önnek küldött üzenet a reléken vár, amíg le nem jár, vagy amíg meg nem nyitja a Pizzinit."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"A Pizzini azt észlelte, hogy az ezen az eszközön mentett adatok régebbiek az itt végzett utolsó módosításnál. Valószínűleg egy régi másolatot állítottak vissza. A biztonság érdekében a Pizzini megújítja a biztonságos munkameneteit minden kapcsolatával. A közbeeső idő üzenetei hiányozhatnak."</string>
     <string name="pizzini_is_connected_a729db">"A Pizzini csatlakoztatva van"</string>
+    <string name="pizzini_is_locked_01d76d">"A Pizzini zárolva van"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"A Pizzininek kamerahozzáférés kell a névjegy QR-kódjának beolvasásához. Engedélyezze a Beállításokban, vagy adjon hozzá névjegyet beolvasás nélkül: a másik fél olvassa be az Ön QR-kódját, vagy illessze be az ő névjegykártyáját a Névjegy hozzáadása képernyőn."</string>
     <string name="pizzini_removed_location_and_40dec8">"A Pizzini küldés előtt eltávolította a helyadatokat és a kamera adatait. A képpontok még hordozhatnak egyedi érzékelő-ujjlenyomatot."</string>
     <string name="post_quantum_group_5c3520">"A csoport posztkvantum-hitelesítése"</string>
@@ -256,6 +282,8 @@
     <string name="remove_all_other_devices_7ae122">"Összes többi eszköz eltávolítása"</string>
     <string name="remove_c3812f">"Eltávolítás"</string>
     <string name="remove_device_b6083c">"Eszköz eltávolítása"</string>
+    <string name="remove_duress_passcode_750a92">"Kényszerhelyzeti jelkód eltávolítása"</string>
+    <string name="remove_passcode_9c1926">"Jelkód eltávolítása"</string>
     <string name="remove_this_device_7be060">"Eltávolítja ezt az eszközt?"</string>
     <string name="removes_the_group_from_this_64462d">"Csak erről az eszközről távolítja el a csoportot. A kilépés előbb lecseréli a küldőkulcsát, hogy a megmaradt tagok az elhagyott lánccal már ne tudjanak üzeneteket visszafejteni. A többi tag továbbra is tagként látja Önt. Szabályos kilépéshez kérje meg egy admint, hogy távolítsa el."</string>
     <string name="rename_3064d7">"Átnevezés"</string>
@@ -306,6 +334,10 @@
     <string name="sent_to_the_relay_af2efe">"Elküldve a relének."</string>
     <string name="session_not_established_yet_37766f">"A munkamenet még nem jött létre: várakozás, hogy a másik fél beolvassa Önt."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Először állítson be képernyőzárat ezen a telefonon. A Pizzini ezt kéri, mielőtt áthelyezi a fiókját."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Először állítson be alkalmazás-jelkódot. A kényszerhelyzeti jelkódot ezzel együtt ellenőrzi az alkalmazás: igazi jelkód nélkül egyiket sem lehet megadni."</string>
+    <string name="set_app_passcode_5d0944">"Alkalmazás-jelkód beállítása"</string>
+    <string name="set_duress_passcode_1441e2">"Kényszerhelyzeti jelkód beállítása"</string>
+    <string name="set_passcode_a98a6f">"Jelkód beállítása"</string>
     <string name="setting_up_a_new_secure_session_892999">"Új biztonságos munkamenet létrehozása…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Új biztonságos munkamenet jön létre ezzel a kapcsolattal. Ez magától történik, és néhány óráig is eltarthat."</string>
     <string name="setting_up_a_private_network_706f11">"Privát hálózati kapcsolat beállítása. Kb. 30 másodperc."</string>
@@ -326,6 +358,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Stop, ez nem az én telefonom"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Ez nem Pizzini-kód. Az új eszközön válassza a „Társítás a fő eszközömhöz” lehetőséget, és olvassa be az általa mutatott kódot."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Ez nem a Pizzini átviteli kódja. Az új telefonon válassza az „Átvitel a régi telefonról” lehetőséget, és olvassa be a megjelenő kódot."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"Ez nem a jelenlegi jelkódja."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Ebben a helyreállítási kulcsban gépelési hiba van. Hasonlítsa össze a feljegyzett kulccsal."</string>
     <string name="that_s_your_own_card_72757f">"Ez az Ön saját kártyája"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"Az alábbi 60 számjegyet az Ön identitásából és a névjegye (%1$s) identitásából számítjuk. Ha minden rendben, mindkét telefon ugyanezeket a számjegyeket mutatja. Ha valaki kicserélt egy identitást, miközben megosztották őket (SMS-ben, másik üzenetküldőn vagy egy QR fényképén át), a számjegyek nem fognak egyezni."</string>
@@ -389,6 +422,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Ez a relé ehhez a fiókhoz egy másik posztkvantum-identitást tart nyilván. Ez egy régebbi mentés visszaállítása vagy újratelepítés után fordulhat elő. A relé magától elfelejti, ha ez az identitás nem csatlakozik újra. Ez nagyjából %1$s alatt rendeződik. Utána ez a fiók újra normálisan csatlakozik. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja."</string>
     <string name="time_for_a_backup_31c53d">"Ideje biztonsági mentést készíteni"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Annak ellenőrzéséhez, hogy helyesen jegyezte fel a kulcsot, írja be ezt a három csoportot."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Túl közel van az igazi jelkódjához: egyetlen elgépelés véletlenül törlést okozhat. Válasszon egyértelműbben eltérőt."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Túl sok sikertelen kísérlet. Próbálja újra ekkor: %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Túl sok üzenet áll sorban az újracsatlakozás közben. Próbálja újra később."</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"Átviteli kód a régi telefonhoz"</string>
     <string name="transfer_from_my_old_phone_d726c7">"Átvitel a régi telefonról"</string>
@@ -405,6 +440,7 @@
     <string name="turn_on_encrypted_backups_004aa2">"Titkosított biztonsági mentések bekapcsolása"</string>
     <string name="type_a_message_745cbc">"Írjon üzenetet"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Ismeretlen (git-munkamásolaton kívül építve)"</string>
+    <string name="unlock_4ac709">"Feloldás"</string>
     <string name="use_pizzini_on_another_device_13578c">"A Pizzini használata másik eszközön"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Használja a Pizzini alkalmazást több eszközön. Minden társított eszköz olvashatja az Ön új üzeneteit, amíg el nem távolítja."</string>
     <string name="use_push_notifications_d7111d">"Push-értesítések használata"</string>

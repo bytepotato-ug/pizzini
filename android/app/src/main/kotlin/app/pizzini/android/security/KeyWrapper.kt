@@ -27,6 +27,9 @@ interface KeyWrapper {
 
     /** Delete the wrapping key: the wrapped database key can never be opened again (the reset path). */
     fun destroy()
+
+    /** True while the wrapping key still exists. A duress wipe checks this after [destroy]: a key that is still there is not erased. */
+    fun keyExists(): Boolean = false
 }
 
 /** The wrapping key could not be used right now, for example because the device is locked. Try again later. */
@@ -147,8 +150,14 @@ class KeystoreKeyWrapper(
         if (store.containsAlias(alias)) store.deleteEntry(alias)
     }
 
+    @Synchronized
+    override fun keyExists(): Boolean = store.containsAlias(alias)
+
     companion object {
         const val ALIAS = "pizzini.dbkey.v1"
+
+        /** The key that wraps the key of the lock state (`lock/LockState.kt`), separate so a duress wipe can destroy each on its own. */
+        const val LOCK_ALIAS = "pizzini.lock.v1"
         private const val PROVIDER = "AndroidKeyStore"
         private const val TRANSFORM = "AES/GCM/NoPadding"
         private const val VERSION: Byte = 1

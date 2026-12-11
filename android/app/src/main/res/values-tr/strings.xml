@@ -12,6 +12,9 @@
     <string name="added_by_another_admin_not_134c67">"ekleyen: başka bir yönetici, yüz yüze doğrulanmadı"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"ekleyen: %1$s, yüz yüze doğrulanmadı"</string>
     <string name="admin_8c6976">"yönetici"</string>
+    <string name="after_15_minutes_a93357">"15 dakika sonra"</string>
+    <string name="after_1_minute_2c3dc5">"1 dakika sonra"</string>
+    <string name="after_5_minutes_2584b3">"5 dakika sonra"</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Burada ve yeni telefonda onayladıktan sonra taşıma başlar."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Bu kimliğin tüm cihaz numaraları kullanıldı, kaldırdığınız cihazların numaraları da dahil, ve hiçbir numara iki kez kullanılmaz. Bir cihaz daha bağlamak için yeni bir kimliğe ihtiyacınız var; bu da güvenlik numaranızı değiştirir."</string>
     <string name="all_pizzini_data_on_this_phone_39e788">"Bu telefondaki tüm Pizzini verileri geri dönüşsüz olarak silinir. Bunu yalnızca yeni telefon sohbetlerinizi gösteriyorsa yapın."</string>
@@ -21,9 +24,12 @@
     <string name="also_copy_the_text_of_the_last_970886">"Son 30 günün metnini de kopyala"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Bir hesapta en fazla 5 cihaz olabilir."</string>
     <string name="another_admin_a7539f">"başka bir yönetici"</string>
+    <string name="app_passcode_31ebda">"Uygulama parolası"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Yeni telefona yeniden sor"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"En az %1$d karakter. Bu parolayı kilit ekranında girerseniz Pizzini her mesajı, kişiyi ve anahtarı siler ve boş bir durumda yeniden açılır. Akılda kalıcı ama gerçek parolanızdan belirgin biçimde farklı bir şey seçin."</string>
     <string name="attach_a_file_21298c">"Dosya ekle"</string>
     <string name="attachment_is_no_longer_8f1127">"Ek artık bu cihazda yok."</string>
+    <string name="auto_lock_e0a303">"Otomatik kilit"</string>
     <string name="back_76900f">"Geri"</string>
     <string name="backup_and_transfer_669cea">"Yedekleme ve taşıma"</string>
     <string name="backup_reminder_111a70">"Yedek hatırlatması"</string>
@@ -39,6 +45,8 @@
     <string name="cancel_19766e">"İptal"</string>
     <string name="cancel_editing_d07a5a">"Düzenlemeyi iptal et"</string>
     <string name="cancel_reply_2355f7">"Yanıtı iptal et"</string>
+    <string name="change_duress_passcode_87c97b">"Baskı parolasını değiştir"</string>
+    <string name="change_passcode_026515">"Parolayı değiştir"</string>
     <string name="chats_ef5b40">"Sohbetler"</string>
     <string name="checking_and_setting_up_your_090244">"Verileriniz denetleniyor ve ayarlanıyor."</string>
     <string name="checking_for_new_messages_c7bbab">"Yeni mesajlar denetleniyor"</string>
@@ -51,10 +59,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Tam doğrulama için güvenlik numarasını karşılaştırın"</string>
     <string name="compare_the_numbers_b01a0c">"Numaraları karşılaştırın"</string>
+    <string name="confirm_eebdd2">"Onayla"</string>
     <string name="confirm_it_is_you_before_another_423606">"Başka bir cihaz bağlanmadan önce sizin olduğunuzu onaylayın"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Pizzini yedek oluşturmadan önce kendiniz olduğunuzu onaylayın"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Pizzini yedek anahtarını değiştirmeden önce kendiniz olduğunuzu onaylayın"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Pizzini yeni bir telefona taşınmadan önce kendiniz olduğunuzu onaylayın"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Baskı parolasını belirlemek için gerçek parolanızı onaylayın."</string>
     <string name="connected_12a7bd">"bağlı"</string>
     <string name="connected_229655">"Bağlı"</string>
     <string name="connecting_3d6df2">"bağlanılıyor"</string>
@@ -83,6 +93,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Bu üye kaldırılamadı. Yeniden deneyin."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Grup yeniden adlandırılamadı. Yeniden deneyin."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Anahtarlar yeniden gönderilemedi. Yeniden deneyin."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Parola kaydedilemedi. Yeniden deneyin."</string>
     <string name="couldn_t_save_this_file_940df9">"Bu dosya kaydedilemedi."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Bu şu anda gönderilemedi. Birazdan tekrar deneyin."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Bu gruba katılmadan önceki grup geçmişi doğrulanamadı. Eylem yok sayıldı."</string>
@@ -90,6 +101,7 @@
     <string name="create_475949">"Oluştur"</string>
     <string name="create_backup_now_26c8ce">"Şimdi yedek oluştur"</string>
     <string name="created_d70b9e">"Oluşturuldu"</string>
+    <string name="current_passcode_ff27d4">"Mevcut parola"</string>
     <string name="daily_b36c26">"Günlük"</string>
     <string name="decline_a2d285">"Reddet"</string>
     <string name="decline_this_invitation_d7a34b">"Bu davet reddedilsin mi?"</string>
@@ -104,6 +116,8 @@
     <string name="distributor_8ab054">"Dağıtıcı: %1$s"</string>
     <string name="done_11a676">"Bitti"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Bitti. Bu telefondaki Pizzini silindi."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Baskı parolası gerçek parolanızla aynı olamaz."</string>
+    <string name="duress_passcode_f8eff2">"Baskı parolası"</string>
     <string name="earlier_2a51d3">"daha önce"</string>
     <string name="edit_464c4f">"Düzenle"</string>
     <string name="edited_1fb9f4">"düzenlendi"</string>
@@ -111,6 +125,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Şifreli yedekler kapalı. Açtığınızda not edeceğiniz bir kurtarma anahtarı oluşturulur."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Şifreli yedekler açık. Pizzini, yeni yedekler oluşturabilmek için bu telefonda kurtarma anahtarınızdan türetilmiş bir anahtar tutar ama kurtarma anahtarının kendisini asla tutmaz. Bir yedeği yeni telefonda geri yüklemek için kurtarma anahtarına ihtiyacınız var. Yedek oluşturmak ya da anahtarı değiştirmek, sizin olduğunuzu onaylamanızı ister."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"libsignal ile uçtan uca şifreli: Signal’in kullandığı aynı protokol, aynı kuantum sonrası yükseltmelerle."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Mesajlarınızı okumak için parolanızı girin."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Bu parolayı kilit ekranında girmek her mesajı, kişiyi ve anahtarı siler ve Pizzini’yi boş bir durumda yeniden açar. Silme sessizdir, uyarı penceresi çıkmaz."</string>
     <string name="erase_now_817a30">"Şimdi sil"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Bu kopyayı sil ve baştan başla"</string>
     <string name="erase_this_phone_1df520">"Bu telefonu sil"</string>
@@ -135,12 +151,15 @@
     <string name="group_settings_ba4062">"Grup ayarları"</string>
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s adlı kişinin henüz bir cihaz listesi yok. Biri gelene kadar hiçbir şey bu sohbeti, %2$s adlı kişinin kimliğinin kopyasının yeni bir cihaz gibi davranmasına karşı korumaz; ayrıca taradığınız QR kodunda cihaz listesi anahtarı yoktu. %3$s uygulamayı güncelledikten sonra QR kodunu yüz yüze yeniden tarayın ya da güvenlik numarasını karşılaştırın."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"%1$s henüz kuantum sonrası kimliğini göstermedi, bu yüzden yukarıdaki rakamlar yalnızca iki kimlik anahtarını kapsıyor. Gösterdiğinde rakamlar değişir ve sohbette bir satır görürsünüz."</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Pizzini’den ayrıldıktan sonra ne kadar süre kilitsiz kalacağı."</string>
     <string name="how_to_compare_deab2b">"Nasıl karşılaştırılır"</string>
     <string name="i_erased_the_old_phone_a03641">"Eski telefonu sildim"</string>
     <string name="i_wrote_it_down_cd65f6">"Not ettim"</string>
     <string name="identity_was_pasted_verify_5fffe1">"Kimlik yapıştırıldı: paylaşmadan önce güvenlik numarasını doğrulayın"</string>
     <string name="idle_4fb623">"boşta"</string>
     <string name="ignore_fce77c">"Yoksay"</string>
+    <string name="immediately_0fe556">"Hemen"</string>
+    <string name="incorrect_passcode_fa9b45">"Parola yanlış."</string>
     <string name="invitation_af4ea0">"Davet"</string>
     <string name="invitations_14210e">"Davetler"</string>
     <string name="invited_by_c7a6f1">"Davet eden"</string>
@@ -188,10 +207,12 @@
     <string name="name_of_the_new_device_8018dd">"Yeni cihazın adı"</string>
     <string name="needs_attention_ca25ba">"dikkat gerekiyor"</string>
     <string name="never_6300ef">"Hiçbir zaman"</string>
+    <string name="new_duress_passcode_644072">"Yeni baskı parolası"</string>
     <string name="new_group_ce58c1">"Yeni grup…"</string>
     <string name="new_group_df796c">"Yeni grup"</string>
     <string name="new_message_78f597">"Yeni mesaj"</string>
     <string name="new_name_04eea2">"Yeni ad"</string>
+    <string name="new_passcode_b3e041">"Yeni parola"</string>
     <string name="no_contacts_yet_645a0f">"Henüz kişi yok."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Yüklü bir dağıtıcı uygulaması yok. Push’u kullanmak için bir tane yükleyin. Uygulama olmadan Pizzini mesajları yalnızca açıkken veya “Ulaşılabilir kalma” açıkken alır."</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Eklenecek başka kişi yok: bire bir eşleştirilmiş her kişi zaten bu grupta. Önce daha fazla kişi eşleştirin."</string>
@@ -210,8 +231,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"Eski telefonunuzda Ayarlar’ı, sonra Yeni telefona taşı seçeneğini açın ve bu kodu tarayın."</string>
     <string name="only_this_device_keeps_your_683a7c">"Hesabınızı yalnızca bu cihaz korur."</string>
     <string name="open_settings_3f9401">"Ayarlar’ı aç"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"İsteğe bağlı. Bu parolayı kilit ekranında girerseniz Pizzini her mesajı, kişiyi ve anahtarı siler ve boş bir durumda yeniden açılır. Uygulamanın kilidini isteğiniz dışında açmaya zorlanırsanız kullanın."</string>
     <string name="original_message_not_available_b86ef4">"Asıl mesaj mevcut değil"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Önce bazı kişileri eşleştirin: gruplara yalnızca yüz yüze QR ile eşleştirdiğiniz kişileri davet edebilirsiniz."</string>
+    <string name="passcode_56c371">"Parola"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Parola en az %1$d karakter olmalıdır."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Çok fazla başarısız deneme nedeniyle parola kalıcı olarak kilitlendi. Kurtarmak için uygulamayı yeniden yükleyin."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Kişiyi panodan yapıştır"</string>
     <string name="pasted_not_yet_verified_1da517">"Yapıştırıldı, henüz doğrulanmadı"</string>
     <string name="photo_or_video_4e9145">"Fotoğraf veya video"</string>
@@ -224,6 +249,7 @@
     <string name="pizzini_for_android_has_no_push_91ac1f">"Android için Pizzini’de henüz anlık bildirim yok. Mesajlar, Pizzini açıkken veya “Ulaşılabilir kalma” açıkken ulaşır. Bu arada size gönderilen bir mesaj, süresi dolana veya Pizzini’yi açana kadar aktarıcılarda bekler."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini, bu cihazdaki kayıtlı verilerin burada yapılan son değişiklikten daha eski olduğunu fark etti. Büyük olasılıkla eski bir kopya geri yüklendi. Güvenlik için kişilerinizin her biriyle olan güvenli oturumlarınız yenileniyor. Aradaki döneme ait mesajlar eksik olabilir."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini bağlı"</string>
+    <string name="pizzini_is_locked_01d76d">"Pizzini kilitli"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini’nin bir kişinin QR kodunu taraması için kamera erişimine ihtiyacı var. Bunu Ayarlar’dan etkinleştirin veya taramadan kişi ekleyin: karşı tarafa QR kodunuzu taratın ya da kişi kartını Kişi ekle bölümüne yapıştırın."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini göndermeden önce konum ve kamera bilgilerini kaldırdı. Pikseller yine de benzersiz bir sensör imzası taşıyor olabilir."</string>
     <string name="post_quantum_group_5c3520">"Grubun kuantum sonrası kimlik doğrulaması"</string>
@@ -256,6 +282,8 @@
     <string name="remove_all_other_devices_7ae122">"Diğer tüm cihazları kaldır"</string>
     <string name="remove_c3812f">"Kaldır"</string>
     <string name="remove_device_b6083c">"Cihazı kaldır"</string>
+    <string name="remove_duress_passcode_750a92">"Baskı parolasını kaldır"</string>
+    <string name="remove_passcode_9c1926">"Parolayı kaldır"</string>
     <string name="remove_this_device_7be060">"Bu cihaz kaldırılsın mı?"</string>
     <string name="removes_the_group_from_this_64462d">"Grubu yalnızca bu cihazdan kaldırır. Ayrılmadan önce gönderen anahtarınız döndürülür; böylece kalan üyeler, terk ettiğiniz zincirle mesajların şifresini artık çözemez. Diğer üyeler sizi hâlâ üye olarak görür; düzgün şekilde ayrılmak için bir yöneticiden sizi çıkarmasını isteyin."</string>
     <string name="rename_3064d7">"Yeniden adlandır"</string>
@@ -306,6 +334,10 @@
     <string name="sent_to_the_relay_af2efe">"Aktarıcıya gönderildi."</string>
     <string name="session_not_established_yet_37766f">"Oturum henüz kurulmadı. Karşı tarafın sizi taraması bekleniyor."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Önce bu telefonda bir ekran kilidi ayarlayın. Pizzini, hesabınızı taşımadan önce bunu ister."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Önce bir uygulama parolası belirleyin. Baskı parolası onunla birlikte denetlenir; gerçek parola olmadan ikisinden birini girmenin yolu yoktur."</string>
+    <string name="set_app_passcode_5d0944">"Uygulama parolası belirle"</string>
+    <string name="set_duress_passcode_1441e2">"Baskı parolası belirle"</string>
+    <string name="set_passcode_a98a6f">"Parola belirle"</string>
     <string name="setting_up_a_new_secure_session_892999">"Yeni bir güvenli oturum kuruluyor…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Bu kişiyle yeni bir güvenli oturum kuruluyor. Bu kendiliğinden gerçekleşir ve birkaç saat sürebilir."</string>
     <string name="setting_up_a_private_network_706f11">"Özel bir ağ bağlantısı kuruluyor. Yaklaşık 30 saniye."</string>
@@ -326,6 +358,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Dur, bu benim telefonum değil"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Bu, Pizzini'den bir kod değil. Yeni cihazda Ana cihazıma bağla seçeneğini seçin ve gösterdiği kodu tarayın."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Bu, Pizzini’den bir taşıma kodu değil. Yeni telefonda Eski telefonumdan taşı seçeneğini seçin ve gösterdiği kodu tarayın."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"Bu, mevcut parolanız değil."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Kurtarma anahtarında bir yazım hatası var. Not ettiğinizle karşılaştırın."</string>
     <string name="that_s_your_own_card_72757f">"Bu sizin kendi kartınız"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"Aşağıdaki 60 rakam, sizin kimliğinizden ve karşı tarafın kimliğinden (%1$s) hesaplanır. Sorun yoksa iki telefon da aynı rakamları gösterir. Kimlikleri paylaşırken biri bir kimliği değiştirdiyse (SMS, başka bir mesajlaşma uygulaması veya bir QR fotoğrafı yoluyla), rakamlar eşleşmez."</string>
@@ -389,6 +422,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Bu aktarıcı, bu hesap için farklı bir kuantum sonrası kimlik hatırlıyor. Bu, daha eski bir yedek geri yüklendikten sonra ya da uygulama yeniden kurulduktan sonra olabilir. Bu kimlik yeniden bağlanmazsa aktarıcı onu kendiliğinden unutur. Bu yaklaşık %1$s sürer. Ardından bu hesap normal şekilde bağlanır. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener."</string>
     <string name="time_for_a_backup_31c53d">"Yedek zamanı"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Doğru not ettiğinizden emin olmak için bu üç grubu yazın."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Gerçek parolanıza çok yakın: tek bir yazım hatası yanlışlıkla silmeye yol açabilir. Belirgin biçimde daha farklı bir şey seçin."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Çok fazla başarısız deneme. Şu saatte yeniden deneyin: %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Yeniden bağlanırken çok fazla mesaj sıraya alındı. Daha sonra yeniden deneyin."</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"Eski telefonunuz için taşıma kodu"</string>
     <string name="transfer_from_my_old_phone_d726c7">"Eski telefonumdan taşı"</string>
@@ -405,6 +440,7 @@
     <string name="turn_on_encrypted_backups_004aa2">"Şifreli yedeklemeyi aç"</string>
     <string name="type_a_message_745cbc">"bir mesaj yazın"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Bilinmiyor (git deposu dışında derlendi)"</string>
+    <string name="unlock_4ac709">"Kilidi aç"</string>
     <string name="use_pizzini_on_another_device_13578c">"Pizzini'yi başka bir cihazda kullanın"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Pizzini'yi birden fazla cihazda kullanın. Bağlı her cihaz, siz kaldırana kadar yeni iletilerinizi okuyabilir."</string>
     <string name="use_push_notifications_d7111d">"Push bildirimlerini kullan"</string>

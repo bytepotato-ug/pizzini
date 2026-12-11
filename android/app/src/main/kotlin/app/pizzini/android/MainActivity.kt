@@ -30,11 +30,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The lock decision comes before anything else (docs/ANDROID-APP.md, "App passcode").
+        graph.lock.controller.onForegrounded()
         graph.ensureLoaded()
         graph.setActivityVisible(true)
     }
 
     override fun onStop() {
+        // A rotation recreates the activity: that is not a visit to the background and must not lock.
+        if (isChangingConfigurations) graph.lock.controller.onConfigurationChange() else graph.lock.controller.onBackgrounded()
         graph.setActivityVisible(false)
         super.onStop()
     }

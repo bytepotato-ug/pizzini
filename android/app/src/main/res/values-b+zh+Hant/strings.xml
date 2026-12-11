@@ -12,6 +12,9 @@
     <string name="added_by_another_admin_not_134c67">"由另一位管理員加入，尚未當面驗證"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"由 %1$s 加入，尚未當面驗證"</string>
     <string name="admin_8c6976">"管理員"</string>
+    <string name="after_15_minutes_a93357">"15 分鐘後"</string>
+    <string name="after_1_minute_2c3dc5">"1 分鐘後"</string>
+    <string name="after_5_minutes_2584b3">"5 分鐘後"</string>
     <string name="after_you_confirm_here_and_on_b33b37">"你在這裡與新手機上都確認後，轉移就會開始。"</string>
     <string name="all_device_numbers_of_this_3bfca1">"這個身分的所有裝置編號都已用過，包括你已移除的裝置的編號，而且任何編號都不會重複使用。若要再連結一台裝置，你需要一個新身分，這會改變你的安全碼。"</string>
     <string name="all_pizzini_data_on_this_phone_39e788">"這支手機上所有 Pizzini 資料都會被永久抹除。只有在新手機顯示你的聊天內容時，才這樣做。"</string>
@@ -21,9 +24,12 @@
     <string name="also_copy_the_text_of_the_last_970886">"同時複製最近 30 天的文字"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"一個帳號最多可有 5 台裝置。"</string>
     <string name="another_admin_a7539f">"另一位管理員"</string>
+    <string name="app_passcode_31ebda">"App 密碼"</string>
     <string name="ask_the_new_phone_again_a4f97d">"再次詢問新手機"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"至少 %1$d 個字元。如果你在鎖定畫面輸入這組密碼，Pizzini 會清除所有訊息、聯絡人和金鑰，並以空白狀態重新開啟。請選擇好記，但明顯不同於你真正密碼的內容。"</string>
     <string name="attach_a_file_21298c">"附加檔案"</string>
     <string name="attachment_is_no_longer_8f1127">"這個附件已不在這台裝置上。"</string>
+    <string name="auto_lock_e0a303">"自動鎖定"</string>
     <string name="back_76900f">"返回"</string>
     <string name="backup_and_transfer_669cea">"備份與轉移"</string>
     <string name="backup_reminder_111a70">"備份提醒"</string>
@@ -39,6 +45,8 @@
     <string name="cancel_19766e">"取消"</string>
     <string name="cancel_editing_d07a5a">"取消編輯"</string>
     <string name="cancel_reply_2355f7">"取消回覆"</string>
+    <string name="change_duress_passcode_87c97b">"更改脅迫密碼"</string>
+    <string name="change_passcode_026515">"更改密碼"</string>
     <string name="chats_ef5b40">"聊天"</string>
     <string name="checking_and_setting_up_your_090244">"正在檢查並設定你的資料。"</string>
     <string name="checking_for_new_messages_c7bbab">"正在檢查新訊息"</string>
@@ -51,10 +59,12 @@
     <string name="commit_82a9c4">"提交"</string>
     <string name="compare_safety_number_to_fully_72c23c">"請比對安全碼以完整驗證"</string>
     <string name="compare_the_numbers_b01a0c">"比對數字"</string>
+    <string name="confirm_eebdd2">"確認"</string>
     <string name="confirm_it_is_you_before_another_423606">"請先確認是你本人，才能連結另一台裝置"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"請先確認是你本人，Pizzini 才會建立備份"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"請先確認是你本人，Pizzini 才會變更備份金鑰"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"請先確認是你本人，Pizzini 才會轉移到新手機"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"請確認你真正的密碼，才能設定脅迫密碼。"</string>
     <string name="connected_12a7bd">"已連線"</string>
     <string name="connected_229655">"已連線"</string>
     <string name="connecting_3d6df2">"連線中"</string>
@@ -83,6 +93,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"無法移除這位成員。請再試一次。"</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"無法重新命名群組。請再試一次。"</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"無法重新傳送金鑰。請再試一次。"</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"無法儲存密碼。請再試一次。"</string>
     <string name="couldn_t_save_this_file_940df9">"無法儲存這個檔案。"</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"目前無法傳送。請稍後再試。"</string>
     <string name="couldn_t_verify_group_history_6ae84a">"無法驗證你加入這個群組之前的群組歷史。該操作已被忽略。"</string>
@@ -90,6 +101,7 @@
     <string name="create_475949">"建立"</string>
     <string name="create_backup_now_26c8ce">"立即建立備份"</string>
     <string name="created_d70b9e">"建立時間"</string>
+    <string name="current_passcode_ff27d4">"目前的密碼"</string>
     <string name="daily_b36c26">"每天"</string>
     <string name="decline_a2d285">"拒絕"</string>
     <string name="decline_this_invitation_d7a34b">"要拒絕這個邀請嗎？"</string>
@@ -104,6 +116,8 @@
     <string name="distributor_8ab054">"分發器：%1$s"</string>
     <string name="done_11a676">"完成"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"完成。這支手機上的 Pizzini 已被抹除。"</string>
+    <string name="duress_passcode_can_t_match_your_122641">"脅迫密碼不能與你真正的密碼相同。"</string>
+    <string name="duress_passcode_f8eff2">"脅迫密碼"</string>
     <string name="earlier_2a51d3">"稍早"</string>
     <string name="edit_464c4f">"編輯"</string>
     <string name="edited_1fb9f4">"已編輯"</string>
@@ -111,6 +125,8 @@
     <string name="encrypted_backups_are_off_731eb5">"加密備份已關閉。開啟後會建立一組復原金鑰，請你寫下來。"</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"加密備份已開啟。Pizzini 會在這支手機上保留一把由你的復原金鑰衍生出的金鑰，以便建立新備份，但絕不會保留復原金鑰本身。要在新手機上還原備份，你需要復原金鑰。建立備份或變更金鑰時，需要確認是你本人。"</string>
     <string name="end_to_end_encrypted_by_3afdc6">"以 libsignal 進行端對端加密，與 Signal 使用同一套協定，也有相同的後量子升級。"</string>
+    <string name="enter_your_passcode_to_read_your_285850">"請輸入密碼以讀取你的訊息。"</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"在鎖定畫面輸入這組密碼，會清除所有訊息、聯絡人和金鑰，並讓 Pizzini 以空白狀態重新開啟。清除是無聲的，沒有警告提示。"</string>
     <string name="erase_now_817a30">"立即抹除"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"抹除此副本並重新開始"</string>
     <string name="erase_this_phone_1df520">"抹除這支手機"</string>
@@ -135,12 +151,15 @@
     <string name="group_settings_ba4062">"群組設定"</string>
     <string name="has_no_device_list_yet_until_one_c36a40">"%1$s 還沒有裝置清單。在收到之前，沒有任何機制能保護這個對話，防止 %2$s 身分的副本冒充成新裝置；而且你掃描的 QR Code 沒有附帶裝置清單金鑰。請在 %3$s 更新 App 之後，當面重新掃描 QR Code，或比對安全碼。"</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"%1$s 尚未出示後量子身分，因此上方的數字只涵蓋兩個身分金鑰。出示後數字會改變，你會在聊天中看到一行提示。"</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"你切換離開 Pizzini 之後，它保持解鎖的時間。"</string>
     <string name="how_to_compare_deab2b">"比對方式"</string>
     <string name="i_erased_the_old_phone_a03641">"我已抹除舊手機"</string>
     <string name="i_wrote_it_down_cd65f6">"我已寫下"</string>
     <string name="identity_was_pasted_verify_5fffe1">"身分是貼上的，請在分享之前驗證安全碼"</string>
     <string name="idle_4fb623">"閒置"</string>
     <string name="ignore_fce77c">"忽略"</string>
+    <string name="immediately_0fe556">"立即"</string>
+    <string name="incorrect_passcode_fa9b45">"密碼不正確。"</string>
     <string name="invitation_af4ea0">"邀請"</string>
     <string name="invitations_14210e">"邀請"</string>
     <string name="invited_by_c7a6f1">"邀請者"</string>
@@ -186,10 +205,12 @@
     <string name="name_of_the_new_device_8018dd">"新裝置的名稱"</string>
     <string name="needs_attention_ca25ba">"需要留意"</string>
     <string name="never_6300ef">"從未"</string>
+    <string name="new_duress_passcode_644072">"新的脅迫密碼"</string>
     <string name="new_group_ce58c1">"新群組⋯"</string>
     <string name="new_group_df796c">"新群組"</string>
     <string name="new_message_78f597">"新訊息"</string>
     <string name="new_name_04eea2">"新名稱"</string>
+    <string name="new_passcode_b3e041">"新密碼"</string>
     <string name="no_contacts_yet_645a0f">"還沒有聯絡人。"</string>
     <string name="no_distributor_app_is_installed_758dd4">"尚未安裝分發器應用程式。請安裝一個以使用推播。沒有的話，Pizzini 只會在開啟時，或「隨時接收訊息」開啟時接收訊息。"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"沒有更多可加入的聯絡人：每位一對一配對的聯絡人都已在這個群組中，或請先配對更多聯絡人。"</string>
@@ -208,8 +229,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"在舊手機上開啟「設定」，接著選擇「轉移到新手機」，然後掃描這個代碼。"</string>
     <string name="only_this_device_keeps_your_683a7c">"只有這台裝置會保有你的帳號。"</string>
     <string name="open_settings_3f9401">"打開設定"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"選填。如果你在鎖定畫面輸入這組密碼，Pizzini 會清除所有訊息、聯絡人和金鑰，並以空白狀態重新開啟。萬一你被迫違背自己的意願解鎖 App，就可以使用它。"</string>
     <string name="original_message_not_available_b86ef4">"原始訊息無法使用"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"請先配對一些聯絡人：群組只能邀請你當面以 QR Code 配對過的人。"</string>
+    <string name="passcode_56c371">"密碼"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"密碼至少需要 %1$d 個字元。"</string>
+    <string name="passcode_permanently_locked_c0f41f">"嘗試失敗次數過多，密碼已被永久鎖定。請重新安裝 App 以恢復。"</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"從剪貼簿貼上聯絡人"</string>
     <string name="pasted_not_yet_verified_1da517">"已貼上，尚未驗證"</string>
     <string name="photo_or_video_4e9145">"照片或影片"</string>
@@ -222,6 +247,7 @@
     <string name="pizzini_for_android_has_no_push_91ac1f">"Android 版 Pizzini 目前還沒有推播通知。只有在 Pizzini 開啟，或「隨時接收訊息」開啟時，訊息才會送達。這段期間寄給你的訊息會在中繼站等待，直到過期，或直到你開啟 Pizzini。"</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini 發現此裝置上的已儲存資料比這裡最後一次變更還要舊，很可能是還原了舊的副本。為了安全，Pizzini 正在與你的每位聯絡人重新建立安全工作階段。這段期間的訊息可能會缺失。"</string>
     <string name="pizzini_is_connected_a729db">"Pizzini 已連線"</string>
+    <string name="pizzini_is_locked_01d76d">"Pizzini 已鎖定"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini 需要相機權限才能掃描聯絡人的 QR Code。請在「設定」中啟用，或不掃描就加入聯絡人：請對方掃描你的 QR Code，或把對方的聯絡人名片貼到「加入聯絡人」。"</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini 已在傳送前移除位置和相機資訊。像素本身仍可能帶有獨特的感光元件特徵。"</string>
     <string name="post_quantum_group_5c3520">"群組後量子驗證"</string>
@@ -254,6 +280,8 @@
     <string name="remove_all_other_devices_7ae122">"移除所有其他裝置"</string>
     <string name="remove_c3812f">"移除"</string>
     <string name="remove_device_b6083c">"移除裝置"</string>
+    <string name="remove_duress_passcode_750a92">"移除脅迫密碼"</string>
+    <string name="remove_passcode_9c1926">"移除密碼"</string>
     <string name="remove_this_device_7be060">"要移除這台裝置嗎？"</string>
     <string name="removes_the_group_from_this_64462d">"只會從這台裝置移除群組。離開時會先輪換你的傳送者金鑰，讓其餘成員無法再用你放棄的鏈解密訊息。其他成員仍會看到你是成員；若要真正離開，須由管理員將你移除。"</string>
     <string name="rename_3064d7">"重新命名"</string>
@@ -304,6 +332,10 @@
     <string name="sent_to_the_relay_af2efe">"已傳送到中繼站。"</string>
     <string name="session_not_established_yet_37766f">"工作階段尚未建立，正在等對方掃描你。"</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"請先在這支手機上設定螢幕鎖定。Pizzini 在移轉你的帳號之前會要求這項設定。"</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"請先設定 App 密碼。脅迫密碼會與它一併檢查，沒有真正的密碼，就無從輸入這兩組中的任何一組。"</string>
+    <string name="set_app_passcode_5d0944">"設定 App 密碼"</string>
+    <string name="set_duress_passcode_1441e2">"設定脅迫密碼"</string>
+    <string name="set_passcode_a98a6f">"設定密碼"</string>
     <string name="setting_up_a_new_secure_session_892999">"正在建立新的安全工作階段⋯"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"正在與此聯絡人建立新的安全工作階段。這會自動完成，可能需要幾個小時。"</string>
     <string name="setting_up_a_private_network_706f11">"正在設定私人網路連線。約需 30 秒。"</string>
@@ -324,6 +356,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"停止，這不是我的手機"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"這不是 Pizzini 的代碼。請在新裝置上選擇「連結到我的主要裝置」，並掃描它顯示的代碼。"</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"這不是 Pizzini 的轉移代碼。請在新手機上選擇「從舊手機轉移」，並掃描它顯示的代碼。"</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"這不是你目前的密碼。"</string>
     <string name="that_recovery_key_has_a_typing_42b799">"這組復原金鑰有輸入錯誤。請與你寫下的內容比對。"</string>
     <string name="that_s_your_own_card_72757f">"這是你自己的名片"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"下面的 60 位數字由你的身分和 %1$s 的身分計算而來。一切正常時，兩支手機顯示的數字會相同。如果在你們分享身分的過程中（透過簡訊、其他通訊軟體或 QR Code 的照片）有人替換了身分，數字就不會相符。"</string>
@@ -387,6 +420,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"這個中繼站記得這個帳號的另一個後量子身分。還原較舊的備份或重新安裝後，可能會發生這種情況。如果該身分沒有再次連線，中繼站會自動忘記它。大約需要 %1$s。之後這個帳號就會正常連線。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
     <string name="time_for_a_backup_31c53d">"該備份了"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"為確保你寫對了，請輸入這三組。"</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"與你真正的密碼太接近：打錯一個字就可能誤觸清除。請選擇更明顯不同的密碼。"</string>
+    <string name="too_many_failed_attempts_try_009a74">"嘗試失敗次數過多。請在 %1$s 再試一次。"</string>
     <string name="too_many_messages_queued_while_0960b9">"重新連線期間排隊的訊息太多。請稍後再試。"</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"舊手機用的轉移代碼"</string>
     <string name="transfer_from_my_old_phone_d726c7">"從舊手機轉移"</string>
@@ -402,6 +437,7 @@
     <string name="turn_on_encrypted_backups_004aa2">"開啟加密備份"</string>
     <string name="type_a_message_745cbc">"輸入訊息"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"未知（在 git checkout 之外建置）"</string>
+    <string name="unlock_4ac709">"解鎖"</string>
     <string name="use_pizzini_on_another_device_13578c">"在另一台裝置上使用 Pizzini"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"在多台裝置上使用 Pizzini。每台已連結的裝置都能讀取你的新訊息，直到你移除它為止。"</string>
     <string name="use_push_notifications_d7111d">"使用推播通知"</string>

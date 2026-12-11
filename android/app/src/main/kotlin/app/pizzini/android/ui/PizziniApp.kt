@@ -32,6 +32,12 @@ import androidx.compose.material3.MaterialTheme
 fun PizziniApp(graph: AppGraph) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier) {
         val phase by graph.phase.collectAsState()
+        val locked by graph.lock.controller.locked.collectAsState()
+        // While the lock is up the lock screen REPLACES every screen (nothing below it is composed). It covers the start phases too.
+        if (locked) {
+            LockScreen(graph.lock)
+            return@Surface
+        }
         when (val p = phase) {
             Phase.Loading -> CenteredMessage(stringResource(R.string.loading_ba3bbb)) { CircularProgressIndicator(Modifier.padding(top = 16.dp)) }
             Phase.Onboarding -> Onboarding(graph)

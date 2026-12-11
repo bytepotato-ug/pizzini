@@ -12,6 +12,9 @@
     <string name="added_by_another_admin_not_134c67">"toisen ylläpitäjän lisäämä, ei vahvistettu kasvokkain"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"lisännyt: %1$s, ei vahvistettu kasvokkain"</string>
     <string name="admin_8c6976">"ylläpitäjä"</string>
+    <string name="after_15_minutes_a93357">"15 minuutin kuluttua"</string>
+    <string name="after_1_minute_2c3dc5">"1 minuutin kuluttua"</string>
+    <string name="after_5_minutes_2584b3">"5 minuutin kuluttua"</string>
     <string name="after_you_confirm_here_and_on_b33b37">"Kun olet vahvistanut täällä ja uudessa puhelimessa, siirto alkaa."</string>
     <string name="all_device_numbers_of_this_3bfca1">"Kaikki tämän identiteetin laitenumerot on käytetty, myös poistettujen laitteiden numerot, eikä mitään numeroa käytetä koskaan kahdesti. Voit yhdistää toisen laitteen vain uudella identiteetillä, mikä muuttaa turvanumeroasi."</string>
     <string name="all_pizzini_data_on_this_phone_39e788">"Kaikki Pizzini-tiedot tässä puhelimessa poistetaan pysyvästi. Tee tämä vain, jos uusi puhelin näyttää keskustelusi."</string>
@@ -21,9 +24,12 @@
     <string name="also_copy_the_text_of_the_last_970886">"Kopioi myös viimeisen 30 päivän teksti"</string>
     <string name="an_account_can_have_up_to_5_b27c44">"Tilillä voi olla enintään 5 laitetta."</string>
     <string name="another_admin_a7539f">"toinen ylläpitäjä"</string>
+    <string name="app_passcode_31ebda">"Sovelluksen pääsykoodi"</string>
     <string name="ask_the_new_phone_again_a4f97d">"Kysy uudelta puhelimelta uudelleen"</string>
+    <string name="at_least_lld_characters_if_you_fca806">"Vähintään %1$d merkkiä. Jos syötät tämän pääsykoodin lukitusnäytöllä, Pizzini pyyhkii jokaisen viestin, yhteystiedon ja avaimen ja avautuu tyhjään tilaan. Valitse jotain mieleenpainuvaa, mutta oikeasta pääsykoodistasi selvästi poikkeavaa."</string>
     <string name="attach_a_file_21298c">"Lisää tiedosto"</string>
     <string name="attachment_is_no_longer_8f1127">"Liite ei ole enää saatavilla tällä laitteella."</string>
+    <string name="auto_lock_e0a303">"Automaattilukitus"</string>
     <string name="back_76900f">"Takaisin"</string>
     <string name="backup_and_transfer_669cea">"Varmuuskopio ja siirto"</string>
     <string name="backup_reminder_111a70">"Varmuuskopiomuistutus"</string>
@@ -39,6 +45,8 @@
     <string name="cancel_19766e">"Peruuta"</string>
     <string name="cancel_editing_d07a5a">"Peruuta muokkaus"</string>
     <string name="cancel_reply_2355f7">"Peruuta vastaus"</string>
+    <string name="change_duress_passcode_87c97b">"Vaihda pakkokoodi"</string>
+    <string name="change_passcode_026515">"Vaihda pääsykoodi"</string>
     <string name="chats_ef5b40">"Keskustelut"</string>
     <string name="checking_and_setting_up_your_090244">"Tietojasi tarkistetaan ja otetaan käyttöön."</string>
     <string name="checking_for_new_messages_c7bbab">"Tarkistetaan uusia viestejä"</string>
@@ -51,10 +59,12 @@
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Vahvista täysin vertaamalla turvanumeroa"</string>
     <string name="compare_the_numbers_b01a0c">"Vertaa lukuja"</string>
+    <string name="confirm_eebdd2">"Vahvista"</string>
     <string name="confirm_it_is_you_before_another_423606">"Vahvista, että se olet sinä, ennen kuin toinen laite yhdistetään"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Vahvista, että se olet sinä, ennen kuin Pizzini tekee varmuuskopion"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Vahvista, että se olet sinä, ennen kuin Pizzini vaihtaa varmuuskopioinnin avaimen"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Vahvista, että se olet sinä, ennen kuin Pizzini siirtyy uuteen puhelimeen"</string>
+    <string name="confirm_your_real_passcode_to_65ec80">"Vahvista oikea pääsykoodisi asettaaksesi pakkokoodin."</string>
     <string name="connected_12a7bd">"yhteys muodostettu"</string>
     <string name="connected_229655">"Yhteys muodostettu"</string>
     <string name="connecting_3d6df2">"muodostetaan yhteyttä"</string>
@@ -83,6 +93,7 @@
     <string name="couldn_t_remove_this_member_try_9d8da4">"Jäsentä ei voitu poistaa. Yritä uudelleen."</string>
     <string name="couldn_t_rename_the_group_try_d46f27">"Ryhmän nimeä ei voitu vaihtaa. Yritä uudelleen."</string>
     <string name="couldn_t_resend_keys_try_again_f454b5">"Avaimia ei voitu lähettää uudelleen. Yritä uudelleen."</string>
+    <string name="couldn_t_save_the_passcode_try_4cf8e3">"Pääsykoodia ei voitu tallentaa. Yritä uudelleen."</string>
     <string name="couldn_t_save_this_file_940df9">"Tiedostoa ei voitu tallentaa."</string>
     <string name="couldn_t_send_this_right_now_try_44d595">"Lähettäminen ei onnistunut juuri nyt. Yritä hetken kuluttua uudelleen."</string>
     <string name="couldn_t_verify_group_history_6ae84a">"Ryhmän historiaa ajalta ennen liittymistäsi ei voitu vahvistaa. Toiminto ohitettiin."</string>
@@ -90,6 +101,7 @@
     <string name="create_475949">"Luo"</string>
     <string name="create_backup_now_26c8ce">"Tee varmuuskopio nyt"</string>
     <string name="created_d70b9e">"Luotu"</string>
+    <string name="current_passcode_ff27d4">"Nykyinen pääsykoodi"</string>
     <string name="daily_b36c26">"Päivittäin"</string>
     <string name="decline_a2d285">"Hylkää"</string>
     <string name="decline_this_invitation_d7a34b">"Hylätäänkö tämä kutsu?"</string>
@@ -104,6 +116,8 @@
     <string name="distributor_8ab054">"Jakelija: %1$s"</string>
     <string name="done_11a676">"Valmis"</string>
     <string name="done_pizzini_on_this_phone_has_149abc">"Valmis. Pizzini on pyyhitty tästä puhelimesta."</string>
+    <string name="duress_passcode_can_t_match_your_122641">"Pakkokoodi ei voi olla sama kuin oikea pääsykoodisi."</string>
+    <string name="duress_passcode_f8eff2">"Pakkokoodi"</string>
     <string name="earlier_2a51d3">"aiemmin"</string>
     <string name="edit_464c4f">"Muokkaa"</string>
     <string name="edited_1fb9f4">"muokattu"</string>
@@ -111,6 +125,8 @@
     <string name="encrypted_backups_are_off_731eb5">"Salatut varmuuskopiot ovat pois päältä. Kun otat ne käyttöön, syntyy palautusavain, jonka kirjoitat muistiin."</string>
     <string name="encrypted_backups_are_on_pizzini_cf0afe">"Salatut varmuuskopiot ovat päällä. Pizzini säilyttää tässä puhelimessa palautusavaimestasi johdetun avaimen, jotta se voi tehdä uusia varmuuskopioita, mutta ei koskaan itse palautusavainta. Tarvitset palautusavaimen, kun palautat varmuuskopion uuteen puhelimeen. Varmuuskopion tekeminen tai avaimen vaihtaminen vaatii vahvistuksen, että se olet sinä."</string>
     <string name="end_to_end_encrypted_by_3afdc6">"libsignalin päästä päähän salaama: sama protokolla, jota Signal käyttää, samoine postkvanttipäivityksineen."</string>
+    <string name="enter_your_passcode_to_read_your_285850">"Syötä pääsykoodisi lukeaksesi viestisi."</string>
+    <string name="entering_this_passcode_at_the_d6cbda">"Tämän pääsykoodin syöttäminen lukitusnäytöllä pyyhkii jokaisen viestin, yhteystiedon ja avaimen ja avaa Pizzinin tyhjään tilaan. Pyyhintä on äänetön: varoitusta ei näytetä."</string>
     <string name="erase_now_817a30">"Pyyhi nyt"</string>
     <string name="erase_this_copy_and_start_over_356a5d">"Pyyhi tämä kopio ja aloita alusta"</string>
     <string name="erase_this_phone_1df520">"Pyyhi tämä puhelin"</string>
@@ -135,12 +151,15 @@
     <string name="group_settings_ba4062">"Ryhmäasetukset"</string>
     <string name="has_no_device_list_yet_until_one_c36a40">"Yhteystiedolla %1$s ei ole vielä laiteluetteloa. Ennen kuin sellainen saapuu, mikään ei suojaa tätä keskustelua siltä, että yhteystiedon %2$s identiteetin kopio esiintyy uutena laitteena, ja skannaamasi QR-koodi ei sisältänyt laiteluettelon avainta. Skannaa QR-koodi uudelleen henkilökohtaisesti tai vertaa turvanumeroa, kun %3$s on päivittänyt sovelluksen."</string>
     <string name="has_not_shown_a_post_quantum_d6294c">"%1$s ei ole vielä näyttänyt postkvantti-identiteettiä, joten yllä olevat numerot kattavat vain kaksi identiteettiavainta. Ne muuttuvat, kun se tulee näkyviin, ja näet siitä rivin keskustelussa."</string>
+    <string name="how_long_pizzini_stays_unlocked_73fe29">"Kuinka kauan Pizzini pysyy avattuna, kun siirryt pois siitä."</string>
     <string name="how_to_compare_deab2b">"Näin vertaat"</string>
     <string name="i_erased_the_old_phone_a03641">"Olen pyyhkinyt vanhan puhelimen"</string>
     <string name="i_wrote_it_down_cd65f6">"Olen kirjoittanut sen muistiin"</string>
     <string name="identity_was_pasted_verify_5fffe1">"Identiteetti liitettiin: vahvista turvanumero ennen jakamista"</string>
     <string name="idle_4fb623">"valmiustilassa"</string>
     <string name="ignore_fce77c">"Ohita"</string>
+    <string name="immediately_0fe556">"Heti"</string>
+    <string name="incorrect_passcode_fa9b45">"Väärä pääsykoodi."</string>
     <string name="invitation_af4ea0">"Kutsu"</string>
     <string name="invitations_14210e">"Kutsut"</string>
     <string name="invited_by_c7a6f1">"Kutsunut"</string>
@@ -188,10 +207,12 @@
     <string name="name_of_the_new_device_8018dd">"Uuden laitteen nimi"</string>
     <string name="needs_attention_ca25ba">"vaatii huomiota"</string>
     <string name="never_6300ef">"Ei koskaan"</string>
+    <string name="new_duress_passcode_644072">"Uusi pakkokoodi"</string>
     <string name="new_group_ce58c1">"Uusi ryhmä…"</string>
     <string name="new_group_df796c">"Uusi ryhmä"</string>
     <string name="new_message_78f597">"Uusi viesti"</string>
     <string name="new_name_04eea2">"Uusi nimi"</string>
+    <string name="new_passcode_b3e041">"Uusi pääsykoodi"</string>
     <string name="no_contacts_yet_645a0f">"Ei vielä yhteystietoja."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Jakelijasovellusta ei ole asennettu. Asenna sellainen käyttääksesi pushia. Ilman sitä Pizzini vastaanottaa viestejä vain, kun se on auki tai ”Pysy tavoitettavissa” on päällä."</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Ei enempää lisättäviä yhteystietoja. Jokainen yhdistetty yhteystieto on jo tässä ryhmässä, tai yhdistä ensin lisää yhteystietoja."</string>
@@ -210,8 +231,12 @@
     <string name="on_your_old_phone_open_settings_c49a6b">"Avaa vanhassa puhelimessa Asetukset, sitten ”Siirrä uuteen puhelimeen”, ja skannaa tämä koodi."</string>
     <string name="only_this_device_keeps_your_683a7c">"Vain tämä laite säilyttää tilisi."</string>
     <string name="open_settings_3f9401">"Avaa Asetukset"</string>
+    <string name="optional_if_you_ever_enter_this_1aa9ca">"Valinnainen. Jos joskus syötät tämän pääsykoodin lukitusnäytöllä, Pizzini pyyhkii jokaisen viestin, yhteystiedon ja avaimen ja avautuu tyhjään tilaan. Käytä sitä, jos sinut joskus pakotetaan avaamaan sovellus tahtosi vastaisesti."</string>
     <string name="original_message_not_available_b86ef4">"Alkuperäinen viesti ei ole saatavilla"</string>
     <string name="pair_some_contacts_first_groups_8adf55">"Yhdistä ensin joitakin yhteystietoja. Ryhmiin voi kutsua vain ihmisiä, jotka olet yhdistänyt QR-koodilla kasvokkain."</string>
+    <string name="passcode_56c371">"Pääsykoodi"</string>
+    <string name="passcode_must_be_at_least_lld_190056">"Pääsykoodissa on oltava vähintään %1$d merkkiä."</string>
+    <string name="passcode_permanently_locked_c0f41f">"Pääsykoodi on lukittu pysyvästi liian monen epäonnistuneen yrityksen jälkeen. Palauta pääsy asentamalla sovellus uudelleen."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Liitä yhteystieto leikepöydältä"</string>
     <string name="pasted_not_yet_verified_1da517">"Liitetty, ei vielä vahvistettu"</string>
     <string name="photo_or_video_4e9145">"Kuva tai video"</string>
@@ -224,6 +249,7 @@
     <string name="pizzini_for_android_has_no_push_91ac1f">"Pizzini Androidille ei vielä tue push-ilmoituksia. Viestit saapuvat, kun Pizzini on auki tai Pysy tavoitettavissa on päällä. Sillä välin sinulle lähetetty viesti odottaa välityspalvelimilla, kunnes se vanhenee tai kunnes avaat Pizzinin."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini havaitsi, että tämän laitteen tallennetut tiedot olivat vanhempia kuin täällä tehty viimeisin muutos. Todennäköisesti vanha kopio palautettiin. Turvallisuuden vuoksi suojatut istuntosi jokaisen yhteystiedon kanssa uusitaan. Välillä saapuneet viestit voivat puuttua."</string>
     <string name="pizzini_is_connected_a729db">"Pizzini on yhteydessä"</string>
+    <string name="pizzini_is_locked_01d76d">"Pizzini on lukittu"</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini tarvitsee kameran käyttöoikeuden yhteystiedon QR-koodin skannaamiseen. Ota se käyttöön Asetuksissa tai lisää yhteystieto skannaamatta: pyydä häntä skannaamaan QR-koodisi tai liitä hänen yhteystietokorttinsa kohtaan Lisää yhteystieto."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini poisti sijainti- ja kameratiedot ennen lähetystä. Pikseleissä voi silti olla yksilöllinen kennon sormenjälki."</string>
     <string name="post_quantum_group_5c3520">"Ryhmän postkvanttitodennus"</string>
@@ -256,6 +282,8 @@
     <string name="remove_all_other_devices_7ae122">"Poista kaikki muut laitteet"</string>
     <string name="remove_c3812f">"Poista"</string>
     <string name="remove_device_b6083c">"Poista laite"</string>
+    <string name="remove_duress_passcode_750a92">"Poista pakkokoodi"</string>
+    <string name="remove_passcode_9c1926">"Poista pääsykoodi"</string>
     <string name="remove_this_device_7be060">"Poistetaanko tämä laite?"</string>
     <string name="removes_the_group_from_this_64462d">"Poistaa ryhmän vain tältä laitteelta. Poistuminen vaihtaa ensin lähettäjäavaimesi, jotta jäljelle jäävät jäsenet eivät enää voi purkaa viestejä hylkäämälläsi ketjulla. Muut jäsenet näkevät sinut edelleen jäsenenä. Pyydä ylläpitäjää poistamaan sinut, jos haluat poistua kunnolla."</string>
     <string name="rename_3064d7">"Nimeä uudelleen"</string>
@@ -306,6 +334,10 @@
     <string name="sent_to_the_relay_af2efe">"Lähetetty välityspalvelimelle."</string>
     <string name="session_not_established_yet_37766f">"Istuntoa ei ole vielä muodostettu. Odotetaan, että toinen osapuoli skannaa sinut."</string>
     <string name="set_a_screen_lock_on_this_phone_9a3242">"Aseta ensin tähän puhelimeen näytön lukitus. Pizzini pyytää sitä, ennen kuin se siirtää tilisi."</string>
+    <string name="set_an_app_passcode_first_the_d014e0">"Aseta ensin sovelluksen pääsykoodi. Pakkokoodi tarkistetaan sen rinnalla: ilman oikeaa pääsykoodia kumpaakaan ei voi syöttää."</string>
+    <string name="set_app_passcode_5d0944">"Aseta sovelluksen pääsykoodi"</string>
+    <string name="set_duress_passcode_1441e2">"Aseta pakkokoodi"</string>
+    <string name="set_passcode_a98a6f">"Aseta pääsykoodi"</string>
     <string name="setting_up_a_new_secure_session_892999">"Muodostetaan uutta suojattua istuntoa…"</string>
     <string name="setting_up_a_new_secure_session_9c757f">"Muodostetaan uutta suojattua istuntoa tämän yhteystiedon kanssa. Se tapahtuu itsestään ja voi kestää muutaman tunnin."</string>
     <string name="setting_up_a_private_network_706f11">"Yksityistä verkkoyhteyttä otetaan käyttöön. Kestää noin 30 sekuntia."</string>
@@ -326,6 +358,7 @@
     <string name="stop_this_is_not_my_phone_c82e22">"Seis, tämä ei ole minun puhelimeni"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Tämä ei ole Pizzini-koodi. Valitse uudella laitteella ”Yhdistä päälaitteeseeni” ja skannaa koodi, jonka se näyttää."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Tämä ei ole Pizzinin siirtokoodi. Valitse uudessa puhelimessa ”Siirrä vanhasta puhelimesta” ja skannaa koodi, jonka se näyttää."</string>
+    <string name="that_isn_t_your_current_passcode_9347e5">"Tämä ei ole nykyinen pääsykoodisi."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"Tässä palautusavaimessa on kirjoitusvirhe. Vertaa sitä muistiin kirjoittamaasi."</string>
     <string name="that_s_your_own_card_72757f">"Tämä on oma korttisi"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"Alla olevat 60 numeroa lasketaan sinun ja yhteystiedon %1$s identiteeteistä. Molemmat puhelimet näyttävät samat numerot, kun kaikki on kunnossa. Jos joku vaihtoi identiteetin sillä aikaa, kun jaoitte niitä tekstiviestillä, toisella viestimellä tai QR-koodin valokuvalla, numerot eivät täsmää."</string>
@@ -389,6 +422,8 @@
     <string name="this_relay_remembers_a_different_2e5cac">"Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin. Näin voi käydä vanhemman varmuuskopion palauttamisen tai uudelleenasennuksen jälkeen. Välityspalvelin unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä uudelleen. Siihen menee noin %1$s. Sen jälkeen tämä tili yhdistää normaalisti. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
     <string name="time_for_a_backup_31c53d">"Aika varmuuskopioida"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Varmistaaksesi, että kirjoitit avaimen oikein muistiin, kirjoita nämä kolme ryhmää."</string>
+    <string name="too_close_to_your_real_passcode_5f9c61">"Liian lähellä oikeaa pääsykoodiasi: yksi kirjoitusvirhe voisi pyyhkiä kaiken vahingossa. Valitse jotain selvemmin erilaista."</string>
+    <string name="too_many_failed_attempts_try_009a74">"Liian monta epäonnistunutta yritystä. Yritä uudelleen klo %1$s."</string>
     <string name="too_many_messages_queued_while_0960b9">"Liian monta viestiä jonossa yhteyden uudelleenmuodostuksen aikana. Yritä myöhemmin uudelleen."</string>
     <string name="transfer_code_for_your_old_phone_d518a2">"Siirtokoodi vanhaa puhelintasi varten"</string>
     <string name="transfer_from_my_old_phone_d726c7">"Siirrä vanhasta puhelimesta"</string>
@@ -405,6 +440,7 @@
     <string name="turn_on_encrypted_backups_004aa2">"Ota salatut varmuuskopiot käyttöön"</string>
     <string name="type_a_message_745cbc">"kirjoita viesti"</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Tuntematon (rakennettu git-checkoutin ulkopuolella)"</string>
+    <string name="unlock_4ac709">"Avaa"</string>
     <string name="use_pizzini_on_another_device_13578c">"Käytä Pizzini-sovellusta toisella laitteella"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Käytä Pizzini-sovellusta useammalla kuin yhdellä laitteella. Jokainen yhdistetty laite voi lukea uudet viestisi, kunnes poistat sen."</string>
     <string name="use_push_notifications_d7111d">"Käytä push-ilmoituksia"</string>
