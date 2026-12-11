@@ -163,6 +163,8 @@ class PizziniEngine(
     override val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
     private val _contacts = MutableStateFlow<List<ContactInfo>>(emptyList())
     override val contacts: StateFlow<List<ContactInfo>> = _contacts.asStateFlow()
+    private val _blocked = MutableStateFlow<List<ContactInfo>>(emptyList())
+    override val blockedContacts: StateFlow<List<ContactInfo>> = _blocked.asStateFlow()
     private val _groups = MutableStateFlow<List<GroupInfo>>(emptyList())
     override val groups: StateFlow<List<GroupInfo>> = _groups.asStateFlow()
     private val _reports = MutableStateFlow<List<RelayReport>>(emptyList())
@@ -1021,7 +1023,8 @@ class PizziniEngine(
             rebuild(peerHex)
             AddResult.Added(peerHex)
         } catch (e: PizziniException) {
-            AddResult.Failed(e.message ?: "failed")
+            // `MessengerError::Blocked`: the identity is a blocked contact (the meta above exists already, so nothing was invented).
+            if ("blocked" in e.message.orEmpty()) AddResult.Blocked else AddResult.Failed(e.message ?: "failed")
         }
     }
 
@@ -1037,6 +1040,7 @@ class PizziniEngine(
     private suspend fun sendOneToOne(peerHex: String, t: String, reply: ByteArray?): SendResultUi {
         val peer = unhex(peerHex)
         val st = synchronized(lock) { states[peerHex] }
+        if (st?.blocked == true) return SendResultUi.Blocked
         if (st == null || !st.sessionEstablished) return SendResultUi.NoSession
         if (reply != null) {
             // A reply needs a token at once (only plain text is queued behind a chain refresh).
@@ -1355,6 +1359,27 @@ class PizziniEngine(
         persistSignal.trySend(Unit)
     }
 
+    override suspend fun setBlocked(peerHex: String, blocked: Boolean): Boolean {
+        val id = unhex(peerHex)
+        val known = try {
+            m.setBlocked(id, blocked)
+        } catch (e: PizziniException) {
+            false
+        }
+        if (!known) return false
+        refreshStates()
+        flush()
+        persistSignal.trySend(Unit)
+        // The other devices of the account follow (PROTOCOL 12, `BlockChanged`); each of them applies its own guard
+        // (`block_change_allowed`). With no other device the core sends nothing.
+        try {
+            m.syncBlockChanged(id, blocked)
+        } catch (e: Exception) {
+            // A device that is offline catches up at the next sync; the block itself is already in force here.
+        }
+        return true
+    }
+
     override fun markRead(scopeHex: String) {
         val isGroup = scopeHex.length == GROUP_HEX
         synchronized(lock) {
@@ -1501,7 +1526,7 @@ class PizziniEngine(
     }
 
     private fun publishContacts() {
-        val list = synchronized(lock) {
+        val all = synchronized(lock) {
             metas.map { (h, meta) ->
                 val raw = chats[h]?.raw.orEmpty()
                 val last = raw.lastOrNull { it.kind != "system" && !it.deleted }
@@ -1521,10 +1546,12 @@ class PizziniEngine(
                         else -> Verification.UNKNOWN
                     },
                     verifiedAtMillis = meta.verifiedAt,
+                    blocked = states[h]?.blocked == true,
                 )
             }.sortedByDescending { it.lastTimeMillis }
         }
-        _contacts.value = list
+        _contacts.value = all.filter { !it.blocked }
+        _blocked.value = all.filter { it.blocked }.sortedBy { it.name.lowercase().ifEmpty { it.idHex } }
     }
 
     // ───── what tests compare after a restart ─────────────────────────

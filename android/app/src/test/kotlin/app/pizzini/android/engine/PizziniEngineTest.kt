@@ -802,4 +802,55 @@ class PizziniEngineTest {
             assertTrue(alice.engine.contacts.value.isEmpty())
         }
     }
+
+    /**
+     * Blocking, end to end: the contact leaves the chat list and shows in the blocked list with its name, nothing is sent to it, its
+     * messages are dropped by the core (no row, no unread) and stay dropped after the block is lifted, its card is refused, the block
+     * survives a restart, and unblocking brings the chat back with the old rows and a working session.
+     */
+    @Test
+    fun aBlockedContactIsDroppedAndHiddenAndTheChatComesBackOnUnblock() {
+        LoopbackRelay().use { relay ->
+            var alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            send(bob, alice.id, "before the block")
+            await("Alice got the first text") { msg(alice, bob.id, "before the block") }
+
+            assertTrue(runBlocking { alice.engine.setBlocked(bob.id, true) })
+            assertTrue("blocked contacts are not chats", alice.engine.contacts.value.none { it.idHex == bob.id })
+            val listed = alice.engine.blockedContacts.value.single()
+            assertEquals(bob.id, listed.idHex)
+            assertEquals("Bob", listed.name)
+            assertTrue(listed.blocked)
+            assertFalse(runBlocking { alice.engine.setBlocked("05" + "00".repeat(32), true) })
+
+            // Nothing is sent to a blocked contact, and its card is refused (the contact is still known to the core).
+            assertEquals(SendResultUi.Blocked, runBlocking { alice.engine.sendText(bob.id, "to a blocked contact", null) })
+            assertEquals(AddResult.Blocked, runBlocking { alice.engine.addContact(bob.card, "Bob again") })
+
+            // The block is in the database: a restart finds it.
+            alice = restart(alice, relay.port)
+            assertEquals(listOf(bob.id), alice.engine.blockedContacts.value.map { it.idHex })
+            assertTrue(alice.engine.contacts.value.none { it.idHex == bob.id })
+            assertEquals(SendResultUi.Blocked, runBlocking { alice.engine.sendText(bob.id, "still blocked", null) })
+
+            // Bob writes: the core drops it. Give the relay and the core time, then check that nothing arrived.
+            send(bob, alice.id, "while blocked")
+            Thread.sleep(3_000)
+            assertNull("a blocked contact's text must not become a row", msg(alice, bob.id, "while blocked"))
+            assertEquals("the dropped text adds no unread", 1, alice.engine.blockedContacts.value.single().unread)
+
+            // Lifting the block: the chat is back as it was, and what was dropped stays dropped.
+            assertTrue(runBlocking { alice.engine.setBlocked(bob.id, false) })
+            assertTrue(alice.engine.blockedContacts.value.isEmpty())
+            assertNotNull(alice.engine.contacts.value.firstOrNull { it.idHex == bob.id })
+            send(bob, alice.id, "after the block")
+            await("Alice got the text after the block") { msg(alice, bob.id, "after the block") }
+            assertNotNull(msg(alice, bob.id, "before the block"))
+            assertNull(msg(alice, bob.id, "while blocked"))
+            send(alice, bob.id, "and back")
+            await("Bob got the answer") { msg(bob, alice.id, "and back") }
+        }
+    }
 }

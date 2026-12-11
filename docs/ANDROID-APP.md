@@ -355,6 +355,25 @@ Stage stays "the shared core owns the rules"; the additions are the seams a host
   group blob, to find its rows), `PizziniMessenger.send_ack(peer, device, message id)` with `Messenger::send_ack` and `emit_ack` returning
   whether a relay took the ACK. The import itself (`import_legacy`) is from the stage 3 storage work.
 
+## Blocking and chat search
+
+**Blocking** (`Messaging.setBlocked`, `PizziniEngine`): the core owns the flag (`Messenger::set_blocked`, `ContactStateRecord.blocked`). A blocked
+contact is dropped at every receive gate of the core (no row, no unread, no ACK path from the app) and `send_text` refuses it; the engine also
+answers `SendResultUi.Blocked` before it tries. Unlike iOS, which deletes the contact row and keeps only an identity list, the core keeps the contact,
+so the Blocked contacts list (Settings) shows the name plus the short identity, and unblocking brings the chat back with its old rows and session.
+`Messaging.contacts` excludes blocked contacts (chat list, new group, add member); `blockedContacts` lists them. Block is on the Safety number screen
+(secure confirmation with the iOS text); a blocked chat that is still open shows a strip with Unblock. A card of a blocked contact is refused with the
+iOS wording. Linked devices: after a successful change the engine calls `sync_block_changed`; the receiving device applies it under the core's rule
+(`block_change_allowed`: only for a known contact or while the unknown block list is small). Not done: blocks synced from another device for an identity
+that is no contact here live in the core's `blocked_unknown` set, which the FFI does not list, so they are not shown.
+
+**Search** (`search/ChatSearch.kt`, port of `ChatSearch.swift`, tests `ChatSearchTest`): on the chat list (Search button) and inside a chat (Search
+button, find bar with n of m, previous, next, wrap). Case and diacritics are ignored (NFD, marks removed, lower case, with a map back to the original text
+for snippets and highlights), the query is trimmed, rows are matched by text and file name, deleted rows, notes, session rows, unsent rows, blocked contacts
+and pending group invitations are skipped, newest first, at most 200 hits, snippet of 80 characters around the first match. A hit opens
+`chat/<scope>/<row>/<query>` at that row with the query in the find bar. Everything is in memory over the rows the engine already holds: no index, nothing
+stored, the query is not saved with the screen state. A range query in the FFI would only be needed for very large histories; not built.
+
 ## Strings
 
 `tools/localization/android-strings.mjs` turns `pizzini/Localization/<code>.json` into `values*/strings.xml` for all 24

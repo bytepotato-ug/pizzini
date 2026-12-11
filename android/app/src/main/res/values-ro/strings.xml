@@ -32,6 +32,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"Copiile de rezervă nu au putut fi activate. Încercați din nou."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"Copiile de rezervă făcute cu cheia veche nu pot fi deschise cu cea nouă. Păstrați cheia veche dacă mai aveți nevoie de ele."</string>
     <string name="binary_digest_935df8">"Rezumat binar"</string>
+    <string name="block_211d0b">"Blochează"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"Blocați acest contact? Nu va mai putea ajunge la dumneavoastră decât dacă îl deblocați. Spre deosebire de ștergere, blocarea rămâne valabilă chiar și la o încercare de reasociere."</string>
+    <string name="blocked_6973dd">"blocat"</string>
+    <string name="blocked_contacts_a7940c">"Contacte blocate"</string>
     <string name="both_devices_keep_working_586fd3">"Ambele dispozitive continuă să funcționeze. Contactele dvs. trimit fiecare mesaj către toate dispozitivele."</string>
     <string name="both_phones_must_show_the_same_e62c38">"Ambele telefoane trebuie să afișeze același număr. Dacă diferă, este posibil să fie conectat altcineva. Opriți-vă și începeți din nou."</string>
     <string name="build_state_129182">"Stare compilare"</string>
@@ -50,6 +54,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"Alegeți asta doar dacă telefonul nou arată o eroare sau nicio conversație. Dacă ambele telefoane intră online cu datele dumneavoastră din Pizzini, mesajele se pierd."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"Alegeți fișierul copiei de rezervă și introduceți cheia de recuperare pe care ați notat-o când ați activat copiile de rezervă."</string>
     <string name="clean_reproducible_build_69d63f">"Curat (eligibil pentru compilare reproductibilă)"</string>
+    <string name="clear_search_3b7ea5">"Șterge căutarea"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Comparați numărul de siguranță pentru verificare completă"</string>
     <string name="compare_the_numbers_b01a0c">"Comparați numerele"</string>
@@ -119,10 +124,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"Șterge această copie și începe din nou"</string>
     <string name="erase_this_phone_1df520">"Șterge acest telefon"</string>
     <string name="every_linked_device_can_read_4f1e6d">"Fiecare dispozitiv conectat poate citi mesajele dvs. noi și poate scrie ca dvs. până îl eliminați. Eliminarea are efect pentru fiecare contact când primește lista nouă. Un dispozitiv eliminat care rămâne offline păstrează ce a primit deja până se conectează și se șterge singur."</string>
+    <string name="exit_search_1655ed">"Ieși din căutare"</string>
     <string name="expired_before_reaching_them_2b5970">"Expirat înainte de a ajunge la destinatar"</string>
     <string name="failed_5d28a9">"eșuat"</string>
     <string name="faq_dbc468">"Întrebări frecvente"</string>
     <string name="file_50009c">"Fișier"</string>
+    <string name="find_in_chat_df9554">"Caută în conversație"</string>
+    <string name="find_in_this_chat_49be9b">"Caută în această conversație"</string>
     <string name="from_the_device_list_sent_both_720344">"Din lista de dispozitive trimisă de %1$s. Ambele telefoane arată aceeași linie când nu e nimic în neregulă. Nu se schimbă când %2$s conectează un alt dispozitiv."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"Din codul QR scanat. %1$s nu a trimis încă o listă de dispozitive."</string>
     <string name="generates_a_fresh_chain_and_031211">"Generează un lanț nou și îl transmite membrilor rămași. Limitează fereastra de după compromitere dacă bănuiți că acest dispozitiv este compromis."</string>
@@ -177,6 +185,7 @@
         <item quantity="few">"%1$d membri"</item>
         <item quantity="other">"%1$d de membri"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d din %2$d"</string>
     <string name="loading_ba3bbb">"Se încarcă…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Creează o identitate nouă și păstrează acest telefon"</string>
     <string name="make_a_new_key_fbba45">"Creează o cheie nouă"</string>
@@ -184,6 +193,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"Creează o cheie de recuperare nouă"</string>
     <string name="mark_as_not_verified_54d86d">"Marchează ca neverificat"</string>
     <string name="members_1044a4">"Membri"</string>
+    <string name="messages_04d7b4">"Mesaje"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Mesajele și cheile sunt stocate criptat doar pe acest telefon. Copiile de rezervă Android ale aplicației sunt dezactivate. Cheia care le protejează este criptată de Android Keystore și nu părăsește niciodată acest telefon."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"Mesajele trimise către dumneavoastră după acea copie de rezervă nu sunt incluse. Pizzini reînnoiește acum sesiunea securizată cu fiecare dintre contactele dumneavoastră."</string>
     <string name="microphone_access_is_off_turn_it_33a1c7">"Accesul la microfon este dezactivat. Activați-l în Configurări pentru a înregistra mesaje vocale."</string>
@@ -199,11 +209,16 @@
     <string name="new_group_df796c">"Grup nou"</string>
     <string name="new_message_78f597">"Mesaj nou"</string>
     <string name="new_name_04eea2">"Nume nou"</string>
+    <string name="next_match_825e5a">"Potrivirea următoare"</string>
     <string name="no_contacts_yet_645a0f">"Niciun contact încă."</string>
     <string name="no_distributor_app_is_installed_758dd4">"Nu este instalată nicio aplicație distribuitor. Instalați una pentru a folosi push. Fără ea, Pizzini primește mesaje doar cât timp este deschis sau cât timp „Disponibilitate permanentă” este activată."</string>
+    <string name="no_matches_2df01a">"Nicio potrivire"</string>
+    <string name="no_matches_for_9bfc3f">"Nicio potrivire pentru „%1$s”"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nu mai există contacte de adăugat: fiecare contact asociat 1:1 este deja în acest grup. Asociați mai întâi alte contacte."</string>
+    <string name="no_one_is_blocked_a0c785">"Niciun contact blocat."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Fără numere de telefon. Asociere prin coduri QR, față în față."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Fără telemetrie, fără analiză, fără SDK-uri terțe."</string>
+    <string name="none_dc937b">"Niciunul"</string>
     <string name="none_of_your_relays_has_572814">"Niciunul dintre releele dvs. nu a confirmat încă suportul pentru dispozitive conectate. Conectarea este totuși posibilă; mesajele ajung la dispozitivul nou după ce un releu îl suportă."</string>
     <string name="not_a_contact_card_301fcb">"Nu este un card de contact"</string>
     <string name="not_now_a0e63d">"Nu acum"</string>
@@ -241,6 +256,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"Identitatea post-cuantică se potrivește cu un cod de verificare"</string>
     <string name="post_quantum_identity_not_147ee8">"Identitate post-cuantică neconfirmată"</string>
     <string name="preparing_identity_d1134b">"se pregătește identitatea…"</string>
+    <string name="previous_match_daa2f8">"Potrivirea anterioară"</string>
     <string name="privacy_54a57c">"Confidențialitate"</string>
     <string name="promote_to_admin_ae687c">"Promovează la administrator"</string>
     <string name="protocol_cf0883">"Protocol"</string>
@@ -305,6 +321,9 @@
     <string name="scan_their_code_5d0587">"Scanează codul contactului"</string>
     <string name="scanned_in_person_75789b">"Scanare făcută față în față"</string>
     <string name="scanned_post_quantum_identity_35409c">"Identitate post-cuantică scanată, în așteptarea dovezii"</string>
+    <string name="search_49c266">"Căutare"</string>
+    <string name="search_chats_and_messages_f3cf8d">"Căutare în conversații și mesaje"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"Căutarea se face în toate conversațiile. Majusculele și diacriticele sunt ignorate."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Cip hardware securizat (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sesiune securizată stabilită."</string>
     <string name="security_8f6fb4">"Securitate"</string>
@@ -421,6 +440,8 @@
     <string name="turn_on_backups_d21bb0">"Activează copiile de rezervă"</string>
     <string name="turn_on_encrypted_backups_004aa2">"Activează copiile de rezervă criptate"</string>
     <string name="type_a_message_745cbc">"scrieți un mesaj"</string>
+    <string name="unblock_712da6">"Deblochează"</string>
+    <string name="unblock_them_from_settings_9b6828">"Deblocați contactul din Configurări → Contacte blocate înainte de a-l adăuga din nou."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Necunoscut (compilat în afara unui checkout git)"</string>
     <string name="use_pizzini_on_another_device_13578c">"Folosiți Pizzini pe alt dispozitiv"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Folosiți Pizzini pe mai multe dispozitive. Fiecare dispozitiv conectat poate citi mesajele dvs. noi până îl eliminați."</string>
@@ -449,6 +470,7 @@
     <string name="you_08b041">"Dumneavoastră"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Nu mai faceți parte din acest grup."</string>
     <string name="you_bb0347">"dvs."</string>
+    <string name="you_blocked_this_contact_424287">"Ați blocat acest contact"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"Număr de siguranță confirmat cu %1$s. Data confirmării: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Ați șters acest mesaj"</string>
     <string name="you_re_added_as_admin_443686">"Primiți automat rolul de administrator. Număr maxim de membri pe grup: %1$d."</string>

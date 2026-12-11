@@ -400,7 +400,29 @@
     "Microphone access is off. Turn it on in Settings to record voice messages.",
     "Touch and hold the microphone to record.",
     "The five minute limit was reached. Send the voice message or discard it.",
-    "Couldn't send the voice message. It is kept here until you send or discard it."
+    "Couldn't send the voice message. It is kept here until you send or discard it.",
+    "%lld of %lld",
+    "Search",
+    "Messages",
+    "Block",
+    "Unblock",
+    "None",
+    "No one is blocked.",
+    "Blocked contacts",
+    "You blocked this contact",
+    "Unblock them from Settings → Blocked contacts before adding them again.",
+    "Find in chat",
+    "Find in this chat",
+    "No matches",
+    "Previous match",
+    "Next match",
+    "Exit search",
+    "Clear search",
+    "Search chats and messages",
+    "Search runs across all chats. Case and accents are ignored.",
+    "No matches for “%@”",
+    "Block this contact? They won't be able to reach you again unless you unblock them. Unlike Delete, blocking persists even if they try to re-pair.",
+    "blocked"
   ],
   "new": {
     "Stay reachable": "Title of a setting that keeps the app connected in the background.",
@@ -455,6 +477,8 @@
     "This device is linked. Your contacts are here. Your main device keeps working. Messages from your contacts reach this device once they have seen the update, which can take a moment.": "Message on a device that was just linked to an existing account. Same as the iOS text except that the main device can be an iPhone or an Android phone.",
     "This device was removed from your Pizzini account and has erased its data.": "Notice on the first screen of a fresh install after a linked device was removed from the account by the main device and erased itself.",
     "This is a linked device. To remove it, remove it on your main device.": "Note on a linked device explaining that it can only be removed from the main device. The main device can be an iPhone or an Android phone.",
-    "The new phone has everything. This phone is erased in %lld s.": "Status on the old phone after the new phone confirmed everything. The placeholder is the number of seconds until this phone erases itself. 's' is the abbreviation of seconds; this is a separate text from the iOS one because the iOS text is a plural form in other languages."
+    "The new phone has everything. This phone is erased in %lld s.": "Status on the old phone after the new phone confirmed everything. The placeholder is the number of seconds until this phone erases itself. 's' is the abbreviation of seconds; this is a separate text from the iOS one because the iOS text is a plural form in other languages.",
+    "Block someone on the Safety number screen of their chat. A blocked contact is hidden from your chats, what they send is dropped, nothing is sent to them, and this holds if they try to pair again. Your other devices follow.": "Footer of the Blocked contacts screen in the Android app. 'Safety number' is the exact title of that screen in the existing app; use its translation.",
+    "Unblocking brings the chat back as it was. Your contact can write to you again; what they sent during the block is not shown.": "Footer of the Blocked contacts screen when at least one contact is blocked, Android app."
   }
 }

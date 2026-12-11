@@ -32,6 +32,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"No se pudieron activar las copias de seguridad. Inténtalo de nuevo."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"Las copias de seguridad que hiciste con la clave anterior no se pueden abrir con la nueva. Conserva la clave anterior si todavía las necesitas."</string>
     <string name="binary_digest_935df8">"Resumen del binario"</string>
+    <string name="block_211d0b">"Bloquear"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"¿Bloquear este contacto? No podrá volver a contactarte salvo que lo desbloquees. A diferencia de Eliminar, el bloqueo se mantiene aunque intente emparejarse de nuevo."</string>
+    <string name="blocked_6973dd">"bloqueado"</string>
+    <string name="blocked_contacts_a7940c">"Contactos bloqueados"</string>
     <string name="both_devices_keep_working_586fd3">"Ambos dispositivos siguen funcionando. Los contactos envían cada mensaje a todos los dispositivos."</string>
     <string name="both_phones_must_show_the_same_e62c38">"Los dos teléfonos deben mostrar el mismo número. Si son distintos, puede que haya otra persona conectada. Detén el proceso y empieza de nuevo."</string>
     <string name="build_state_129182">"Estado de la compilación"</string>
@@ -50,6 +54,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"Elige esto solo si el teléfono nuevo muestra un error o ningún chat. Si los dos teléfonos se conectan a internet con tu Pizzini, se pierden mensajes."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"Elige tu archivo de copia de seguridad y escribe la clave de recuperación que anotaste al activar las copias."</string>
     <string name="clean_reproducible_build_69d63f">"Limpia (apta para compilación reproducible)"</string>
+    <string name="clear_search_3b7ea5">"Borrar búsqueda"</string>
     <string name="commit_82a9c4">"Commit"</string>
     <string name="compare_safety_number_to_fully_72c23c">"Compara el número de seguridad para verificar del todo"</string>
     <string name="compare_the_numbers_b01a0c">"Compara los números"</string>
@@ -119,10 +124,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"Borrar esta copia y empezar de nuevo"</string>
     <string name="erase_this_phone_1df520">"Borrar este teléfono"</string>
     <string name="every_linked_device_can_read_4f1e6d">"Cada dispositivo vinculado puede leer tus mensajes nuevos y escribir como tú hasta que lo quites. Quitarlo surte efecto para cada contacto cuando recibe la lista nueva. Un dispositivo quitado que sigue sin conexión conserva lo que ya recibió hasta que se conecta y se borra solo."</string>
+    <string name="exit_search_1655ed">"Salir de la búsqueda"</string>
     <string name="expired_before_reaching_them_2b5970">"Caducó antes de llegar"</string>
     <string name="failed_5d28a9">"fallido"</string>
     <string name="faq_dbc468">"Preguntas frecuentes"</string>
     <string name="file_50009c">"Archivo"</string>
+    <string name="find_in_chat_df9554">"Buscar en el chat"</string>
+    <string name="find_in_this_chat_49be9b">"Buscar en este chat"</string>
     <string name="from_the_device_list_sent_both_720344">"De la lista de dispositivos que envió %1$s. Si todo va bien, ambos teléfonos muestran la misma línea. No cambia cuando %2$s vincula otro dispositivo."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"Del código QR que escaneaste. %1$s aún no ha enviado una lista de dispositivos."</string>
     <string name="generates_a_fresh_chain_and_031211">"Genera una cadena nueva y la difunde a los miembros restantes. Acota el periodo posterior a un compromiso si sospechas que este dispositivo está comprometido."</string>
@@ -175,6 +183,7 @@
         <item quantity="one">"%1$d miembro"</item>
         <item quantity="other">"%1$d miembros"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d de %2$d"</string>
     <string name="loading_ba3bbb">"Cargando…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Crear una identidad nueva y conservar este teléfono"</string>
     <string name="make_a_new_key_fbba45">"Crear una clave nueva"</string>
@@ -182,6 +191,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"Crear una clave de recuperación nueva"</string>
     <string name="mark_as_not_verified_54d86d">"Marcar como no verificado"</string>
     <string name="members_1044a4">"Miembros"</string>
+    <string name="messages_04d7b4">"Mensajes"</string>
     <string name="messages_and_keys_are_stored_44d47c">"Los mensajes y las claves se guardan cifrados solo en este teléfono. Las copias de seguridad de Android de la app están desactivadas. La clave que los protege está cifrada por Android Keystore y nunca sale de este teléfono."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"Los mensajes que te enviaron después de esa copia no están en ella. Pizzini renueva ahora la sesión segura con cada uno de tus contactos."</string>
     <string name="microphone_access_is_off_turn_it_33a1c7">"El acceso al micrófono está desactivado. Actívalo en Ajustes para grabar mensajes de voz."</string>
@@ -197,11 +207,16 @@
     <string name="new_group_df796c">"Grupo nuevo"</string>
     <string name="new_message_78f597">"Mensaje nuevo"</string>
     <string name="new_name_04eea2">"Nombre nuevo"</string>
+    <string name="next_match_825e5a">"Coincidencia siguiente"</string>
     <string name="no_contacts_yet_645a0f">"Aún no hay contactos."</string>
     <string name="no_distributor_app_is_installed_758dd4">"No hay ninguna app distribuidora instalada. Instala una para usar push. Sin ella, Pizzini solo recibe mensajes mientras está abierto o mientras «Seguir accesible» está activado."</string>
+    <string name="no_matches_2df01a">"Sin coincidencias"</string>
+    <string name="no_matches_for_9bfc3f">"Sin resultados para «%1$s»"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"No quedan más contactos que añadir: todos los contactos emparejados individualmente ya están en este grupo. Empareja antes más contactos."</string>
+    <string name="no_one_is_blocked_a0c785">"No hay nadie bloqueado."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Sin números de teléfono. Empareja con códigos QR en persona."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"Sin telemetría, sin analítica y sin SDK de terceros."</string>
+    <string name="none_dc937b">"Ninguno"</string>
     <string name="none_of_your_relays_has_572814">"Ninguno de tus relés ha confirmado aún que admita dispositivos vinculados. Aun así se puede vincular; los mensajes llegarán al dispositivo nuevo cuando un relé lo admita."</string>
     <string name="not_a_contact_card_301fcb">"No es una tarjeta de contacto"</string>
     <string name="not_now_a0e63d">"Ahora no"</string>
@@ -239,6 +254,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"La identidad poscuántica coincide con un código de verificación"</string>
     <string name="post_quantum_identity_not_147ee8">"Identidad poscuántica sin establecer"</string>
     <string name="preparing_identity_d1134b">"preparando identidad…"</string>
+    <string name="previous_match_daa2f8">"Coincidencia anterior"</string>
     <string name="privacy_54a57c">"Privacidad"</string>
     <string name="promote_to_admin_ae687c">"Nombrar admin"</string>
     <string name="protocol_cf0883">"Protocolo"</string>
@@ -303,6 +319,9 @@
     <string name="scan_their_code_5d0587">"Escanear su código"</string>
     <string name="scanned_in_person_75789b">"Escaneado en persona"</string>
     <string name="scanned_post_quantum_identity_35409c">"Identidad poscuántica escaneada pendiente de prueba"</string>
+    <string name="search_49c266">"Buscar"</string>
+    <string name="search_chats_and_messages_f3cf8d">"Buscar chats y mensajes"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"La búsqueda abarca todos los chats. Se ignoran mayúsculas y acentos."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"Chip de hardware seguro (StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"Sesión segura establecida."</string>
     <string name="security_8f6fb4">"Seguridad"</string>
@@ -418,6 +437,8 @@
     <string name="turn_on_backups_d21bb0">"Activar copias de seguridad"</string>
     <string name="turn_on_encrypted_backups_004aa2">"Activar copias de seguridad cifradas"</string>
     <string name="type_a_message_745cbc">"escribe un mensaje"</string>
+    <string name="unblock_712da6">"Desbloquear"</string>
+    <string name="unblock_them_from_settings_9b6828">"Desbloquea el contacto en Ajustes → Contactos bloqueados antes de volver a añadirlo."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"Desconocida (compilada fuera de un repositorio git)"</string>
     <string name="use_pizzini_on_another_device_13578c">"Usar Pizzini en otro dispositivo"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Usa Pizzini en más de un dispositivo. Cada dispositivo vinculado puede leer tus mensajes nuevos hasta que lo quites."</string>
@@ -446,6 +467,7 @@
     <string name="you_08b041">"Tú"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"Ya no eres miembro de este grupo."</string>
     <string name="you_bb0347">"ti"</string>
+    <string name="you_blocked_this_contact_424287">"Has bloqueado este contacto"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"Confirmaste este número de seguridad con %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Eliminaste este mensaje"</string>
     <string name="you_re_added_as_admin_443686">"Pasas a ser admin automáticamente. Máximo de %1$d miembros por grupo."</string>

@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Why a send did not go through, for the one line under the composer. */
-enum class SendProblem { NO_SESSION, NO_RELAY, QUEUE_FULL, ENCRYPT_FAILED, GROUP_NOT_READY, NOT_MEMBER, EDIT_REFUSED }
+enum class SendProblem { BLOCKED, NO_SESSION, NO_RELAY, QUEUE_FULL, ENCRYPT_FAILED, GROUP_NOT_READY, NOT_MEMBER, EDIT_REFUSED }
 
 /** Why a file was not sent, for the line under the composer. */
 sealed interface FileIssue {
@@ -61,9 +61,19 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
     val peerHex: String get() = scopeHex
     val isGroup: Boolean = scopeHex.length == 32
     val rows: StateFlow<List<ChatRow>> = messaging.chat(scopeHex)
-    val contact: StateFlow<ContactInfo?> = messaging.contacts
-        .map { list -> list.firstOrNull { it.idHex == scopeHex } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, messaging.contacts.value.firstOrNull { it.idHex == scopeHex })
+    /** The contact of this chat; a blocked contact is not in the list of chats, but its chat can still be open (a notification, a link), with [ContactInfo.blocked] set. */
+    val contact: StateFlow<ContactInfo?> = combine(messaging.contacts, messaging.blockedContacts) { list, blocked ->
+        list.firstOrNull { it.idHex == scopeHex } ?: blocked.firstOrNull { it.idHex == scopeHex }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        messaging.contacts.value.firstOrNull { it.idHex == scopeHex } ?: messaging.blockedContacts.value.firstOrNull { it.idHex == scopeHex },
+    )
+
+    /** Block or unblock this contact; [done] runs when the core took it. */
+    fun setBlocked(blocked: Boolean, done: () -> Unit = {}) {
+        viewModelScope.launch { if (messaging.setBlocked(scopeHex, blocked)) done() }
+    }
     val group: StateFlow<GroupDetail?> = if (isGroup) messaging.group(scopeHex) else MutableStateFlow(null)
     /** The contact's new secure session is held for the user's decision (PROTOCOL 11.8). */
     val sessionHeld: StateFlow<Boolean> = combine(messaging.heldSessions, messaging.pairAgain) { held, pair -> !isGroup && (scopeHex in held || scopeHex in pair) }
@@ -133,6 +143,7 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
                 SendResultUi.EncryptFailed -> SendProblem.ENCRYPT_FAILED
                 SendResultUi.GroupNotReady -> SendProblem.GROUP_NOT_READY
                 SendResultUi.NotMember -> SendProblem.NOT_MEMBER
+                SendResultUi.Blocked -> SendProblem.BLOCKED
             }
         }
     }
@@ -338,6 +349,7 @@ sealed interface AddState {
     data class Done(val peerHex: String) : AddState
     data object NotACard : AddState
     data object OwnCard : AddState
+    data object Blocked : AddState
     data class Failed(val message: String) : AddState
 }
 
@@ -363,6 +375,7 @@ class AddContactViewModel(private val messaging: Messaging) : ViewModel() {
                 }
                 AddResult.NotACard -> AddState.NotACard
                 AddResult.OwnCard -> AddState.OwnCard
+                AddResult.Blocked -> AddState.Blocked
                 is AddResult.Failed -> AddState.Failed(r.message)
             }
         }
@@ -370,6 +383,15 @@ class AddContactViewModel(private val messaging: Messaging) : ViewModel() {
 
     fun reset() {
         _state.value = AddState.Idle
+    }
+}
+
+/** The list of blocked contacts in Settings. */
+class BlockedContactsViewModel(private val messaging: Messaging) : ViewModel() {
+    val blocked: StateFlow<List<ContactInfo>> = messaging.blockedContacts
+
+    fun unblock(idHex: String) {
+        viewModelScope.launch { messaging.setBlocked(idHex, false) }
     }
 }
 
@@ -411,6 +433,7 @@ class PizziniViewModelFactory(private val messaging: Messaging, private val peer
         NewGroupViewModel::class.java -> NewGroupViewModel(messaging)
         AddContactViewModel::class.java -> AddContactViewModel(messaging)
         RelayStatusViewModel::class.java -> RelayStatusViewModel(messaging)
+        BlockedContactsViewModel::class.java -> BlockedContactsViewModel(messaging)
         else -> error("unknown view model ${modelClass.name}")
     } as T
 }

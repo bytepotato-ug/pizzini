@@ -32,6 +32,10 @@
     <string name="backups_could_not_be_turned_on_988ee3">"백업을 켜지 못했어요. 다시 시도하세요."</string>
     <string name="backups_you_made_with_the_old_a68f1b">"예전 키로 만든 백업은 새 키로 열 수 없어요. 아직 필요하면 예전 키를 보관하세요."</string>
     <string name="binary_digest_935df8">"바이너리 다이제스트"</string>
+    <string name="block_211d0b">"차단"</string>
+    <string name="block_this_contact_they_won_t_be_edbeaf">"이 연락처를 차단할까요? 차단을 해제하지 않으면 상대가 다시는 나에게 연락할 수 없어요. 삭제와 달리 상대가 다시 페어링을 시도해도 차단은 유지돼요."</string>
+    <string name="blocked_6973dd">"차단됨"</string>
+    <string name="blocked_contacts_a7940c">"차단한 연락처"</string>
     <string name="both_devices_keep_working_586fd3">"두 기기 모두 계속 작동해요. 연락처는 모든 메시지를 각 기기로 보내요."</string>
     <string name="both_phones_must_show_the_same_e62c38">"두 휴대폰에 같은 번호가 보여야 해요. 다르면 다른 사람이 연결되어 있을 수 있어요. 중단하고 처음부터 다시 시작하세요."</string>
     <string name="build_state_129182">"빌드 상태"</string>
@@ -50,6 +54,7 @@
     <string name="choose_this_only_if_the_new_3b03cb">"새 휴대폰에 오류가 보이거나 대화가 없을 때만 선택하세요. 두 휴대폰이 같은 Pizzini로 온라인에 연결되면 메시지가 사라져요."</string>
     <string name="choose_your_backup_file_and_type_4ec90e">"백업 파일을 선택하고, 백업을 켤 때 적어 둔 복구 키를 입력하세요."</string>
     <string name="clean_reproducible_build_69d63f">"깨끗함(재현 가능한 빌드에 적합)"</string>
+    <string name="clear_search_3b7ea5">"검색어 지우기"</string>
     <string name="commit_82a9c4">"커밋"</string>
     <string name="compare_safety_number_to_fully_72c23c">"안전 번호를 비교해서 완전히 확인하세요"</string>
     <string name="compare_the_numbers_b01a0c">"번호 비교"</string>
@@ -119,10 +124,13 @@
     <string name="erase_this_copy_and_start_over_356a5d">"이 사본을 삭제하고 새로 시작"</string>
     <string name="erase_this_phone_1df520">"이 휴대폰 삭제"</string>
     <string name="every_linked_device_can_read_4f1e6d">"연결된 기기는 제거하기 전까지 내 새 메시지를 읽고 나인 것처럼 쓸 수 있어요. 제거는 각 연락처가 새 목록을 받을 때 적용돼요. 오프라인 상태로 남은 제거된 기기는 연결해서 스스로 지울 때까지, 이미 받은 내용을 그대로 갖고 있어요."</string>
+    <string name="exit_search_1655ed">"검색 종료"</string>
     <string name="expired_before_reaching_them_2b5970">"전달되기 전에 만료됨"</string>
     <string name="failed_5d28a9">"실패"</string>
     <string name="faq_dbc468">"FAQ"</string>
     <string name="file_50009c">"파일"</string>
+    <string name="find_in_chat_df9554">"대화에서 찾기"</string>
+    <string name="find_in_this_chat_49be9b">"이 대화에서 찾기"</string>
     <string name="from_the_device_list_sent_both_720344">"상대(%1$s)가 보낸 기기 목록에서 가져왔어요. 문제가 없으면 두 휴대폰에 같은 줄이 표시돼요. 상대(%2$s)가 다른 기기를 연결해도 바뀌지 않아요."</string>
     <string name="from_the_qr_code_you_scanned_has_5aadc1">"스캔한 QR 코드에서 가져왔어요. 상대(%1$s)는 아직 기기 목록을 보내지 않았어요."</string>
     <string name="generates_a_fresh_chain_and_031211">"새 체인을 만들어 남은 멤버에게 전달해요. 이 기기가 침해됐다고 의심될 때 침해 이후의 위험 기간을 줄여 줘요."</string>
@@ -173,6 +181,7 @@
     <plurals name="lld_members_52eea2">
         <item quantity="other">"멤버 %1$d명"</item>
     </plurals>
+    <string name="lld_of_lld_e82419">"%1$d / %2$d"</string>
     <string name="loading_ba3bbb">"불러오는 중…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"새 신원을 만들고 이 휴대폰 계속 사용"</string>
     <string name="make_a_new_key_fbba45">"새 키 만들기"</string>
@@ -180,6 +189,7 @@
     <string name="make_a_new_recovery_key_5edcc0">"새 복구 키 만들기"</string>
     <string name="mark_as_not_verified_54d86d">"확인되지 않음으로 표시"</string>
     <string name="members_1044a4">"멤버"</string>
+    <string name="messages_04d7b4">"메시지"</string>
     <string name="messages_and_keys_are_stored_44d47c">"메시지와 키는 이 휴대전화에만 암호화되어 저장돼요. 앱의 Android 백업은 꺼져 있어요. 이를 보호하는 키는 Android Keystore로 암호화되며 이 휴대전화를 절대 벗어나지 않아요."</string>
     <string name="messages_sent_to_you_after_that_5db4f0">"그 백업 이후에 받은 메시지는 백업에 들어 있지 않아요. Pizzini가 이제 모든 연락처와의 보안 세션을 새로 만들어요."</string>
     <string name="microphone_access_is_off_turn_it_33a1c7">"마이크 접근이 꺼져 있어요. 음성 메시지를 녹음하려면 설정에서 켜 주세요."</string>
@@ -195,11 +205,16 @@
     <string name="new_group_df796c">"새 그룹"</string>
     <string name="new_message_78f597">"새 메시지"</string>
     <string name="new_name_04eea2">"새 이름"</string>
+    <string name="next_match_825e5a">"다음 결과"</string>
     <string name="no_contacts_yet_645a0f">"아직 연락처가 없어요."</string>
     <string name="no_distributor_app_is_installed_758dd4">"배포자 앱이 설치되어 있지 않아요. 푸시를 사용하려면 하나를 설치하세요. 없으면 Pizzini는 앱이 열려 있거나 ‘항상 수신 가능’이 켜져 있는 동안에만 메시지를 받아요."</string>
+    <string name="no_matches_2df01a">"검색 결과 없음"</string>
+    <string name="no_matches_for_9bfc3f">"‘%1$s’ 검색 결과 없음"</string>
     <string name="no_more_contacts_to_add_every_1_a8fe05">"추가할 연락처가 더 없어요. 일대일로 페어링한 연락처가 모두 이미 이 그룹에 있어요. 먼저 연락처를 더 페어링하세요."</string>
+    <string name="no_one_is_blocked_a0c785">"차단한 사람이 없어요."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"전화번호가 없어요. 직접 만나 QR 코드로 페어링해요."</string>
     <string name="no_telemetry_no_analytics_no_cb734d">"원격 측정도, 분석도, 서드파티 SDK도 없어요."</string>
+    <string name="none_dc937b">"없음"</string>
     <string name="none_of_your_relays_has_572814">"연결된 기기를 지원한다고 확인된 릴레이가 아직 없어요. 그래도 연결은 할 수 있어요. 릴레이가 지원하게 되면 메시지가 새 기기에 도착해요."</string>
     <string name="not_a_contact_card_301fcb">"연락처 카드가 아니에요"</string>
     <string name="not_now_a0e63d">"나중에"</string>
@@ -237,6 +252,7 @@
     <string name="post_quantum_identity_matched_a_a331af">"양자 내성 신원이 확인 코드와 일치해요"</string>
     <string name="post_quantum_identity_not_147ee8">"양자 내성 신원이 아직 확립되지 않았어요"</string>
     <string name="preparing_identity_d1134b">"신원을 준비하는 중…"</string>
+    <string name="previous_match_daa2f8">"이전 결과"</string>
     <string name="privacy_54a57c">"개인정보 보호"</string>
     <string name="promote_to_admin_ae687c">"관리자로 지정"</string>
     <string name="protocol_cf0883">"프로토콜"</string>
@@ -301,6 +317,9 @@
     <string name="scan_their_code_5d0587">"상대 코드 스캔"</string>
     <string name="scanned_in_person_75789b">"직접 만나 스캔함"</string>
     <string name="scanned_post_quantum_identity_35409c">"스캔한 양자 내성 신원이 증명을 기다리고 있어요"</string>
+    <string name="search_49c266">"검색"</string>
+    <string name="search_chats_and_messages_f3cf8d">"대화와 메시지 검색"</string>
+    <string name="search_runs_across_all_chats_b6ad42">"검색은 모든 대화에서 실행돼요. 대소문자와 악센트는 무시해요."</string>
     <string name="secure_hardware_chip_strongbox_b882b0">"보안 하드웨어 칩(StrongBox)"</string>
     <string name="secure_session_established_22bf6f">"보안 세션이 설정되었어요."</string>
     <string name="security_8f6fb4">"보안"</string>
@@ -415,6 +434,8 @@
     <string name="turn_on_backups_d21bb0">"백업 켜기"</string>
     <string name="turn_on_encrypted_backups_004aa2">"암호화 백업 켜기"</string>
     <string name="type_a_message_745cbc">"메시지 입력"</string>
+    <string name="unblock_712da6">"차단 해제"</string>
+    <string name="unblock_them_from_settings_9b6828">"다시 추가하려면 먼저 설정 → 차단한 연락처에서 차단을 해제하세요."</string>
     <string name="unknown_built_outside_a_git_3ff6d0">"알 수 없음(git 체크아웃 밖에서 빌드됨)"</string>
     <string name="use_pizzini_on_another_device_13578c">"다른 기기에서 Pizzini 사용"</string>
     <string name="use_pizzini_on_more_than_one_5e45d8">"Pizzini를 둘 이상의 기기에서 사용하세요. 연결된 기기는 제거하기 전까지 내 새 메시지를 읽을 수 있어요."</string>
@@ -443,6 +464,7 @@
     <string name="you_08b041">"나"</string>
     <string name="you_are_no_longer_a_member_of_6071d9">"더 이상 이 그룹의 멤버가 아니에요."</string>
     <string name="you_bb0347">"나"</string>
+    <string name="you_blocked_this_contact_424287">"차단한 연락처예요"</string>
     <string name="you_confirmed_this_safety_number_cc4b15">"이 안전 번호를 확인했어요. 연락처: %1$s, 날짜: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"이 메시지를 삭제했어요"</string>
     <string name="you_re_added_as_admin_443686">"나는 자동으로 관리자가 돼요. 멤버는 그룹당 최대 %1$d명이에요."</string>
