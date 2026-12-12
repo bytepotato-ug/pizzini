@@ -30,7 +30,7 @@ enum class FaqSection(val category: FaqCategory, val advancedOnly: Boolean, val 
     cryptoPrimitives(FaqCategory.GETTING_STARTED, true, R.string.cryptography_primitives_591bb3, null, R.string.the_full_list_of_primitives_in_08479d),
     screenCapture(FaqCategory.PRIVACY_BASICS, false, R.string.screenshots_screen_recording_and_3282c8, R.string.pizzini_blocks_screenshots_of_ede6cc, R.string.pizzini_sets_the_secure_window_64038f),
     pushNotifications(FaqCategory.PRIVACY_BASICS, false, R.string.what_notifications_leak_d1832f, R.string.when_a_message_arrives_while_5f781a, R.string.the_actual_encrypted_message_5eeaff),
-    wipingData(FaqCategory.PRIVACY_BASICS, false, R.string.deleting_your_data_173da0, R.string.pizzini_for_android_has_two_ways_e99921, null),
+    wipingData(FaqCategory.PRIVACY_BASICS, false, R.string.deleting_your_data_173da0, R.string.pizzini_for_android_has_two_ways_1550a7, null),
     messageActions(FaqCategory.PRIVACY_BASICS, false, R.string.voice_messages_replies_reactions_25d239, R.string.voice_messages_press_and_hold_e4d072, null),
     relayVisibility(FaqCategory.RELAY_FLEET, false, R.string.what_the_relay_can_see_e8cc98, R.string.the_relay_shuttles_encrypted_5c19a3, R.string.most_relay_state_is_in_memory_27ae93),
     runYourOwnRelay(FaqCategory.RELAY_FLEET, false, R.string.running_your_own_relay_eba618, R.string.the_relay_s_source_code_is_e88eec, null),
