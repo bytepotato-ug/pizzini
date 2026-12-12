@@ -226,7 +226,7 @@ struct OnboardingView: View {
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 12) {
-                bullet("End-to-end encrypted by libsignal — same protocol Signal uses, with the same post-quantum upgrades.")
+                bullet("End-to-end encrypted by libsignal, Signal's protocol, with post-quantum keys (ML-KEM-1024, SPQR). On top, Pizzini protects your identity with post-quantum signatures (ML-DSA-65).")
                 bullet("No phone numbers. Pair with QR codes in person.")
                 bullet("No telemetry, no analytics, no third-party SDKs.")
                 bullet("Designed for high-risk use. Lockdown Mode-friendly.")

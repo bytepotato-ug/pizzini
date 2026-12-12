@@ -24,7 +24,7 @@ pizzini-relay-channel = { path = "../relay-channel" }
 # round-3 draft (PZ-H1). FIPS-203 ML-KEM-768 is not exposed by this
 # libsignal version and would require a library upgrade; 1024 is the
 # reachable FIPS-203 parameter set and carries a higher security margin.
-libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.7", features = ["mlkem1024"] }
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.8", features = ["mlkem1024"] }
 rand = "0.9"
 # now_or_never() — the in-mem libsignal stores resolve futures synchronously,
 # so we don't need a real runtime. Promoted from dev-dep when LoopbackState

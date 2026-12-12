@@ -33,7 +33,7 @@ unicode-segmentation = "=1.13.3"
 icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 # XEd25519 verification of the signed group operations and bootstraps (`group`): `PublicKey::verify_signature`. The same pin
 # as crypto-core (already in the build); the tests also use it for a real XEd25519 identity.
-libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.7", features = ["mlkem1024"] }
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.8", features = ["mlkem1024"] }
 
 # Backup and transfer (stage 4, docs/PROTOCOL.md 21). All five are already in Cargo.lock and pinned exactly. Owners (crates.io,
 # checked 2026-12-03): argon2, hkdf, hmac and chacha20poly1305 belong to `newpavlov` and the RustCrypto teams (repositories

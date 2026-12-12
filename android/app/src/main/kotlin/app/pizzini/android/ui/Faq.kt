@@ -24,10 +24,10 @@ enum class FaqCategory(val title: Int) {
  * and shows only while "Advanced" is chosen; [advanced] is the extra detail under "More detail".
  */
 enum class FaqSection(val category: FaqCategory, val advancedOnly: Boolean, val title: Int, val body: Int?, val advanced: Int?) {
-    encryption(FaqCategory.GETTING_STARTED, false, R.string.how_pizzini_encrypts_your_7098d6, R.string.every_message_is_end_to_end_fb14a6, R.string.key_exchange_uses_pqxdh_09c845),
+    encryption(FaqCategory.GETTING_STARTED, false, R.string.how_pizzini_encrypts_your_7098d6, R.string.every_message_is_end_to_end_fb14a6, R.string.key_exchange_uses_pqxdh_f5a090),
     qrCode(FaqCategory.GETTING_STARTED, false, R.string.what_s_in_your_qr_code_11d260, R.string.your_qr_code_encodes_your_random_e78ccf, R.string.the_text_is_a_pizzini1_link_the_df5955),
     noPhoneNumbers(FaqCategory.GETTING_STARTED, false, R.string.why_no_phone_numbers_a2c5b8, R.string.pizzini_doesn_t_ask_for_a_phone_544f8c, null),
-    cryptoPrimitives(FaqCategory.GETTING_STARTED, true, R.string.cryptography_primitives_591bb3, null, R.string.the_full_list_of_primitives_in_08479d),
+    cryptoPrimitives(FaqCategory.GETTING_STARTED, true, R.string.cryptography_primitives_591bb3, null, R.string.the_full_list_of_primitives_in_ffea26),
     screenCapture(FaqCategory.PRIVACY_BASICS, false, R.string.screenshots_screen_recording_and_3282c8, R.string.pizzini_blocks_screenshots_of_ede6cc, R.string.pizzini_sets_the_secure_window_64038f),
     pushNotifications(FaqCategory.PRIVACY_BASICS, false, R.string.what_notifications_leak_d1832f, R.string.when_a_message_arrives_while_5f781a, R.string.the_actual_encrypted_message_5eeaff),
     wipingData(FaqCategory.PRIVACY_BASICS, false, R.string.deleting_your_data_173da0, R.string.pizzini_for_android_has_two_ways_1550a7, null),

@@ -977,7 +977,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             sealed-sender envelope: the relay can route to the \
             recipient without learning who sent it.
 
-            libsignal is pinned at v0.108.7. See the cryptography \
+            libsignal is pinned at v0.108.8. See the cryptography \
             primitives section below for the full list of algorithms \
             in use.
             """, comment: "Answer text of the FAQ section titled How Pizzini encrypts your messages in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
@@ -1363,7 +1363,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Two call sites: SQLCipher key derivation and \
             passcode-verification.
 
-            libsignal is pinned at v0.108.7. No custom crypto, ever.
+            libsignal is pinned at v0.108.8. No custom crypto, ever.
             """, comment: "Answer text of the FAQ section titled Cryptography primitives in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .tokenChains:
