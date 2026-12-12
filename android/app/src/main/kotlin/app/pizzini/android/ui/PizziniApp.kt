@@ -32,6 +32,12 @@ import androidx.compose.material3.MaterialTheme
 fun PizziniApp(graph: AppGraph) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier) {
         val phase by graph.phase.collectAsState()
+        val locked by graph.lock.controller.locked.collectAsState()
+        // While the lock is up the lock screen REPLACES every screen (nothing below it is composed). It covers the start phases too.
+        if (locked) {
+            LockScreen(graph.lock)
+            return@Surface
+        }
         when (val p = phase) {
             Phase.Loading -> CenteredMessage(stringResource(R.string.loading_ba3bbb)) { CircularProgressIndicator(Modifier.padding(top = 16.dp)) }
             Phase.Onboarding -> Onboarding(graph)
@@ -69,29 +75,32 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             storageNotice = storageNotice,
             rollbackNotice = rollbackNotice,
             onRollbackNoticeSeen = graph::acknowledgeRollbackNotice,
-            onOpenChat = { push("chat/$it") },
+            onOpenChat = { push(ChatRoute.of(it)) },
+            onOpenHit = { scope, focus -> push(ChatRoute.of(scope, focus)) },
             onAdd = { push("add") },
             onMyCard = { push("card") },
             onSettings = { push("settings") },
             banner = { BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
             onNewGroup = { push("newgroup") },
         )
-        route.startsWith("chat/") -> ChatScreen(
+        ChatRoute.isChat(route) -> ChatRoute.parse(route).let { (scope, focus) -> ChatScreen(
             engine,
-            route.removePrefix("chat/"),
+            scope,
             onBack = ::pop,
+            focus = focus,
             // A group has its settings, a contact its safety number.
             onInfo = { push(if (it.length == 32) "groupinfo/$it" else "info/$it") },
-        )
-        route.startsWith("info/") -> ContactInfoScreen(engine, route.removePrefix("info/"), onBack = ::pop)
+        ) }
+        route.startsWith("info/") -> ContactInfoScreen(engine, route.removePrefix("info/"), onBack = ::pop, onBlocked = { stack = listOf("home") })
         route.startsWith("groupinfo/") -> GroupSettingsScreen(engine, route.removePrefix("groupinfo/"), onBack = ::pop, onLeft = { stack = listOf("home") })
         route == "newgroup" -> NewGroupScreen(engine, onBack = ::pop, onCreated = { stack = listOf("home", "chat/$it") })
         route == "card" -> MyCardScreen(engine, onBack = ::pop)
         route == "add" -> AddContactScreen(engine, onBack = ::pop, onAdded = { stack = listOf("home", "chat/$it") })
         route == "settings" -> SettingsScreen(
             graph, engine, onBack = ::pop, onRelays = { push("relays") }, onFaq = { push("faq") },
-            onDevices = { push("devices") }, onTransfer = { push("transfer") }, onRecoveryKey = { push("backup/key") }, onBackupSetup = { push("backup/setup") },
+            onBlocked = { push("blocked") }, onDevices = { push("devices") }, onTransfer = { push("transfer") }, onRecoveryKey = { push("backup/key") }, onBackupSetup = { push("backup/setup") },
         )
+        route == "blocked" -> BlockedContactsScreen(engine, onBack = ::pop)
         route == "devices" -> LinkedDevicesScreen(engine, onBack = ::pop, onLink = { push("devices/link") })
         route == "devices/link" -> LinkNewDeviceScreen(graph, engine, onBack = ::pop)
         route == "transfer" -> TransferToNewPhoneScreen(graph, engine, onBack = ::pop)

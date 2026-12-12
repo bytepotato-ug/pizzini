@@ -8,6 +8,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import android.content.Context
+import app.pizzini.android.voice.VoiceNotes
+import app.pizzini.android.voice.isVoiceNote
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -84,6 +86,7 @@ import app.pizzini.android.engine.Messaging
 import app.pizzini.android.engine.QuoteInfo
 import app.pizzini.android.engine.ReactionGroup
 import app.pizzini.android.media.AttachmentPrep
+import app.pizzini.android.search.ChatSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,7 +105,7 @@ object ReactionEmoji {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInfo: (String) -> Unit) {
+fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInfo: (String) -> Unit, focus: ChatSearch.Focus? = null) {
     val vm: ChatViewModel = viewModel(key = "chat-$scopeHex", factory = PizziniViewModelFactory(messaging, scopeHex))
     val rows by vm.rows.collectAsState()
     val contact by vm.contact.collectAsState()
@@ -117,6 +120,10 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     val editText by vm.editText.collectAsState()
     val confirm by vm.confirm.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
+    // The find bar: in memory only. It arrives filled when the user tapped a hit of the chat list search.
+    val find = remember { ChatFindState(focus?.query.orEmpty(), focus?.rowId) }
+    val matches = remember(rows, find.query) { ChatSearch.findIds(rows, find.query) }
+    val matchSet = remember(matches) { matches.toSet() }
     val listState = rememberLazyListState()
     var menuRow by remember { mutableStateOf<ChatRow.Message?>(null) }
     var emojiRow by remember { mutableStateOf<ChatRow.Message?>(null) }
@@ -125,6 +132,8 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     var attachMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    VoiceNoteBinding(onSend = vm::sendVoice)
+    val voice by VoiceNotes.ui.collectAsState()
 
     // The picked file is read, checked and cleaned off the main thread; the user is asked only when something needs saying.
     fun picked(uri: Uri?) {
@@ -143,8 +152,13 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked(it) }
 
     LaunchedEffect(rows.size) {
-        if (rows.isNotEmpty()) listState.animateScrollToItem(rows.lastIndex)
+        // Not while the user is on a match: a new message must not pull the chat away from it.
+        if (rows.isNotEmpty() && find.current == null) listState.animateScrollToItem(rows.lastIndex)
         vm.opened()
+    }
+    LaunchedEffect(find.current, rows.isNotEmpty()) {
+        val at = rows.indexOfFirst { it is ChatRow.Message && it.rowId == find.current }
+        if (at >= 0) listState.animateScrollToItem(at)
     }
     LaunchedEffect(editText) {
         editText?.let {
@@ -163,6 +177,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
         title = title,
         onBack = onBack,
         actions = {
+            TextButton(onClick = { find.opened = true }) { Text(stringResource(R.string.search_49c266)) }
             TextButton(onClick = { onInfo(scopeHex) }) {
                 Text(if (vm.isGroup) stringResource(R.string.group_settings_ba4062) else stringResource(R.string.safety_number_97a2aa))
             }
@@ -181,6 +196,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
             }
             // A contact that was scanned or pasted and not yet compared: the strip that opens the safety number (VerificationBanner).
             if (!vm.isGroup) VerificationStrip(contact?.verification ?: Verification.UNKNOWN, onClick = { onInfo(scopeHex) })
+            if (contact?.blocked == true) BlockedStrip(onUnblock = { vm.setBlocked(false) })
             repairCode?.let { code -> RepairCodeDialog(code) { repairCode = null } }
             if (scanningCode) {
                 SecureContentDialog(
@@ -222,6 +238,11 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                                     onReact = { emoji -> vm.react(row, emoji) },
                                     onFile = { fileRow = row },
                                     bytes = vm::attachmentBytes,
+                                    findMark = when {
+                                        row.rowId == find.current -> FindMark.CURRENT
+                                        row.rowId in matchSet -> FindMark.MATCH
+                                        else -> FindMark.NONE
+                                    },
                                 )
                                 is ChatRow.Session -> Note(
                                     when {
@@ -237,6 +258,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     }
                 }
             }
+            if (find.visible) ChatFindBar(find, rows, matches)
             sendProblemText(problem, reconnecting = contact?.reconnecting == true)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             fileIssueText(fileIssue)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             banner?.let { b ->
@@ -245,27 +267,41 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     if (b is Banner.Edit) draft = ""
                 })
             }
+            voice.hint?.let { VoiceHint(it) }
+            val voiceDraft = voice.draftSeconds
+            // One row whose trailing microphone stays at the same place in the composition while a recording starts: a new
+            // button would end the press gesture, and a cancelled press discards the recording.
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (banner !is Banner.Edit) {
+                if (banner !is Banner.Edit && !voice.recording && voiceDraft == null) {
                     val attachLabel = stringResource(R.string.attach_a_file_21298c)
                     OutlinedButton(onClick = { attachMenu = true }, modifier = Modifier.semantics { contentDescription = attachLabel }) { Text("+") }
                 }
-                NoKeyboardLearning {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
-                        maxLines = 5,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
-                    )
+                if (voice.recording) {
+                    RecordingStrip(voice, Modifier.weight(1f))
+                } else if (voiceDraft != null) {
+                    DraftStrip(voiceDraft, Modifier.weight(1f))
+                } else {
+                    NoKeyboardLearning {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
+                            maxLines = 5,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
+                        )
+                    }
                 }
                 val sendLabel = if (banner is Banner.Edit) stringResource(R.string.save_edit_a7fde1) else stringResource(R.string.send_message_93a26b)
-                Button(
-                    onClick = { vm.send(draft) { draft = "" } },
-                    enabled = draft.isNotBlank(),
-                    modifier = Modifier.semantics { contentDescription = sendLabel },
-                ) { Text(if (banner is Banner.Edit) "✓" else "↑") }
+                if (voice.recording || (voiceDraft == null && draft.isBlank() && banner !is Banner.Edit)) {
+                    MicButton()
+                } else if (voiceDraft == null) {
+                    Button(
+                        onClick = { vm.send(draft) { draft = "" } },
+                        enabled = draft.isNotBlank(),
+                        modifier = Modifier.semantics { contentDescription = sendLabel },
+                    ) { Text(if (banner is Banner.Edit) "✓" else "↑") }
+                }
             }
         }
     }
@@ -337,9 +373,19 @@ private fun prepareFromUri(context: Context, uri: Uri): AttachmentPrep.Outcome {
     return AttachmentPrep.prepare(name, context.contentResolver.getType(uri), size) { context.contentResolver.openInputStream(uri) }
 }
 
+/** A blocked contact whose chat is open (a notification or a link led here): it stays readable, nothing leaves until the block is lifted. */
+@Composable
+private fun BlockedStrip(onUnblock: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.you_blocked_this_contact_424287), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+        TextButton(onClick = onUnblock) { Text(stringResource(R.string.unblock_712da6)) }
+    }
+}
+
 @Composable
 private fun sendProblemText(p: SendProblem?, reconnecting: Boolean): String? = when (p) {
     null -> null
+    SendProblem.BLOCKED -> stringResource(R.string.you_blocked_this_contact_424287)
     SendProblem.NO_SESSION ->
         if (reconnecting) stringResource(R.string.setting_up_a_new_secure_session_9c757f) else stringResource(R.string.session_not_established_yet_37766f)
     SendProblem.NO_RELAY -> stringResource(R.string.couldn_t_send_this_right_now_try_44d595)
@@ -400,6 +446,7 @@ private fun Bubble(
     onReact: (String) -> Unit,
     onFile: () -> Unit,
     bytes: (String) -> ByteArray?,
+    findMark: FindMark = FindMark.NONE,
 ) {
     val context = LocalContext.current
     val time = remember(m.timeMillis) { DateFormat.getTimeFormat(context).format(Date(m.timeMillis)) }
@@ -413,6 +460,13 @@ private fun Bubble(
                 .widthIn(max = 320.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(if (m.outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                .then(
+                    when (findMark) {
+                        FindMark.NONE -> Modifier
+                        FindMark.MATCH -> Modifier.border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
+                        FindMark.CURRENT -> Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
+                    },
+                )
                 .combinedClickable(onClick = {}, onLongClick = onMenu)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
@@ -426,7 +480,10 @@ private fun Bubble(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    m.attachment?.let { AttachmentTile(m.rowId, it, onClick = onFile, bytes = bytes) }
+                    m.attachment?.let {
+                        if (isVoiceNote(it.filename, it.mime)) VoiceNoteTile(m.rowId, it, onFile = onFile, bytes = bytes)
+                        else AttachmentTile(m.rowId, it, onClick = onFile, bytes = bytes)
+                    }
                     if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge)
                 }
                 Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

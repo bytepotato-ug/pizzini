@@ -86,7 +86,8 @@ class NoDirectNetworkTest {
         assertFalse(manifest.contains("WAKE_LOCK"))
         val permissions = Regex("<uses-permission android:name=\"([^\"]+)\"").findAll(manifest).map { it.groupValues[1].removePrefix("android.permission.") }.toSet()
         assertEquals(
-            setOf("INTERNET", "ACCESS_NETWORK_STATE", "CAMERA", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE"),
+            // RECORD_AUDIO: voice notes, asked for at the first press of the microphone button (docs/ANDROID-APP.md, "Voice notes").
+            setOf("INTERNET", "ACCESS_NETWORK_STATE", "CAMERA", "RECORD_AUDIO", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE"),
             permissions,
         )
     }

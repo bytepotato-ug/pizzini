@@ -2,7 +2,7 @@
 
 Status: stage 2 features on the stage 3 database (2026-12-03). Chats with an iPhone running Pizzini over Tor (Arti in process) to the three production
 relays: text, replies, edits, delete for everyone, reactions, read receipts, groups, files and photos. Built on the shared Rust
-client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in; voice notes are not in this version; linked devices, encrypted backup and device transfer are (section "Moving an account"). Data lives in the
+client core through UniFFI (docs/ANDROID.md, stages 0 to 2). Push through UnifiedPush (no Google services) is in, and so are voice notes (since 2026-12-12, section "Voice notes"); linked devices, encrypted backup and device transfer are (section "Moving an account"). Data lives in the
 SQLCipher database of the Rust core (the same file format as the iOS app); installs of the earlier releases are moved into it once.
 
 ## What the app does
@@ -50,6 +50,42 @@ SQLCipher database of the Rust core (the same file format as the iOS app); insta
    "not in any signed log entry" until the app is updated. That errs towards distrust.
 9. Stay reachable (Settings): an opt in foreground service keeps Tor and the relay links up while the app is closed.
 10. Push notifications (Settings, [section below](#push-unifiedpush)): wake-ups through a UnifiedPush distributor app.
+
+## Voice notes (since 2026-12-12)
+
+A voice note is an ordinary attachment (docs/PROTOCOL.md 12.4): `voice-note.caf`, `audio/opus`, Opus in a Core Audio Format
+file, 16 kHz mono, about 24 kbit/s, 20 ms packets, at most five minutes. Android records and plays it with the platform Opus
+codec (`c2.android.opus.encoder` and `.decoder`, present on every Android 10+ device, minSdk is 29); there is no library and no
+native code of our own for it. The CAF container is written and read in Kotlin (`voice/CafAudio.kt`).
+
+| Piece | Where | What |
+|---|---|---|
+| Container | `voice/CafAudio.kt` | Bounds-checked reader and filter, rule for rule `CAFAudio.swift` (only `desc`, `chan`, `kuki`, `pakt`, `data` survive; duration from `desc` and `pakt`; a note is playable only when the header says Opus, one or two channels, at most 305 s, and the data chunk is at most `ceil(duration) * 8000 + 16384` bytes). Writer in Apple's layout, including Apple's 28 byte Opus `kuki` and the packet table with priming frames. |
+| Codec | `voice/OpusCodec.kt` | `AudioRecord` (voice communication source) into the Opus encoder, packets kept in memory; the CAF is built from them. Decoding builds `csd-0` (OpusHead), `csd-1` (pre-skip) and `csd-2` (80 ms pre-roll) from the CAF header and plays through `AudioTrack` (media usage, speech). |
+| Rules | `voice/VoiceNoteMachine.kt` | `VoiceNoteMachine.swift` ported: press and hold, slide left 80 dp to cancel, shorter than 1 s is discarded with a hint, the five minute limit keeps a draft that is never sent on its own; going to the background, a lost touch, an interruption, a recorder failure and the wipe discard and never send. |
+| Screen | `voice/VoiceNotes.kt`, `ui/VoiceNoteViews.kt`, `ChatScreen` | The microphone sits where the send button is when the field is empty. The microphone permission is asked at the first press, never at start. A received note shows its duration from the header (no decoder); the audio is decoded only on a tap of play. A tap elsewhere on the tile opens the usual file dialog ("Save a copy"). |
+
+Interop with the iPhone, measured on 2026-12-12 (not on two phones yet):
+
+* A file made by Apple's AudioToolbox (`afconvert -f caff -d opus@16000 -b 24000`, the framework the iPhone recorder uses) is the
+  test fixture. The Android writer, fed Apple's packets, produces Apple's file byte for byte once its `info` and `free` chunks are
+  dropped (`CafAudioTest.theWriterProducesApplesLayoutByteForByte`). The Apple file decodes on the emulator (`VoiceNoteCodecTest`).
+* A note encoded on the emulator was decoded on macOS 27 with `afconvert` (AudioToolbox): 40,000 of 40,000 samples, the level of
+  the input (RMS 11,329 for a half scale sine) and the tone rising from about 440 to 880 Hz as encoded.
+* Engine test over the loopback relay: Apple's note travels as `voice-note.caf`/`audio/opus`, byte for byte, playable at the
+  receiver (`PizziniEngineTest.aVoiceNoteTravelsAsTheAttachmentAnIphoneSends`).
+* In the app on the `android-35` emulator: the permission prompt, a 3 s recording sent over Tor through the production relays to the
+  review contact ("Delivered to their phone"), playback on tap, slide to cancel and the short press hint.
+
+Where the decoding happens: the codec components run in Android's `media.swcodec` process (user `mediacodec`, seccomp-confined), not in the
+app; the app only hands packets over (measured on the emulator: `c2.android.opus.decoder` in pid 484, `media.swcodec`). So a bug in the
+Opus decoder is a bug in a sandboxed system service, not in Pizzini's process.
+
+Differences to iOS: iOS plays a received note in process only with the attachment preview setting "Inline thumbnail"; Android has
+no such setting (image thumbnails are decoded on screen too), so a received note is decoded after a tap of play, always after the
+header check. The recording is kept in memory, not in a temporary file. Not tested: a real microphone (the emulator records
+silence), Bluetooth headsets, a call interrupting a recording (Android has no interruption callback here; the recording ends when
+the app leaves the screen).
 
 ## Push (UnifiedPush)
 
@@ -241,6 +277,20 @@ use `java.net.Socket`, `ServerSocket`, `InetSocketAddress` and `android.net.nsd`
 is tested and that the network is Wi-Fi or Ethernet without a VPN. They move bytes the core has already encrypted (Noise NKpsk0 with
 the code of the QR); they never touch the internet, a relay or Tor. No new permission or dependency.
 
+## FAQ (Settings, FAQ)
+
+`ui/Faq.kt` (model, text splitter) and `ui/FaqScreen.kt` (screen) port `FAQView.swift`: same questions, order and groups, a Basics/Advanced
+switch (kept in the saved screen state only, nothing is stored), plain text, no links, no pop ups. Texts come through the normal string
+pipeline: the iOS key where the answer is true on Android too, an Android text under "new" in `keys.json` where it is not. Left out:
+panic mode and device integrity warnings (no Android counterpart); the advanced part of "Running your own relay" (it tells how to enter a
+custom relay, which Android has not). Android texts: QR code, notifications (UnifiedPush), screenshots (FLAG_SECURE), deleting, message
+actions, relay visibility (advanced), own relay, transparency log (bundled, never fetched, shown only), received files, media stripping,
+documents, blocked types, executable files, backup and transfer, linked devices, crypto primitives, threat model. The duress passcode
+answer is the iOS text until the Android passcode work lands and must then get an Android variant (it names Face ID, Secure Enclave,
+APNs, Notification Center). Voice notes are not in the message actions answer yet; add a paragraph with that feature.
+`FaqTest` pins the section list against `FAQView.swift` (a new iOS section fails it until placed), iPhone-only wording, and facts
+that tie to the code (48 hours, thumbnail limits, FLAG_SECURE).
+
 ## Known limits (also in the app)
 
 * Risk (a) of docs/ANDROID.md 3.5 (a kill between a ratchet snapshot and the next write of the group state) is closed on the
@@ -277,6 +327,23 @@ the code of the QR); they never touch the internet, a relay or Tor. No new permi
 | Notifications | content free "New message", visibility secret, built in one place (`Notifications.kt`); after a push wake-up or while Stay reachable is on |
 | Exported components | exactly two besides the launcher activity: `PushReceiver` (every intent needs the secret token) and the empty `RaiseToForegroundService`; `NoDirectNetworkTest` asserts it |
 | Secrets in memory | the JVM heap cannot be wiped (docs/ANDROID.md 4.6); a heap dump of a running, rooted device is out of scope |
+
+## App passcode and duress passcode (2026-12-12)
+
+Port of the iOS lock (`AppPasscode.swift`, `LockManager.swift`, `PasscodeLockoutPolicy.swift`, `LockOverlayView.swift`, `SecuritySettingsView.swift`), code in `lock/`, `ui/LockScreen.kt`, `ui/PasscodeSection.kt`.
+
+| Piece | Where | What |
+|---|---|---|
+| Rules | `lock/PasscodeRules.kt` | minimum 6 characters; duress within one typo (optimal string alignment distance, code points) of the app passcode is refused; lockout policy 5 free attempts, then 1, 2, 4 ... up to 60 s, permanent above 50 (no wipe); real and duress leave the same lockout state |
+| Verifier | `lock/PasscodeVerifier.kt` | Argon2id from the core (`argon2id_derive`, M=64 MiB, T=3, P=1, 32 bytes), slot = salt(32) + hash(32), constant time compare, `check` always runs two derivations (unset slot: zero dummy), duress beats real |
+| Storage | `lock/LockState.kt` | one fixed 144 byte record (both slots, attempts, last failure, auto lock time) sealed with `Sealer` under a random key that the Keystore wraps (alias `pizzini.lock.v1`); written after every attempt in every branch; nothing is created before a passcode is set |
+| Lock | `lock/LockController.kt` | cold start locked when a passcode exists; time away measured with `elapsedRealtime` (not the wall clock); return without a note locks (fail closed); rotation does not lock; entries are serialised |
+| Screen | `ui/LockScreen.kt` | replaces every screen while locked (nothing below is composed), inside the activity window so `FLAG_SECURE` applies; settings forms are `SecureDialog`s |
+| Wipe | `lock/DuressWipe.kt`, `AppGraph.DuressSteps` | order: stop services, push registration, notifications; Keystore keys (database wrapper, rollback epoch keys, lock key; retried, confirmed with `keyExists`); lock state; engine close and all files, caches, preferences; back to onboarding. The lock drops only after the wipe. Real unlock and duress both take 3.0 s (`LATENCY_CEILING_MILLIS`) |
+
+Differences from iOS, on purpose: no Face ID, so the passcode is optional and can be turned off; changing or removing it asks for the current one; setting an app passcode equal to the duress one is refused; a real unlock really waits the 3 s ceiling (on iOS the lock drops at once on a real unlock, which defeats the equalisation). Not ported: the retry of an incomplete wipe at the next foreground (PZ-M13). A regular "Reset identity" keeps the passcodes, as on iOS.
+
+Measured: JVM tests in `src/test/.../lock/` (see Build and test; counts in the commit message). Not run: any emulator or device, so the Keystore paths (`keyExists`, alias deletion), the real lock screen and the rotation rule are untested on Android.
 
 ## Layout
 
@@ -322,6 +389,25 @@ Stage stays "the shared core owns the rules"; the additions are the seams a host
   what differs, never message text), `PizziniStorage.stored_counts()` (counts in the file), `legacy_group_id(blob)` (the id inside a
   group blob, to find its rows), `PizziniMessenger.send_ack(peer, device, message id)` with `Messenger::send_ack` and `emit_ack` returning
   whether a relay took the ACK. The import itself (`import_legacy`) is from the stage 3 storage work.
+
+## Blocking and chat search
+
+**Blocking** (`Messaging.setBlocked`, `PizziniEngine`): the core owns the flag (`Messenger::set_blocked`, `ContactStateRecord.blocked`). A blocked
+contact is dropped at every receive gate of the core (no row, no unread, no ACK path from the app) and `send_text` refuses it; the engine also
+answers `SendResultUi.Blocked` before it tries. Unlike iOS, which deletes the contact row and keeps only an identity list, the core keeps the contact,
+so the Blocked contacts list (Settings) shows the name plus the short identity, and unblocking brings the chat back with its old rows and session.
+`Messaging.contacts` excludes blocked contacts (chat list, new group, add member); `blockedContacts` lists them. Block is on the Safety number screen
+(secure confirmation with the iOS text); a blocked chat that is still open shows a strip with Unblock. A card of a blocked contact is refused with the
+iOS wording. Linked devices: after a successful change the engine calls `sync_block_changed`; the receiving device applies it under the core's rule
+(`block_change_allowed`: only for a known contact or while the unknown block list is small). Not done: blocks synced from another device for an identity
+that is no contact here live in the core's `blocked_unknown` set, which the FFI does not list, so they are not shown.
+
+**Search** (`search/ChatSearch.kt`, port of `ChatSearch.swift`, tests `ChatSearchTest`): on the chat list (Search button) and inside a chat (Search
+button, find bar with n of m, previous, next, wrap). Case and diacritics are ignored (NFD, marks removed, lower case, with a map back to the original text
+for snippets and highlights), the query is trimmed, rows are matched by text and file name, deleted rows, notes, session rows, unsent rows, blocked contacts
+and pending group invitations are skipped, newest first, at most 200 hits, snippet of 80 characters around the first match. A hit opens
+`chat/<scope>/<row>/<query>` at that row with the query in the find bar. Everything is in memory over the rows the engine already holds: no index, nothing
+stored, the query is not saved with the screen state. A range query in the FFI would only be needed for very large histories; not built.
 
 ## Strings
 

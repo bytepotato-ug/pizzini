@@ -1,5 +1,10 @@
 package app.pizzini.android.engine
 
+import app.pizzini.android.voice.CafAudio
+import app.pizzini.android.voice.VOICE_NOTE_FILENAME
+import app.pizzini.android.voice.VOICE_NOTE_MIME
+import app.pizzini.android.voice.isVoiceNote
+
 import app.pizzini.android.LoopbackRelay
 import app.pizzini.android.PlainKeyWrapper
 import app.pizzini.android.await
@@ -638,6 +643,38 @@ class PizziniEngineTest {
         }
     }
 
+    /**
+     * A voice note is the attachment iOS sends (PROTOCOL 12.4): `voice-note.caf`, `audio/opus`, only the chunks that play.
+     * The note here is a real one from Apple's AudioToolbox, so this is also what an iPhone's note looks like on arrival.
+     */
+    @Test
+    fun aVoiceNoteTravelsAsTheAttachmentAnIphoneSends() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            val apple = javaClass.getResourceAsStream("/voice/apple-16k-mono.caf")!!.readBytes()
+            val clean = CafAudio.stripped(apple)
+            assertFalse(app.pizzini.ffi.attachmentBlockedAtSend(VOICE_NOTE_FILENAME))
+            assertEquals(VOICE_NOTE_FILENAME, app.pizzini.ffi.attachmentSanitizeFilename(VOICE_NOTE_FILENAME))
+            val note = PreparedFile(VOICE_NOTE_FILENAME, VOICE_NOTE_MIME, clean, metadataStripped = false, warning = FileWarning.NONE)
+            assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(bob.id, note, "") })
+            val atBob = await("Bob got the voice note") { msgs(bob, alice.id).firstOrNull { it.attachment != null } }
+            val info = atBob.attachment!!
+            assertTrue(isVoiceNote(info.filename, info.mime))
+            assertFalse(info.isImage)
+            assertEquals(FileWarning.NONE, info.warning)
+            val received = bob.engine.attachmentBytes(atBob.rowId)!!
+            assertArrayEquals(clean, received)
+            val header = CafAudio.info(received)
+            assertTrue(CafAudio.isPlayableVoiceNote(header))
+            assertEquals(3.031625, header.durationSeconds!!, 1e-9)
+            // Alice sees her own note as a voice note too.
+            val atAlice = msgs(alice, bob.id).first { it.attachment != null }
+            assertTrue(isVoiceNote(atAlice.attachment!!.filename, atAlice.attachment!!.mime))
+        }
+    }
+
     @Test
     fun filesAndPhotosTravelStrippedAreStoredSealedAndErasedWhenDeleted() {
         LoopbackRelay().use { relay ->
@@ -763,6 +800,57 @@ class PizziniEngineTest {
             assertEquals(AddResult.NotACard, runBlocking { alice.engine.addContact("https://example.com", "x") })
             assertEquals(AddResult.OwnCard, runBlocking { alice.engine.addContact(alice.card, "me") })
             assertTrue(alice.engine.contacts.value.isEmpty())
+        }
+    }
+
+    /**
+     * Blocking, end to end: the contact leaves the chat list and shows in the blocked list with its name, nothing is sent to it, its
+     * messages are dropped by the core (no row, no unread) and stay dropped after the block is lifted, its card is refused, the block
+     * survives a restart, and unblocking brings the chat back with the old rows and a working session.
+     */
+    @Test
+    fun aBlockedContactIsDroppedAndHiddenAndTheChatComesBackOnUnblock() {
+        LoopbackRelay().use { relay ->
+            var alice = node(relay.port)
+            val bob = node(relay.port)
+            pair(alice, bob, "Bob", "Alice")
+            send(bob, alice.id, "before the block")
+            await("Alice got the first text") { msg(alice, bob.id, "before the block") }
+
+            assertTrue(runBlocking { alice.engine.setBlocked(bob.id, true) })
+            assertTrue("blocked contacts are not chats", alice.engine.contacts.value.none { it.idHex == bob.id })
+            val listed = alice.engine.blockedContacts.value.single()
+            assertEquals(bob.id, listed.idHex)
+            assertEquals("Bob", listed.name)
+            assertTrue(listed.blocked)
+            assertFalse(runBlocking { alice.engine.setBlocked("05" + "00".repeat(32), true) })
+
+            // Nothing is sent to a blocked contact, and its card is refused (the contact is still known to the core).
+            assertEquals(SendResultUi.Blocked, runBlocking { alice.engine.sendText(bob.id, "to a blocked contact", null) })
+            assertEquals(AddResult.Blocked, runBlocking { alice.engine.addContact(bob.card, "Bob again") })
+
+            // The block is in the database: a restart finds it.
+            alice = restart(alice, relay.port)
+            assertEquals(listOf(bob.id), alice.engine.blockedContacts.value.map { it.idHex })
+            assertTrue(alice.engine.contacts.value.none { it.idHex == bob.id })
+            assertEquals(SendResultUi.Blocked, runBlocking { alice.engine.sendText(bob.id, "still blocked", null) })
+
+            // Bob writes: the core drops it. Give the relay and the core time, then check that nothing arrived.
+            send(bob, alice.id, "while blocked")
+            Thread.sleep(3_000)
+            assertNull("a blocked contact's text must not become a row", msg(alice, bob.id, "while blocked"))
+            assertEquals("the dropped text adds no unread", 1, alice.engine.blockedContacts.value.single().unread)
+
+            // Lifting the block: the chat is back as it was, and what was dropped stays dropped.
+            assertTrue(runBlocking { alice.engine.setBlocked(bob.id, false) })
+            assertTrue(alice.engine.blockedContacts.value.isEmpty())
+            assertNotNull(alice.engine.contacts.value.firstOrNull { it.idHex == bob.id })
+            send(bob, alice.id, "after the block")
+            await("Alice got the text after the block") { msg(alice, bob.id, "after the block") }
+            assertNotNull(msg(alice, bob.id, "before the block"))
+            assertNull(msg(alice, bob.id, "while blocked"))
+            send(alice, bob.id, "and back")
+            await("Bob got the answer") { msg(bob, alice.id, "and back") }
         }
     }
 }

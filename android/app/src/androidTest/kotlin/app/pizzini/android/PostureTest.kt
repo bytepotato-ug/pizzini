@@ -82,7 +82,9 @@ class PostureTest {
         assertFalse("usesCleartextTraffic", info.flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC != 0)
         assertEquals("com.bytepotato.pizzini", context.packageName)
         val perms = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions!!.toSet()
-        assertFalse(perms.any { it.contains("READ_CONTACTS") || it.contains("LOCATION") || it.contains("RECORD_AUDIO") || it.contains("READ_PHONE") })
+        assertFalse(perms.any { it.contains("READ_CONTACTS") || it.contains("LOCATION") || it.contains("READ_PHONE") })
+        // The microphone is requested for voice notes, at the first press of the microphone button, never at start.
+        assertNotNull(perms.firstOrNull { it == "android.permission.RECORD_AUDIO" })
         assertNotNull(perms.firstOrNull { it == "android.permission.INTERNET" })
     }
 }

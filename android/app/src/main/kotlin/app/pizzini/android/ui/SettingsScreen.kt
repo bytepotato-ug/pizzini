@@ -50,6 +50,7 @@ fun SettingsScreen(
     onTransfer: () -> Unit = {},
     onRecoveryKey: () -> Unit = {},
     onBackupSetup: () -> Unit = {},
+    onBlocked: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val connection by engine.connection.collectAsState()
@@ -96,6 +97,8 @@ fun SettingsScreen(
                 }
             }
             HorizontalDivider()
+            BlockedContactsSection(engine, onOpen = onBlocked)
+            HorizontalDivider()
             Section(stringResource(R.string.relays_df8ebc)) {
                 Row(Modifier.fillMaxWidth().clickable(onClick = onRelays).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(pluralStringResource(R.plurals.trusted_fleet_lld_onions_d55f90, engine.relays.size, engine.relays.size), style = MaterialTheme.typography.bodyLarge)
@@ -135,9 +138,11 @@ fun SettingsScreen(
                 Text(stringResource(R.string.messages_and_keys_are_stored_44d47c), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
             HorizontalDivider()
+            PasscodeSection(graph, engine)
+            HorizontalDivider()
             Section(stringResource(R.string.privacy_54a57c)) {
                 Text(stringResource(R.string.no_telemetry_no_analytics_no_cb734d), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = onFaq) { Text(stringResource(R.string.known_limits_021bd1)) }
+                TextButton(onClick = onFaq) { Text(stringResource(R.string.faq_dbc468)) }
             }
             HorizontalDivider()
             Section(null) {
@@ -183,17 +188,5 @@ private fun Section(title: String?, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
         content()
-    }
-}
-
-@Composable
-fun FaqScreen(onBack: () -> Unit) {
-    ScreenFrame(title = stringResource(R.string.known_limits_021bd1), onBack = onBack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.pizzini_for_android_has_no_push_91ac1f), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.keeps_pizzini_connected_through_3a7a9d), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.messages_and_keys_are_stored_44d47c), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.end_to_end_encrypted_by_3afdc6), style = MaterialTheme.typography.bodyMedium)
-        }
     }
 }
