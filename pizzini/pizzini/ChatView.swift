@@ -827,7 +827,7 @@ struct ChatView: View {
                     if unreadWhileScrolledUp > 0 {
                         Text("\(unreadWhileScrolledUp)")
                             .font(.caption2.bold().monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color(.systemBackground))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .background(Color.accentColor, in: Capsule())
@@ -839,6 +839,8 @@ struct ChatView: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
