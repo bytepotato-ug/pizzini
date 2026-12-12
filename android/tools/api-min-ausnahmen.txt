@@ -1,0 +1,24 @@
+# Ausnahmen für tools/api-min-pruefung.py: geprüfte Stellen, die auf minSdk nicht abstürzen.
+# Format: <Herkunft> -> <Ziel>   (Präfix genügt)  # Grund, Datum
+# Neue Einträge nur nach Blick in den Quelltext. Alles andere ist ein Fehler.
+
+# Mit Versionsabfrage abgesichert (Quelltext geprüft 2026-12-13)
+app.pizzini.android.MainActivity.onCreate -> android.app.Activity.setRecentsScreenshotEnabled  # if (SDK_INT >= 33), MainActivity.kt:22
+app.pizzini.android.MainActivity.onCreate -> android.view.View.setContentSensitivity  # if (SDK_INT >= 35), MainActivity.kt:23
+app.pizzini.android.push.AndroidDistributorBus.distributors -> android.content.pm.PackageManager  # if (SDK_INT >= 33), AndroidDistributorBus.kt:19
+app.pizzini.android.push.AndroidDistributorBus.send -> android.app.BroadcastOptions  # if (SDK_INT >= 34), AndroidDistributorBus.kt:60
+app.pizzini.android.push.AndroidDistributorBus.send -> android.content.Context.sendBroadcast(Landroid/content/Intent;Ljava/lang/String;Landroid/os/Bundle;)V  # if (SDK_INT >= 34), AndroidDistributorBus.kt:60
+app.pizzini.android.push.PushReceiver.onReceive -> android.content.BroadcastReceiver.getSentFromPackage  # if (SDK_INT >= 34), PushReceiver.kt:31
+app.pizzini.android.security.KeystoreKeyWrapper.key -> android.security.keystore.KeyInfo.getSecurityLevel  # if (SDK_INT >= S), KeyWrapper.kt:163
+
+# UniFFI-Bindings (core/build/rust/kotlin/app/pizzini/ffi/pizzini_ffi.kt:3999): JavaLangRefCleaner nur nach
+# Class.forName("java.lang.ref.Cleaner"), sonst UniffiJnaCleaner. Läuft am S10 (Android 12) seit 0.1.x.
+app.pizzini.ffi.JavaLangRefCleaner.<init> -> java.lang.ref.Cleaner  # UniFFI-Rückfall
+app.pizzini.ffi.JavaLangRefCleaner.register -> java.lang.ref.Cleaner  # UniFFI-Rückfall
+app.pizzini.ffi.JavaLangRefCleanable.clean -> java.lang.ref.Cleaner  # UniFFI-Rückfall
+
+# R8 vergibt dieselben kurzen Namen mehrfach; diese Plattform-Aufrufe kommen im eigenen Quelltext nicht vor
+# (grep 2026-12-13 in app/src/main und core/src/main). Sie stammen aus AndroidX/Compose/Play-Diensten.
+app.pizzini.android.media.MetadataStripper$Result.<init> -> android.view.WindowInsetsAnimation  # Compose
+app.pizzini.android.service.WakeSyncKt$wakeSync$2$1$collector$1$1.emit -> android.view.inputmethod.InputMethodManager.startStylusHandwriting  # Compose
+app.pizzini.android.ui.FaqKt.p -> android.view.inputmethod.HandwritingGesture.getFallbackText  # Compose

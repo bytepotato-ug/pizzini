@@ -37,6 +37,11 @@ fi
 "$JAVA_HOME/bin/jarsigner" -J-Duser.language=en -verify "$AAB" 2>&1 | grep -q "jar verified" || { echo "Bundle not signed" >&2; exit 1; }
 echo "  $(du -h "$AAB" | cut -f1), signed"
 
+# No platform call above minSdk from our own code (Unfog 1.1.0 crashed on Android 12 at ByteArrayOutputStream.toString(Charset)).
+echo "▸ Checking API level"
+python3 "$ANDROID/tools/api-min-pruefung.py" --apk "$AAB" \
+  --mapping "$ANDROID/app/build/outputs/mapping/release/mapping.txt" || { echo "API level check failed, nothing uploaded" >&2; exit 1; }
+
 PAKET="$(mktemp -d)"; trap 'rm -rf "$PAKET"' EXIT
 cp "$AAB" "$PAKET/app.aab"; cp "$HIER/play-release.mjs" "$HIER/versionshinweise.json" "$PAKET/"
 MAPPING="$ANDROID/app/build/outputs/mapping/release/mapping.txt"
