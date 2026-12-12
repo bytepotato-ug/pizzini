@@ -1,4 +1,5 @@
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +7,14 @@ plugins {
 }
 
 val repoRoot = rootProject.projectDir.parentFile
+
+// Upload key for Google Play (Play App Signing signs what users get). Never in the repository:
+// ~/.pizzini-android/keystore.properties (storeFile, storePassword, keyAlias, keyPassword) or the path in
+// PIZZINI_KEYSTORE_PROPERTIES. Without the file (CI, any other machine) the release stays unsigned, as before.
+val keystoreProps = Properties().also { props ->
+    val f = File(System.getenv("PIZZINI_KEYSTORE_PROPERTIES") ?: (System.getProperty("user.home") + "/.pizzini-android/keystore.properties"))
+    if (f.isFile) f.inputStream().use { props.load(it) }
+}
 
 // What the app bundles from the repository root, copied at build time so the APK always carries the log and the operator
 // keys of the commit it was built from: the transparency log (docs/PROTOCOL.md 15) and the two operator public keys
@@ -41,15 +50,27 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystoreProps.getProperty("storeFile") != null) {
+            create("upload") {
+                storeFile = File(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // R8 shrinks, renames and optimizes the release (house rule since 2026-12-08). Switch it off only to narrow down
             // a problem: -Pr8=false. Rules: proguard-rules.pro here and core/consumer-rules.pro (JNA, UniFFI bindings).
-            // No signing config: the release APK is unsigned, a release key is never part of this repository.
+            // Signed only where the upload key file exists (see keystoreProps above); the key is never in this repository.
             val r8 = providers.gradleProperty("r8").orNull != "false"
             isMinifyEnabled = r8
             isShrinkResources = r8
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
 
