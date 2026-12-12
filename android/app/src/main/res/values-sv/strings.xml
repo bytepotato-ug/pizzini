@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Det här är inte ett Pizzini-kontaktkort. Kort börjar med pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Det här meddelandet raderades"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Den här telefonen har inte tillräckligt med ledigt lagringsutrymme för din Pizzini-data. Frigör utrymme och försök igen."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Den här telefonen lämnar inte ut nycklar efter upplåsning med ansikte eller fingeravtryck. Pizzinis nyckel förvaras fortfarande i en säker maskinvarukrets, men är inte längre knuten till telefonens upplåsta tillstånd."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Den här telefonen lämnar bara ut Pizzinis nyckel efter upplåsning med din pinkod, ditt mönster eller ditt lösenord. Lås telefonen, lås upp den med din pinkod, ditt mönster eller ditt lösenord och tryck sedan på Försök igen. Pizzini åtgärdar det här till nästa gång."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Den här återställningsnyckeln öppnar inte säkerhetskopian, eller så är filen skadad. Använd nyckeln som visades när säkerhetskopian gjordes."</string>
     <string name="this_relay_can_t_accept_another_271544">"Det här reläet kan inte ta emot ytterligare en postkvantidentitet just nu. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Det här reläet finns INTE i någon signerad loggpost."</string>

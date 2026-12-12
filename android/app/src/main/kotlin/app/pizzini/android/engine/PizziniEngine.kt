@@ -100,6 +100,7 @@ class PizziniEngine(
     private val options: EngineOptions = EngineOptions(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    override val keyBoundToUnlockedDevice: Boolean = true,
 ) : Messaging {
     /** The database of stage 3, or null in the interim mode. */
     private val db: PizziniStorage? = storage.database

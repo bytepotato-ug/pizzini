@@ -500,6 +500,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Acesta nu este un card de contact Pizzini. Cardurile încep cu pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Acest mesaj a fost șters"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Acest telefon nu are suficient spațiu liber pentru datele dumneavoastră Pizzini. Eliberați spațiu și încercați din nou."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Acest telefon nu eliberează cheile după o deblocare cu fața sau cu amprenta. Cheia Pizzini este în continuare păstrată într-un cip hardware securizat, dar nu mai este legată de starea deblocată a telefonului."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Acest telefon eliberează cheia Pizzini doar după o deblocare cu PIN-ul, modelul sau parola dvs. Blocați telefonul, deblocați-l cu PIN-ul, modelul sau parola dvs., apoi atingeți „Încearcă din nou”. Pizzini remediază asta pentru data viitoare."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Această cheie de recuperare nu deschide această copie de rezervă sau fișierul este deteriorat. Asigurați-vă că folosiți cheia afișată la crearea acestei copii de rezervă."</string>
     <string name="this_relay_can_t_accept_another_271544">"Acest releu nu poate accepta în acest moment o altă identitate post-cuantică. Celelalte relee ale dumneavoastră pot funcționa în continuare. Pizzini încearcă din nou aproximativ o dată pe oră."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Acest releu NU se află în nicio intrare semnată din jurnal."</string>

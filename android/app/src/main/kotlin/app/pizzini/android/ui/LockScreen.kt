@@ -1,6 +1,8 @@
 package app.pizzini.android.ui
 
 import android.text.format.DateFormat
+import app.pizzini.android.security.CompatState
+import app.pizzini.android.security.KeystoreCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -61,7 +63,10 @@ fun LockScreen(lock: LockCoordinator) {
     val context = LocalContext.current
     val incorrect = stringResource(R.string.incorrect_passcode_fa9b45)
     val permanent = stringResource(R.string.passcode_permanently_locked_c0f41f)
-    val unavailable = stringResource(R.string.pizzini_can_t_unlock_its_719f6d)
+    val unavailable = stringResource(
+        if (KeystoreCompat.of(context.noBackupFilesDir).state() != CompatState.NONE) R.string.this_phone_only_releases_pizzini_4f649a
+        else R.string.pizzini_can_t_unlock_its_719f6d,
+    )
     val tooMany = R.string.too_many_failed_attempts_try_009a74
 
     fun submit() {

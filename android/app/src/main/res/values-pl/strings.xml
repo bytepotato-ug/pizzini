@@ -502,6 +502,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"To nie jest karta kontaktu Pizzini. Karty zaczynają się od pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Ta wiadomość została usunięta"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ten telefon nie ma dość wolnej pamięci na twoje dane Pizzini. Zwolnij miejsce i spróbuj ponownie."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Ten telefon nie udostępnia kluczy po odblokowaniu twarzą lub odciskiem palca. Klucz Pizzini nadal jest przechowywany w bezpiecznym układzie sprzętowym, ale nie jest już powiązany ze stanem odblokowania telefonu."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Ten telefon udostępnia klucz Pizzini dopiero po odblokowaniu kodem PIN, wzorem lub hasłem. Zablokuj telefon, odblokuj go kodem PIN, wzorem lub hasłem, a potem stuknij Spróbuj ponownie. Pizzini naprawi to na przyszłość."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Ten klucz odzyskiwania nie otwiera tej kopii zapasowej albo plik jest uszkodzony. Użyj klucza pokazanego podczas tworzenia tej kopii zapasowej."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ten przekaźnik nie może teraz przyjąć kolejnej tożsamości postkwantowej. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Tego przekaźnika NIE ma w żadnym podpisanym wpisie dziennika."</string>

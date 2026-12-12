@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Isto não é um cartão de contacto do Pizzini. Os cartões começam por pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Esta mensagem foi apagada"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Este telemóvel não tem armazenamento livre suficiente para os seus dados do Pizzini. Liberte espaço e tente de novo."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Este telemóvel não liberta as chaves depois de um desbloqueio com o rosto ou a impressão digital. A chave do Pizzini continua guardada num chip de hardware seguro, mas já não está associada ao estado de desbloqueio do telemóvel."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Este telemóvel só liberta a chave do Pizzini depois de ser desbloqueado com o seu PIN, padrão ou palavra-passe. Bloqueie o telemóvel, desbloqueie-o com o seu PIN, padrão ou palavra-passe e toque em Tentar de novo. O Pizzini corrige isto para a próxima vez."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Esta chave de recuperação não abre esta cópia de segurança, ou o ficheiro está danificado. Use a chave mostrada quando esta cópia de segurança foi feita."</string>
     <string name="this_relay_can_t_accept_another_271544">"Este retransmissor não pode aceitar outra identidade pós-quântica neste momento. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Este retransmissor NÃO consta de nenhuma entrada assinada do registo."</string>

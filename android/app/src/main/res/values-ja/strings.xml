@@ -496,6 +496,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Pizziniの連絡先カードではありません。カードは pizzini1:// で始まります。"</string>
     <string name="this_message_was_deleted_877be1">"このメッセージは削除されました"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"この端末には、Pizziniのデータに必要な空き容量がありません。容量を空けて、もう一度お試しください。"</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"この端末は、顔認証や指紋認証でロックを解除しても鍵を使えるようにしません。Pizziniの鍵は引き続きセキュアなハードウェアチップに保管されていますが、端末のロック解除状態とは結び付けられなくなります。"</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"この端末は、PIN、パターン、またはパスワードでロックを解除した後にだけ、Pizziniの鍵を使えるようにします。端末をロックし、PIN、パターン、またはパスワードでロックを解除してから、「もう一度試す」をタップしてください。次回からは、Pizziniがこの問題を修正します。"</string>
     <string name="this_recovery_key_does_not_open_131c3e">"このリカバリキーではこのバックアップを開けないか、ファイルが壊れています。このバックアップを作成したときに表示されたキーを使っているか確認してください。"</string>
     <string name="this_relay_can_t_accept_another_271544">"このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"このリレーは、署名済みのどのログのエントリにもありません。"</string>

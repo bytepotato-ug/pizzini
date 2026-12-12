@@ -281,6 +281,9 @@ interface Messaging {
     val relayRefusals: StateFlow<Map<String, RelayRefusal>> get() = MutableStateFlow(emptyMap())
     val relays: List<RelayRef>
     val keyProtection: KeyProtection
+
+    /** False once the key was moved to the relaxed Keystore key (a phone that does not release the strict one after a biometric unlock). */
+    val keyBoundToUnlockedDevice: Boolean get() = true
     val transparencyEntries: Int
 
     /** A message was received from this contact or group (hex id); the service shows a content free notification. */

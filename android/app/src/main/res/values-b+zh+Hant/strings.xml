@@ -496,6 +496,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"這不是 Pizzini 聯絡人名片。名片以 pizzini1:// 開頭。"</string>
     <string name="this_message_was_deleted_877be1">"此訊息已刪除"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"這支手機沒有足夠的可用儲存空間來存放你的 Pizzini 資料。請釋出空間後再試一次。"</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"這支手機在以臉部或指紋解鎖後，不會釋出金鑰。Pizzini 的金鑰仍保存在安全硬體晶片中，但不再與手機的解鎖狀態綁定。"</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"這支手機只有在你以 PIN 碼、圖形或密碼解鎖後，才會釋出 Pizzini 的金鑰。請先鎖定手機，再以 PIN 碼、圖形或密碼解鎖，然後點選「再試一次」。Pizzini 會在下次修正這個問題。"</string>
     <string name="this_recovery_key_does_not_open_131c3e">"這組復原金鑰無法解開此備份，或是檔案已損毀。請確認你使用的是建立此備份時顯示的金鑰。"</string>
     <string name="this_relay_can_t_accept_another_271544">"這個中繼站目前無法接受另一個後量子身分。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"這個中繼站不在任何已簽署的記錄中。"</string>

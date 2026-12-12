@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"No es una tarjeta de contacto de Pizzini. Las tarjetas empiezan por pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Este mensaje se eliminó"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Este teléfono no tiene espacio libre suficiente para tus datos de Pizzini. Libera espacio y vuelve a intentarlo."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Este teléfono no libera las claves después de un desbloqueo facial o con huella dactilar. La clave de Pizzini sigue guardada en un chip de hardware seguro, pero ya no depende del estado de desbloqueo del teléfono."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Este teléfono solo libera la clave de Pizzini después de desbloquearlo con tu PIN, patrón o contraseña. Bloquea el teléfono, desbloquéalo con tu PIN, patrón o contraseña y toca Reintentar. Pizzini lo corrige para la próxima vez."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Esta clave de recuperación no abre esta copia, o el archivo está dañado. Asegúrate de usar la clave que se mostró al hacer esta copia."</string>
     <string name="this_relay_can_t_accept_another_271544">"Este relé no puede aceptar ahora otra identidad poscuántica. Tus otros relés pueden seguir funcionando. Pizzini lo vuelve a intentar aproximadamente una vez por hora."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Este relé NO figura en ninguna entrada firmada del registro."</string>

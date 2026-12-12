@@ -502,6 +502,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Toto nie je kontaktná karta Pizzini. Karty začínajú na pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Táto správa bola odstránená"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Tento telefón nemá dosť voľného úložiska pre vaše údaje z Pizzini. Uvoľnite miesto a skúste to znova."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Tento telefón po odomknutí tvárou alebo odtlačkom prsta kľúče nevydáva. Kľúč aplikácie Pizzini je stále uložený v zabezpečenom hardvérovom čipe, ale už nie je viazaný na odomknutý stav telefónu."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Tento telefón vydá kľúč aplikácie Pizzini až po odomknutí pomocou PIN kódu, vzoru alebo hesla. Zamknite telefón, odomknite ho pomocou PIN kódu, vzoru alebo hesla a ťuknite na Skúsiť znova. Pizzini to nabudúce opraví."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Tento kľúč na obnovenie túto zálohu neotvorí, alebo je súbor poškodený. Použite kľúč, ktorý sa zobrazil pri vytvorení tejto zálohy."</string>
     <string name="this_relay_can_t_accept_another_271544">"Toto relé teraz nemôže prijať ďalšiu postkvantovú identitu. Vaše ostatné relé môžu stále fungovať. Pizzini to skúša znova približne raz za hodinu."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Toto relé NIE JE v žiadnom podpísanom zázname."</string>

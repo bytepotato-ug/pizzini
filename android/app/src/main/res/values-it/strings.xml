@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Questa non è una scheda contatto di Pizzini. Le schede iniziano con pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Questo messaggio è stato eliminato"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Questo telefono non ha abbastanza spazio libero per i tuoi dati di Pizzini. Libera spazio e riprova."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Questo telefono non rilascia le chiavi dopo uno sblocco con il volto o con l’impronta digitale. La chiave di Pizzini resta custodita in un chip hardware sicuro, ma non è più legata allo stato di sblocco del telefono."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Questo telefono rilascia la chiave di Pizzini solo dopo uno sblocco con il tuo PIN, la tua sequenza o la tua password. Blocca il telefono, sbloccalo con il tuo PIN, la tua sequenza o la tua password, poi tocca Riprova. Pizzini lo corregge per la volta successiva."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Questa chiave di ripristino non apre questo backup, oppure il file è danneggiato. Assicurati di usare la chiave mostrata quando è stato creato questo backup."</string>
     <string name="this_relay_can_t_accept_another_271544">"Questo relay al momento non può accettare un’altra identità post-quantistica. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Questo relay NON è in nessuna voce firmata del registro."</string>

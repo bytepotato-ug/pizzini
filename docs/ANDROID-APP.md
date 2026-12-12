@@ -185,6 +185,22 @@ Argon2id over passcode and master key goes in at that place and `PizziniStorage.
 A wake-up before the first unlock after a restart still fails safe: the Keystore refuses the unwrap (`KeyUnavailableException`),
 `AppGraph` is in `Phase.Locked`, the wake-up shows the content free notification, nothing was opened or written (tested).
 
+**Adaptive key relaxation** (`security/AdaptiveKeyWrapper.kt`). Measured 2026-12-12 on a Samsung Galaxy S10 (Android 12, API 31, no
+StrongBox, secure PIN lock screen): after the phone was locked and unlocked with face or fingerprint, a freshly started process
+gets `InvalidKeyException` from a `setUnlockedDeviceRequired(true)` key for as long as the phone stays unlocked; only an unlock with
+PIN, pattern or password releases it (keystore2 of Android 12 without KeyMint biometric unlock support). A running process is not
+affected. The app therefore keeps the strict key where it works and relaxes it per device: an `InvalidKeyException` while
+`KeyguardManager.isDeviceLocked` is false writes the marker `noBackupFilesDir/pizzini-keystore-compat` and shows
+`Phase.LockedNeedsCredential` (own text: unlock once with PIN, pattern or password, then Try again). After that unlock, once the
+storage opened, `relax` moves `dbkey.wrap` (and `lock.key`, if present) to a second key without `setUnlockedDeviceRequired`
+(aliases `pizzini.dbkey.v2`, `pizzini.lock.v2`, blob version byte 2): wrap with the new key, unwrap and compare (round trip), atomic
+replace of the blob, marker "database relaxed", and only then delete the strict alias. A crash at any step leaves a blob that one of
+the two keys opens (the blob says which); the next start repeats or finishes the job (`AdaptiveKeyWrapperTest` stops it after every
+step). Settings then says that the key is no longer tied to the unlocked state of the phone. Trade-off: the relaxed key is still
+hardware backed and never leaves the Keystore, but it can be used while the phone is locked by code running as this app (no
+other app and no copy of the files can use it); phones where the strict key works keep the stricter protection. Reset and the duress
+wipe delete both aliases and the marker. Untested on a device in this change (JVM tests with fake keys only).
+
 **The one time import** (`storage/StorageOpener.kt`). On the first start after the update the sealed files of the earlier
 releases (`snapshot.blob`, `contacts.blob`, `state-*.blob`) are moved into the database:
 
