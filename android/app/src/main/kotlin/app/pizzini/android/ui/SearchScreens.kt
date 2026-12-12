@@ -102,7 +102,7 @@ fun ChatSearchPanel(
                 item(key = "h-chats") { SectionHeader(stringResource(R.string.chats_ef5b40)) }
                 items(chatHits, key = { "c" + it.scopeHex }) { c ->
                     Row(Modifier.fillMaxWidth().clickable { onOpenChat(c.scopeHex) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text(highlighted(c.name, query), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(highlighted(c.name, query), style = MaterialTheme.typography.titleMedium)
                     }
                     HorizontalDivider()
                 }
@@ -112,7 +112,7 @@ fun ChatSearchPanel(
                 items(hits, key = { "m" + it.scopeHex + "/" + it.rowId }) { r ->
                     Column(Modifier.fillMaxWidth().clickable { onOpenHit(r.scopeHex, ChatSearch.Focus(query.trim(), r.rowId)) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Row {
-                            Text(r.chatName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(r.chatName, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                             Text(
                                 DateFormat.getMediumDateFormat(context).format(Date(r.timeMillis)),
                                 style = MaterialTheme.typography.labelSmall,

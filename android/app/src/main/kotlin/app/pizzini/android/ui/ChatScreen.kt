@@ -1,15 +1,6 @@
 package app.pizzini.android.ui
 
-import app.pizzini.android.qr.QrMatrix
-import app.pizzini.android.qr.QrCodes
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.Canvas
 import android.content.Context
-import app.pizzini.android.voice.VoiceNotes
-import app.pizzini.android.voice.isVoiceNote
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -18,6 +9,7 @@ import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,20 +23,27 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,11 +62,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,16 +86,20 @@ import app.pizzini.android.engine.AttachmentInfo
 import app.pizzini.android.engine.ChatRow
 import app.pizzini.android.engine.FileWarning
 import app.pizzini.android.engine.MessageState
-import app.pizzini.android.engine.Verification
 import app.pizzini.android.engine.Messaging
 import app.pizzini.android.engine.QuoteInfo
 import app.pizzini.android.engine.ReactionGroup
+import app.pizzini.android.engine.Verification
 import app.pizzini.android.media.AttachmentPrep
+import app.pizzini.android.qr.QrCodes
+import app.pizzini.android.qr.QrMatrix
 import app.pizzini.android.search.ChatSearch
+import app.pizzini.android.voice.VoiceNotes
+import app.pizzini.android.voice.isVoiceNote
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Date
 
 /** The emoji of the quick row and of "More emoji" (`QuickReactions`, MessageActionViews.swift): the same set as on iOS. */
 object ReactionEmoji {
@@ -177,10 +186,11 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
         title = title,
         onBack = onBack,
         actions = {
-            TextButton(onClick = { find.opened = true }) { Text(stringResource(R.string.search_49c266)) }
-            TextButton(onClick = { onInfo(scopeHex) }) {
-                Text(if (vm.isGroup) stringResource(R.string.group_settings_ba4062) else stringResource(R.string.safety_number_97a2aa))
-            }
+            ToolbarAction(R.drawable.ic_search, stringResource(R.string.search_49c266)) { find.opened = true }
+            ToolbarAction(
+                if (vm.isGroup) R.drawable.ic_settings else R.drawable.ic_shield,
+                stringResource(if (vm.isGroup) R.string.group_settings_ba4062 else R.string.safety_number_97a2aa),
+            ) { onInfo(scopeHex) }
         },
     ) {
         Column(Modifier.fillMaxSize().imePadding()) {
@@ -274,7 +284,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (banner !is Banner.Edit && !voice.recording && voiceDraft == null) {
                     val attachLabel = stringResource(R.string.attach_a_file_21298c)
-                    OutlinedButton(onClick = { attachMenu = true }, modifier = Modifier.semantics { contentDescription = attachLabel }) { Text("+") }
+                    ToolbarAction(R.drawable.ic_plus, attachLabel) { attachMenu = true }
                 }
                 if (voice.recording) {
                     RecordingStrip(voice, Modifier.weight(1f))
@@ -288,6 +298,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                             modifier = Modifier.weight(1f),
                             placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
                             maxLines = 5,
+                            shape = PizziniStyle.field,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
                         )
                     }
@@ -296,11 +307,13 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                 if (voice.recording || (voiceDraft == null && draft.isBlank() && banner !is Banner.Edit)) {
                     MicButton()
                 } else if (voiceDraft == null) {
-                    Button(
+                    FilledIconButton(
                         onClick = { vm.send(draft) { draft = "" } },
                         enabled = draft.isNotBlank(),
-                        modifier = Modifier.semantics { contentDescription = sendLabel },
-                    ) { Text(if (banner is Banner.Edit) "✓" else "↑") }
+                        modifier = Modifier.size(PizziniStyle.target),
+                    ) {
+                        Icon(painterResource(if (banner is Banner.Edit) R.drawable.ic_check else R.drawable.ic_send), sendLabel)
+                    }
                 }
             }
         }
@@ -432,7 +445,7 @@ private fun BannerView(b: Banner, authorOf: @Composable (ChatRow.Message) -> Str
             Text(row.attachment?.filename ?: row.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val cancel = if (b is Banner.Reply) stringResource(R.string.cancel_reply_2355f7) else stringResource(R.string.cancel_editing_d07a5a)
-        TextButton(onClick = onCancel, modifier = Modifier.semantics { contentDescription = cancel }) { Text("✕") }
+        ToolbarAction(R.drawable.ic_close, cancel, onCancel)
     }
 }
 
@@ -457,18 +470,19 @@ private fun Bubble(
         }
         Box(
             Modifier
-                .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .widthIn(max = 400.dp)
+                .clip(PizziniStyle.bubble)
                 .background(if (m.outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .then(
                     when (findMark) {
                         FindMark.NONE -> Modifier
-                        FindMark.MATCH -> Modifier.border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
-                        FindMark.CURRENT -> Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
+                        FindMark.MATCH -> Modifier.border(1.dp, MaterialTheme.colorScheme.tertiary, PizziniStyle.bubble)
+                        FindMark.CURRENT -> Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary, PizziniStyle.bubble)
                     },
                 )
                 .combinedClickable(onClick = {}, onLongClick = onMenu)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .heightIn(min = PizziniStyle.target)
+                .padding(horizontal = PizziniStyle.inset, vertical = PizziniStyle.small),
         ) {
             Column {
                 m.quote?.let { QuoteView(it) }
@@ -524,8 +538,10 @@ private fun ReactionChip(g: ReactionGroup, onClick: () -> Unit) {
             .background(if (g.mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, if (g.mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
             .clickable(onClick = onClick)
+            .sizeIn(minWidth = PizziniStyle.target, minHeight = PizziniStyle.target)
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
     ) {
         Text(g.emoji, style = MaterialTheme.typography.bodyMedium)
         if (g.count > 1) Text(g.count.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -606,7 +622,7 @@ private fun AttachmentTile(rowId: String, a: AttachmentInfo, onClick: () -> Unit
             )
         } else {
             Column(Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).padding(10.dp)) {
-                Text(a.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(a.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
@@ -675,7 +691,7 @@ private fun FileDialog(row: ChatRow.Message, vm: ChatViewModel, onDismiss: () ->
 private fun EmojiDialog(selected: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var more by remember { mutableStateOf(false) }
     SecureDialog(title = stringResource(R.string.react_01fad9), onDismiss = onDismiss) {
-        Column {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (e in ReactionEmoji.quick) EmojiButton(e, e == selected) { onPick(e) }
             }
@@ -694,11 +710,11 @@ private fun EmojiDialog(selected: String?, onPick: (String) -> Unit, onDismiss: 
 private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(PizziniStyle.target)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = emoji },
+            .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
 }
@@ -708,22 +724,27 @@ private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun VerificationStrip(state: Verification, onClick: () -> Unit) {
     val (text, color) = when (state) {
-        Verification.SCANNED -> stringResource(R.string.compare_safety_number_to_fully_72c23c) to androidx.compose.ui.graphics.Color(0xFFB45F06)
-        Verification.PASTED -> stringResource(R.string.identity_was_pasted_verify_5fffe1) to androidx.compose.ui.graphics.Color(0xFFB3261E)
+        Verification.SCANNED -> stringResource(R.string.compare_safety_number_to_fully_72c23c) to PizziniStyle.warning
+        Verification.PASTED -> stringResource(R.string.identity_was_pasted_verify_5fffe1) to PizziniStyle.danger
         else -> return
     }
     Text(
         text,
         color = androidx.compose.ui.graphics.Color.White,
         style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.fillMaxWidth().background(color).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PizziniStyle.inset, vertical = PizziniStyle.small)
+            .clip(RoundedCornerShape(PizziniStyle.inset)).background(color)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = PizziniStyle.target, max = 160.dp).verticalScroll(rememberScrollState())
+            .padding(horizontal = PizziniStyle.inset, vertical = PizziniStyle.inset),
     )
 }
 
 @Composable
 internal fun SessionHeldBanner(needsPairAgain: Boolean, onShowCode: () -> Unit, onScan: () -> Unit, onSafetyNumber: () -> Unit, onAccept: () -> Unit, onIgnore: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+            .background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = PizziniStyle.inset, vertical = PizziniStyle.small),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         // A contact that proved the pair key (PROTOCOL 11.10) gets no "accept": a thief of the identity key passes a safety
@@ -734,7 +755,7 @@ internal fun SessionHeldBanner(needsPairAgain: Boolean, onShowCode: () -> Unit, 
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(PizziniStyle.small)) {
             OutlinedButton(onClick = onSafetyNumber) { Text(stringResource(R.string.safety_number_97a2aa)) }
             if (needsPairAgain) {
                 Button(onClick = onShowCode) { Text(stringResource(R.string.show_my_code_e3a812)) }

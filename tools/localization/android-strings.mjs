@@ -136,10 +136,14 @@ function plainOrPlural(value) {
 export function entryFor(key, code, source, errors) {
   // The English side: the key itself, or en.json's plural object.
   const english = source.en[key] ?? source.enExtra?.[key];
+  // A catalog can inflect a count in just one language (e.g. Swedish unread counts).
+  // Android needs the same resource type for every locale. Invariant translations
+  // use the CLDR fallback, while explicit plural forms stay intact.
   const isPlural = Boolean(english) && typeof english === 'object';
+  const localPlural = source.localPlural && !isPlural;
   let value = code === 'en' ? (english ?? key) : source.lang[key];
   if (value === undefined) return null;
-  if (code !== 'en' && isPlural !== (typeof value === 'object')) {
+  if (!localPlural && code !== 'en' && isPlural !== (typeof value === 'object')) {
     errors.push(`${code}: "${key}" is ${isPlural ? 'a plural in English but a plain string' : 'a plain string in English but a plural'} here`);
     return null;
   }
@@ -151,7 +155,7 @@ export function entryFor(key, code, source, errors) {
   };
   if (typeof value === 'string') {
     if (code !== 'en') checkForms(value, 'translation');
-    return { text: value };
+    return localPlural ? { forms: { other: value } } : { text: value };
   }
   if (!('other' in value)) errors.push(`${code}: plural "${key}" has no "other" form`);
   for (const [form, text] of Object.entries(value)) {
@@ -187,12 +191,15 @@ export function build() {
     if (names.has(n)) errors.push(`resource name clash: "${k}" and "${names.get(n)}"`);
     names.set(n, k);
   }
+  const localPlurals = new Set(existing.filter(key =>
+    !catalogs.en[key] && Object.values(catalogs).some(catalog => typeof catalog[key] === 'object')
+  ));
   const files = new Map();
   for (const [code, qualifier] of Object.entries(LANGUAGES)) {
     const entries = [];
     for (const key of allKeys) {
       const isNew = key in added;
-      const source = { en: catalogs.en, lang: isNew ? extras[code] : catalogs[code] };
+      const source = { en: catalogs.en, lang: isNew ? extras[code] : catalogs[code], localPlural: localPlurals.has(key) };
       const entry = code === 'en' && isNew ? { text: key } : entryFor(key, code, source, errors);
       if (entry === null || entry === undefined) {
         if (code === 'en' || !isNew) {
@@ -264,6 +271,9 @@ function selftest() {
   assert(errs.length === 1, 'plural placeholder mismatch caught');
   entryFor('A %@ b %lld', 'de', { en: {}, lang: { 'A %@ b %lld': 'X %lld Y %@' } }, errs);
   assert(errs.length === 2, 'swapped placeholders caught');
+  const invariant = entryFor('%lld unread', 'en', { en: {}, lang: {}, localPlural: true }, errs);
+  const inflected = entryFor('%lld unread', 'sv', { en: {}, lang: { '%lld unread': { one: '%lld oläst', other: '%lld olästa' } }, localPlural: true }, errs);
+  assert(invariant.forms.other === '%lld unread' && inflected.forms.one === '%lld oläst' && errs.length === 2, 'locale-only plural');
   const xml = renderXml([
     { name: 'b_000000', text: 'Hi "you"' },
     { name: 'a_000000', forms: { one: '%lld day', other: '%lld days' } },

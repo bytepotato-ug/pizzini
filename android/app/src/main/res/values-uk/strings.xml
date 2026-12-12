@@ -230,6 +230,9 @@
         <item quantity="other">"%1$d учасника"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d з %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"Непрочитаних: %1$d"</item>
+    </plurals>
     <string name="loading_ba3bbb">"Завантаження…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Створити нову ідентичність і залишити цей телефон"</string>
     <string name="make_a_new_key_fbba45">"Створити новий ключ"</string>

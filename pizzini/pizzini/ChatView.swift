@@ -970,8 +970,7 @@ struct ChatView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(draft.filename)
                         .font(.subheadline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("\(draft.displaySize) • \(tierLabel(draft.tier))")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1447,7 +1446,7 @@ struct ChatRow: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(bubbleColor)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
                         .messageContextMenu(row: entry, actions: actions)
                 } else if entry.kind == .attachment, let info = entry.attachment {
                     VStack(alignment: entry.side == .me ? .trailing : .leading, spacing: 4) {
@@ -1491,7 +1490,7 @@ struct ChatRow: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(bubbleColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
                     .overlay(focusedMatchRing)
                     .messageContextMenu(row: entry, actions: actions)
                 }
@@ -1536,7 +1535,7 @@ struct ChatRow: View {
     @ViewBuilder
     private var focusedMatchRing: some View {
         if isFocusedMatch {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous)
                 .strokeBorder(Color.orange, lineWidth: 2)
         }
     }
@@ -1798,8 +1797,7 @@ struct AttachmentRowCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(info.filename)
                         .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(sizeText)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1866,7 +1864,7 @@ struct AttachmentRowCard: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(bubbleColor)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
         .quickLookPreview(
             $presentingPreview,
             url: resolveURL(info),

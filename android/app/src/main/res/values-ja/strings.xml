@@ -224,6 +224,9 @@
         <item quantity="other">"%1$d人のメンバー"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d / %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"未読 %1$d件"</item>
+    </plurals>
     <string name="loading_ba3bbb">"読み込み中…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"新しいアイデンティティを作成し、この端末を使い続ける"</string>
     <string name="make_a_new_key_fbba45">"新しいキーを作成"</string>

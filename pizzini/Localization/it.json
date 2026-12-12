@@ -38,7 +38,10 @@
   "one": "%lld relay",
   "other": "%lld relay"
  },
- "%lld unread": "%lld non letti",
+ "%lld unread": {
+  "one": "%lld non letto",
+  "other": "%lld non letti"
+ },
  "%lld/%lld relays online": "%lld/%lld relay online",
  "(could not render QR)": "(impossibile creare il QR)",
  "(no card)": "(nessuna scheda)",

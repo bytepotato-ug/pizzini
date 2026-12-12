@@ -172,6 +172,7 @@ private struct ChatMatchLabel: View {
 /// highlighted snippet below. Trailing timestamp aligns right. Mirrors
 /// the visual rhythm of a Mail / Notes search result.
 private struct MessageResultLabel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let result: ChatSearch.Result
     let query: String
 
@@ -187,11 +188,13 @@ private struct MessageResultLabel: View {
                 .padding(.top, 2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+                layout {
                     Text(result.chatDisplayName)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
                     Text(timestampText)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -202,7 +205,7 @@ private struct MessageResultLabel: View {
                 ))
                 .font(.callout)
                 .foregroundStyle(.primary)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
             }
         }
         .padding(.vertical, 4)

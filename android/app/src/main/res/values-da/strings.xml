@@ -226,6 +226,10 @@
         <item quantity="other">"%1$d medlemmer"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d af %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="one">"%1$d ulæst"</item>
+        <item quantity="other">"%1$d ulæste"</item>
+    </plurals>
     <string name="loading_ba3bbb">"Indlæser…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Lav en ny identitet, og behold denne telefon"</string>
     <string name="make_a_new_key_fbba45">"Lav en ny nøgle"</string>

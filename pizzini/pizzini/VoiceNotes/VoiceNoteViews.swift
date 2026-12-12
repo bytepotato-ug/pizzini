@@ -57,7 +57,8 @@ struct VoiceNoteBubble: View {
                 Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 34))
                     .foregroundStyle(available ? Color.accentColor : Color.secondary)
-                    .frame(width: 44, height: 44)
+                    .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!available || unplayable)
@@ -90,7 +91,7 @@ struct VoiceNoteBubble: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(bubbleColor)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
         .accessibilityElement(children: .contain)
         .task(id: info.attachmentId) {
             if let url = resolveURL(info) {
@@ -135,9 +136,9 @@ struct VoiceRecorderBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .frame(minHeight: 38)
+        .frame(minHeight: PizziniStyle.target)
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: PizziniStyle.field, style: .continuous)
                 .fill(Color(uiColor: .secondarySystemBackground))
         )
         .accessibilityElement(children: .ignore)
@@ -155,6 +156,7 @@ struct VoiceRecorderBar: View {
 /// that the touch is over, and `onEnded` only says which kind of end it was.
 struct VoiceMicButton: View {
     let recorder: VoiceNoteRecorder
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var touching = false
     /// The recorder was told about the current touch.
     @State private var pressed = false
@@ -164,7 +166,7 @@ struct VoiceMicButton: View {
         Image(systemName: "mic.fill")
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(recorder.isRecording ? Color.white : Color.accentColor)
-            .frame(width: recorder.isRecording ? 52 : 36, height: recorder.isRecording ? 52 : 36)
+            .frame(width: recorder.isRecording ? 52 : PizziniStyle.target, height: recorder.isRecording ? 52 : PizziniStyle.target)
             .background(Circle().fill(recorder.isRecording ? Color.red : Color.clear))
             .contentShape(Circle())
             .gesture(
@@ -199,7 +201,7 @@ struct VoiceMicButton: View {
                 pressed = false
                 recorder.cancelRecording()
             }
-            .animation(.snappy(duration: 0.15), value: recorder.isRecording)
+            .animation(reduceMotion ? nil : PizziniStyle.feedback, value: recorder.isRecording)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(localized: "Record a voice message", comment: "VoiceOver label of the microphone button in the message field"))
             .accessibilityHint(String(localized: "Touch and hold to record, slide left to cancel", comment: "VoiceOver hint of the microphone button in the message field"))
@@ -219,7 +221,8 @@ struct VoiceDraftBar: View {
             Button(action: onDiscard) {
                 Image(systemName: "trash")
                     .foregroundStyle(.red)
-                    .frame(width: 36, height: 36)
+                    .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Discard voice message", comment: "VoiceOver label of the button that throws away a recorded voice message that was not sent yet"))
@@ -232,9 +235,9 @@ struct VoiceDraftBar: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .frame(minHeight: 38)
+        .frame(minHeight: PizziniStyle.target)
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: PizziniStyle.field, style: .continuous)
                 .fill(Color(uiColor: .secondarySystemBackground))
         )
         .accessibilityElement(children: .contain)
@@ -275,6 +278,8 @@ struct VoiceHintView: View {
             }
             Button(action: onDismiss) {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Dismiss", comment: "VoiceOver label of a button that closes a small hint above the message field"))

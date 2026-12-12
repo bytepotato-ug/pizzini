@@ -1086,16 +1086,16 @@ private struct GroupChatBubble: View {
     private func bubbleContent(bubbleColor: Color) -> some View {
         if message.deletedAt != nil {
             DeletedMessageContent(mine: message.side == .me, unconfirmed: actions?.deleteUnconfirmed ?? false)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, PizziniStyle.inset)
+                .padding(.vertical, PizziniStyle.small)
                 .background(bubbleColor)
-                .cornerRadius(12)
+                .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
                 .messageContextMenu(row: message, actions: actions)
         } else if message.kind == .attachment, let info = message.attachment {
             VStack(alignment: message.side == .me ? .trailing : .leading, spacing: 4) {
                 if let quote {
                     ReplyQuoteView(quote: quote)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .padding(.horizontal, PizziniStyle.inset).padding(.vertical, PizziniStyle.small)
                         .background(bubbleColor.opacity(0.6))
                         .cornerRadius(10)
                 }
@@ -1128,11 +1128,11 @@ private struct GroupChatBubble: View {
                 }
                 bubbleText
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, PizziniStyle.inset)
+            .padding(.vertical, PizziniStyle.small)
             .textSelection(.enabled)
             .background(bubbleColor)
-            .cornerRadius(12)
+            .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
             .overlay(focusedMatchRing)
             .messageContextMenu(row: message, actions: actions)
         }
@@ -1162,7 +1162,7 @@ private struct GroupChatBubble: View {
     @ViewBuilder
     private var focusedMatchRing: some View {
         if isFocusedMatch {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous)
                 .strokeBorder(Color.orange, lineWidth: 2)
         }
     }

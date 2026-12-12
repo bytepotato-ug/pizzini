@@ -22,10 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +102,7 @@ fun MicButton() {
     val ui by VoiceNotes.ui.collectAsState()
     Box(
         Modifier
-            .size(48.dp)
+            .size(PizziniStyle.target)
             .clip(CircleShape)
             .background(if (ui.recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             .semantics { contentDescription = label; stateDescription = hint }
@@ -129,7 +130,11 @@ fun MicButton() {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text("🎙", style = MaterialTheme.typography.titleMedium)
+        Icon(
+            painterResource(R.drawable.ic_mic),
+            contentDescription = null,
+            tint = if (ui.recording) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+        )
     }
 }
 
@@ -157,10 +162,12 @@ fun RecordingStrip(ui: VoiceNotes.Ui, modifier: Modifier = Modifier) {
 fun DraftStrip(seconds: Double, modifier: Modifier = Modifier) {
     val discard = stringResource(R.string.discard_voice_message_61fd2b)
     Row(modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = VoiceNotes::discardDraft, modifier = Modifier.semantics { contentDescription = discard }) { Text("✕") }
+        ToolbarAction(R.drawable.ic_close, discard, VoiceNotes::discardDraft)
         Text(stringResource(R.string.voice_message_830c1e, VoiceNotes.format(seconds)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         val sendLabel = stringResource(R.string.send_message_93a26b)
-        Button(onClick = VoiceNotes::sendDraft, modifier = Modifier.semantics { contentDescription = sendLabel }) { Text("↑") }
+        FilledIconButton(onClick = VoiceNotes::sendDraft, modifier = Modifier.size(PizziniStyle.target)) {
+            Icon(painterResource(R.drawable.ic_send), sendLabel)
+        }
     }
 }
 
@@ -188,7 +195,7 @@ fun VoiceHint(hint: VoiceNotes.Hint) {
             }
         }
         val dismiss = stringResource(R.string.dismiss_48845b)
-        TextButton(onClick = VoiceNotes::clearHint, modifier = Modifier.semantics { contentDescription = dismiss }) { Text("✕") }
+        ToolbarAction(R.drawable.ic_close, dismiss, VoiceNotes::clearHint)
     }
 }
 
@@ -212,13 +219,13 @@ fun VoiceNoteTile(rowId: String, a: AttachmentInfo, onFile: () -> Unit, bytes: (
     val playable = header?.let { CafAudio.isPlayableVoiceNote(it) } == true
     val playLabel = if (playing) stringResource(R.string.pause_voice_message_bc3690) else stringResource(R.string.play_voice_message_85e5f0)
     Row(
-        Modifier.clickable(onClick = onFile).padding(bottom = 4.dp).width(230.dp),
+        Modifier.clickable(onClick = onFile).padding(bottom = 4.dp).width(304.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(40.dp)
+                .size(PizziniStyle.target)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                 .clickable(enabled = a.available && playable) {

@@ -38,7 +38,10 @@
   "one": "%lld relé",
   "other": "%lld reléer"
  },
- "%lld unread": "%lld uleste",
+ "%lld unread": {
+  "one": "%lld ulest",
+  "other": "%lld uleste"
+ },
  "%lld/%lld relays online": "%lld/%lld reléer tilkoblet",
  "(could not render QR)": "(kunne ikke vise QR-koden)",
  "(no card)": "(ingen kort)",

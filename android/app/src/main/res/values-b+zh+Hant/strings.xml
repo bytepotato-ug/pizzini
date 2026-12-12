@@ -224,6 +224,9 @@
         <item quantity="other">"%1$d 位成員"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"第 %1$d 筆，共 %2$d 筆"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"%1$d 則未讀"</item>
+    </plurals>
     <string name="loading_ba3bbb">"載入中⋯"</string>
     <string name="make_a_new_identity_and_keep_e13613">"建立新身分並保留這支手機"</string>
     <string name="make_a_new_key_fbba45">"建立新金鑰"</string>

@@ -224,6 +224,9 @@
         <item quantity="other">"멤버 %1$d명"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d / %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"읽지 않음 %1$d개"</item>
+    </plurals>
     <string name="loading_ba3bbb">"불러오는 중…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"새 신원을 만들고 이 휴대폰 계속 사용"</string>
     <string name="make_a_new_key_fbba45">"새 키 만들기"</string>

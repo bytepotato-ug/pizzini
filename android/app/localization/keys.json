@@ -6,6 +6,7 @@
     "%@ was added to this group. You have not personally verified their identity yet — only the admin who added them has.",
     "%lld days",
     "%lld members",
+    "%lld unread",
     "%lld/%lld relays online",
     "(could not render QR)",
     "1. Call %@ — voice or video, not a messenger they could have lost.",

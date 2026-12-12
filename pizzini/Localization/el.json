@@ -38,7 +38,10 @@
   "one": "%lld αναμεταδότης",
   "other": "%lld αναμεταδότες"
  },
- "%lld unread": "%lld μη αναγνωσμένα",
+ "%lld unread": {
+  "one": "%lld μη αναγνωσμένο",
+  "other": "%lld μη αναγνωσμένα"
+ },
  "%lld/%lld relays online": "%lld/%lld αναμεταδότες συνδεδεμένοι",
  "(could not render QR)": "(δεν ήταν δυνατή η δημιουργία του QR)",
  "(no card)": "(καμία κάρτα)",

@@ -228,6 +228,9 @@
         <item quantity="other">"%1$d de membri"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d din %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"Necitite: %1$d"</item>
+    </plurals>
     <string name="loading_ba3bbb">"Se încarcă…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Creează o identitate nouă și păstrează acest telefon"</string>
     <string name="make_a_new_key_fbba45">"Creează o cheie nouă"</string>

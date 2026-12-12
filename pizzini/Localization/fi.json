@@ -38,7 +38,10 @@
   "one": "%lld välityspalvelin",
   "other": "%lld välityspalvelinta"
  },
- "%lld unread": "%lld lukematonta",
+ "%lld unread": {
+  "one": "%lld lukematon",
+  "other": "%lld lukematonta"
+ },
  "%lld/%lld relays online": "%lld/%lld välityspalvelinta verkossa",
  "(could not render QR)": "(QR-koodia ei voitu piirtää)",
  "(no card)": "(ei korttia)",

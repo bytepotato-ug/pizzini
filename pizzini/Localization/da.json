@@ -38,7 +38,10 @@
   "one": "%lld relæ",
   "other": "%lld relæer"
  },
- "%lld unread": "%lld ulæste",
+ "%lld unread": {
+  "one": "%lld ulæst",
+  "other": "%lld ulæste"
+ },
  "%lld/%lld relays online": "%lld/%lld relæer online",
  "(could not render QR)": "(QR-koden kunne ikke vises)",
  "(no card)": "(intet kort)",

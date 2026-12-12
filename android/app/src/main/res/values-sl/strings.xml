@@ -230,6 +230,9 @@
         <item quantity="other">"%1$d članov"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d od %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"Neprebrano: %1$d"</item>
+    </plurals>
     <string name="loading_ba3bbb">"Nalaganje …"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Ustvari novo identiteto in obdrži ta telefon"</string>
     <string name="make_a_new_key_fbba45">"Ustvari nov ključ"</string>

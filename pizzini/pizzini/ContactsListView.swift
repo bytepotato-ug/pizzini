@@ -295,6 +295,8 @@ struct ContactsListView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
+                            .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Clear search")
                 }
@@ -320,53 +322,58 @@ struct ContactsListView: View {
     // (forcing first-run users to discover an overflow menu before they
     // could do anything).
     private var emptyState: some View {
-        VStack(spacing: 28) {
-            Spacer()
-            VStack(spacing: 14) {
-                Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 64))
-                    .foregroundStyle(.tint)
-                Text("No contacts yet")
-                    .font(.title3.weight(.semibold))
-                Text("Pair by scanning each other's QR. Both of you have to scan; one-way scans don't unlock chat.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
-            VStack(spacing: 10) {
-                #if os(iOS)
-                Button {
-                    showScanner = true
-                } label: {
-                    Label("Scan a QR", systemImage: "qrcode.viewfinder")
-                        .frame(maxWidth: .infinity)
-                        .prominentLabelText()
+        StepPage {
+            VStack(spacing: PizziniStyle.page) {
+                VStack(spacing: 14) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 52))
+                        .accessibilityHidden(true)
+                        .foregroundStyle(.tint)
+                    Text("No contacts yet")
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Pair by scanning each other's QR. Both of you have to scan; one-way scans don't unlock chat.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, PizziniStyle.page)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                #endif
+                VStack(spacing: 10) {
+                    #if os(iOS)
+                    Button {
+                        showScanner = true
+                    } label: {
+                        Label("Scan a QR", systemImage: "qrcode.viewfinder")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
+                            .prominentLabelText()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    #endif
 
-                Button {
-                    onRevealMyQR()
-                } label: {
-                    Label("Show my QR", systemImage: "qrcode")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                    Button {
+                        onRevealMyQR()
+                    } label: {
+                        Label("Show my QR", systemImage: "qrcode")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
 
-                Button {
-                    handlePasteFromClipboard()
-                } label: {
-                    Text("Paste contact from clipboard")
-                        .font(.footnote)
+                    Button {
+                        handlePasteFromClipboard()
+                    } label: {
+                        Text("Paste contact from clipboard")
+                            .font(.callout)
+                            .frame(maxWidth: .infinity, minHeight: PizziniStyle.target)
+                    }
+                    .padding(.top, 4)
                 }
-                .padding(.top, 4)
+                .padding(.horizontal, PizziniStyle.page)
             }
-            .padding(.horizontal, 32)
-            Spacer()
-            Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -568,7 +575,7 @@ struct ContactsListView: View {
             }
             // Long translations (uk, fi, hu, el) wrap to two lines instead of being cut off.
             Text(state.label)
-                .font(.footnote.weight(.semibold))
+                .font(PizziniStyle.status)
                 .foregroundStyle(state.tint == .red ? Color.red : Color.primary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -581,7 +588,7 @@ struct ContactsListView: View {
             Button {
                 store.forceReconnectRelays()
             } label: {
-                content
+                content.frame(minHeight: PizziniStyle.target)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Couldn't connect. Tap to retry.")
@@ -875,7 +882,8 @@ private struct ContactRow: View {
             Image(systemName: "person.fill")
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+                .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
+                .background(.quaternary, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -897,9 +905,9 @@ private struct ContactRow: View {
                 }
                 if let last = contact.log.last {
                     Text(preview(last))
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 } else if !contact.sessionEstablished, contact.peerVerifyKey != nil {
                     // Paired before, session being set up again (`ChatStore.contactNeedsNewSession`).
                     Text("Setting up a new secure session…", comment: "Contact list row after a restore, while a new secure session with the contact is set up automatically")
@@ -1008,7 +1016,8 @@ private struct GroupRow: View {
             Image(systemName: "person.3.fill")
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 28)
+                .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
+                .background(.quaternary, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -1023,9 +1032,9 @@ private struct GroupRow: View {
                 }
                 if let last = group.log.last {
                     Text(preview(last))
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 } else {
                     Text("\(group.activeMembers.count) members — no messages yet")
                         .font(.caption)

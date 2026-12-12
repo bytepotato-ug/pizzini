@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -17,8 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +86,7 @@ fun ChatFindBar(state: ChatFindState, rows: List<ChatRow>, matches: List<String>
                     placeholder = { Text(stringResource(R.string.find_in_this_chat_49be9b)) },
                     trailingIcon = {
                         if (state.query.isNotEmpty()) {
-                            TextButton(onClick = { state.query = ""; state.current = null }, modifier = Modifier.semantics { contentDescription = clear }) { Text("✕") }
+                            ToolbarAction(R.drawable.ic_close, clear) { state.query = ""; state.current = null }
                         }
                     },
                 )
@@ -97,9 +101,13 @@ fun ChatFindBar(state: ChatFindState, rows: List<ChatRow>, matches: List<String>
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { state.previous(matches) }, enabled = matches.isNotEmpty(), modifier = Modifier.semantics { contentDescription = previous }) { Text("↑") }
-                TextButton(onClick = { state.next(matches) }, enabled = matches.isNotEmpty(), modifier = Modifier.semantics { contentDescription = next }) { Text("↓") }
-                TextButton(onClick = { state.close() }, modifier = Modifier.semantics { contentDescription = exit }) { Text("✕") }
+                IconButton(onClick = { state.previous(matches) }, enabled = matches.isNotEmpty()) {
+                    Icon(painterResource(R.drawable.ic_send), previous)
+                }
+                IconButton(onClick = { state.next(matches) }, enabled = matches.isNotEmpty()) {
+                    Icon(painterResource(R.drawable.ic_send), next, modifier = Modifier.rotate(180f))
+                }
+                ToolbarAction(R.drawable.ic_close, exit) { state.close() }
             }
         } else {
             TextButton(onClick = { state.close() }, modifier = Modifier.semantics { contentDescription = exit }) { Text(stringResource(R.string.cancel_19766e)) }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.R
 import app.pizzini.android.engine.GroupAction
-import app.pizzini.android.engine.GroupDetail
 import app.pizzini.android.engine.MemberInfo
 import app.pizzini.android.engine.Messaging
 
@@ -104,7 +104,7 @@ fun NewGroupScreen(messaging: Messaging, onBack: () -> Unit, onCreated: (String)
                 )
             } else {
                 for (c in contacts) {
-                    Row(Modifier.fillMaxWidth().clickable { vm.toggle(c.idHex) }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { vm.toggle(c.idHex) }.heightIn(min = PizziniStyle.target), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = c.idHex in selected, onCheckedChange = { vm.toggle(c.idHex) })
                         Text(displayName(c), style = MaterialTheme.typography.bodyLarge)
                     }
@@ -177,7 +177,7 @@ fun GroupInvitationScreen(messaging: Messaging, groupHex: String, onBack: () -> 
                 )
                 OutlinedButton(onClick = { vm.run(GroupAction.Decline) { onBack() } }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.dismiss_48845b)) }
             } else {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(PizziniStyle.section), verticalArrangement = Arrangement.spacedBy(PizziniStyle.small)) {
                     Button(onClick = { vm.run(GroupAction.Accept) { onDone() } }) { Text(stringResource(R.string.join_group_48a258)) }
                     OutlinedButton(onClick = { confirmDecline = true }) { Text(stringResource(R.string.decline_a2d285), color = MaterialTheme.colorScheme.error) }
                 }
@@ -212,7 +212,7 @@ fun GroupSettingsScreen(messaging: Messaging, groupHex: String, onBack: () -> Un
         title = stringResource(R.string.group_settings_ba4062),
         onBack = onBack,
         actions = {
-            if (group?.iAmAdmin == true) TextButton(onClick = { add = true }) { Text(stringResource(R.string.add_member_171084)) }
+            if (group?.iAmAdmin == true) ToolbarAction(R.drawable.ic_plus, stringResource(R.string.add_member_171084)) { add = true }
         },
     ) {
         if (group == null) {
@@ -221,13 +221,9 @@ fun GroupSettingsScreen(messaging: Messaging, groupHex: String, onBack: () -> Un
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.name_dcd1d5), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(group.name, style = MaterialTheme.typography.titleLarge)
-                    }
-                    if (group.iAmAdmin) TextButton(onClick = { rename = true }) { Text(stringResource(R.string.rename_group_98d254)) }
-                }
+                Text(stringResource(R.string.name_dcd1d5), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(group.name, style = MaterialTheme.typography.titleLarge)
+                if (group.iAmAdmin) TextButton(onClick = { rename = true }) { Text(stringResource(R.string.rename_group_98d254)) }
                 Text(pluralStringResource(R.plurals.lld_members_52eea2, group.members.size, group.members.size), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Text(
                     stringResource(R.string.created_d70b9e) + ": " + DateUtils.formatDateTime(context, group.createdMillis, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_YEAR),

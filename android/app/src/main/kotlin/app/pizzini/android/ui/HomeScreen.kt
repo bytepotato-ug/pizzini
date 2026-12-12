@@ -1,5 +1,6 @@
 package app.pizzini.android.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,13 +10,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -28,8 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pizzini.android.R
@@ -77,8 +86,8 @@ fun HomeScreen(
     ScreenFrame(
         title = stringResource(R.string.chats_ef5b40),
         actions = {
-            TextButton(onClick = { searching = true }) { Text(stringResource(R.string.search_49c266)) }
-            TextButton(onClick = onSettings) { Text(stringResource(R.string.settings_74a883)) }
+            ToolbarAction(R.drawable.ic_search, stringResource(R.string.search_49c266)) { searching = true }
+            ToolbarAction(R.drawable.ic_settings, stringResource(R.string.settings_74a883), onSettings)
         },
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -103,7 +112,20 @@ fun HomeScreen(
             }
             banner()
             connectionLabel(connection)?.let {
-                Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                Row(
+                    Modifier.padding(horizontal = PizziniStyle.section, vertical = PizziniStyle.small),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PizziniStyle.small),
+                ) {
+                    val statusColor = when {
+                        connection.torFailed -> PizziniStyle.danger
+                        !connection.torReady || connection.relaysOnline == 0 -> MaterialTheme.colorScheme.outline
+                        connection.relaysOnline < connection.relaysTotal -> PizziniStyle.warning
+                        else -> PizziniStyle.verified
+                    }
+                    Box(Modifier.size(10.dp).background(statusColor, CircleShape))
+                    Text(it, style = PizziniStyle.status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (searching) Box(Modifier.weight(1f).fillMaxWidth()) {
                 ChatSearchPanel(
@@ -112,11 +134,13 @@ fun HomeScreen(
                 )
             } else Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (contacts.isEmpty() && groups.isEmpty()) {
-                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.no_contacts_yet_645a0f), style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PizziniStyle.page), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(painterResource(R.drawable.ic_launcher_foreground), null, modifier = Modifier.size(72.dp))
+                        Text(stringResource(R.string.no_contacts_yet_645a0f), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         Text(
                             stringResource(R.string.no_phone_numbers_pair_with_qr_45aa53),
                             style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp),
                         )
@@ -139,12 +163,23 @@ fun HomeScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onAdd, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.add_contact_a02ce0)) }
-                OutlinedButton(onClick = onMyCard, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.show_my_qr_b3e12f)) }
-            }
-            if (contacts.isNotEmpty()) {
-                TextButton(onClick = onNewGroup, modifier = Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.new_group_ce58c1)) }
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 248.dp).verticalScroll(rememberScrollState())
+                    .padding(horizontal = PizziniStyle.section, vertical = PizziniStyle.small),
+                verticalArrangement = Arrangement.spacedBy(PizziniStyle.small),
+            ) {
+                val action = Modifier.fillMaxWidth().heightIn(min = PizziniStyle.target)
+                Button(onClick = onAdd, modifier = action) {
+                    Text(stringResource(R.string.add_contact_a02ce0), textAlign = TextAlign.Center)
+                }
+                OutlinedButton(onClick = onMyCard, modifier = action) {
+                    Text(stringResource(R.string.show_my_qr_b3e12f), textAlign = TextAlign.Center)
+                }
+                if (contacts.isNotEmpty()) {
+                    TextButton(onClick = onNewGroup, modifier = action) {
+                        Text(stringResource(R.string.new_group_ce58c1), textAlign = TextAlign.Center)
+                    }
+                }
             }
         }
     }
@@ -157,7 +192,7 @@ fun displayName(c: ContactInfo): String = c.name.ifBlank { stringResource(R.stri
 private fun ContactRow(c: ContactInfo, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(displayName(c), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(displayName(c), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(2.dp))
             val sub = when {
                 c.reconnecting && c.lastText == null -> stringResource(R.string.setting_up_a_new_secure_session_892999)
@@ -165,13 +200,9 @@ private fun ContactRow(c: ContactInfo, onClick: () -> Unit) {
                 c.lastText != null -> c.lastText
                 else -> stringResource(R.string.say_hi_e276e5)
             }
-            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (c.unread > 0) {
-            Box(Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(c.unread.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium)
-            }
-        }
+        UnreadBadge(c.unread)
     }
 }
 
@@ -179,19 +210,30 @@ private fun ContactRow(c: ContactInfo, onClick: () -> Unit) {
 private fun GroupRow(g: GroupInfo, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(g.name, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(2.dp))
             val sub = when {
                 g.invitation -> stringResource(R.string.group_invitation_373387)
                 g.lastText != null -> g.lastText
                 else -> pluralStringResource(R.plurals.lld_members_52eea2, g.memberCount, g.memberCount)
             }
-            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (g.unread > 0) {
-            Box(Modifier.background(MaterialTheme.colorScheme.primary, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(g.unread.toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium)
-            }
-        }
+        UnreadBadge(g.unread)
     }
+}
+
+@Composable
+private fun UnreadBadge(count: Int) {
+    if (count <= 0) return
+    val label = pluralStringResource(R.plurals.lld_unread_56f305, count, count)
+    Text(
+        count.toString(),
+        color = MaterialTheme.colorScheme.onPrimary,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(start = PizziniStyle.small)
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .padding(horizontal = PizziniStyle.small, vertical = 2.dp)
+            .clearAndSetSemantics { contentDescription = label },
+    )
 }

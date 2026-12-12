@@ -158,7 +158,7 @@ struct ReactionsRow: View {
 
     var body: some View {
         if !reactions.isEmpty {
-            HStack(spacing: 4) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 4)], alignment: .leading, spacing: 4) {
                 ForEach(groups) { g in
                     Button {
                         onToggle(g.mine ? nil : g.emoji)
@@ -180,6 +180,8 @@ struct ReactionsRow: View {
                         .overlay(
                             Capsule().strokeBorder(g.mine ? Color.accentColor : Color.clear, lineWidth: 1)
                         )
+                        .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(
@@ -393,7 +395,8 @@ struct ComposerBannerView: View {
             Button(action: onCancel) {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(

@@ -81,7 +81,7 @@ struct MessageComposer<AttachContent: View>: View {
             if let voice, let hint = voice.hint {
                 VoiceHintView(hint: hint, onDismiss: { voice.clearHint() })
             }
-            HStack(alignment: .bottom, spacing: 10) {
+            HStack(alignment: .bottom, spacing: PizziniStyle.small) {
                 // One child whatever the state, so the trailing button
                 // (and the touch that drives it) keeps its identity while
                 // the field is swapped for the recording bar.
@@ -91,7 +91,7 @@ struct MessageComposer<AttachContent: View>: View {
                     } else if let voice, let draft = voice.draft {
                         VoiceDraftBar(draft: draft, onDiscard: { voice.discardDraft() })
                     } else {
-                        HStack(alignment: .bottom, spacing: 10) {
+                        HStack(alignment: .bottom, spacing: PizziniStyle.small) {
                             attachButton
                             inputField
                         }
@@ -99,7 +99,7 @@ struct MessageComposer<AttachContent: View>: View {
                 }
                 trailingButton
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, PizziniStyle.inset)
             .padding(.top, 8)
             .padding(.bottom, 8)
         }
@@ -126,7 +126,8 @@ struct MessageComposer<AttachContent: View>: View {
             Image(systemName: "paperclip")
                 .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 36, height: 36)
+                .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(composerDisabled)
@@ -152,12 +153,13 @@ struct MessageComposer<AttachContent: View>: View {
             .lineLimit(1 ... 6)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
+            .frame(minHeight: PizziniStyle.target)
             .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: PizziniStyle.field, style: .continuous)
                     .fill(Color(uiColor: .secondarySystemBackground))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: PizziniStyle.field, style: .continuous)
                     .strokeBorder(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5)
             )
             .focused($focused)
@@ -174,7 +176,7 @@ struct MessageComposer<AttachContent: View>: View {
             Image(systemName: banner?.kind == .edit ? "checkmark" : "arrow.up")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(.systemBackground))
-                .frame(width: 36, height: 36)
+                .frame(width: PizziniStyle.target, height: PizziniStyle.target)
                 .background(
                     Circle().fill(Color.accentColor)
                 )

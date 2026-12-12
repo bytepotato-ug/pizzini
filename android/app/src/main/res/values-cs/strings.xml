@@ -230,6 +230,9 @@
         <item quantity="other">"%1$d členů"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d z %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"Nepřečteno: %1$d"</item>
+    </plurals>
     <string name="loading_ba3bbb">"Načítání…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Vytvořit novou identitu a ponechat tento telefon"</string>
     <string name="make_a_new_key_fbba45">"Vytvořit nový klíč"</string>

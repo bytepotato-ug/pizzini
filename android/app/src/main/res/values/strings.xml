@@ -226,6 +226,9 @@
         <item quantity="other">"%1$d members"</item>
     </plurals>
     <string name="lld_of_lld_e82419">"%1$d of %2$d"</string>
+    <plurals name="lld_unread_56f305">
+        <item quantity="other">"%1$d unread"</item>
+    </plurals>
     <string name="loading_ba3bbb">"Loading…"</string>
     <string name="make_a_new_identity_and_keep_e13613">"Make a new identity and keep this phone"</string>
     <string name="make_a_new_key_fbba45">"Make a new key"</string>
