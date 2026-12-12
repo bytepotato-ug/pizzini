@@ -53,6 +53,7 @@ struct BlockedContactsView: View {
                 }
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Blocked contacts")
         .navigationBarTitleDisplayMode(.inline)
     }

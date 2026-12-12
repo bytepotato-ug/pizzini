@@ -58,6 +58,7 @@ struct NewGroupSheet: View {
                     Text("You're added as admin automatically. Maximum \(ChatGroup.maxMembers) members per group.")
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle("New group")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

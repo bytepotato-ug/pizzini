@@ -1,8 +1,6 @@
 package app.pizzini.android.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import app.pizzini.android.R
-import androidx.compose.ui.res.stringResource
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -41,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.AppGraph
+import app.pizzini.android.R
 import app.pizzini.android.backup.BackupReminder
 import app.pizzini.android.engine.PizziniEngine
 import java.text.DateFormat
@@ -100,8 +104,8 @@ fun BackupAndTransferSection(graph: AppGraph, engine: PizziniEngine, onTransfer:
             }
             Text(stringResource(R.string.backup_reminder_111a70), style = MaterialTheme.typography.bodyLarge)
             for (r in BackupReminder.entries) {
-                Row(Modifier.fillMaxWidth().clickable { vm.setReminder(r) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = s.reminder == r, onClick = { vm.setReminder(r) })
+                Row(Modifier.fillMaxWidth().selectable(selected = s.reminder == r, role = Role.RadioButton, onClick = { vm.setReminder(r) }).heightIn(min = PizziniStyle.target), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = s.reminder == r, onClick = null, modifier = Modifier.padding(end = PizziniStyle.inset))
                     Text(
                         when (r) {
                             BackupReminder.OFF -> stringResource(R.string.off_ca7981)
@@ -112,7 +116,7 @@ fun BackupAndTransferSection(graph: AppGraph, engine: PizziniEngine, onTransfer:
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().clickable(onClick = onRecoveryKey).padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.fillMaxWidth().clickable(onClick = onRecoveryKey).heightIn(min = PizziniStyle.target).padding(vertical = PizziniStyle.inset)) {
             Text(stringResource(R.string.recovery_key_69b969), style = MaterialTheme.typography.bodyLarge)
             Text(if (s != null) stringResource(R.string.on_130011) else stringResource(R.string.off_ca7981), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -229,10 +233,11 @@ fun RecoveryKeySetupScreen(graph: AppGraph, engine: PizziniEngine, onBack: () ->
             if (!confirming) {
                 Text(stringResource(R.string.write_this_key_down_on_paper_0831e7), style = MaterialTheme.typography.bodyLarge)
                 val groups = key.groups()
-                for (row in groups.chunked(2).withIndex()) {
+                val columns = if (LocalDensity.current.fontScale > 1.25f) 1 else 2
+                for (row in groups.chunked(columns).withIndex()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         for ((i, g) in row.value.withIndex()) {
-                            val n = row.index * 2 + i + 1
+                            val n = row.index * columns + i + 1
                             val spoken = stringResource(R.string.group_lld_86ebfc, n, g.toList().joinToString(" "))
                             Row(Modifier.weight(1f).semantics { contentDescription = spoken }, verticalAlignment = Alignment.CenterVertically) {
                                 Text("$n", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))

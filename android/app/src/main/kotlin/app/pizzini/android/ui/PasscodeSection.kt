@@ -1,11 +1,11 @@
 package app.pizzini.android.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -68,9 +68,9 @@ fun PasscodeSection(graph: AppGraph, engine: PizziniEngine) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (config.hasPasscode) {
-            Row(
-                Modifier.fillMaxWidth().clickable { pickAutoLock = true }.padding(top = 16.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                Modifier.fillMaxWidth().clickable { pickAutoLock = true }.heightIn(min = PizziniStyle.target)
+                    .padding(top = PizziniStyle.section, bottom = 4.dp),
             ) {
                 Text(stringResource(R.string.auto_lock_e0a303), style = MaterialTheme.typography.bodyLarge)
                 Text(autoLockLabel(config.autoLock), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

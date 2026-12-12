@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -31,9 +33,9 @@ fun BlockedContactsSection(messaging: Messaging, onOpen: () -> Unit) {
     val blocked by messaging.blockedContacts.collectAsState()
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Text(stringResource(R.string.blocked_contacts_a7940c), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = PizziniStyle.target).padding(vertical = PizziniStyle.small), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (blocked.isEmpty()) stringResource(R.string.none_dc937b) else blocked.size.toString(), style = MaterialTheme.typography.bodyLarge)
-            Text("›", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("›", modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -54,13 +56,11 @@ fun BlockedContactsScreen(messaging: Messaging, onBack: () -> Unit) {
                 Text(stringResource(R.string.block_someone_on_the_safety_6e2c6f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
             } else {
                 for (c in blocked) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(displayName(c), style = MaterialTheme.typography.titleMedium)
-                            // The short form of the identity, as on iOS (4 bytes, 2 bytes), so two entries can be told apart.
-                            Text(shortIdentity(c.idHex), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(R.string.blocked_6973dd), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = PizziniStyle.section, vertical = PizziniStyle.small)) {
+                        Text(displayName(c), style = MaterialTheme.typography.titleMedium)
+                        // The short form of the identity, as on iOS (4 bytes, 2 bytes), so two entries can be told apart.
+                        Text(shortIdentity(c.idHex), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.blocked_6973dd), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { vm.unblock(c.idHex) }) { Text(stringResource(R.string.unblock_712da6)) }
                     }
                     HorizontalDivider()

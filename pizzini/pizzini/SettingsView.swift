@@ -234,6 +234,7 @@ struct SettingsView: View {
                 .listRowInsets(EdgeInsets())
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -269,26 +270,30 @@ struct SettingsView: View {
     }
 }
 
-/// Standard iOS settings row: SF symbol on the left, title, optional
-/// trailing value text, automatic chevron via the parent
-/// NavigationLink. Spaces and truncates the value so a long relay
-/// IP doesn't push the chevron off-screen.
+/// Keep the full summary below the title if the two do not fit side by side.
 private struct SettingsRow: View {
     let icon: String
     let title: LocalizedStringKey
     var value: String? = nil
 
     var body: some View {
-        HStack(spacing: 0) {
-            Label(title, systemImage: icon)
-            if let value {
-                Spacer(minLength: 8)
-                Text(value)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: PizziniStyle.small) {
+                Label(title, systemImage: icon).fixedSize()
+                if let value {
+                    Spacer(minLength: PizziniStyle.small)
+                    Text(value).foregroundStyle(.secondary).fixedSize()
+                }
             }
+            VStack(alignment: .leading, spacing: 4) {
+                Label(title, systemImage: icon)
+                if let value {
+                    Text(value).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(minHeight: PizziniStyle.target)
     }
 }
 
@@ -363,6 +368,7 @@ private struct RelayHostScreen: View {
                 Text("Empty = use the trusted fleet above. Non-empty = collapse to this single host (a community v3 onion, etc.). Port stays 7777. Tor-only — clearnet hosts are refused.")
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Relays")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -392,24 +398,24 @@ private struct RelayHostScreen: View {
         let state = clientState(for: descriptor)
         let isExpanded = (expanded == descriptor.host)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            HStack(spacing: PizziniStyle.inset) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .foregroundStyle(.secondary)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(descriptor.displayLabel)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(descriptor.displayLabel).font(.headline)
                     Text(shortOnion(descriptor.host))
-                        .font(.caption2.monospaced())
+                        .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    statusBadge(state, refused: store.pqRefusals[descriptor.host] != nil)
                 }
-                Spacer()
-                statusBadge(state, refused: store.pqRefusals[descriptor.host] != nil)
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
+            .frame(minHeight: PizziniStyle.target)
             if isExpanded {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(descriptor.host)
@@ -546,6 +552,7 @@ private struct AdvancedScreen: View {
                 Text("Generates a fresh keypair and wipes contacts and chats. Every contact must scan you again.")
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
@@ -620,6 +627,7 @@ private struct ReconnectButton: View {
     @State private var tappedAt: Date? = nil
     /// True for ~1.5 s after a tap-initiated reconnect successfully
     /// lands on `.connected`. Toggled off by a sibling Task.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingSuccess: Bool = false
 
     var body: some View {
@@ -638,8 +646,7 @@ private struct ReconnectButton: View {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -647,8 +654,8 @@ private struct ReconnectButton: View {
             .contentShape(Rectangle())
         }
         .disabled(isInFlight || showingSuccess)
-        .animation(.easeInOut(duration: 0.2), value: showingSuccess)
-        .animation(.easeInOut(duration: 0.2), value: store.relayState)
+        .animation(reduceMotion ? nil : PizziniStyle.feedback, value: showingSuccess)
+        .animation(reduceMotion ? nil : PizziniStyle.feedback, value: store.relayState)
         .onChange(of: store.relayState) { _, new in
             handleStateChange(new)
         }

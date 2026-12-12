@@ -136,7 +136,7 @@ struct LinkNewDeviceView: View {
     @State private var scanError: String?
     @State private var authError: String?
 
-    var body: some View {
+    private var phaseContent: some View {
         VStack(spacing: 20) {
             switch flow.phase {
             case .idle: intro
@@ -171,7 +171,11 @@ struct LinkNewDeviceView: View {
                 }
             }
         }
-        .padding(24)
+    }
+
+    var body: some View {
+        StepPage { phaseContent }
+        .padding(.horizontal, PizziniStyle.page)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .navigationTitle(Text(verbatim: String(localized: "Link a new device", comment: "Title of the screen on the main device for linking a new device")))
         .navigationBarTitleDisplayMode(.inline)

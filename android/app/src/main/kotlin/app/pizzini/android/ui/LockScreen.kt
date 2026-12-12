@@ -1,8 +1,6 @@
 package app.pizzini.android.ui
 
 import android.text.format.DateFormat
-import app.pizzini.android.security.CompatState
-import app.pizzini.android.security.KeystoreCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -10,11 +8,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -41,8 +45,10 @@ import androidx.compose.ui.unit.dp
 import app.pizzini.android.R
 import app.pizzini.android.lock.LockCoordinator
 import app.pizzini.android.lock.PasscodeOutcome
-import kotlinx.coroutines.launch
+import app.pizzini.android.security.CompatState
+import app.pizzini.android.security.KeystoreCompat
 import java.util.Date
+import kotlinx.coroutines.launch
 
 /**
  * The lock screen (`LockOverlayView.swift` and `PasscodeEntryView.swift`). It REPLACES the app's screens while the lock is up
@@ -92,7 +98,8 @@ fun LockScreen(lock: LockCoordinator) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp),
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
+            .verticalScroll(rememberScrollState()).padding(PizziniStyle.page),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -119,7 +126,7 @@ fun LockScreen(lock: LockCoordinator) {
             )
         }
         error?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
         Spacer(Modifier.height(24.dp))
         Button(onClick = ::submit, enabled = !working && entry.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {

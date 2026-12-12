@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,15 +20,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.pizzini.android.R
 
 /**
  * Settings, FAQ: the help screen of `FAQView.swift` for Android. A "Basics" / "Advanced" switch at the top, then the sections under
@@ -63,7 +65,7 @@ fun FaqScreen(onBack: () -> Unit, initialSection: FaqSection? = null) {
             items(rows.size, key = { rows[it].key }) { i ->
                 when (val row = rows[i]) {
                     FaqRow.Header -> LevelSwitch(showAdvanced) { showAdvanced = it }
-                    is FaqRow.Category -> Text(stringResource(row.category.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    is FaqRow.Category -> Text(stringResource(row.category.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
                     is FaqRow.Section -> SectionView(row.section, showAdvanced)
                 }
             }
@@ -82,12 +84,17 @@ private sealed class FaqRow(val key: String) {
 private fun LevelSwitch(advanced: Boolean, onChange: (Boolean) -> Unit) {
     val label = stringResource(FaqLabels.DETAIL_LEVEL)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (isAdvanced in listOf(false, true)) {
-                val text = stringResource(if (isAdvanced) FaqLabels.ADVANCED else FaqLabels.BASICS)
-                val chosen = advanced == isAdvanced
-                val modifier = Modifier.weight(1f).semantics { selected = chosen }
-                if (chosen) Button(onClick = { onChange(isAdvanced) }, modifier = modifier) { Text(text) } else OutlinedButton(onClick = { onChange(isAdvanced) }, modifier = modifier) { Text(text) }
+        val stacked = LocalDensity.current.fontScale > 1.3f
+        val group = Modifier.fillMaxWidth().semantics { contentDescription = label }
+        if (stacked) {
+            Column(group, verticalArrangement = Arrangement.spacedBy(PizziniStyle.small)) {
+                LevelOption(false, advanced, onChange, Modifier.fillMaxWidth())
+                LevelOption(true, advanced, onChange, Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(group, horizontalArrangement = Arrangement.spacedBy(PizziniStyle.small)) {
+                LevelOption(false, advanced, onChange, Modifier.weight(1f))
+                LevelOption(true, advanced, onChange, Modifier.weight(1f))
             }
         }
         Text(
@@ -99,9 +106,21 @@ private fun LevelSwitch(advanced: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
+private fun LevelOption(value: Boolean, advanced: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier) {
+    val text = stringResource(if (value) FaqLabels.ADVANCED else FaqLabels.BASICS)
+    val chosen = advanced == value
+    val option = modifier.heightIn(min = PizziniStyle.target).semantics { selected = chosen }
+    if (chosen) {
+        Button(onClick = { onChange(value) }, modifier = option) { Text(text, textAlign = TextAlign.Center) }
+    } else {
+        OutlinedButton(onClick = { onChange(value) }, modifier = option) { Text(text, textAlign = TextAlign.Center) }
+    }
+}
+
+@Composable
 private fun SectionView(section: FaqSection, showAdvanced: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(section.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(section.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
         val body = section.body
         if (body != null) FaqText(stringResource(body), MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface)
         val advanced = section.advanced

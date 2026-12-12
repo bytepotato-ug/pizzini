@@ -57,6 +57,7 @@ struct SecuritySettingsView: View {
                 }
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("App lock")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $settingPasscode) {

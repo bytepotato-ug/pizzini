@@ -43,6 +43,7 @@ struct FAQView: View {
 /// presentation (Settings → Help → FAQ), or via `FAQView` for sheet
 /// presentation with a Done button.
 struct FAQContent: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let initialSection: FAQSection?
 
     /// Persists across launches so a user who flipped to Advanced
@@ -54,11 +55,22 @@ struct FAQContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Picker("Detail level", selection: $showAdvanced) {
+                    let level = Picker("Detail level", selection: $showAdvanced) {
                         Text("Basics").tag(false)
                         Text("Advanced").tag(true)
                     }
-                    .pickerStyle(.segmented)
+                    Group {
+                        if typeSize.isAccessibilitySize {
+                            VStack(spacing: PizziniStyle.small) {
+                                levelButton("Basics", advanced: false)
+                                levelButton("Advanced", advanced: true)
+                            }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel("Detail level")
+                        } else {
+                            level.pickerStyle(.segmented)
+                        }
+                    }
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
                     .padding(.bottom, 4)
@@ -75,6 +87,7 @@ struct FAQContent: View {
                         let visible = category.sections.filter { showAdvanced || !$0.advancedOnly }
                         if !visible.isEmpty {
                             Text(category.title)
+                                .accessibilityAddTraits(.isHeader)
                                 .font(.title2.weight(.bold))
                                 .padding(.horizontal, 20)
                                 .padding(.top, 22)
@@ -113,10 +126,29 @@ struct FAQContent: View {
         }
     }
 
+    private func levelButton(_ title: LocalizedStringKey, advanced: Bool) -> some View {
+        let selected = showAdvanced == advanced
+        return Button {
+            showAdvanced = advanced
+        } label: {
+            HStack {
+                Text(title)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .frame(minHeight: PizziniStyle.target)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     @ViewBuilder
     private func sectionView(_ section: FAQSection) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(section.title)
+                .accessibilityAddTraits(.isHeader)
                 .font(.title3.weight(.semibold))
             if !section.body.isEmpty {
                 Text(section.body)

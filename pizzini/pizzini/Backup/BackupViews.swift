@@ -166,6 +166,7 @@ struct BackupAndTransferSection: View {
 /// Shows the new recovery key once, asks for three of its groups back and then
 /// turns the backups on. The key is never written anywhere by this screen.
 struct RecoveryKeySetupView: View {
+    @ScaledMetric(relativeTo: .title2) private var groupWidth: CGFloat = 114
     let manager: BackupManager
     let onEnabled: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -204,15 +205,17 @@ struct RecoveryKeySetupView: View {
         VStack(alignment: .leading, spacing: 18) {
             Text(verbatim: String(localized: "Write this key down on paper. Pizzini shows it only once and does not store it. Without it you cannot restore your backups on a new phone, and nobody can recover it for you.", comment: "Explanation above the recovery key"))
                 .font(.body)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: groupWidth))], spacing: PizziniStyle.inset) {
                 ForEach(Array(key.groups.enumerated()), id: \.offset) { index, group in
                     HStack(spacing: 8) {
                         Text(verbatim: "\(index + 1)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .frame(width: 16, alignment: .trailing)
+                            .frame(minWidth: 16, alignment: .trailing)
                         Text(verbatim: group)
                             .font(.title2.monospaced().weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: String(localized: "Group \(index + 1): \(group.map(String.init).joined(separator: " "))", comment: "VoiceOver label of one group of four characters of the recovery key. First placeholder: position, second: the characters separated by spaces")))
@@ -344,6 +347,7 @@ struct RecoveryKeyScreen: View {
                 Text(verbatim: String(localized: "A new recovery key does not open backups you made before. Those stay locked with the old key, so keep the old key until you no longer need them.", comment: "Footer on the recovery key screen explaining that a new key invalidates older backups"))
             }
         }
+        .formStyle(.grouped)
         .navigationTitle(Text(verbatim: String(localized: "Recovery key", comment: "Title of the recovery key screen in Settings")))
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(

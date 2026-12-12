@@ -120,6 +120,7 @@ struct GroupSettingsView: View {
                 Text("Removes the group from this device only. Leaving rotates your sender key first so remaining members can no longer decrypt messages with the chain you abandoned. Other members still see you as a member; ask an admin to remove you to leave properly.")
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Group settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -416,6 +417,7 @@ private struct RenameGroupSheet: View {
                         .hardenedTextInput(autocap: .words)
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle("Rename group")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

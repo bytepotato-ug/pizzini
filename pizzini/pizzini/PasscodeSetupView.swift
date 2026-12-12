@@ -92,6 +92,7 @@ struct PasscodeSetupView: View {
                     }
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

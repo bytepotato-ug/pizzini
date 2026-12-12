@@ -1,8 +1,6 @@
 package app.pizzini.android.ui
 
 import androidx.compose.foundation.clickable
-import app.pizzini.android.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,25 +32,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.AppGraph
+import app.pizzini.android.R
 import app.pizzini.android.engine.Messaging
 import app.pizzini.android.engine.OwnDeviceInfo
 import app.pizzini.android.engine.PizziniEngine
 import app.pizzini.ffi.LinkPhaseRecord
 import java.text.DateFormat
-import kotlinx.coroutines.launch
 import java.util.Date
+import kotlinx.coroutines.launch
 
 /** The Settings row that opens the list of linked devices, with its footer. */
 @Composable
 fun LinkedDevicesSection(onOpen: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = PizziniStyle.target).padding(vertical = PizziniStyle.small), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.linked_devices_b43508), style = MaterialTheme.typography.titleMedium)
-            Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("›", modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             stringResource(R.string.use_pizzini_on_more_than_one_5e45d8),
@@ -79,16 +81,14 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
             Text(stringResource(R.string.your_devices_555eaa), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             for (d in rows) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name, style = MaterialTheme.typography.bodyLarge)
-                        if (d.addedMillis > 0) {
-                            Text(
-                                stringResource(R.string.added_4faf1b, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(d.addedMillis))),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text(d.name, style = MaterialTheme.typography.bodyLarge)
+                    if (d.addedMillis > 0) {
+                        Text(
+                            stringResource(R.string.added_4faf1b, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(d.addedMillis))),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     if (d.isLocal) {
                         Text(stringResource(R.string.this_device_d05257), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -15,6 +15,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,7 +51,7 @@ fun RelayAttestationScreen(messaging: Messaging, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             for (row in rows) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(relayDisplayLabel(row.label), style = MaterialTheme.typography.titleMedium)
+                    Text(relayDisplayLabel(row.label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     Text(
                         when (row.state) {
                             RelayLinkState.OFFLINE -> stringResource(R.string.relay_is_offline_e8e8ab)

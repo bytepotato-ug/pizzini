@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.pizzini.android.AppGraph
@@ -75,9 +79,11 @@ fun SettingsScreen(
             }
             HorizontalDivider()
             Section(stringResource(R.string.stay_reachable_c22550)) {
+                val reachableLabel = stringResource(R.string.stay_reachable_c22550)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.keeps_pizzini_connected_through_3a7a9d), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
                     Switch(
+                        modifier = Modifier.semantics { contentDescription = reachableLabel },
                         checked = stay,
                         onCheckedChange = { on ->
                             val needs = on && Build.VERSION.SDK_INT >= 33 &&
@@ -91,16 +97,17 @@ fun SettingsScreen(
             Section(stringResource(R.string.push_notifications_a1fa44)) { PushSection(graph) }
             HorizontalDivider()
             Section(stringResource(R.string.send_read_receipts_b03759)) {
+                val receiptsLabel = stringResource(R.string.send_read_receipts_b03759)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.read_receipts_are_off_until_you_a4a4a8), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
-                    Switch(checked = receipts, onCheckedChange = engine::setDefaultReadReceipts)
+                    Switch(modifier = Modifier.semantics { contentDescription = receiptsLabel }, checked = receipts, onCheckedChange = engine::setDefaultReadReceipts)
                 }
             }
             HorizontalDivider()
             BlockedContactsSection(engine, onOpen = onBlocked)
             HorizontalDivider()
             Section(stringResource(R.string.relays_df8ebc)) {
-                Row(Modifier.fillMaxWidth().clickable(onClick = onRelays).padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.fillMaxWidth().clickable(onClick = onRelays).heightIn(min = PizziniStyle.target).padding(vertical = PizziniStyle.small), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(pluralStringResource(R.plurals.trusted_fleet_lld_onions_d55f90, engine.relays.size, engine.relays.size), style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(R.string.relay_attestation_395a8a), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -189,7 +196,7 @@ fun SettingsScreen(
 @Composable
 private fun Section(title: String?, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+        if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = PizziniStyle.small).semantics { heading() })
         content()
     }
 }

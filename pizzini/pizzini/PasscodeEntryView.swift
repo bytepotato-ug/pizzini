@@ -31,62 +31,64 @@ struct PasscodeEntryView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 48))
-                    .foregroundStyle(.tint)
-                    .padding(.top, 32)
-                Text("Enter passcode")
-                    .font(.title2.bold())
-                Text("Pizzini will check your passcode and unlock if it matches.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-
-                SecureField("Passcode", text: $entry)
-                    // No `.textContentType(.password)` here, deliberately.
-                    // That hint integrates the field with iCloud Keychain
-                    // AutoFill — *exactly* what we don't want for the
-                    // app's local lock passcode: the whole point is that
-                    // this string never leaves the device. Bonus: drops
-                    // the per-keystroke "variant selector cell index
-                    // number could not be found" UIKit chatter on iOS 26
-                    // that the password-AutoFill machinery triggers.
-                    .keyboardType(.asciiCapable)
-                    .hardenedTextInput()
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background(Color(.secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .padding(.horizontal, 32)
-                    .focused($focused)
-                    .submitLabel(.go)
-                    .onSubmit(submit)
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+            StepPage {
+                VStack(spacing: 24) {
+                    Image(systemName: "key.fill")
+                        .font(.system(size: 48))
+                        .foregroundStyle(.tint)
+                        .padding(.top, 32)
+                    Text("Enter passcode")
+                        .font(.title2.bold())
+                    Text("Pizzini will check your passcode and unlock if it matches.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
-                }
 
-                Button(action: submit) {
-                    if inFlight {
-                        ProgressView()
-                    } else {
-                        Text("Unlock")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .prominentLabelText()
+                    SecureField("Passcode", text: $entry)
+                        // No `.textContentType(.password)` here, deliberately.
+                        // That hint integrates the field with iCloud Keychain
+                        // AutoFill — *exactly* what we don't want for the
+                        // app's local lock passcode: the whole point is that
+                        // this string never leaves the device. Bonus: drops
+                        // the per-keystroke "variant selector cell index
+                        // number could not be found" UIKit chatter on iOS 26
+                        // that the password-AutoFill machinery triggers.
+                        .keyboardType(.asciiCapable)
+                        .hardenedTextInput()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, PizziniStyle.small)
+                        .frame(minHeight: PizziniStyle.target)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 32)
+                        .focused($focused)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
                     }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(inFlight || entry.isEmpty)
-                .padding(.horizontal, 32)
 
-                Spacer()
+                    Button(action: submit) {
+                        if inFlight {
+                            ProgressView()
+                        } else {
+                            Text("Unlock")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .prominentLabelText()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(inFlight || entry.isEmpty)
+                    .padding(.horizontal, 32)
+
+                }
             }
             .navigationTitle("Passcode")
             .navigationBarTitleDisplayMode(.inline)

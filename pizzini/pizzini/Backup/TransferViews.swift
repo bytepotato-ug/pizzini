@@ -160,7 +160,7 @@ struct TransferToNewPhoneView: View {
     @State private var scanError: String?
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    private var phaseContent: some View {
         VStack(spacing: 20) {
             switch flow.phase {
             case .idle: intro
@@ -236,7 +236,11 @@ struct TransferToNewPhoneView: View {
                 }
             }
         }
-        .padding(24)
+    }
+
+    var body: some View {
+        StepPage { phaseContent }
+        .padding(.horizontal, PizziniStyle.page)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .navigationTitle(Text(verbatim: String(localized: "Transfer to a new phone", comment: "Title of the device transfer screen on the old phone")))
         .navigationBarTitleDisplayMode(.inline)
@@ -330,59 +334,62 @@ struct TransferFromOldPhoneView: View {
 
     private var isLinking: Bool { kind == .linkedDevice }
 
+    private var phaseContent: some View {
+        VStack(spacing: 20) {
+            switch flow.phase {
+            case .idle, .waiting:
+                Text(verbatim: isLinking
+                     ? String(localized: "On your main iPhone open Settings, then Linked devices, then Link a new device, and scan this code.", comment: "Instruction above the QR code on a device that is being linked to an existing account")
+                     : String(localized: "On your old phone open Settings, then Transfer to a new phone, and scan this code.", comment: "Instruction above the transfer QR code on the new phone"))
+                    .multilineTextAlignment(.center)
+                if let text = flow.qrText { TransferQRCodeView(text: text).frame(maxWidth: 300) }
+                Text(verbatim: String(localized: "Keep both phones unlocked, close together and on the same Wi-Fi. Nothing goes over the internet.", comment: "Hint below the transfer QR code"))
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            case .checking(let number):
+                CheckNumberView(
+                    number: number,
+                    note: String(localized: "Your old phone must show this same number right now. If it shows another number or nothing, tap that the numbers are different.", comment: "Instruction under the check number on the new phone during a device transfer"),
+                    confirmTitle: String(localized: "The numbers match", comment: "Button on the new phone during a device transfer to confirm both phones show the same number"),
+                    onMatch: { flow.confirmCheckNumber() },
+                    onDiffer: { flow.rejectCheckNumber() },
+                )
+            case .receiving(let progress):
+                ProgressView(value: progress)
+                Text(verbatim: String(localized: "Receiving your data. Do not close Pizzini.", comment: "Status on the new phone while data arrives during a device transfer"))
+            case .importing:
+                ProgressView()
+                Text(verbatim: String(localized: "Checking and setting up your data.", comment: "Status on the new phone while the received data is verified and imported"))
+            case .finished:
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
+                Text(verbatim: isLinking
+                     ? String(localized: "This device is linked. Your contacts are here. Your main iPhone keeps working. Messages from your contacts reach this device once they have seen the update, which can take a moment.", comment: "Message on a device that was just linked to an existing account")
+                     : String(localized: "Your chats and contacts are here. The old phone is being erased.", comment: "Message on the new phone after a successful device transfer"))
+                    .multilineTextAlignment(.center)
+                Button {
+                    onFinished()
+                } label: {
+                    Text(verbatim: String(localized: "Continue", comment: "Button that continues onboarding after a successful device transfer or restore"))
+                        .font(.headline).frame(maxWidth: .infinity).padding().prominentLabelText()
+                }
+                .buttonStyle(.borderedProminent)
+            case .committedUnconfirmed:
+                TransferInDoubtView(
+                    role: .newPhone,
+                    onErase: { flow.eraseThisPhone(); onCancel() },
+                    onResolved: { flow.oldPhoneIsErased() },
+                )
+            case .failed(let failure):
+                FailureView(failure: failure, retryTitle: String(localized: "Show a new code", comment: "Button on the new phone after a failed device transfer")) {
+                    flow.start()
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                switch flow.phase {
-                case .idle, .waiting:
-                    Text(verbatim: isLinking
-                         ? String(localized: "On your main iPhone open Settings, then Linked devices, then Link a new device, and scan this code.", comment: "Instruction above the QR code on a device that is being linked to an existing account")
-                         : String(localized: "On your old phone open Settings, then Transfer to a new phone, and scan this code.", comment: "Instruction above the transfer QR code on the new phone"))
-                        .multilineTextAlignment(.center)
-                    if let text = flow.qrText { TransferQRCodeView(text: text).frame(maxWidth: 300) }
-                    Text(verbatim: String(localized: "Keep both phones unlocked, close together and on the same Wi-Fi. Nothing goes over the internet.", comment: "Hint below the transfer QR code"))
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                case .checking(let number):
-                    CheckNumberView(
-                        number: number,
-                        note: String(localized: "Your old phone must show this same number right now. If it shows another number or nothing, tap that the numbers are different.", comment: "Instruction under the check number on the new phone during a device transfer"),
-                        confirmTitle: String(localized: "The numbers match", comment: "Button on the new phone during a device transfer to confirm both phones show the same number"),
-                        onMatch: { flow.confirmCheckNumber() },
-                        onDiffer: { flow.rejectCheckNumber() },
-                    )
-                case .receiving(let progress):
-                    ProgressView(value: progress)
-                    Text(verbatim: String(localized: "Receiving your data. Do not close Pizzini.", comment: "Status on the new phone while data arrives during a device transfer"))
-                case .importing:
-                    ProgressView()
-                    Text(verbatim: String(localized: "Checking and setting up your data.", comment: "Status on the new phone while the received data is verified and imported"))
-                case .finished:
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
-                    Text(verbatim: isLinking
-                         ? String(localized: "This device is linked. Your contacts are here. Your main iPhone keeps working. Messages from your contacts reach this device once they have seen the update, which can take a moment.", comment: "Message on a device that was just linked to an existing account")
-                         : String(localized: "Your chats and contacts are here. The old phone is being erased.", comment: "Message on the new phone after a successful device transfer"))
-                        .multilineTextAlignment(.center)
-                    Button {
-                        onFinished()
-                    } label: {
-                        Text(verbatim: String(localized: "Continue", comment: "Button that continues onboarding after a successful device transfer or restore"))
-                            .font(.headline).frame(maxWidth: .infinity).padding().prominentLabelText()
-                    }
-                    .buttonStyle(.borderedProminent)
-                case .committedUnconfirmed:
-                    TransferInDoubtView(
-                        role: .newPhone,
-                        onErase: { flow.eraseThisPhone(); onCancel() },
-                        onResolved: { flow.oldPhoneIsErased() },
-                    )
-                case .failed(let failure):
-                    FailureView(failure: failure, retryTitle: String(localized: "Show a new code", comment: "Button on the new phone after a failed device transfer")) {
-                        flow.start()
-                    }
-                }
-                Spacer()
-            }
-            .padding(24)
+            StepPage { phaseContent }
+            .padding(.horizontal, PizziniStyle.page)
             .navigationTitle(Text(verbatim: isLinking
                 ? String(localized: "Link to my iPhone", comment: "Title of the screen on a device that is being linked to an existing account")
                 : String(localized: "Transfer from my old phone", comment: "Title of the device transfer screen on the new phone")))

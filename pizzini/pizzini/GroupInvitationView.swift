@@ -74,6 +74,7 @@ struct GroupInvitationView: View {
                 }
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Group invitation")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
