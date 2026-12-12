@@ -61,7 +61,7 @@
     },
     "1.1.6": {
       "befund": "erfuellt",
-      "beleg": "No fake trackers or joke functions. Every security claim in the app and the store texts is backed by code and docs/SECURITY-MODEL.md; the security audit is described as in progress, never as done."
+      "beleg": "No fake trackers or joke functions. Every security claim in the app and the store texts is backed by code and docs/SECURITY-MODEL.md; no audit is claimed, neither done nor in progress: the texts only invite independent review of the public source code (SECURITY.md)."
     },
     "1.1.7": {
       "befund": "erfuellt",

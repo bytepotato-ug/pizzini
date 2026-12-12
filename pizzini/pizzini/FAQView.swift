@@ -931,26 +931,24 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
         case .notYetShipped:
             return String(localized: """
-            Pizzini is in pre-audit private beta. The protocol \
-            surface, storage layer, and relay fleet are \
-            feature-complete. Honest open items:
+            Pizzini is in private beta. The protocol surface, storage \
+            layer, and relay fleet are feature-complete. Honest open \
+            items:
 
-            • First paid external security audit. The protocol has \
-            had an internal 32-finding remediation pass; an \
-            independent firm hasn't reviewed it yet.
-            • Multi-maintainer signing on the transparency log. Today \
-            one operator signs every relay release; co-signing is \
-            the right shape but not built.
-            • Independent relay operators. All three onions today run \
-            on one server of one provider. Spreading them across \
+            • Independent review. The complete source code of the app and \
+            the relays is public under AGPL-3.0, and no independent audit \
+            has taken place yet. We invite security researchers to audit \
+            Pizzini and to report findings through the process in \
+            SECURITY.md in the GitHub repository.
+            • Multi-maintainer signing on the transparency log. Today one \
+            operator signs every relay release; co-signing is the right \
+            shape but not built.
+            • Independent relay operators. All three onions today run on \
+            one server of one provider. Spreading them across \
             jurisdictions needs N \u{2265} 3 independent operators.
-            • Post-quantum identity signature. The handshake and \
-            ratchet are already PQ via libsignal; identity keys are \
-            still XEd25519. A post-quantum signature scheme \
-            (ML-DSA-65 or SLH-DSA-SHA2-128s) is roadmap.
 
-            If any of these matter to your threat model, hold off — \
-            the README on GitHub is the authoritative status source.
+            If any of these matter to your threat model, hold off. The \
+            README on GitHub is the authoritative status source.
             """, comment: "Answer text of the FAQ section titled What Pizzini doesn't do yet in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .cryptoPrimitives,

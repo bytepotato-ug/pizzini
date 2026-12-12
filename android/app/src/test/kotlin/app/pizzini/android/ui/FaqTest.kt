@@ -172,10 +172,8 @@ class FaqTest {
         "AirPlay", "AirDrop", "Notification Center", "Photos", "Keychain", "TestFlight", "Cydia", "Xcode",
     )
 
-    /** (section, word) pairs that are deliberate. The duress passcode answer is the iPhone text, kept until the Android passcode work brings its own. */
-    private val allowedIosWording = mapOf(
-        FaqSection.duressPasscode to setOf("Face ID", "Secure Enclave", "APNs", "Notification Center", "Files", "Apple's"),
-    )
+    /** (section, word) pairs that are deliberate. None: the duress passcode answer has its own Android text. */
+    private val allowedIosWording = emptyMap<FaqSection, Set<String>>()
 
     @Test
     fun noAnswerDescribesSomethingThatOnlyAnIPhoneHas() {
@@ -218,8 +216,20 @@ class FaqTest {
     fun notYetShippedReflectsTheActualGaps() {
         val c = combined(FaqSection.notYetShipped)
         for (stale in listOf("Production Tor onion service", "Reproducible build script", "Multi-relay client fanout", "App Attest")) assertFalse(stale, c.contains(stale))
+        // The audit status is an invitation to independent review of the public source, never a claim that an audit runs or is planned.
         assertTrue(c.contains("audit", ignoreCase = true))
-        assertTrue(c.contains("Post-quantum identity signature"))
+        assertTrue(c.contains("SECURITY.md"))
+        for (claim in listOf("in progress", "is planned", "paid external", "pre-audit")) assertFalse(claim, c.contains(claim, ignoreCase = true))
+        // Identity signatures are post-quantum (ML-DSA-65), so they are not a pending item.
+        assertFalse(c.contains("Post-quantum identity signature"))
+    }
+
+    @Test
+    fun theDuressAnswerIsTheAndroidOne() {
+        val c = combined(FaqSection.duressPasscode)
+        assertTrue(c.contains("Android Keystore"))
+        assertTrue(c.contains("UnifiedPush"))
+        assertFalse(c.contains("long-press"))
     }
 
     @Test

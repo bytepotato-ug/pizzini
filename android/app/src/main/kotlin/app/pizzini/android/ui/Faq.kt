@@ -43,10 +43,10 @@ enum class FaqSection(val category: FaqCategory, val advancedOnly: Boolean, val 
     noPreview(FaqCategory.FILES_AND_MEDIA, false, R.string.how_pizzini_handles_files_you_29fde4, R.string.a_received_file_is_stored_203283, R.string.attachment_bytes_never_land_in_ad882d),
     blockedTypes(FaqCategory.FILES_AND_MEDIA, false, R.string.file_types_pizzini_won_t_let_you_c7c58b, R.string.three_file_types_mobileconfig_5a1b39, null),
     executableWarning(FaqCategory.FILES_AND_MEDIA, false, R.string.files_marked_executable_on_896daf, R.string.files_like_exe_dll_bat_or_24c024, null),
-    duressPasscode(FaqCategory.SAFETY_FEATURES, false, R.string.the_duress_passcode_silent_wipe_d2a48b, R.string.the_duress_passcode_is_a_second_bf3c57, R.string.what_the_duress_wipe_touches_d67b29),
+    duressPasscode(FaqCategory.SAFETY_FEATURES, false, R.string.the_duress_passcode_silent_wipe_d2a48b, R.string.the_duress_passcode_is_a_second_42a4e5, R.string.what_the_duress_wipe_touches_in_654e93),
     backupAndTransfer(FaqCategory.SAFETY_FEATURES, false, R.string.new_phone_and_backups_f1a28b, R.string.there_are_two_ways_to_bring_512301, R.string.transfer_channel_the_new_phone_d57315),
     linkedDevices(FaqCategory.SAFETY_FEATURES, false, R.string.using_pizzini_on_more_than_one_eb5c7e, R.string.you_can_use_one_pizzini_account_355e81, R.string.every_device_has_its_own_device_a21a33),
-    notYetShipped(FaqCategory.KNOWN_LIMITS, false, R.string.what_pizzini_doesn_t_do_yet_bdd543, R.string.pizzini_is_in_pre_audit_private_1431ef, null),
+    notYetShipped(FaqCategory.KNOWN_LIMITS, false, R.string.what_pizzini_doesn_t_do_yet_bdd543, R.string.pizzini_is_in_private_beta_the_4a1f66, null),
     threatModelLimits(FaqCategory.KNOWN_LIMITS, true, R.string.what_pizzini_doesn_t_defend_5d8a66, null, R.string.the_threat_model_assumes_a_680b4d);
 
     val key: String get() = name

@@ -132,7 +132,7 @@ Shipping today:
 
 Pending:
 
-- First external audit (applications for a funded audit are in preparation).
+- First independent audit. None has taken place. The complete source code is public under AGPL-3.0, and we invite security researchers to audit Pizzini and to report findings as described in [SECURITY.md](SECURITY.md).
 
 Deliberately not adopted: App Attest as a relay gate. It would lock out builds from source and a future Android client, contact Apple outside Tor, and give relays a stable per-installation ID; reasons in [docs/APP-ATTEST.md](docs/APP-ATTEST.md).
 
