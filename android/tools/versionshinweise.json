@@ -1,4 +1,26 @@
 {
- "de-DE": "Interner Test: öffnet nach Entsperren per Gesicht oder Fingerabdruck (Android 12), ehrlichere Texte zu Relays und Anhängen, eigene FAQ zum Notfall-Code.",
- "en-US": "Internal test: opens after a face or fingerprint unlock (Android 12), more precise texts on relays and attachments, an Android FAQ for the duress passcode."
+ "en-US": "Setup, chats, and settings are easier to read with large text. Voice message controls and reactions are easier to tap.",
+ "de-DE": "Einrichtung, Chats und Einstellungen sind bei großer Schrift besser lesbar. Die Tasten für Sprachnachrichten und Reaktionen lassen sich leichter antippen.",
+ "cs-CZ": "Při větším písmu jsou úvodní nastavení, chaty i nastavení aplikace čitelnější. Na tlačítka hlasových zpráv a reakcí se teď snáze klepá.",
+ "da-DK": "Opsætning, chats og indstillinger er lettere at læse med stor skrift. Det er nemmere at trykke på knapperne til talebeskeder og reaktioner.",
+ "el-GR": "Η αρχική ρύθμιση, οι συνομιλίες και οι ρυθμίσεις διαβάζονται πιο εύκολα με μεγάλη γραμματοσειρά. Τα κουμπιά για φωνητικά μηνύματα και αντιδράσεις πατιούνται πιο εύκολα.",
+ "es-ES": "La configuración inicial, los chats y los ajustes se leen mejor con letra grande. Es más fácil pulsar los botones de los mensajes de voz y las reacciones.",
+ "fi-FI": "Käyttöönoton, keskustelujen ja asetusten tekstejä on helpompi lukea suurella fontilla. Ääniviestien ja reaktioiden painikkeita on helpompi napauttaa.",
+ "fr-FR": "Les écrans de configuration, les discussions et les réglages sont plus lisibles avec de grands caractères. Les boutons des messages vocaux et des réactions sont plus faciles à toucher.",
+ "hr": "Uz veći font lakše je čitati tekst tijekom početnog postavljanja, u razgovorima i u postavkama. Lakše je dodirnuti gumbe za glasovne poruke i reakcije.",
+ "hu-HU": "Nagyobb betűmérettel könnyebben olvasható a kezdeti beállítások, a csevegések és a beállítások szövege. A hangüzenetek és a reakciók gombjait könnyebb megérinteni.",
+ "it-IT": "La configurazione iniziale, le chat e le impostazioni sono più leggibili con i caratteri grandi. I pulsanti dei messaggi vocali e delle reazioni sono più facili da toccare.",
+ "ja-JP": "文字を大きくしても、初期設定やチャット、設定画面が読みやすくなりました。音声メッセージやリアクションのボタンもタップしやすくなりました。",
+ "ko-KR": "글자 크기를 키워도 초기 설정, 채팅, 설정 화면을 더 쉽게 읽을 수 있습니다. 음성 메시지와 반응 버튼도 누르기 쉬워졌습니다.",
+ "no-NO": "Oppsett, samtaler og innstillinger er lettere å lese med stor skrift. Det er enklere å trykke på knappene for talemeldinger og reaksjoner.",
+ "nl-NL": "De eerste stappen, chats en instellingen zijn beter leesbaar bij een groot lettertype. De knoppen voor spraakberichten en reacties zijn makkelijker aan te tikken.",
+ "pl-PL": "Przy dużej czcionce tekst na ekranach konfiguracji wstępnej, czatów i ustawień jest czytelniejszy. Łatwiej też dotknąć przycisków wiadomości głosowych i reakcji.",
+ "pt-PT": "A configuração inicial, as conversas e as definições são mais fáceis de ler com letras grandes. É mais fácil tocar nos botões das mensagens de voz e das reações.",
+ "ro": "Configurarea inițială, conversațiile și setările sunt mai ușor de citit când textul este mărit. Butoanele pentru mesaje vocale și reacții sunt mai ușor de apăsat.",
+ "sk": "Pri veľkom písme sú úvodné nastavenie, čety aj nastavenia aplikácie čitateľnejšie. Na tlačidlá hlasových správ a reakcií sa teraz ľahšie ťuká.",
+ "sl": "Začetna nastavitev, klepeti in nastavitve so pri večji pisavi lažje berljivi. Gumbe za glasovna sporočila in odzive je lažje pritisniti.",
+ "sv-SE": "Med stor text är det lättare att läsa när du ställer in appen, i chattar och i inställningarna. Knapparna för röstmeddelanden och reaktioner är lättare att trycka på.",
+ "tr-TR": "Büyük yazı tipi kullanıldığında ilk kurulum, sohbetler ve ayarlar daha kolay okunuyor. Sesli mesaj ve tepki düğmelerine dokunmak daha kolay.",
+ "uk": "Зі збільшеним шрифтом легше читати текст під час першого налаштування, у чатах і в налаштуваннях. Кнопки голосових повідомлень і реакцій тепер легше натискати.",
+ "zh-TW": "放大文字後，初始設定、聊天和設定畫面更容易閱讀。語音訊息和表情回應的按鈕也更容易點按。"
 }
