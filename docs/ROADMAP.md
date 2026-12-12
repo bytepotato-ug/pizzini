@@ -18,9 +18,10 @@ Ahead of most:
 - Hybrid post-quantum key agreement (X25519 + ML-KEM-1024, PQXDH) and the
   SPQR triple ratchet via libsignal. bitchat has no post-quantum cryptography
   at all (`BRING_THE_NOISE.md` lists "Kyber integration plans").
-- No phone number, pairwise IDs, Tor-only transport, sealed sender, stateless
-  relays, hashcash on first contact, signed transparency log, reproducible
-  relay builds.
+- No phone number (a stable public identity key instead of a number), Tor-only
+  transport, sealed sender, account-free relays with bounded encrypted queues
+  (`docs/SECURITY-MODEL.md` 6), hashcash on first contact, signed transparency
+  log, reproducible relay builds.
 - Device hardening: SQLCipher with Secure-Enclave-derived key, duress wipe to a
   fresh-install state, screenshot and capture shields, no automatic media.
 
@@ -36,7 +37,7 @@ Missing for a flagship:
 | Metadata | Relays see recipient address, timing, size. One operator runs all relays. Since 2026-12-03 the link to the relays runs through a post-quantum channel with pinned keys (`docs/PROTOCOL.md` 7.14), which keeps it from a recording of Tor traffic but not from the relays. |
 | Authentication | Classical XEd25519 signatures remain, and since 2026-12-03 post-quantum layers sit next to them: pair key, ML-DSA-65 identity, device lists, group signatures, relay channel. Limits (trust on first use, protection only between builds that have them, version 2 groups) are in `docs/SECURITY-MODEL.md`. The transparency log is signed with Ed25519 and SLH-DSA since 2026-12-01. |
 | Trust | No external audit yet. |
-| Languages | English only. |
+| Languages | The iOS app and the Android app ship in 24 languages (English and 23 translations; `Localizable.xcstrings`, `android/app/localization/`). |
 | Operations | Relays deleted on 2026-10-23 (onion keys backed up, see "Phase 0"). |
 
 ## Done on 2026-12-03, and what remains

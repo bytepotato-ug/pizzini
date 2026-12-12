@@ -90,7 +90,7 @@
 //! comfortably-scannable QR. Discovery QRs carry only `peer_id +
 //! lan_address`; the actual bundle hops through the relay on first contact.
 //! This is the same shape Signal uses (server stores bundles for fetch).
-//! For our stateless relay, both peers must be online for first contact.
+//! Our relay does not queue bundle frames, so both peers must be online for first contact.
 //! ```
 //!
 //! If the recipient is not currently connected, the SEND frame is held in
