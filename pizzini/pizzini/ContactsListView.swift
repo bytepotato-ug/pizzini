@@ -102,6 +102,14 @@ struct ContactsListView: View {
         // a user who triggered Control-Centre Record by mistake can
         // still navigate out / open Settings to disable recording.
         .screenCaptureShielded()
+        // Connection state while it is not healthy: a small floating capsule under the nav bar, only on this list (a
+        // banner over every tab once covered the nav bars of pushed Settings pages). Healthy state is the dot next to the
+        // wordmark; the trailing toolbar keeps only search (the old pill there ran to the edge of the iOS 26 glass).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            relayStateIndicator
+                .padding(.top, 6)
+                .animation(.snappy, value: pillState)
+        }
         .navigationTitle("Pizzini")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -162,9 +170,10 @@ struct ContactsListView: View {
                     Text("Pizzini")
                         .font(.headline)
                         .fixedSize()
+                    connectionDot
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Pizzini")
+                .accessibilityLabel(Text(verbatim: "Pizzini, \(pillState.label)"))
             }
             // Compact relay-state indicator. Replaces the previous
             // full-width "Connecting…" strip that lived above every
@@ -181,9 +190,6 @@ struct ContactsListView: View {
             // The Chats list is the canonical place to glance at
             // connection state; Settings → Trusted relays is the
             // full per-relay detail surface.
-            ToolbarItem(placement: .topBarTrailing) {
-                relayStateIndicator
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     searchActive = true
@@ -493,30 +499,10 @@ struct ContactsListView: View {
         }
     }
 
-    // ─── Relay state indicator (nav bar toolbar item) ─────────────────
-    // Five states, all driven by the pure derivation in
-    // `ChatStore.pillState`:
-    //   • `.bootstrappingTor`  — grey capsule, label "Bootstrapping
-    //                            Tor N%", no tap action.
-    //   • `.connectingRelays`  — amber capsule, label "Connecting M
-    //                            of N", no tap action.
-    //   • `.connected`         — green capsule, "Connected", auto-
-    //                            hides after a 2 s grace via
-    //                            `connectedShownAt` below.
-    //   • `.partial`           — amber capsule, label "M of N
-    //                            relays", persists. Tells the user
-    //                            the fleet has degraded redundancy
-    //                            but is still serving traffic.
-    //   • `.failed`            — red capsule, label "Couldn't
-    //                            connect — tap to retry", taps
-    //                            kick `forceReconnectRelays`.
-    /// Local @State driving the post-`.connected` 2-second auto-
-    /// hide. We stash the timestamp the state first reached
-    /// `.connected` and stop rendering the pill once
-    /// `connectedHideAfterSeconds` has elapsed since.
-    @State private var connectedShownAt: Date?
-    private static let connectedHideAfterSeconds: TimeInterval = 2
-
+    // ─── Relay state indicator ──────────────────────────────────────────
+    // Driven by the pure derivation in `ChatStore.pillState`. Healthy (`.connected`): only the green dot next to the
+    // wordmark. Bootstrapping Tor, connecting, partial or idle: a floating capsule under the nav bar with a spinner and
+    // the label. Failed: the capsule turns red and a tap calls `forceReconnectRelays`.
     /// Current pill state. Computed every render from the store's
     /// live state, so we never lag the fleet by a frame.
     ///
@@ -533,102 +519,64 @@ struct ContactsListView: View {
         return ChatStore.pillState(bootstrap: pct, relays: healths)
     }
 
-    /// Capsule fill colour for the current pill state. Static method
-    /// so a screenshot smoke test can render every state without a
-    /// live ChatStore.
-    private static func pillBackground(for tint: ChatStore.PillState.Tint) -> Color {
-        switch tint {
-        case .grey:  return Color(.secondarySystemFill)
-        case .amber: return Color.orange.opacity(0.20)
-        case .green: return Color.green.opacity(0.25)
-        case .red:   return Color.red
+    /// The floating capsule under the nav bar. Nothing in the healthy state: the dot next to the wordmark says it.
+    @ViewBuilder
+    private var relayStateIndicator: some View {
+        let state = pillState
+        if case .connected = state {
+            EmptyView()
+        } else {
+            statusCapsule(for: state)
+                .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 
-    /// Foreground (label) colour for the current pill tint. Red
-    /// uses white-on-red for contrast; the rest defer to system
-    /// foregrounds.
-    private static func pillForeground(for tint: ChatStore.PillState.Tint) -> Color {
+    /// Dot colour for a pill tint (the wordmark dot and the capsule).
+    private static func statusDotColor(for tint: ChatStore.PillState.Tint) -> Color {
         switch tint {
-        case .red:   return .white
-        case .green: return Color.green
-        case .amber: return Color.orange
+        case .green: return .green
+        case .amber: return .orange
+        case .red:   return .red
         case .grey:  return .secondary
         }
     }
 
-    @ViewBuilder
-    private var relayStateIndicator: some View {
-        let state = pillState
-        // Hide the pill entirely once `.connected` has been visible
-        // long enough — the user has confirmation we made it, and
-        // healthy steady state shouldn't waste toolbar real estate.
-        // Every non-connected state pulls the timestamp back to nil
-        // so the next `.connected` arrival starts a fresh 2 s grace.
-        if shouldHidePill(for: state) {
-            EmptyView()
-        } else {
-            pillBody(for: state)
-        }
-    }
-
-    /// Should the pill be hidden? Returns true only when the pill
-    /// state is `.connected` AND the auto-hide grace has elapsed.
-    /// Side effect: refreshes `connectedShownAt` as state crosses
-    /// into/out of `.connected`.
-    private func shouldHidePill(for state: ChatStore.PillState) -> Bool {
-        switch state {
-        case .connected:
-            if let shownAt = connectedShownAt {
-                if Date().timeIntervalSince(shownAt) >= Self.connectedHideAfterSeconds {
-                    return true
-                }
-                return false
-            }
-            // First frame of `.connected` — stamp the timestamp on
-            // the next runloop tick (we can't mutate @State from
-            // inside `body` evaluation) and keep showing the pill
-            // until the grace elapses.
-            DispatchQueue.main.async {
-                connectedShownAt = Date()
-            }
-            return false
-        default:
-            if connectedShownAt != nil {
-                DispatchQueue.main.async {
-                    connectedShownAt = nil
-                }
-            }
-            return false
-        }
+    /// The small status dot right of the "Pizzini" wordmark: green with a soft glow when every relay is reachable,
+    /// orange while connecting, red when the connection failed.
+    private var connectionDot: some View {
+        let color = Self.statusDotColor(for: pillState.tint)
+        return Circle()
+            .fill(color)
+            .frame(width: 7, height: 7)
+            .shadow(color: color.opacity(pillState.tint == .green ? 0.8 : 0.4), radius: 3)
+            .animation(.easeInOut(duration: 0.3), value: pillState.tint)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private func pillBody(for state: ChatStore.PillState) -> some View {
-        let bg = Self.pillBackground(for: state.tint)
-        let fg = Self.pillForeground(for: state.tint)
-        let content = HStack(spacing: 6) {
+    private func statusCapsule(for state: ChatStore.PillState) -> some View {
+        let dot = Self.statusDotColor(for: state.tint)
+        let content = HStack(spacing: 8) {
             if showsSpinner(for: state) {
                 ProgressView()
-                    .controlSize(.mini)
-                    .tint(fg)
+                    .controlSize(.small)
+                    .tint(dot)
+            } else {
+                Image(systemName: state.isTappable ? "arrow.clockwise" : "circle.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(dot)
             }
-            // Translated labels run much longer than the English one
-            // (uk "Підключення до Tor", fi, hu, el). The pill may shrink
-            // slightly and then truncate, but must never push the
-            // "Pizzini" wordmark in the principal slot into "Pizz…".
-            // VoiceOver still reads the full label (accessibilityLabel).
+            // Long translations (uk, fi, hu, el) wrap to two lines instead of being cut off.
             Text(state.label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(fg)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .truncationMode(.tail)
-                .frame(maxWidth: 130)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(state.tint == .red ? Color.red : Color.primary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(bg))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .modifier(StatusCapsuleBackground())
+        .padding(.horizontal, 24)
         if state.isTappable {
             Button {
                 store.forceReconnectRelays()
@@ -639,6 +587,7 @@ struct ContactsListView: View {
             .accessibilityLabel("Couldn't connect. Tap to retry.")
         } else {
             content
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(state.label)
         }
     }
@@ -1176,5 +1125,16 @@ private struct InvitationRow: View {
             return String(localized: "invited by \(contact.displayName) — \(memberSuffix)", comment: "Subtitle under a group name in the chat list for a group the user was invited to. Placeholders: name of the contact who invited, then a text such as 5 members")
         }
         return memberSuffix
+    }
+}
+
+/// Liquid Glass from iOS 26 and macOS 26, a material capsule before.
+private struct StatusCapsuleBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content.background(.regularMaterial, in: Capsule())
+        }
     }
 }
