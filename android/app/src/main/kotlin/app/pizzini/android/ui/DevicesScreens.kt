@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -205,8 +207,9 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
                             placeholder = { Text(stringResource(R.string.name_of_the_new_device_8018dd)) },
                         )
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.also_copy_the_text_of_the_last_970886), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
-                            Switch(checked = history, onCheckedChange = { history = it })
+                            val switchLabel = stringResource(R.string.also_copy_the_text_of_the_last_970886)
+                            Text(switchLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                            Switch(modifier = Modifier.semantics { contentDescription = switchLabel }, checked = history, onCheckedChange = { history = it })
                         }
                         Text(
                             stringResource(R.string.scan_only_the_code_shown_on_your_8d0e07),

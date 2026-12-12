@@ -14,6 +14,9 @@ enum PizziniStyle {
     static let status = Font.footnote.weight(.semibold)
     static let verified = Color(red: 0.09, green: 0.40, blue: 0.25)
     static let warning = Color(red: 0.56, green: 0.27, blue: 0.02)
+    static func warningForeground(in scheme: ColorScheme) -> Color {
+        scheme == .dark ? .orange : warning
+    }
     static let danger = Color(red: 0.65, green: 0.13, blue: 0.12)
     static let feedback = Animation.easeOut(duration: 0.18)
 }
@@ -33,5 +36,17 @@ struct StepPage<Content: View>: View {
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+extension View {
+    /// Preserve the label for VoiceOver and keep space for the inline title.
+    @ViewBuilder
+    func compactToolbarLabel() -> some View {
+        #if os(iOS)
+        self.labelStyle(.iconOnly)
+        #else
+        self.labelStyle(.titleOnly)
+        #endif
     }
 }

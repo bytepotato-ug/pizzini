@@ -1,13 +1,14 @@
 package app.pizzini.android.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -62,8 +64,11 @@ fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit,
                     ReceiptMode.ON -> stringResource(R.string.read_receipts_on_for_this_chat_dc2f9b)
                     ReceiptMode.OFF -> stringResource(R.string.read_receipts_off_for_this_chat_ab8bfe)
                 }
-                Row(Modifier.fillMaxWidth().clickable { vm.setReadReceipts(m) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = mode == m, onClick = { vm.setReadReceipts(m) })
+                Row(
+                    Modifier.fillMaxWidth().selectable(mode == m, role = Role.RadioButton) { vm.setReadReceipts(m) }.heightIn(min = PizziniStyle.target),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = mode == m, onClick = null, modifier = Modifier.padding(end = PizziniStyle.inset))
                     Text(label, style = MaterialTheme.typography.bodyLarge)
                 }
             }

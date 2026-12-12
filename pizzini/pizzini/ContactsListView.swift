@@ -867,6 +867,8 @@ private struct PasteAlertContent: Identifiable {
 }
 
 private struct ContactRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
     let contact: Contact
 
     var body: some View {
@@ -879,18 +881,20 @@ private struct ContactRow: View {
             // in every other messenger, and Pizzini deliberately
             // doesn't leak that. Handshake-pending state is shown
             // by an explicit hourglass + caption instead.
-            Image(systemName: "person.fill")
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
-                .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
-                .background(.quaternary, in: Circle())
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: "person.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
+                    .background(.quaternary, in: Circle())
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if !contact.sessionEstablished {
                         Image(systemName: "hourglass")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                             .accessibilityLabel("waiting for handshake")
                     }
                     Text(contact.displayName)
@@ -901,22 +905,22 @@ private struct ContactRow: View {
                         // contact name is a hierarchy cue (this row's TITLE)
                         // rather than a state cue (read / unread).
                         .font(.body.weight(.semibold))
-                    verificationBadge
+                    verificationBadge.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 if let last = contact.log.last {
                     Text(preview(last))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 } else if !contact.sessionEstablished, contact.peerVerifyKey != nil {
                     // Paired before, session being set up again (`ChatStore.contactNeedsNewSession`).
                     Text("Setting up a new secure session…", comment: "Contact list row after a restore, while a new secure session with the contact is set up automatically")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                 } else if !contact.sessionEstablished {
                     Text("waiting for handshake…")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                 }
             }
             Spacer(minLength: 8)
@@ -962,7 +966,7 @@ private struct ContactRow: View {
         case .scannedUnverified:
             Image(systemName: "checkmark.shield")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                 .accessibilityLabel("scanned but not safety-number verified")
         case .pastedUnverified:
             Image(systemName: "exclamationmark.shield.fill")
@@ -1008,23 +1012,27 @@ private struct ContactRow: View {
 /// rename in the contacts list immediately propagates to every
 /// historical group preview without rewriting `log.text`.
 private struct GroupRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
     let group: ChatGroup
     let store: ChatStore
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.3.fill")
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
-                .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
-                .background(.quaternary, in: Circle())
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: "person.3.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(minWidth: PizziniStyle.target, minHeight: PizziniStyle.target)
+                    .background(.quaternary, in: Circle())
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if group.activeMembers.contains(where: { $0.status == .pendingSKDM }) {
                         Image(systemName: "hourglass")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                             .accessibilityLabel("waiting for keys to exchange")
                     }
                     Text(group.displayName)
@@ -1034,7 +1042,7 @@ private struct GroupRow: View {
                     Text(preview(last))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 } else {
                     Text("\(group.activeMembers.count) members — no messages yet")
                         .font(.caption)

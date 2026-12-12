@@ -24,6 +24,7 @@ import SwiftUI
 /// Step 5 is the user-facing side; the in-band comparison against
 /// a fetched transparency log is on the roadmap.
 struct RelayAttestationView: View {
+    @Environment(\.colorScheme) private var scheme
     @Bindable var store: ChatStore
 
     var body: some View {
@@ -52,7 +53,7 @@ struct RelayAttestationView: View {
             case .idle, .failed:
                 Section {
                     Label("Relay is offline", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                 } footer: {
                     Text("Attestation information is only available while the app is connected to the relay.")
                 }
@@ -159,10 +160,10 @@ struct RelayAttestationView: View {
             }
         case .unverifiable:
             HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(PizziniStyle.warningForeground(in: scheme))
                 Text("Could not verify this relay — the transparency log is unavailable.")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
             }
         case .notEvaluated:
             HStack(spacing: 10) {
@@ -198,10 +199,10 @@ struct RelayAttestationView: View {
     private func errorRow(_ err: TransparencyLog.FetchError) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
             Text(Self.errorMessage(err))
                 .font(.caption2)
-                .foregroundStyle(.orange)
+                .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
         }
     }
 

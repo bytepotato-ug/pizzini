@@ -482,6 +482,7 @@ struct ChatView: View {
                         } label: { Label("Block", systemImage: "hand.raised.slash") }
                     } label: {
                         Image(systemName: "ellipsis.circle")
+                            .accessibilityLabel("Settings")
                     }
                 }
             }

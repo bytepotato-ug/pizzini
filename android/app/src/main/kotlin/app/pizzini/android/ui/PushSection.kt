@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.pizzini.android.AppGraph
@@ -44,8 +46,10 @@ fun PushSection(graph: AppGraph) {
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.use_push_notifications_d7111d), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 12.dp))
+            val switchLabel = stringResource(R.string.use_push_notifications_d7111d)
+            Text(switchLabel, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 12.dp))
             Switch(
+                modifier = Modifier.semantics { contentDescription = switchLabel },
                 checked = ui.status != PushStatus.OFF,
                 onCheckedChange = { on ->
                     val needs = on && Build.VERSION.SDK_INT >= 33 &&

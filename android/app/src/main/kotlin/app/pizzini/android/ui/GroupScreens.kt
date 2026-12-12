@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -104,8 +106,12 @@ fun NewGroupScreen(messaging: Messaging, onBack: () -> Unit, onCreated: (String)
                 )
             } else {
                 for (c in contacts) {
-                    Row(Modifier.fillMaxWidth().clickable { vm.toggle(c.idHex) }.heightIn(min = PizziniStyle.target), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = c.idHex in selected, onCheckedChange = { vm.toggle(c.idHex) })
+                    val checked = c.idHex in selected
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) { vm.toggle(c.idHex) }.heightIn(min = PizziniStyle.target),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(end = PizziniStyle.inset))
                         Text(displayName(c), style = MaterialTheme.typography.bodyLarge)
                     }
                 }

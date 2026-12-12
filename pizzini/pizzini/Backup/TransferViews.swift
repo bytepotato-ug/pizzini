@@ -459,7 +459,8 @@ struct RestoreFromBackupView: View {
                 // rejects an `if case ... {} else {}` with an empty branch.
                 if !restoreIsDone {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Cancel", comment: "Cancel button on the restore screen")) { onCancel() }
+                        Button("Cancel", systemImage: "xmark", action: onCancel)
+                            .compactToolbarLabel()
                             .disabled(flow.phase == .working)
                     }
                 }

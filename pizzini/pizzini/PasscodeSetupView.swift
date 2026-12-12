@@ -97,11 +97,13 @@ struct PasscodeSetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onCancel() }
+                    Button("Cancel", systemImage: "xmark", action: onCancel)
+                        .compactToolbarLabel()
                         .disabled(inFlight)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
+                    Button("Save", systemImage: "checkmark", action: save)
+                        .compactToolbarLabel()
                         .disabled(!canSave || inFlight)
                 }
             }

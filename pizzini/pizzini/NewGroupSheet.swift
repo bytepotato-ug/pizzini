@@ -63,10 +63,12 @@ struct NewGroupSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss)
+                    Button("Cancel", systemImage: "xmark", action: onDismiss)
+                        .compactToolbarLabel()
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create", action: create)
+                    Button("Create", systemImage: "checkmark", action: create)
+                        .compactToolbarLabel()
                         .disabled(!canCreate)
                 }
             }
