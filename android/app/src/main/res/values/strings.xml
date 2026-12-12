@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"This is not a Pizzini contact card. Cards start with pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"This message was deleted"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"This phone does not have enough free storage for your Pizzini data. Free up space and try again."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"This phone does not release keys after a face or fingerprint unlock. Pizzini's key is still kept in secure hardware, but it is no longer tied to the unlocked state of the phone."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"This phone only releases Pizzini's key after an unlock with your PIN, pattern or password. Lock the phone, unlock it with your PIN, pattern or password, then tap Try again. Pizzini fixes this for the next time."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"This recovery key does not open this backup, or the file is damaged. Make sure you use the key shown when this backup was made."</string>
     <string name="this_relay_can_t_accept_another_271544">"This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"This relay is NOT in any signed log entry."</string>

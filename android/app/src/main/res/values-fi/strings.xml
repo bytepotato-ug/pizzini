@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Tämä ei ole Pizzinin yhteystietokortti. Kortit alkavat tekstillä pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Tämä viesti poistettiin"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Tässä puhelimessa ei ole tarpeeksi vapaata tilaa Pizzini-tiedoillesi. Vapauta tilaa ja yritä uudelleen."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Tämä puhelin ei luovuta avaimia kasvojen tai sormenjäljen avulla tehdyn avauksen jälkeen. Pizzinin avain on edelleen tallessa suojatussa laitteistosirussa, mutta se ei ole enää sidottu puhelimen avattuun tilaan."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Tämä puhelin luovuttaa Pizzinin avaimen vain, kun se avataan PIN-koodilla, kuviolla tai salasanalla. Lukitse puhelin, avaa se PIN-koodilla, kuviolla tai salasanalla ja napauta Yritä uudelleen. Pizzini korjaa tämän seuraavaa kertaa varten."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Tämä palautusavain ei avaa tätä varmuuskopiota, tai tiedosto on vahingoittunut. Varmista, että käytät avainta, joka näytettiin tätä varmuuskopiota tehtäessä."</string>
     <string name="this_relay_can_t_accept_another_271544">"Tämä välityspalvelin ei voi juuri nyt ottaa vastaan toista postkvantti-identiteettiä. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Tämä välityspalvelin EI ole missään allekirjoitetussa lokimerkinnässä."</string>

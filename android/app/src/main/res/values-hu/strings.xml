@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Ez nem Pizzini névjegykártya. A kártyák a pizzini1:// szöveggel kezdődnek."</string>
     <string name="this_message_was_deleted_877be1">"Ez az üzenet törölve lett"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ezen a telefonon nincs elég szabad hely a Pizzini adataihoz. Szabadítson fel helyet, és próbálja újra."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Ez a telefon arc- vagy ujjlenyomatos feloldás után nem adja ki a kulcsokat. A Pizzini kulcsát továbbra is biztonságos hardverchip őrzi, de már nem kötődik a telefon feloldott állapotához."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Ez a telefon csak akkor adja ki a Pizzini kulcsát, ha PIN-kóddal, mintával vagy jelszóval oldotta fel. Zárolja a telefont, oldja fel PIN-kóddal, mintával vagy jelszóval, majd koppintson a Próbálja újra elemre. A Pizzini ezt a következő alkalomra kijavítja."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Ez a helyreállítási kulcs nem nyitja meg ezt a mentést, vagy a fájl sérült. Azt a kulcsot használja, amely a mentés készítésekor megjelent."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ez a relé jelenleg nem tud elfogadni újabb posztkvantum-identitást. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Ez a relé NINCS egyetlen aláírt naplóbejegyzésben sem."</string>

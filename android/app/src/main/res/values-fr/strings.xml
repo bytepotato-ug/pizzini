@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Ce n’est pas une carte de contact Pizzini. Les cartes commencent par pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Ce message a été supprimé"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ce téléphone n’a pas assez d’espace libre pour vos données Pizzini. Libérez de l’espace et réessayez."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Ce téléphone ne libère pas les clés après un déverrouillage par le visage ou par l’empreinte digitale. La clé de Pizzini reste conservée dans une puce matérielle sécurisée, mais elle n’est plus liée à l’état déverrouillé du téléphone."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Ce téléphone ne libère la clé de Pizzini qu’après un déverrouillage avec votre code PIN, votre schéma ou votre mot de passe. Verrouillez le téléphone, déverrouillez-le avec votre code PIN, votre schéma ou votre mot de passe, puis touchez Réessayer. Pizzini corrige cela pour la prochaine fois."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Cette clé de récupération n’ouvre pas cette sauvegarde, ou le fichier est endommagé. Vérifiez que vous utilisez la clé affichée lors de la création de cette sauvegarde."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ce relais ne peut pas accepter une autre identité post-quantique pour le moment. Vos autres relais peuvent continuer à fonctionner. Pizzini réessaie environ une fois par heure."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Ce relais ne figure dans AUCUNE entrée signée du journal."</string>

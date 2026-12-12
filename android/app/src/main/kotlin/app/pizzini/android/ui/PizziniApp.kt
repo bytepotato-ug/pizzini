@@ -45,6 +45,10 @@ fun PizziniApp(graph: AppGraph) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
             }
+            Phase.LockedNeedsCredential -> CenteredMessage(stringResource(R.string.this_phone_only_releases_pizzini_4f649a)) {
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
+            }
             is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), p.reason) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }

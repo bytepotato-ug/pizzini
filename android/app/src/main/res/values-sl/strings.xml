@@ -502,6 +502,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"To ni kartica stika Pizzini. Kartice se začnejo s pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"To sporočilo je izbrisano"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ta telefon nima dovolj prostega pomnilnika za vaše podatke Pizzini. Sprostite prostor in poskusite znova."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Ta telefon po odklepu z obrazom ali prstnim odtisom ne sprosti ključev. Pizzinijev ključ je še vedno shranjen v varnem strojnem čipu, vendar ni več vezan na odklenjeno stanje telefona."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Ta telefon sprosti Pizzinijev ključ šele po odklepu s kodo PIN, vzorcem ali geslom. Zaklenite telefon, odklenite ga s kodo PIN, vzorcem ali geslom in tapnite »Poskusi znova«. Pizzini bo to popravil do naslednjič."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Ta obnovitveni ključ ne odpre te varnostne kopije ali pa je datoteka poškodovana. Uporabite ključ, ki je bil prikazan ob ustvarjanju te varnostne kopije."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ta posrednik trenutno ne more sprejeti še ene postkvantne identitete. Vaši drugi posredniki morda še vedno delujejo. Pizzini poskusi znova približno enkrat na uro."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Tega posrednika NI v nobenem podpisanem vnosu dnevnika."</string>

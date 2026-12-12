@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Das ist keine Pizzini-Kontaktkarte. Karten beginnen mit pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Diese Nachricht wurde gelöscht"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Auf diesem Telefon ist nicht genug freier Speicher für deine Pizzini-Daten. Schaffe Platz und versuche es erneut."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Dieses Telefon gibt Schlüssel nach dem Entsperren per Gesicht oder Fingerabdruck nicht frei. Der Schlüssel von Pizzini bleibt weiterhin in einem sicheren Hardware-Chip gespeichert, ist aber nicht mehr an den entsperrten Zustand des Telefons gebunden."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Dieses Telefon gibt den Schlüssel von Pizzini nur nach dem Entsperren mit deiner PIN, deinem Muster oder deinem Passwort frei. Sperre das Telefon, entsperre es mit deiner PIN, deinem Muster oder deinem Passwort und tippe dann auf Erneut versuchen. Pizzini behebt das für das nächste Mal."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Dieser Wiederherstellungsschlüssel öffnet dieses Backup nicht, oder die Datei ist beschädigt. Verwende den Schlüssel, der beim Erstellen dieses Backups angezeigt wurde."</string>
     <string name="this_relay_can_t_accept_another_271544">"Dieses Relay kann gerade keine weitere Post-Quanten-Identität annehmen. Deine anderen Relays funktionieren möglicherweise weiterhin. Pizzini versucht es etwa einmal pro Stunde erneut."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Dieses Relay steht in KEINEM signierten Protokolleintrag."</string>

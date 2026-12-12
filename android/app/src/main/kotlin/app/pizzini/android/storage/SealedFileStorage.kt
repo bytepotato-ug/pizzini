@@ -237,7 +237,7 @@ class SealedFileStorage(private val dir: File, private val wrapper: KeyWrapper) 
     }
 
     companion object {
-        private const val KEY_FILE = "dbkey.wrap"
+        const val KEY_FILE = "dbkey.wrap"
         private const val SNAPSHOT = "snapshot.blob"
         private const val CONTACTS = "contacts.blob"
         private const val MAX_FIELD = 1 shl 20

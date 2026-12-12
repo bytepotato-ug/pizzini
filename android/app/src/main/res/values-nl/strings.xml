@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Dit is geen contactkaart van Pizzini. Kaarten beginnen met pizzini1://."</string>
     <string name="this_message_was_deleted_877be1">"Dit bericht is verwijderd"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Deze telefoon heeft niet genoeg vrije opslagruimte voor je Pizzini-gegevens. Maak ruimte vrij en probeer het opnieuw."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Deze telefoon geeft sleutels niet vrij na ontgrendeling met gezicht of vingerafdruk. De sleutel van Pizzini blijft nog steeds bewaard in een beveiligde hardwarechip, maar is niet meer gekoppeld aan de ontgrendelde staat van de telefoon."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Deze telefoon geeft de sleutel van Pizzini alleen vrij na ontgrendeling met je pincode, patroon of wachtwoord. Vergrendel de telefoon, ontgrendel hem met je pincode, patroon of wachtwoord en tik op Probeer opnieuw. Pizzini herstelt dit voor de volgende keer."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Deze herstelsleutel opent deze back-up niet, of het bestand is beschadigd. Gebruik de sleutel die werd getoond toen deze back-up werd gemaakt."</string>
     <string name="this_relay_can_t_accept_another_271544">"Deze relay kan op dit moment geen andere post-quantumidentiteit accepteren. Je andere relays werken mogelijk nog wel. Pizzini probeert het ongeveer elk uur opnieuw."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Deze relay staat in GEEN enkel ondertekend logboekitem."</string>

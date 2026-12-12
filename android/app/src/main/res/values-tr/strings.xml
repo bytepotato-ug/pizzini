@@ -498,6 +498,8 @@
     <string name="this_is_not_a_pizzini_contact_900d10">"Bu bir Pizzini kişi kartı değil. Kartlar pizzini1:// ile başlar."</string>
     <string name="this_message_was_deleted_877be1">"Bu mesaj silindi"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Bu telefonda Pizzini verileriniz için yeterli boş depolama alanı yok. Yer açın ve yeniden deneyin."</string>
+    <string name="this_phone_does_not_release_keys_ea8850">"Bu telefon, yüz veya parmak izi ile kilit açıldıktan sonra anahtarları vermiyor. Pizzini anahtarı hâlâ güvenli donanım yongasında tutuluyor, ancak artık telefonun kilidinin açık olma durumuna bağlı değil."</string>
+    <string name="this_phone_only_releases_pizzini_4f649a">"Bu telefon, Pizzini anahtarını yalnızca PIN, desen veya parolanızla kilidi açıldıktan sonra verir. Telefonu kilitleyin, PIN, desen veya parolanızla kilidini açın, ardından Yeniden dene düğmesine dokunun. Pizzini bunu bir sonraki sefer için düzeltir."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Bu kurtarma anahtarı bu yedeği açmıyor ya da dosya hasarlı. Bu yedek alınırken gösterilen anahtarı kullandığınızdan emin olun."</string>
     <string name="this_relay_can_t_accept_another_271544">"Bu aktarıcı şu anda başka bir kuantum sonrası kimliği kabul edemiyor. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener."</string>
     <string name="this_relay_is_not_in_any_signed_03c0d9">"Bu aktarıcı hiçbir imzalı kayıt girdisinde YOK."</string>

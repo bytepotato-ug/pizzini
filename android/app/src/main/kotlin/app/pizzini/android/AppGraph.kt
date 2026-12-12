@@ -18,7 +18,12 @@ import app.pizzini.android.push.AndroidDistributorBus
 import app.pizzini.android.push.PushController
 import app.pizzini.android.push.PushState
 import app.pizzini.android.push.PushStore
+import app.pizzini.android.security.AdaptiveKeyWrapper
+import app.pizzini.android.security.CompatState
 import app.pizzini.android.security.KeyUnavailableException
+import app.pizzini.android.security.KeyUnavailableReason
+import app.pizzini.android.security.KeystoreCompat
+import app.pizzini.android.storage.SealedFileStorage
 import app.pizzini.android.service.Notifications
 import app.pizzini.android.service.ReachabilityService
 import app.pizzini.android.service.SyncPort
@@ -78,6 +83,9 @@ sealed interface Phase {
     /** The Keystore key cannot be used (device locked). Retried on the next unlock. */
     data object Locked : Phase
 
+    /** The device is unlocked, but this phone only releases the key after an unlock with PIN, pattern or password (not face or fingerprint). */
+    data object LockedNeedsCredential : Phase
+
     /** Stored data does not open. The app never replaces it with a new identity by itself. */
     data class Failed(val reason: String) : Phase
 
@@ -98,7 +106,9 @@ class AppGraph(private val app: Application) {
     val phase: StateFlow<Phase> = _phase.asStateFlow()
     private val prefs = app.getSharedPreferences("pizzini.ui", Context.MODE_PRIVATE)
 
-    private var wrapper: KeystoreKeyWrapper? = null
+    private var wrapper: AdaptiveKeyWrapper? = null
+
+    private fun newWrapper() = AdaptiveKeyWrapper.forAndroid(app, KeystoreKeyWrapper.ALIAS, KeystoreKeyWrapper.RELAXED_ALIAS, app.noBackupFilesDir)
     private var opened: OpenedStorage? = null
     private val storage: AppStorage? get() = opened?.storage
 
@@ -258,7 +268,7 @@ class AppGraph(private val app: Application) {
     private fun loadLocked() {
         if (phase.value is Phase.Ready || phase.value is Phase.Onboarding) return
         try {
-            val w = wrapper ?: KeystoreKeyWrapper(app.packageManager).also { wrapper = it }
+            val w = wrapper ?: newWrapper().also { wrapper = it }
             val counter = rollbackCounter ?: RollbackCounterFile(
                 File(File(app.noBackupFilesDir, "pizzini-counter"), "rollback.cnt"),
                 KeystoreEpochKeys(),
@@ -268,6 +278,8 @@ class AppGraph(private val app: Application) {
                 // The database is open and the counter holds its generation: from here on the counter belongs to a new epoch.
                 counter.rotate()
             }
+            // The storage opened, so the key was usable: on a phone that needs it, move the keys to the relaxed Keystore key now.
+            runCatching { relaxKeys(w) }
             val s = o.storage
             _rollbackNotice.value = runCatching { s.database?.rollbackStatus()?.noticePending == true }.getOrDefault(false)
             _storageNotice.value = o.mode == StorageMode.INTERIM && o.importError != null
@@ -289,7 +301,7 @@ class AppGraph(private val app: Application) {
             resumePostImport(engine)
             onVisibilityOrStayChanged()
         } catch (e: KeyUnavailableException) {
-            _phase.value = Phase.Locked
+            _phase.value = if (e.reason == KeyUnavailableReason.UNLOCK_WITH_CREDENTIAL) Phase.LockedNeedsCredential else Phase.Locked
         } catch (e: StorageCorruptException) {
             _phase.value = Phase.Failed(e.message ?: "storage")
         } catch (e: Exception) {
@@ -297,7 +309,14 @@ class AppGraph(private val app: Application) {
         }
     }
 
-    private fun openEngine(store: app.pizzini.ffi.PizziniStore, s: AppStorage, w: KeystoreKeyWrapper): PizziniEngine {
+    /** Only on a phone with the compat marker, and a no-op otherwise. Each file moves on its own; one that cannot move yet waits for the next start. */
+    private fun relaxKeys(w: AdaptiveKeyWrapper) {
+        w.relax(File(File(app.noBackupFilesDir, "pizzini"), SealedFileStorage.KEY_FILE), markDbRelaxed = true)
+        val lockKey = File(File(app.noBackupFilesDir, "pizzini-lock"), "lock.key")
+        if (lockKey.exists()) lockWrapper.relax(lockKey, markDbRelaxed = false)
+    }
+
+    private fun openEngine(store: app.pizzini.ffi.PizziniStore, s: AppStorage, w: AdaptiveKeyWrapper): PizziniEngine {
         val torBase = File(app.noBackupFilesDir, "tor")
         return PizziniEngine(
             store = store,
@@ -305,6 +324,7 @@ class AppGraph(private val app: Application) {
             tor = ArtiRuntime(File(torBase, "state"), File(app.cacheDir, "tor"), File(torBase, "s")),
             trust = trust,
             keyProtection = w.protection(),
+            keyBoundToUnlockedDevice = w.boundToUnlockedDevice(),
         )
     }
 
@@ -342,6 +362,7 @@ class AppGraph(private val app: Application) {
                 rollbackCounter?.erase()
                 rollbackCounter = null
                 wrapper?.destroy()
+                KeystoreCompat.of(app.noBackupFilesDir).clear()
                 opened = null
                 wrapper = null
                 stayReachable = false
@@ -358,7 +379,7 @@ class AppGraph(private val app: Application) {
 
     // ───── app passcode and duress passcode (lock/) ─────
 
-    private val lockWrapper by lazy { KeystoreKeyWrapper(app.packageManager, KeystoreKeyWrapper.LOCK_ALIAS) }
+    private val lockWrapper by lazy { AdaptiveKeyWrapper.forAndroid(app, KeystoreKeyWrapper.LOCK_ALIAS, KeystoreKeyWrapper.LOCK_RELAXED_ALIAS, app.noBackupFilesDir) }
 
     /**
      * The lock: the lock screen, the passcodes, the auto lock. Created on first use, which is the first frame, so a cold start
@@ -400,9 +421,13 @@ class AppGraph(private val app: Application) {
         override fun destroyKeys(): Boolean {
             var ok = true
             // The key that wraps the master key of the database and of the sealed files: after this nothing on the disk opens.
-            val w = wrapper ?: KeystoreKeyWrapper(app.packageManager)
+            val w = wrapper ?: newWrapper()
             w.destroy()
             if (w.keyExists()) ok = false
+            // The marker says this phone is special: after a wipe nothing may tell that the app was here.
+            val compat = KeystoreCompat.of(app.noBackupFilesDir)
+            compat.clear()
+            if (compat.state() != CompatState.NONE) ok = false
             // The HMAC keys of the rollback counter.
             try {
                 (rollbackCounter ?: RollbackCounterFile(File(File(app.noBackupFilesDir, "pizzini-counter"), "rollback.cnt"), KeystoreEpochKeys())).erase()
