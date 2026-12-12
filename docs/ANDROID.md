@@ -803,7 +803,7 @@ flavor decides which are present.
 
 | Mode | How | Google dependency | Leaks |
 |---|---|---|---|
-| UnifiedPush | the app registers with a distributor app (ntfy, NextPush and others) through the UnifiedPush connector library (Apache 2.0) and hands the relay an HTTPS endpoint URL; the relay POSTs a content free body | none | the distributor operator sees a wake up per message, with its timing; the relay needs outbound HTTPS to URLs a client chose |
+| UnifiedPush | the app registers with a distributor app (ntfy, NextPush and others) through the UnifiedPush connector library (Apache 2.0) and hands the relay an HTTPS endpoint URL; the relay POSTs a fixed wake-up marker (the 4 byte body `wake`) without message content | none | the distributor operator sees a wake up per message, with its timing; the relay needs outbound HTTPS to URLs a client chose |
 | FCM | data only, high priority message through the FCM HTTP v1 API with a service account | Play Services in the app; Google as a party | Google sees the app instance and the timing of every wake up; same class of leak as Apple for APNs |
 | No push | a foreground service keeps the Tor connection and the relay connections open, with a persistent notification | none | battery cost; the service type and its Android 14 and 15 start restrictions have to be checked |
 

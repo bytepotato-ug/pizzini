@@ -125,6 +125,15 @@ to two keys at once (`DBKeyHybridWrap.swift`, format version 2):
 Tested with software keys on the simulator and in the macOS CI job (combiner, format round trip, tampering, migration at every
 crash point, rollback, older OS path); the Secure Enclave ML-KEM key itself can only be exercised on a device.
 
+### Attachment files are outside the database
+
+The Mac app uses the same attachment code as iOS (`pizzini/pizzini/Attachments/AttachmentSandbox.swift`). Received and sent files, and the chunk
+files of a transfer that is still arriving, are plain files under `Application Support/attachments/` inside the app's sandbox container. They are
+not encrypted with the database key; the SQLCipher key chain above covers the database only. The code asks for the file protection class
+`completeUntilFirstUserAuthentication` and sets the backup exclusion flag on the directory. Whether the file protection class has an effect on
+macOS, beyond FileVault of the volume, was not checked. The duress wipe erases the key material first and then deletes the attachment directory as a
+separate file deletion (`pizzini/pizzini/Storage.swift:549-640 (eraseAndReinitialize)`), so the key erase does not cover the files (docs/SECURITY-MODEL.md 7).
+
 ### Rollback detection of the local database
 
 The Mac app runs the same code as iOS (`RollbackGuard.swift`, protocol in docs/PROTOCOL.md 21.6). The counter outside the database

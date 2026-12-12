@@ -12,7 +12,7 @@
 // `RelayClient` per descriptor in parallel. Outbound SENDs/ACKs/etc.
 // fan out across every connected relay. The first relay that
 // delivers wins; libsignal's `SealedSenderResult.isDuplicate` drops
-// the redundant copies on receive. With stateless relays + no
+// the redundant copies on receive. With account-free relays + no
 // cross-relay federation, two peers must share at least one alive
 // trusted onion for routing to succeed — fanout makes that the
 // default state, not the lucky one.

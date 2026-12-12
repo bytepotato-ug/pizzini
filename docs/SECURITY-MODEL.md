@@ -1,6 +1,6 @@
 # Pizzini security model
 
-Status: 2026-12-03, written against `main` with rollback detection (21.6). This page is for users and
+Status: 2026-12-03, written against `main` with rollback detection (21.6); revised 2026-12-12 (what a peer id is in 4, the relay retention table in 6, attachment files in 7, the review boundary in 0). This page is for users and
 reviewers. It says, layer by layer, what protects the data today, against which
 attacker, and what does not. It makes no claim that `docs/PROTOCOL.md` does not
 make. Where a protection is implemented but was not exercised on real hardware,
@@ -27,6 +27,16 @@ this page has a bug: report it (`SECURITY.md`).
    Secure Enclave ML-KEM wrap, StrongBox and the Android Keystore paths, and a
    run between two real phones (transfer, backup, linking) are not measured on
    devices in the documents of `main`.
+5. **What a review has to cover.** libsignal is the messaging protocol (key
+   agreement, ratchet, sealed sender, sender keys). It is not all the
+   cryptography: Pizzini's own code defines the pair key, the relay channel,
+   the backup file, the Noise handshake of the phone-to-phone transfer, the
+   post-quantum signature formats, the delivery-token chains and the key
+   hierarchy of the local database, each on named primitive crates. The README
+   section "Cryptography: who is responsible for what" lists the dependency and
+   the Pizzini code for each area. Argon2id has two parameter sets: 64 MiB, 3
+   passes for the database key and the passcodes, 128 MiB, 4 passes for new
+   backup files (7, 8).
 
 ## 1. The attackers
 
@@ -82,6 +92,17 @@ secret through the ratchet.
   section.
 
 ## 4. Who your contact is
+
+**What a peer id is.** The peer id of an account is its libsignal identity public
+key, 33 bytes (`0x05` and a Curve25519 point), shown as 66 hex characters in the
+contact card (3, 4.1). It is a stable public key. It is not a hash, not random
+per contact and not a pairwise value: the same peer id is in every contact card
+the account hands out, it is the name the account has on every relay, and every
+linked device of the account shares it (7.13). Whoever holds two cards of one
+account can see that both belong to the same account. What is different per
+relationship are the sessions, the sender certificate use and the pair key
+(11.10), which is a secret derived from two contributions and is never used as an
+identifier.
 
 Authentication is the hard part, because a break of Curve25519 lets whoever
 holds a contact's identity key sign in their name. Pizzini therefore adds
@@ -271,11 +292,76 @@ post-quantum and does not address traffic analysis.
 
 These bound abuse. They are not a defence against an operator.
 
+**What the relay keeps, and for how long (retention table).** A relay has no
+accounts, but it is not stateless. Every record below is keyed by a peer id (and
+with version 4 by a device id), so the records of one account can be tied
+together by whoever runs the relay. Six stores are written to disk, each an
+encrypted file with its own key file beside it (ChaCha20-Poly1305, mode 0600; the
+key sits next to the data, so this protects against a careless copy of one file,
+not against someone who has the machine). The rest is process memory and is gone
+after a restart. Line numbers are at the commit named in PROTOCOL 0; the paths
+are relative to the repository root.
+
+| Record | What it holds | Where | Lifetime and bound | Evidence |
+|---|---|---|---|---|
+| Offline queue | Sealed SEND, ACK and CHAIN_SEED_DELIVERY frames for a recipient who is not connected: the frame as received (opaque ciphertext, routing ids, the sender's token and `ttl`) | `pending.bin`, `pending.key` | Until the recipient connects and drains it, or the frame's expiry: the sender's `ttl` clamped to 60 s to 7 days, removed by a GC every 5 minutes and skipped at drain and on load. At most 100 frames per recipient device, 1,024 distinct queues, 16,384 frames, 64 MiB; when a global cap is hit the new frame is refused | `relay/src/main.rs:478 (MAX_PENDING_PER_PEER)`, `relay/src/main.rs:494-496 (MAX_PENDING_DISTINCT_PEERS)`, `relay/src/main.rs:501 (MAX_PENDING_TTL)`, `relay/src/main.rs:2576-2580 (clamp_ttl)`, `relay/src/main.rs:503 (PENDING_GC_INTERVAL)`, `relay/src/pending_store.rs:61-62 (PENDING_FILE_NAME)`, `relay/src/pending_store.rs:495-504 (drain)`, `relay/src/pending_store.rs:517-523 (gc_expired)` |
+| Push registrations | Per `(peer id, device id)`: an APNs device token (16 to 64 bytes) or the HTTPS endpoint URL of a UnifiedPush distributor (at most 512 bytes), and the time of the last registration | `push_tokens.bin`, `push_tokens.key` | 30 days from the last registration, purged on load and every hour; removed by DEREGISTER_PUSH and when a newer device list drops the device. The store has no entry-count cap of its own (it has no `MAX_` constant besides the age); an entry needs a connection whose HELLO was admitted | `relay/src/push_token_store.rs:55-56 (TOKENS_FILE_NAME)`, `relay/src/push_token_store.rs:71 (MAX_TOKEN_AGE)`, `relay/src/push_token_store.rs:317 (gc_expired)`, `relay/src/main.rs:2795-2808 (spawn_push_tokens_gc)`, `relay/src/main.rs:1679-1687 (handle_connection)`, `relay/src/main.rs:473-474 (MIN_PUSH_TOKEN_BYTES)`, `relay/src/unified_push.rs:53 (MAX_ENDPOINT_BYTES)` |
+| Delivery-token chain state | Per `(peer id, device id, chain id)`: the registered root, the chain length, the last accepted index and value, the time of registration and of last use. No message content | `chain_validators.bin`, `chain_validators.journal`, `chain_validators.key` | Dropped after 90 days without use (GC every hour). At most 32 chains per peer device, 100,000 in all, length at most 2^20 | `relay/src/chain_validator_store.rs:34-48 (FILE_NAME)`, `relay/src/chain_validator_store.rs:68 (MAX_CHAIN_LENGTH)`, `relay/src/chain_validator_store.rs:88-93 (MAX_CHAINS_PER_PEER)`, `relay/src/chain_validator_store.rs:401 (gc_expired)`, `relay/src/main.rs:602-605 (CHAIN_VALIDATOR_IDLE_TTL)` |
+| Bundle-request counters | Accepted BUNDLE_REQUEST counts per recipient device and wall-clock hour, and per requester | `bundle_req_rate.bin`, `bundle_req_rate.key` | Hour buckets older than 2 hours are dropped (GC every 30 minutes and on load). At most 200,000 requester entries | `relay/src/bundle_req_rate_store.rs:45-46 (FILE_NAME)`, `relay/src/bundle_req_rate_store.rs:57 (BUCKET_RETENTION_HOURS)`, `relay/src/bundle_req_rate_store.rs:62 (MAX_REQUESTER_ENTRIES)`, `relay/src/bundle_req_rate_store.rs:194 (gc_stale)`, `relay/src/main.rs:939 (BUNDLE_REQ_RATE_GC_INTERVAL)` |
+| Device authentication pins | Per peer id: the pinned device-list key, the counter and device keys of the newest list, the pinned key per device id, the time last seen. Public keys only | `device_auth.bin`, `device_auth.key` | Dropped after 180 days without a HELLO (GC every hour). At most 50,000 peers | `relay/src/device_auth_store.rs:44-46 (FILE_NAME)`, `relay/src/device_auth_store.rs:52-54 (MAX_PEERS)`, `relay/src/device_auth_store.rs:278 (gc)`, `relay/src/main.rs:2742-2760 (spawn_device_auth_maintenance)` |
+| Post-quantum identity pins | Per peer id: the 32-byte fingerprint of the `Q_id` certificate and the time of the last accepted version 5 HELLO | `pq_pins.bin`, `pq_pins.key` | A pin binds for 7 days after the last version 5 HELLO with that fingerprint; the record is dropped after 90 days. At most 50,000 peers | `relay/src/pq_pin_store.rs:30-32 (FILE_NAME)`, `relay/src/pq_pin_store.rs:36 (MAX_PEERS)`, `relay/src/pq_pin_store.rs:42 (PIN_IDLE_SECS)`, `relay/src/pq_pin_store.rs:45 (MAX_AGE_SECS)`, `relay/src/pq_pin_store.rs:187 (gc)` |
+| Routes | Per live connection `(peer id, device id)`: the writer channel and the protocol version | Memory | The connection; gone on disconnect and on restart | `relay/src/main.rs:613-620 (Route)`, `relay/src/main.rs:636 (Routes)` |
+| Verify keys | Per peer id: the delivery-token verify key from its HELLO and when it was last used | Memory | 30 days after last use (GC every hour); at most 500,000 | `relay/src/main.rs:697 (VerifyKeys)`, `relay/src/main.rs:703 (VERIFY_KEY_TTL)`, `relay/src/main.rs:718 (MAX_VERIFY_KEYS)` |
+| HELLO replay set | `(peer id, nonce)` of recent HELLOs | Memory | 120 s window, GC every 15 minutes; at most 200,000 entries and 16 per peer id | `relay/src/main.rs:369 (HELLO_REPLAY_WINDOW)`, `relay/src/main.rs:739 (MAX_HELLO_REPLAYS)`, `relay/src/main.rs:744 (MAX_HELLO_REPLAYS_PER_PEER)` |
+| SEND duplicate set | `(sending peer id, 32-byte hash of the sealed envelope)` | Memory | 5 minutes; at most 10,000 | `relay/src/main.rs:782 (SendDedupeKey)`, `relay/src/main.rs:791 (SEND_DEDUPE_WINDOW)`, `relay/src/main.rs:800 (SEND_DEDUPE_MAX_ENTRIES)` |
+| Chain-seed rate map | Times of recent CHAIN_SEED_DELIVERY frames per `(sender id, destination id)` | Memory | 60 s window (GC every 5 minutes); at most 16,384 entries | `relay/src/main.rs:813 (CHAIN_SEED_DELIVERY_RATE_WINDOW)`, `relay/src/main.rs:851 (CHAIN_SEED_RATE_MAX_ENTRIES)` |
+| Frame-rate bucket | A token bucket per connection | Memory (connection task) | The connection | `relay/src/main.rs:319-320 (FRAME_RATE_BURST)` |
+| Push wake-ups in flight | The recipients that have a wake-up task running | Memory | Until that task ends; at most 1,024 | `relay/src/main.rs:2934 (MAX_INFLIGHT_PUSH)` |
+
+Not kept: message plaintext, a sender field in a SEND frame, client IP addresses
+(all connections arrive from Tor on loopback), any record of a hashcash proof
+(it is checked from the recipient id and the hour and forgotten). A release build
+does not print peer-aware diagnostics (`relay/src/main.rs:1-14 (module doc)`); logs of the
+operating system, the Tor daemon and the host are outside the relay program and
+are covered by the operator's own log rules, not by this table. Relay key files
+of the operator (the post-quantum channel keys, 7.14) are not per user and not
+listed. The table was checked against the code on 2026-12-12; the store tests
+for restart survival and expiry are `pending_store.rs` `round_trip_persist_and_reload`,
+`expired_frames_dropped_on_load`, `gc_expired_drops_in_place`, and the matching
+`persists_*` and `*_reload` tests of the other five stores.
+
 ## 7. Local storage
 
-**iOS and macOS.** All data is in an SQLCipher database. Its key comes from a
-random 32 byte seed that is wrapped to the device, then Argon2id (64 MiB, 3
-passes), then the SQLCipher key. The salt rotates weekly (MAC.md).
+**iOS and macOS.** Contacts, chats, keys, the outbox and the settings rows are
+in an SQLCipher database. Its key comes from a random 32 byte seed that is
+wrapped to the device, then Argon2id (64 MiB, 3 passes, 1 lane), then the SQLCipher
+key. The salt rotates weekly (MAC.md).
+
+**Attachment files are outside the database.** On iOS and macOS a received or
+sent file, and the chunk files of a transfer that is still arriving, are plain
+files under `Application Support/attachments/` (`incoming/` and `outgoing/`).
+They are not encrypted with the database key. On iOS each is created with the
+file protection class `completeUntilFirstUserAuthentication`, and the directory
+is excluded from device backups (`pizzini/pizzini/Attachments/AttachmentSandbox.swift`,
+`AttachmentReassembler.swift`). So the statement "a thief with a copy of the
+storage cannot read it" covers the database but for attachments rests on the
+operating system's file protection alone; on macOS the same code runs and this
+page does not claim the iOS class has the same effect (not checked). Voice
+notes are attachments and follow the same rule; a recording that is not sent is
+kept in the temporary folder until it is discarded (PROTOCOL 12.4).
+
+**What the wipe erases.** The duress wipe and "Reset everything" first erase the
+key material (the seed wrap in the Keychain, the backup set key), which makes the
+database unreadable. They then delete the attachment directory, stop and delete a
+voice recording in progress, unlink the database files and clear the app-wide
+preferences (`pizzini/pizzini/Storage.swift:549-640 (eraseAndReinitialize)`, steps 1 to 5). The
+key erase is cryptographic. The attachment deletion is an ordinary file deletion
+that follows it: the key erase does not cover the attachment files, and what a
+deleted file leaves on flash is up to the operating system. A wipe that is
+interrupted between the key erase and the file deletion leaves attachment
+files that no database row points at; the only caller of the deletion is the wipe
+itself (`AttachmentSandbox.eraseEverything`), so the next launch does not remove
+them.
 
 * **iOS and macOS 26 and later:** the seed is wrapped to two keys at once: an
   ephemeral P-256 key against the Secure Enclave P-256 key, and ML-KEM-1024 with
@@ -296,7 +382,12 @@ passes), then the SQLCipher key. The salt rotates weekly (MAC.md).
 
 **Android.** The random 32 byte master key is wrapped by an Android Keystore
 AES-GCM key (StrongBox where present, else the TEE). The SQLCipher key is derived
-from it with HKDF (no Argon2id, ANDROID-APP.md). The wrap is symmetric, so it has
+from it with HKDF-SHA-256 (no Argon2id, ANDROID-APP.md). Attachment files are
+separate files (`att-<row id>.blob`), not rows of the database, but each one is
+sealed with AES-GCM under the master key itself, so on Android they are encrypted
+at rest and, as the master key is wrapped by the Keystore key that the duress wipe
+deletes first, not readable after it (ANDROID-APP.md, "Persistence", "App passcode
+and duress passcode"; the deletion order is theirs, not re-measured here). The wrap is symmetric, so it has
 no P-256 style quantum weakness. **Not measured on hardware:** the Keystore on the
 emulator is software only; StrongBox and TEE are untested (ANDROID-APP.md, Open
 risks).

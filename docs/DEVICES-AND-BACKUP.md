@@ -140,9 +140,12 @@ PreKey message; a `sessionRefresh` on an existing session is a no-op.
 
 ### What is transferred
 
-One snapshot of the SQLCipher database (contacts, chats, attachments the user
-kept, settings, and the libsignal store including the identity key and the
-sessions) plus the attachment files. The passcode, duress passcode, Secure
+One snapshot of the SQLCipher database (contacts, chats, the rows of attachments
+the user kept, settings, and the libsignal store including the identity key and
+the sessions) plus the attachment files. On iOS and macOS the files are not in
+the database but plain files in the attachment directory (SECURITY-MODEL 7), so
+the snapshot reads them from there and the receiving phone writes them there
+again; on Android they are sealed files (ANDROID-APP.md, Persistence). The passcode, duress passcode, Secure
 Enclave key wrap and APNs token are device-bound and are set up again on the new
 device.
 
@@ -206,6 +209,12 @@ number stays the same no matter how many devices are linked) and has its own
 device id (1 = primary), its own libsignal sessions, and, since the review of
 2026-12-02, **its own device key pair**. A peer encrypts each message once per
 device of the recipient.
+
+The identity public key (33 bytes) is the account's peer id (PROTOCOL 3): one
+stable public key, the same in every contact card, on every relay and on every
+linked device. It is not pairwise and not a hash; what is per contact are the
+sessions and the pair key (PROTOCOL 11.10), and what is per device are the device
+id, the device key and the sessions.
 
 The first design (shared identity key only) could not enforce removal: there is
 no server with per-device accounts as in Signal, so any holder of the identity

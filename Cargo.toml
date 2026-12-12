@@ -32,9 +32,16 @@ overflow-checks = true
 opt-level = 3
 
 # A Rust panic must never unwind across the `extern "C"` FFI boundary
-# into the Swift runtime. `panic = "abort"` is set on every profile —
-# not release-only — so a debug XCFramework build cannot reintroduce
-# cross-FFI unwinding regardless of the toolchain version in use.
+# into the Swift runtime. `panic = "abort"` is therefore set on both profiles
+# that the iOS XCFramework, the macOS build and the relay use, `release` above
+# and `dev` below (not release only), so a debug XCFramework build cannot
+# reintroduce cross-FFI unwinding regardless of the toolchain version in use.
+# The other two profiles, `android-dev` and `android-release` at the end of this
+# file, deliberately select `panic = "unwind"` (see there and docs/ANDROID.md
+# 3.3 point 2). Effective settings, checked 2026-12-12 with
+# `cargo build --unit-graph --profile <name>` (nightly flag via RUSTC_BOOTSTRAP=1):
+# dev and release compile the workspace crates with `abort`, android-dev and
+# android-release with `unwind`; build scripts are always compiled with `unwind`.
 #
 # F-MEM-06 (decision): this workspace-wide `abort` also governs the
 # relay, where a per-connection-task panic aborts the whole process

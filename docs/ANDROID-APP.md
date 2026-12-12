@@ -89,7 +89,7 @@ the app leaves the screen).
 
 ## Push (UnifiedPush)
 
-The relays send a constant, content free wake-up to the HTTPS endpoint a device registered (docs/PROTOCOL.md 7.10a, 10.1). The
+The relays send a constant wake-up to the HTTPS endpoint a device registered: a POST whose body is the fixed 4 byte marker `wake`, the same for every recipient and without message content (docs/PROTOCOL.md 7.10a, 10.1). The
 app is the connector side of the UnifiedPush Android protocol (spec AND_3: broadcasts, token per registration); the distributor app
 (ntfy, NextPush, Sunup, ...) is a separate app, and the app itself never talks to a push server.
 
@@ -322,6 +322,7 @@ that tie to the code (48 hours, thumbnail limits, FLAG_SECURE).
 | Screens | `FLAG_SECURE` on the activity, on every dialog (`SecureAlertDialog`, `SecureDialog`, `SecureMenuDialog`; no other dialog or popup is allowed by a test, there are no pop up menus), `setRecentsScreenshotEnabled(false)`, content sensitivity on API 35. `adb screencap` of the running app is black (checked). |
 | Files | picked through the system file picker only (no storage permission); cleaned before sending ([metadata stripping](#metadata-stripping-mediametadatastripperkt)); stored sealed; never opened by the app, only saved where the user says; no FileProvider, no receiver |
 | Network | `INTERNET` is used by Arti inside the native library only. `NoDirectNetworkTest` fails when app code references a socket, URL, HTTP, WebView, Firebase, Play Services or ML Kit API, a networking library is declared, cleartext is allowed, or the permission list grows. The instrumented Tor test installs a `SocketImplFactory` that counts `java.net.Socket` creations and asserts zero. `cleartextTrafficPermitted=false`. |
+| Permissions | The manifest declares `INTERNET` (Arti only, see Network), `ACCESS_NETWORK_STATE` (the manifest states no reason), `CAMERA` (scanning a card or pairing QR code with CameraX), `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_SPECIAL_USE` (the wake-up sync and Stay reachable) (`android/app/src/main/AndroidManifest.xml:7-14`). **`RECORD_AUDIO` is for voice notes** (since 2026-12-12, section "Voice notes"): it is asked for at the first press of the microphone button, never at start; the microphone records only while the button is held, the recording is kept in memory and not in a temporary file, it ends and is discarded when the app leaves the screen, and the note travels as an ordinary sealed attachment (`ui/VoiceNoteViews.kt:62-96 (VoiceNoteBinding)`, `voice/VoiceNotes.kt`). Any text that lists the microphone as an Apple-only permission is out of date. |
 | Telemetry | none: no analytics, no crash reporter, no Google services |
 | Keyboard, clipboard | message field asks the keyboard not to learn (`IME_FLAG_NO_PERSONALIZED_LEARNING`); copied card text is marked sensitive (API 33) |
 | Notifications | content free "New message", visibility secret, built in one place (`Notifications.kt`); after a push wake-up or while Stay reachable is on |
@@ -541,7 +542,7 @@ constructor race (an empty contact name and a contact list rebuilt from a half f
 * Not run against an iPhone yet; the wire behavior is that of the Rust core, which replays the Swift golden vectors (stage 2: groups,
   actions and attachments included).
 * The Keystore on the emulator is software only; StrongBox and TEE paths are untested on hardware.
-* R8 is off (JNA and UniFFI keep rules untested in a minified build), so the APK is large.
+* R8 is on by default for the release build: `isMinifyEnabled` and `isShrinkResources` both take the value of `r8`, which is true unless `-Pr8=false` is passed (`android/app/build.gradle.kts:69-71 (release)`). The JNA and UniFFI keep rules (`app/proguard-rules.pro`, `core/consumer-rules.pro`) were run in the minified release on API 35 emulators (docs/ANDROID.md 6, item 7). Not measured: the minified release on a physical device, a release built with `-Pr8=false` is meant only for narrowing down a problem (comment in `android/app/build.gradle.kts`).
 * The platform decoder (`BitmapFactory`) reads the thumbnails of files from other people; a bug in it is a bug in Android. The
   limits (16 MB, 100 megapixels, 512 px) are the app's part.
 * The stripper's HEIF path is tested on a built structure, not on files of a real camera; AVIF is treated like HEIF by the same

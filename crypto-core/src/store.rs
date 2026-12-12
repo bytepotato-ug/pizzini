@@ -315,7 +315,7 @@ const DEVICE_PROOF_TAG: &[u8] = b"pizzini.device-proof.v1";
 const BUNDLE_PROOF_TAG: &[u8] = b"pizzini.bundle-proof.v1";
 
 /// Length of a version 3 bundle without the proof of the device key (PROTOCOL 5.1): every field has a fixed width
-/// (ML-KEM-1024 public key 1569, three XEd25519 signatures, identity and verify key 33 each, ids).
+/// (ML-KEM-1024 public key 1569, two XEd25519 signatures, identity and verify key 33 each, ids).
 /// `bundle_length_matches_a_real_bundle` pins it against `publish_bundle`.
 pub const BUNDLE_LEN: usize = 1867;
 /// What the proof of the device key adds: `u16 len(64) || signature`.
