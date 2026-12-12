@@ -328,9 +328,10 @@ struct VerificationBanner: View {
             let action = Button(action: onVerify) {
                 HStack(spacing: PizziniStyle.small) {
                     Image(systemName: icon)
+                        .font(.system(size: 18))
                         .accessibilityHidden(true)
                     Text(headline)
-                        .font(PizziniStyle.status)
+                        .font(typeSize.isAccessibilitySize ? .caption2.weight(.semibold) : PizziniStyle.status)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -351,6 +352,10 @@ struct VerificationBanner: View {
                 if typeSize.isAccessibilitySize {
                     ViewThatFits(in: .vertical) {
                         action.fixedSize(horizontal: false, vertical: true)
+                        // Keep the entire warning visible when possible while
+                        // leaving room for the conversation and composer.
+                        action.dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                            .fixedSize(horizontal: false, vertical: true)
                         ScrollView { action }
                     }
                     .frame(maxHeight: 160)

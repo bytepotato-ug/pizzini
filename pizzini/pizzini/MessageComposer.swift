@@ -143,7 +143,7 @@ struct MessageComposer<AttachContent: View>: View {
     }
 
     private var inputField: some View {
-        TextField(placeholder, text: $draft, axis: .vertical)
+        TextField(placeholder, text: $draft, prompt: Text(verbatim: ""), axis: .vertical)
             // The highest-volume sensitive-content input in
             // the app. Without these flags every keystroke trains
             // `~/Library/Keyboard/dynamic-text.dat`. `.sentences`
@@ -151,6 +151,8 @@ struct MessageComposer<AttachContent: View>: View {
             // re-enabling autocorrect or the dictation glyph.
             .hardenedTextInput(autocap: .sentences)
             .lineLimit(1 ... 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(ComposerPrompt(isEmpty: draft.isEmpty, placeholder: placeholder))
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .frame(minHeight: PizziniStyle.target)
@@ -185,5 +187,28 @@ struct MessageComposer<AttachContent: View>: View {
         .disabled(composerDisabled || (sendDisabled && !hasVoiceDraft))
         .opacity((composerDisabled || (sendDisabled && !hasVoiceDraft)) ? 0.4 : 1.0)
         .accessibilityLabel(banner?.kind == .edit ? "Save edit" : "Send message")
+    }
+}
+
+/// A vertical TextField still draws its native prompt on a single line.
+/// Let the prompt contribute its wrapped height without scaling the draft.
+private struct ComposerPrompt: ViewModifier {
+    let isEmpty: Bool
+    let placeholder: LocalizedStringKey
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .leading) {
+            if isEmpty {
+                Text(placeholder)
+                    .font(.callout)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            content
+                .accessibilityLabel(Text(placeholder))
+        }
     }
 }
