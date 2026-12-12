@@ -9,5 +9,5 @@ authors.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.7" }
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag = "v0.108.8" }
 sha2 = { version = "0.10", default-features = false }

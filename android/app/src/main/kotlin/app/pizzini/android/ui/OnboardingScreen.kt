@@ -68,7 +68,7 @@ fun OnboardingScreen(
         Spacer(Modifier.height(24.dp))
         for (line in listOf(
             R.string.no_phone_numbers_pair_with_qr_45aa53,
-            R.string.end_to_end_encrypted_by_3afdc6,
+            R.string.end_to_end_encrypted_by_66d513,
             R.string.no_telemetry_no_analytics_no_cb734d,
         )) {
             Text(stringResource(line), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
