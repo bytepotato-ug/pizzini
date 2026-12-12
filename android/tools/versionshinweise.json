@@ -1,4 +1,4 @@
 {
- "de-DE": "Interner Test: Sprachnachrichten (mit dem iPhone kompatibel), App-Code und Notfall-Code, Kontakte blockieren, Suche im Chat, vollständiges FAQ.",
- "en-US": "Internal test: voice messages (work with the iPhone), app passcode and duress passcode, blocking, chat search, the full FAQ."
+ "de-DE": "Interner Test: libsignal 0.108.8, neuer Einleitungstext zur Verschlüsselung, Knopf „Mein QR-Code“.",
+ "en-US": "Internal test: libsignal 0.108.8, new onboarding line on encryption, shorter QR button label."
 }
