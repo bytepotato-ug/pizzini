@@ -425,7 +425,7 @@ export const PAGES = {
         h: "What we cannot do yet",
         intro: "A security tool earns trust by saying where it ends. This is as important as the features above.",
         items: [
-          ["Beta, no external audit", "No independent security audit has taken place. Applications for a funded audit are in preparation. Until one exists you have the open code, reproducible relay builds and a signed transparency log, and our own internal review."],
+          ["Beta, no external audit", "No independent security audit has taken place. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Meanwhile you have the open code, reproducible relay builds and a signed transparency log, and our own internal review."],
           ["One operator, one server", "All three relays run on one server in Germany, operated by us. Three onion addresses protect against a relay process failing, not against that server, that operator or that provider. Independent operators are on the roadmap."],
           ["Metadata stays partly visible", "The relay sees pseudonymous IDs, connection times and sizes of what it forwards. It never sees content or your IP address."],
           ["Tor itself is classical", "Tor uses X25519 and Ed25519. If Curve25519 falls, Tor connections and the protection of metadata could weaken. Contents and the authenticity of contacts stay protected by their post-quantum partners."],
@@ -457,7 +457,7 @@ export const PAGES = {
           ["Do I need a phone number or an email address?", "No. You get random IDs and add contacts by scanning a QR code or pasting a contact card."],
           ["What if I lose my phone?", "You can transfer everything directly from the old phone over your local network, or save an encrypted backup file with a recovery key that only you hold. We keep no copy. You can also link up to five devices to one account."],
           ["Can the police or an intelligence service read along?", "Contents in transit: not without breaking the encryption. A seized unlocked phone is another matter. Pizzini has a duress passcode that erases the app's data cryptographically when entered. Metadata at the relay is not hidden from us as the operator, or from someone who compels us."],
-          ["Has Pizzini been independently audited?", "Not yet. It is in beta, and applications for a funded audit are in preparation. The code is open, the relay builds are reproducible, and the transparency log is signed."],
+          ["Has Pizzini been independently audited?", "Not yet. It is in beta. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). The code is open, the relay builds are reproducible, and the transparency log is signed."],
           ["Does it run on Android, iPhone and Mac?", "iPhone and iPad: yes. Mac: yes, mainly as a linked device of an iPhone. Android: an early version (0.1) with text, groups, files and reactions, without voice messages, and without screens for linked devices, backup and transfer yet. Push on Android works without Google through UnifiedPush."],
           ["Why is it called Pizzini?", "Pizzini is Italian for \u201clittle notes\u201d: the folded paper slips people passed to each other when a phone was not an option. The word is best known from Sicilian organised crime, and we will not pretend otherwise. We chose it for the idea: a short message, handed over without a line that anyone can listen to. We are a German company building a lawful tool for confidentiality. Our terms ask you to use Pizzini lawfully."],
         ],
@@ -504,7 +504,7 @@ export const PAGES = {
       missH: "What does not exist yet",
       missIntro: "For serious company use these are missing. We list them so that you do not have to find them out.",
       miss: [
-        ["External security audit", "The most important gap for law firms, clinics and critical infrastructure. Applications for a funded audit are in preparation."],
+        ["External security audit", "The most important gap for law firms, clinics and critical infrastructure. The complete source code is public, and we invite security researchers to audit it ([security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md))."],
         ["Volume purchase", "Via Apple Business Manager and managed Google Play: planned before the store release."],
         ["Managed configuration (MDM)", "Preset relays, locking the duress code, forcing a device lock: not available."],
         ["Data processing agreement and technical measures sheet", "Not available yet. We operate the relays and would need to handle pseudonymous IDs and push registrations as a processor, which has to be clarified with you."],
@@ -708,7 +708,7 @@ export const PAGES = {
         h: "Was wir noch nicht können",
         intro: "Ein Sicherheitswerkzeug verdient Vertrauen, indem es sagt, wo es endet. Das ist so wichtig wie die Funktionen oben.",
         items: [
-          ["Beta, kein externes Audit", "Ein unabhängiges Sicherheitsaudit hat noch nicht stattgefunden. Anträge für ein gefördertes Audit sind in Vorbereitung. Bis dahin haben Sie den offenen Code, reproduzierbare Relay-Builds, ein signiertes Transparenzlog und unsere eigene interne Prüfung."],
+          ["Beta, kein externes Audit", "Ein unabhängiges Sicherheitsaudit hat noch nicht stattgefunden. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Bis dahin haben Sie den offenen Code, reproduzierbare Relay-Builds, ein signiertes Transparenzlog und unsere eigene interne Prüfung."],
           ["Ein Betreiber, ein Server", "Alle drei Relays laufen auf einem Server in Deutschland, betrieben von uns. Drei Onion-Adressen schützen vor dem Ausfall eines Relay-Prozesses, nicht vor diesem Server, diesem Betreiber oder diesem Anbieter. Unabhängige Betreiber stehen auf der Roadmap."],
           ["Metadaten bleiben teilweise sichtbar", "Das Relay sieht Pseudonyme, Verbindungszeiten und die Größe dessen, was es weiterleitet. Inhalt und Ihre IP-Adresse sieht es nie."],
           ["Tor selbst ist klassisch", "Tor nutzt X25519 und Ed25519. Fällt Curve25519, könnten Tor-Verbindungen und der Schutz der Metadaten schwächer werden. Inhalte und die Echtheit von Kontakten bleiben durch ihre Post-Quanten-Partner geschützt."],
@@ -740,7 +740,7 @@ export const PAGES = {
           ["Brauche ich eine Telefonnummer oder E-Mail-Adresse?", "Nein. Sie erhalten zufällige Kennungen und fügen Kontakte hinzu, indem Sie einen QR-Code scannen oder eine Kontaktkarte einfügen."],
           ["Was passiert, wenn ich mein Handy verliere?", "Sie können alles direkt vom alten Handy über Ihr lokales Netz übertragen oder eine verschlüsselte Sicherungsdatei mit einem Wiederherstellungsschlüssel speichern, den nur Sie haben. Wir behalten keine Kopie. Außerdem lassen sich bis zu fünf Geräte mit einem Konto verknüpfen."],
           ["Kann die Polizei oder ein Geheimdienst mitlesen?", "Inhalte unterwegs: nicht, ohne die Verschlüsselung zu brechen. Ein beschlagnahmtes entsperrtes Handy ist etwas anderes. Pizzini hat einen Not-Code, der beim Eingeben die Daten der App kryptografisch löscht. Metadaten am Relay sind vor uns als Betreiber nicht verborgen, und nicht vor jemandem, der uns dazu zwingt."],
-          ["Wurde Pizzini unabhängig geprüft?", "Noch nicht. Es ist in der Beta, Anträge für ein gefördertes Audit sind in Vorbereitung. Der Code ist offen, die Relay-Builds sind reproduzierbar, und das Transparenzlog ist signiert."],
+          ["Wurde Pizzini unabhängig geprüft?", "Noch nicht. Es ist in der Beta. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Der Code ist offen, die Relay-Builds sind reproduzierbar, und das Transparenzlog ist signiert."],
           ["Läuft es auf Android, iPhone und Mac?", "iPhone und iPad: ja. Mac: ja, vor allem als verknüpftes Gerät eines iPhones. Android: eine frühe Fassung (0.1) mit Text, Gruppen, Dateien und Reaktionen, ohne Sprachnachrichten und noch ohne Bildschirme für verknüpfte Geräte, Sicherung und Übertragung. Push funktioniert auf Android ohne Google über UnifiedPush."],
           ["Warum heißt es Pizzini?", "Pizzini ist italienisch für \u201ekleine Zettel\u201c: die gefalteten Papierstreifen, die man sich zusteckte, wenn ein Telefon keine Option war. Bekannt ist das Wort vor allem aus der sizilianischen organisierten Kriminalität, und das wollen wir nicht verschweigen. Wir haben den Namen wegen der Idee gewählt: eine kurze Nachricht, übergeben ohne eine Leitung, die jemand abhören kann. Wir sind ein deutsches Unternehmen und bauen ein rechtmäßiges Werkzeug für Vertraulichkeit. Unsere Bedingungen bitten Sie, Pizzini rechtmäßig zu nutzen."],
         ],
@@ -787,7 +787,7 @@ export const PAGES = {
       missH: "Was es noch nicht gibt",
       missIntro: "Für den ernsthaften Einsatz im Unternehmen fehlt das hier. Wir listen es auf, damit Sie es nicht selbst herausfinden müssen.",
       miss: [
-        ["Externes Sicherheitsaudit", "Die wichtigste Lücke für Kanzleien, Kliniken und kritische Infrastruktur. Anträge für ein gefördertes Audit sind in Vorbereitung."],
+        ["Externes Sicherheitsaudit", "Die wichtigste Lücke für Kanzleien, Kliniken und kritische Infrastruktur. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen ([Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md), auf Englisch)."],
         ["Volumenkauf", "Über Apple Business Manager und Managed Google Play: geplant vor dem Store-Start."],
         ["Verwaltete Konfiguration (MDM)", "Voreingestellte Relays, Sperre des Not-Codes, Pflicht zur Gerätesperre: nicht vorhanden."],
         ["Auftragsverarbeitungsvertrag und Beschreibung der technischen Maßnahmen", "Noch nicht vorhanden. Wir betreiben die Relays und müssten pseudonyme Kennungen und Push-Registrierungen als Auftragsverarbeiter behandeln, was mit Ihnen zu klären ist."],

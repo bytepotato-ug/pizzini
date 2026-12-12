@@ -63,8 +63,8 @@ encrypted, post-quantum, no phone number) in plain words.
 - Subtitle, keywords, promotional text, short and full description exist in all 24
   app languages (each translated, then read by a separate reviewer); the name stays
   the same in every language.
-- The texts make no claim the code does not back: the security review is described as
-  in progress (no "audited"), the relays are described by what they see (connection ID,
+- The texts make no claim the code does not back: no audit is claimed, done or in progress; the texts invite
+  independent review of the public source code and point to SECURITY.md, the relays are described by what they see (connection ID,
   recipient, time, size; never content) and never as unable to link a sender to a
   recipient, files are described as received and stored automatically but never opened or
   previewed by themselves (Apple: previews off by default), no relay count or location is

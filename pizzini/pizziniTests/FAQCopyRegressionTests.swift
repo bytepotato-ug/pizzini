@@ -66,8 +66,14 @@ struct FAQCopyRegressionTests {
         // Items that genuinely remain pending per the README's
         // status section. These are the ones an honest threat-model
         // read still needs surfaced.
+        // The audit status is an invitation to independent review of the
+        // public source, never a claim that an audit runs or is planned.
         #expect(combined.localizedCaseInsensitiveContains("audit"))
-        #expect(combined.contains("Post-quantum identity signature"))
+        #expect(combined.contains("SECURITY.md"))
+        #expect(!combined.localizedCaseInsensitiveContains("in progress"))
+        #expect(!combined.localizedCaseInsensitiveContains("pre-audit"))
+        // ML-DSA-65 identity signatures ship, so they are not a pending item.
+        #expect(!combined.contains("Post-quantum identity signature"))
     }
 
     /// Belt-and-braces: no FAQ section should ship with an empty

@@ -302,8 +302,7 @@ panic mode and device integrity warnings (no Android counterpart); the advanced 
 custom relay, which Android has not). Android texts: QR code, notifications (UnifiedPush), screenshots (FLAG_SECURE), deleting, message
 actions, relay visibility (advanced), own relay, transparency log (bundled, never fetched, shown only), received files, media stripping,
 documents, blocked types, executable files, backup and transfer, linked devices, crypto primitives, threat model. The duress passcode
-answer is the iOS text until the Android passcode work lands and must then get an Android variant (it names Face ID, Secure Enclave,
-APNs, Notification Center). Voice notes are not in the message actions answer yet; add a paragraph with that feature.
+answer is an Android text (Keystore, UnifiedPush, typed into the lock screen field, no biometric of its own). Voice notes are not in the message actions answer yet; add a paragraph with that feature.
 `FaqTest` pins the section list against `FAQView.swift` (a new iOS section fails it until placed), iPhone-only wording, and facts
 that tie to the code (48 hours, thumbnail limits, FLAG_SECURE).
 
