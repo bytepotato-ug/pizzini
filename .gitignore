@@ -144,3 +144,5 @@ build.noindex/
 
 # Audit reports and their prompts stay local (2026-12-12)
 /*[Aa]udit*.md
+/Pizzini-Stages-*.zip
+/*[Aa]udit*.zip
