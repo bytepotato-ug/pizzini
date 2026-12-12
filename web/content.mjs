@@ -49,7 +49,7 @@ export const pages = {
           "- Tor only. Every connection to a relay goes through Tor, so the relay never sees your IP address. There is no fallback to the open internet for messages.",
           "- Post-quantum. Message keys are agreed with a hybrid of X25519 and ML-KEM-1024 and renewed with the Triple Ratchet (libsignal), so recorded traffic stays safe against a future quantum computer.",
           "- Relays hold only sealed, encrypted messages and only until they are collected, at most 7 days.",
-          "- No analytics, no advertising, no third-party code in the app.",
+          "- No analytics, no advertising, no tracking or crash-reporting software in the app. It uses open-source libraries (for example libsignal and the Tor client Arti) whose source is public.",
           "- Relay programs are built reproducibly and their hashes are signed in a public transparency log.",
         ] },
         { h: "Beta, and what is not protected", p: [
@@ -77,7 +77,7 @@ export const pages = {
           "- Nur Tor. Jede Verbindung zu einem Relay läuft über Tor, das Relay sieht Ihre IP-Adresse also nie. Für Nachrichten gibt es keinen Rückfall auf das offene Internet.",
           "- Post-quantum. Nachrichtenschlüssel werden mit einer Kombination aus X25519 und ML-KEM-1024 vereinbart und mit der Triple Ratchet (libsignal) erneuert. Mitgeschnittener Datenverkehr bleibt so auch gegen einen künftigen Quantencomputer sicher.",
           "- Relays halten nur versiegelte, verschlüsselte Nachrichten und nur, bis sie abgeholt werden, höchstens 7 Tage.",
-          "- Keine Analyse, keine Werbung, kein Fremdcode in der App.",
+          "- Keine Analyse, keine Werbung, keine Tracking- oder Absturzmelde-Software in der App. Sie nutzt quelloffene Bibliotheken (zum Beispiel libsignal und den Tor-Client Arti), deren Quelltext öffentlich ist.",
           "- Relay-Programme werden reproduzierbar gebaut, ihre Prüfsummen stehen signiert in einem öffentlichen Transparenzlog.",
         ] },
         { h: "Beta, und was nicht geschützt ist", p: [
@@ -209,7 +209,7 @@ export const pages = {
       h1: "Privacy policy",
       blocks: [
         { h: "In short", p: [
-          "Pizzini has no accounts and asks for no phone number, email address or contacts. Your messages, contacts and keys live in an encrypted database on your own device. The app connects to our relay servers only through Tor, so we never see your IP address. There is no analytics, no advertising and no third-party code in the app. This website sets no cookies and stores nothing in your browser.",
+          "Pizzini has no accounts and asks for no phone number, email address or contacts. Your messages, contacts and keys live in an encrypted database on your own device. The app connects to our relay servers only through Tor, so we never see your IP address. There is no analytics, no advertising, no tracking and no crash-reporting software in the app; it uses open-source libraries such as libsignal and the Tor client Arti. This website sets no cookies and stores nothing in your browser.",
         ] },
         { h: "Who is responsible", p: ["{{company}}, {{address}}. Email: {{mail}}."] },
         { h: "What the app does not collect", p: [
@@ -218,7 +218,7 @@ export const pages = {
         { h: "Our relay servers", p: [
           "The app delivers messages through relays. The three relays of the built-in fleet are Tor onion services that all run on one server in Germany, which we operate. The server is rented from Hetzner Online GmbH (Germany).",
           "Every connection reaches a relay through Tor. The relay therefore never sees your IP address.",
-          "What a relay processes to forward your messages: a random technical address of your account (not your name and not a phone number), the times at which you are connected, which of your devices connect, the list of your linked devices, the destination of each message, and its size and timing. The message itself is sealed and encrypted; a relay cannot read it and does not record the sender as a field of a message. We cannot link these technical addresses to a person.",
+          "What a relay processes to forward your messages: a random technical address of your account (not your name and not a phone number), the times at which you are connected, which of your devices connect, the list of your linked devices, the destination of each message, and its size and timing. The message itself is sealed and encrypted; a relay cannot read it and does not record the sender as a field of a message. It can still tell which connected address sends a message to which destination, and your address is the same for all your contacts and on all three relays (it is the public key of your identity). We cannot link these technical addresses to a person.",
           "If the recipient is offline, the relay stores the sealed message on its disk, additionally encrypted, until the recipient collects it or until the expiry set by the sender, at most 7 days. The number of waiting messages per recipient is capped.",
           "Where you enable push notifications, the relay stores your push address (an Apple device token, or the web address of your UnifiedPush distributor) so that it can wake your phone. It deletes the entry 30 days after the app last refreshed it. The relay also keeps small encrypted protection counters (against replay and abuse). Routing tables and replay lists live in memory only and are wiped when the relay restarts.",
           "A relay writes no per-user events to its log. Its log shows only technical lines such as a closed connection with an internal address. The system log of the server is deleted after 14 days at the latest. It can also contain the IP addresses of unsolicited connection attempts to the server that its firewall blocked. These come from outside Pizzini and not from the app, which only connects through Tor.",
@@ -226,7 +226,7 @@ export const pages = {
         ] },
         { h: "Push notifications", p: [
           "iPhone, iPad and Mac: to wake the app, the relay sends your device token to Apple's Push Notification service together with the fixed text \"New message\". There is no sender, no peer information and no message content in it. Apple processes the token and technical data as an independent controller under its own privacy policy.",
-          "Android: Pizzini does not use Google's push service. If you choose a UnifiedPush distributor, the relay sends it an empty wake-up request to the web address you registered, directly and not through Tor. The distributor learns the IP address of our relay server and the time of each wake-up, and nothing else. Which distributor you use is your decision; its provider is responsible for it.",
+          "Android: Pizzini does not use Google's push service. If you choose a UnifiedPush distributor, the relay sends it a wake-up request with a fixed four-byte body that carries no message content, to the web address you registered, directly and not through Tor. The distributor learns the IP address of our relay server and the time of each wake-up, and nothing else. Which distributor you use is your decision; its provider is responsible for it.",
         ] },
         { h: "Connections outside Tor", p: [
           "Two kinds of connections do not go through Tor. Both are limited to what is listed here.",
@@ -235,7 +235,7 @@ export const pages = {
         ] },
         { h: "What the app asks your device for", p: [
           "- Camera: to scan QR codes when you add a contact or move to a new device. Nothing is recorded or uploaded.",
-          "- Microphone (iPhone, iPad, Mac): to record a voice message while you hold the button. The recording is sent encrypted to the recipient and is not stored outside the app.",
+          "- Microphone (iPhone, iPad, Mac and Android): to record a voice message while you hold the button. The recording is sent encrypted to the recipient and is not stored outside the app.",
           "- Face ID, Touch ID or the device passcode: to unlock the app. Your device handles this; we receive nothing.",
           "- Local network: to move your data directly to a new phone or to link a second device. The data does not pass through a server.",
           "- Notifications: to alert you to new messages, as described above.",
@@ -273,7 +273,7 @@ export const pages = {
       note: "Die englische Fassung dieser Erklärung (Privacy policy) ist maßgeblich.",
       blocks: [
         { h: "Kurz gesagt", p: [
-          "Pizzini hat keine Konten und fragt weder nach Telefonnummer noch nach E-Mail-Adresse oder Kontakten. Ihre Nachrichten, Kontakte und Schlüssel liegen in einer verschlüsselten Datenbank auf Ihrem eigenen Gerät. Die App verbindet sich mit unseren Relay-Servern ausschließlich über Tor, wir sehen Ihre IP-Adresse also nie. Es gibt keine Analyse, keine Werbung und keinen Fremdcode in der App. Diese Website setzt keine Cookies und speichert nichts in Ihrem Browser.",
+          "Pizzini hat keine Konten und fragt weder nach Telefonnummer noch nach E-Mail-Adresse oder Kontakten. Ihre Nachrichten, Kontakte und Schlüssel liegen in einer verschlüsselten Datenbank auf Ihrem eigenen Gerät. Die App verbindet sich mit unseren Relay-Servern ausschließlich über Tor, wir sehen Ihre IP-Adresse also nie. Es gibt keine Analyse, keine Werbung, kein Tracking und keine Absturzmelde-Software in der App; sie nutzt quelloffene Bibliotheken wie libsignal und den Tor-Client Arti. Diese Website setzt keine Cookies und speichert nichts in Ihrem Browser.",
         ] },
         { h: "Verantwortlicher", p: ["{{company}}, {{address}}. E-Mail: {{mail}}."] },
         { h: "Was die App nicht erhebt", p: [
@@ -282,7 +282,7 @@ export const pages = {
         { h: "Unsere Relay-Server", p: [
           "Die App liefert Nachrichten über Relays aus. Die drei Relays der eingebauten Flotte sind Tor-Onion-Dienste, die alle auf einem Server in Deutschland laufen, den wir betreiben. Der Server ist bei der Hetzner Online GmbH (Deutschland) gemietet.",
           "Jede Verbindung erreicht ein Relay über Tor. Das Relay sieht Ihre IP-Adresse deshalb nie.",
-          "Was ein Relay verarbeitet, um Ihre Nachrichten weiterzuleiten: eine zufällige technische Adresse Ihres Kontos (nicht Ihr Name und keine Telefonnummer), die Zeiten, zu denen Sie verbunden sind, welche Ihrer Geräte sich verbinden, die Liste Ihrer gekoppelten Geräte, das Ziel jeder Nachricht sowie ihre Größe und ihren Zeitpunkt. Die Nachricht selbst ist versiegelt und verschlüsselt; ein Relay kann sie nicht lesen und führt den Absender nicht als Feld einer Nachricht. Diese technischen Adressen können wir keiner Person zuordnen.",
+          "Was ein Relay verarbeitet, um Ihre Nachrichten weiterzuleiten: eine zufällige technische Adresse Ihres Kontos (nicht Ihr Name und keine Telefonnummer), die Zeiten, zu denen Sie verbunden sind, welche Ihrer Geräte sich verbinden, die Liste Ihrer gekoppelten Geräte, das Ziel jeder Nachricht sowie ihre Größe und ihren Zeitpunkt. Die Nachricht selbst ist versiegelt und verschlüsselt; ein Relay kann sie nicht lesen und führt den Absender nicht als Feld einer Nachricht. Es kann aber erkennen, von welcher verbundenen Adresse eine Nachricht an welches Ziel geht, und Ihre Adresse ist für alle Ihre Kontakte und auf allen drei Relays dieselbe (sie ist der öffentliche Schlüssel Ihrer Identität). Diese technischen Adressen können wir keiner Person zuordnen.",
           "Ist der Empfänger offline, speichert das Relay die versiegelte Nachricht auf seiner Platte, zusätzlich verschlüsselt, bis der Empfänger sie abholt oder bis zum vom Absender gesetzten Ablauf, höchstens 7 Tage. Die Zahl der wartenden Nachrichten je Empfänger ist begrenzt.",
           "Wenn Sie Push-Mitteilungen aktivieren, speichert das Relay Ihre Push-Adresse (ein Apple-Gerätetoken oder die Webadresse Ihres UnifiedPush-Verteilers), um Ihr Handy wecken zu können. Es löscht den Eintrag 30 Tage nach der letzten Erneuerung durch die App. Außerdem führt das Relay kleine verschlüsselte Schutzzähler (gegen Wiederholung und Missbrauch). Routing-Tabellen und Wiederholungslisten liegen nur im Arbeitsspeicher und werden beim Neustart des Relays gelöscht.",
           "Ein Relay schreibt keine Ereignisse einzelner Nutzer in sein Protokoll. Es zeigt nur technische Zeilen wie eine geschlossene Verbindung mit einer internen Adresse. Das Systemprotokoll des Servers wird spätestens nach 14 Tagen gelöscht. Es kann außerdem die IP-Adressen unerwünschter Verbindungsversuche zum Server enthalten, die seine Firewall abgewiesen hat. Sie kommen von außerhalb von Pizzini und nicht von der App, die sich nur über Tor verbindet.",
@@ -290,7 +290,7 @@ export const pages = {
         ] },
         { h: "Push-Mitteilungen", p: [
           "iPhone, iPad und Mac: Um die App zu wecken, schickt das Relay Ihr Gerätetoken zusammen mit dem festen Text „New message“ an Apples Push-Dienst. Absender, Angaben zur Gegenstelle und Nachrichteninhalt stehen nicht darin. Apple verarbeitet das Token und technische Daten als eigener Verantwortlicher nach seiner eigenen Datenschutzerklärung.",
-          "Android: Pizzini nutzt Googles Push-Dienst nicht. Wählen Sie einen UnifiedPush-Verteiler, schickt das Relay ihm eine leere Weckanfrage an die Webadresse, die Sie hinterlegt haben, direkt und nicht über Tor. Der Verteiler erfährt die IP-Adresse unseres Relay-Servers und den Zeitpunkt jedes Weckrufs, sonst nichts. Welchen Verteiler Sie nutzen, entscheiden Sie; sein Anbieter ist dafür verantwortlich.",
+          "Android: Pizzini nutzt Googles Push-Dienst nicht. Wählen Sie einen UnifiedPush-Verteiler, schickt das Relay ihm eine Weckanfrage mit einem festen Inhalt von vier Bytes ohne Nachrichteninhalt an die Webadresse, die Sie hinterlegt haben, direkt und nicht über Tor. Der Verteiler erfährt die IP-Adresse unseres Relay-Servers und den Zeitpunkt jedes Weckrufs, sonst nichts. Welchen Verteiler Sie nutzen, entscheiden Sie; sein Anbieter ist dafür verantwortlich.",
         ] },
         { h: "Verbindungen außerhalb von Tor", p: [
           "Zwei Arten von Verbindungen laufen nicht über Tor. Beide beschränken sich auf das, was hier steht.",
@@ -299,7 +299,7 @@ export const pages = {
         ] },
         { h: "Was die App von Ihrem Gerät braucht", p: [
           "- Kamera: zum Scannen von QR-Codes, wenn Sie einen Kontakt hinzufügen oder auf ein neues Gerät umziehen. Nichts wird aufgezeichnet oder hochgeladen.",
-          "- Mikrofon (iPhone, iPad, Mac): um eine Sprachnachricht aufzunehmen, solange Sie die Taste halten. Die Aufnahme geht verschlüsselt an den Empfänger und wird außerhalb der App nicht gespeichert.",
+          "- Mikrofon (iPhone, iPad, Mac und Android): um eine Sprachnachricht aufzunehmen, solange Sie die Taste halten. Die Aufnahme geht verschlüsselt an den Empfänger und wird außerhalb der App nicht gespeichert.",
           "- Face ID, Touch ID oder der Gerätecode: zum Entsperren der App. Das erledigt Ihr Gerät; wir erhalten nichts.",
           "- Lokales Netzwerk: um Ihre Daten direkt auf ein neues Handy zu übertragen oder ein zweites Gerät zu koppeln. Die Daten laufen nicht über einen Server.",
           "- Mitteilungen: um Sie auf neue Nachrichten hinzuweisen, wie oben beschrieben.",

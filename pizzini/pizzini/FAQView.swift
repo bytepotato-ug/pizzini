@@ -278,18 +278,20 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .encryption:
             return String(localized: """
             Every message is end-to-end encrypted. Only you and the \
-            person you're talking to can read what you say — not the \
+            person you're talking to can read what you say, not the \
             relay, not us, not anyone in between.
 
-            Encryption protects the contents of your messages. The relay \
-            still has to see some delivery metadata — the recipient's \
-            address, the timing, and the size of each message — to pass \
-            it along. It never sees who sent it (sealed sender) or any \
-            plaintext. See "Relay visibility" for the full picture.
+            Encryption protects the contents of your messages. To pass a \
+            message along, the relay still has to see some delivery \
+            metadata: the recipient's address, the timing and the size of \
+            each message. It never sees any plaintext. A message carries \
+            no sender field (sealed sender), but the relay knows the ID \
+            of every connected account, so it can tell which ID sends to \
+            which. See "Relay visibility" for the full picture.
 
-            Pizzini uses Signal's libsignal library — the same protocol \
-            Signal Messenger uses, with the post-quantum upgrades \
-            Signal shipped in 2025. We don't write our own cryptography.
+            Pizzini uses Signal's libsignal library, the same protocol \
+            Signal Messenger uses, with the post-quantum upgrades Signal \
+            shipped in 2025. We don't write our own cryptography.
             """, comment: "Answer text of the FAQ section titled How Pizzini encrypts your messages in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .noPhoneNumbers:
@@ -471,23 +473,25 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             The relay shuttles encrypted bytes from your phone to your \
             contact's phone. It can see:
 
-            • Who the message is FOR (the recipient's random ID)
-            • That a message was sent (timing, size)
-            • Your IP address — except Tor masks that
+            • Which ID is connected. Your ID is the public key of your \
+            identity, and it is the same for all your contacts
+            • Who the message is FOR (the recipient's ID)
+            • That a message was sent, with its timing and size
+            • So it can tell which ID sends to which ID: a message \
+            carries no sender field, but it arrives on the connection of \
+            the sending ID
 
             It cannot see:
 
-            • Who SENT the message (sealed-sender envelope hides the \
-            sender)
+            • Your IP address, because Tor hides it
             • What you said or what's in your attachments
-            • Your contacts list
+            • Your name, your phone number or your contacts list
             • Any account history (there's no account)
 
-            Today the fleet is three Tor onion services, all running \
-            on one server in Germany. Your phone connects to all \
-            three at once; whichever delivers first wins. Spreading \
-            them across countries and independent operators is on \
-            the roadmap.
+            Today the fleet is three Tor onion services, all running on \
+            one server in Germany. Your phone connects to all three at \
+            once; whichever delivers first wins. Spreading them across \
+            countries and independent operators is on the roadmap.
             """, comment: "Answer text of the FAQ section titled What the relay can see in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .runYourOwnRelay:
@@ -872,31 +876,30 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .duressPasscode:
             return String(localized: """
             The duress passcode is a SECOND passcode you can set in \
-            Settings → Security → Set duress passcode. If someone \
-            forces you to unlock Pizzini, you can enter the duress \
-            passcode — it LOOKS like an unlock, but actually wipes \
-            every chat, every contact, every key before the lock \
-            screen drops.
+            Settings → Security → Set duress passcode. If someone forces \
+            you to unlock Pizzini, you can enter the duress passcode. It \
+            LOOKS like an unlock, but actually wipes every chat, every \
+            contact, every key before the lock screen drops.
 
-            The person watching sees an empty app, indistinguishable \
-            from a fresh install.
+            The person watching sees an empty app that starts over with \
+            the setup screens, as on a first launch.
 
             How to use it:
 
             • Pick a passcode different from your real one. Six \
-            characters minimum. Pick something you can type quickly \
-            under pressure.
-            • To enter it from the lock screen: long-press and hold \
-            for about a second anywhere on the lock screen. A \
-            passcode entry sheet appears. Type the duress passcode \
-            and tap Unlock. The same gesture lets you enter your \
-            real passcode as a Face-ID fallback.
-            • After the wipe, you go through onboarding again — \
-            fresh-install presentation.
+            characters minimum. Pick something you can type quickly under \
+            pressure.
+            • To enter it from the lock screen: long-press and hold for \
+            about a second anywhere on the lock screen. A passcode entry \
+            sheet appears. Type the duress passcode and tap Unlock. The \
+            same gesture lets you enter your real passcode as a Face-ID \
+            fallback.
+            • After the wipe, you go through onboarding again, as on a \
+            first launch.
 
-            The duress feature defeats a real-time coercer who hands \
-            you back your phone and demands an unlock. It is not \
-            retroactive cover for prior leaks.
+            The duress feature defeats a real-time coercer who hands you \
+            back your phone and demands an unlock. It is not retroactive \
+            cover for prior leaks.
             """, comment: "Answer text of the FAQ section titled The duress passcode (silent wipe) in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .deviceIntegrity:
@@ -966,20 +969,20 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             return String(localized: """
             Key exchange uses PQXDH, combining classical X25519 with \
             NIST-standardized ML-KEM-1024 (FIPS 203), the post-quantum \
-            key-encapsulation standard. Ongoing \
-            messages ride the \
-            Triple Ratchet: Signal's classical Double Ratchet plus \
-            the SPQR post-quantum ratchet that Signal shipped in \
-            October 2025. Message bytes are sealed with \
-            ChaCha20-Poly1305.
+            key-encapsulation standard. Ongoing messages ride the Triple \
+            Ratchet: Signal's classical Double Ratchet plus the SPQR \
+            post-quantum ratchet that Signal shipped in October 2025. \
+            Message bytes are sealed with ChaCha20-Poly1305.
 
             Pairwise sessions wrap each outgoing message in a \
-            sealed-sender envelope: the relay can route to the \
-            recipient without learning who sent it.
+            sealed-sender envelope, so the message itself names no sender \
+            and the relay routes it by the recipient's address. The relay \
+            still sees which connected ID sends it: see "What the relay \
+            can see".
 
             libsignal is pinned at v0.108.8. See the cryptography \
-            primitives section below for the full list of algorithms \
-            in use.
+            primitives section below for the full list of algorithms in \
+            use.
             """, comment: "Answer text of the FAQ section titled How Pizzini encrypts your messages in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         case .qrCode:
@@ -1202,32 +1205,34 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             What the duress wipe touches:
 
             • Every chat log (1:1 and group).
-            • Every contact and every libsignal session — including \
-            the long-term identity key. You'll have a new identity \
-            on next launch.
+            • Every contact and every libsignal session, including the \
+            long-term identity key. You'll have a new identity on next \
+            launch.
             • Every received attachment file on disk, including those \
-            saved to Files via Pizzini.
-            • The SQLCipher database file and its WAL/SHM sidecars.
+            saved to Files via Pizzini. These are separate files, not \
+            part of the database: they are deleted, not made unreadable \
+            by a key.
+            • The SQLCipher database file and its WAL/SHM sidecars. Its \
+            key is erased first, so the database cannot be opened again.
             • The Secure-Enclave wrap, the Argon2id salt, the wrapped \
             seed, and BOTH passcode slots (real and duress).
-            • The APNs push token under the old identity. A new \
-            token is minted when you re-register through \
-            onboarding.
+            • The APNs push token under the old identity. A new token is \
+            minted when you re-register through onboarding.
             • Delivered "New message" banners in Notification Center. \
             They contain no message content, but their count and \
-            timestamps would otherwise betray recent activity after \
-            the wipe. (On iOS versions predating Apple's \
-            CVE-2026-28950 fix, the OS itself could retain deleted \
-            notification records — that part only iOS can fix.)
+            timestamps would otherwise betray recent activity after the \
+            wipe. (On iOS versions predating Apple's CVE-2026-28950 fix, \
+            the OS itself could retain deleted notification records. That \
+            part only iOS can fix.)
 
             What survives the wipe:
 
-            • Nothing you set up. The phone is left byte-for-byte like a \
-            fresh install — the relay host, the screenshot self-test \
-            cache, and every other setting are reset to their defaults. \
-            A device imaged after the wipe is indistinguishable from \
-            one where Pizzini was just installed and never opened; \
-            you'll re-enter the relay host during onboarding.
+            • Nothing you set up inside Pizzini. The app returns to its \
+            first-launch state: the relay host, the screenshot self-test \
+            cache, and every other setting are reset to their defaults, \
+            and you set up again in onboarding. This describes what the \
+            app itself keeps. Copies that the system or other places keep \
+            outside the app are not part of it, see the list below.
 
             What it does NOT cover:
 
@@ -1420,41 +1425,38 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             Specifically:
 
             • A compromised iOS kernel. Pizzini's screenshot mask, \
-            QR-block, and live-recording shield all rely on iOS \
-            rendering and event flags. A kernel-level capture \
-            tweak bypasses all of them. Encryption still holds; \
-            UI defenses don't.
+            QR-block, and live-recording shield all rely on iOS rendering \
+            and event flags. A kernel-level capture tweak bypasses all of \
+            them. Encryption still holds; UI defenses don't.
             • A physically seized phone. SQLCipher + Argon2id + the \
-            Secure-Enclave wrap protect against an attacker who \
-            has the device but no passcode. They do not protect \
-            against an attacker who has the device AND coerces \
-            you into entering the passcode (that's what duress \
+            Secure-Enclave wrap protect the database against an attacker \
+            who has the device but no passcode. Received attachments are \
+            separate files, covered by iOS file protection instead. None \
+            of this protects against an attacker who has the device AND \
+            coerces you into entering the passcode (that's what duress \
             mode is for).
-            • A camera pointed at your screen. No iOS messenger can \
-            stop a second device from photographing your display.
-            • Operator compromise of the relay. A malicious \
-            operator sees the metadata listed in "What the relay \
-            can see" — recipient IDs, timing, sizes. Content is \
-            libsignal end-to-end and they can't read it. Today \
-            all three relays run on one server of one operator, \
-            so a compromise of that server or operator exposes \
-            the metadata of all three.
-            • The transparency-log fetch (one of two documented \
-            clearnet exceptions). Your IP leaks to GitHub / \
-            Cloudflare on every reconnect. The captive-portal \
-            probe to `captive.apple.com` leaks an IP only when \
-            Tor bootstrap stalls — typically a sign you're behind \
-            a hotel / airport sign-in page.
-            • Endpoint malware that the user installed. A \
-            keylogger, screenrecorder, or modified Pizzini build \
-            still sees what you type and see. Pizzini's \
-            device-integrity checks try to surface obvious \
-            compromise but they are detection only — see the \
-            Device-integrity warnings section.
+            • A camera pointed at your screen. No iOS messenger can stop \
+            a second device from photographing your display.
+            • Operator compromise of the relay. A malicious operator sees \
+            the metadata listed in "What the relay can see": account IDs, \
+            recipient IDs, timing, sizes. Content is libsignal end-to-end \
+            and they can't read it. Today all three relays run on one \
+            server of one operator, so a compromise of that server or \
+            operator exposes the metadata of all three.
+            • The transparency-log fetch (one of two documented clearnet \
+            exceptions). Your IP leaks to GitHub / Cloudflare on every \
+            reconnect. The captive-portal probe to `captive.apple.com` \
+            leaks an IP only when Tor bootstrap stalls, typically a sign \
+            you're behind a hotel / airport sign-in page.
+            • Endpoint malware that the user installed. A keylogger, \
+            screenrecorder, or modified Pizzini build still sees what you \
+            type and see. Pizzini's device-integrity checks try to \
+            surface obvious compromise but they are detection only, see \
+            the Device-integrity warnings section.
 
             Nothing on this list is an unsolved problem in messenger \
-            design generally — they are the structural limits of \
-            running on someone else's phone.
+            design generally. They are the structural limits of running \
+            on someone else's phone.
             """, comment: "Answer text of the FAQ section titled What Pizzini doesn't defend against in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         // Sections with no advanced-only detail.

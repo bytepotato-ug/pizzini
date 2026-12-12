@@ -10,9 +10,9 @@ every security statement keeps exactly its meaning. A wrong promise in a securit
 Pizzini is an end-to-end encrypted messenger for iPhone, open source (AGPL), made by
 BYTEPOTATO UG (haftungsbeschränkt) in Göttingen, Germany. No phone number, no account, no central directory: people
 add each other in person by scanning a QR code or by exchanging a contact card. Messages are encrypted with libsignal,
-including post-quantum key agreement, and travel only over Tor to small relay servers that cannot read them and do not
-learn who sent them. The app has a passcode and Face ID lock, a duress passcode that erases everything, a screenshot
-shield, no automatic media loading, and an FAQ that is frank about what it does not protect against. Audience:
+including post-quantum key agreement, and travel only over Tor to small relay servers that cannot read them (a relay does see
+which connected ID sends to which ID). The app has a passcode and Face ID lock, a duress passcode that erases the data, a screenshot
+shield, no automatic opening or preview of received files, and an FAQ that is frank about what it does not protect against. Audience:
 privacy-conscious people, journalists, activists, and anyone who wants a messenger without a phone number. Voice:
 calm, direct, precise and honest; no marketing, no exclamation marks, no scare words.
 

@@ -41,10 +41,10 @@ Each answer is backed by the Android code or `docs/ANDROID-APP.md`.
 Paid app, 99.00 EUR, already set (see `docs/STORE-LISTING.md`, "Play prices"); the per-country rows for the euro countries
 still have to be set to 99.00 EUR by hand where they show 99.99.
 
-## Two things to settle before release (found while preparing)
+## One thing to settle before release (found while preparing)
 
-1. **The shared full description lists voice messages.** The Android app 0.1.0 has none (`docs/ANDROID-APP.md`, "voice notes
-   are not in this version"). Play rejects metadata that promises features the app lacks. Either build voice notes for
-   Android first or remove that bullet from the Play description (the Apple description keeps it).
-2. **The Android versionName is 0.1.0.** Release as 1.0 only if the audit status and the feature list in the store text hold
-   (the text says "Available in 24 languages" and lists app passcode and duress passcode; check each against the Android app).
+**The Android versionName is 0.1.0.** Release as 1.0 only if the audit status and the feature list in the store text hold
+(the text says "Available in 24 languages"; voice messages, the app passcode and the duress passcode exist in the Android app
+since 2026-12-12, check each again against the release build). The Play description is the Apple one with two bullets swapped
+(key protection and received files, `docs/store/play-android-bullets.json`), because on Android a picture shows a small
+thumbnail and the key is held in secure hardware only where the phone has it.

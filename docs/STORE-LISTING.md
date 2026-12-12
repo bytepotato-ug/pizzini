@@ -64,7 +64,10 @@ encrypted, post-quantum, no phone number) in plain words.
   app languages (each translated, then read by a separate reviewer); the name stays
   the same in every language.
 - The texts make no claim the code does not back: the security review is described as
-  in progress (no "audited"), the relays are described by what they see (recipient,
-  time, size; never sender or content), no relay count or location is named, and the
+  in progress (no "audited"), the relays are described by what they see (connection ID,
+  recipient, time, size; never content) and never as unable to link a sender to a
+  recipient, files are described as received and stored automatically but never opened or
+  previewed by themselves (Apple: previews off by default), no relay count or location is
+  named, and the
   note that Pizzini keeps no archive (not for communication that must be recorded,
   such as order-related securities trading) stays in every language.
