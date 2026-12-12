@@ -37,6 +37,11 @@ extension View {
     /// not on the outer Button — `.borderedProminent` overrides any
     /// foregroundStyle set on the button itself.
     func prominentLabelText() -> some View {
+        #if os(macOS)
+        // AppKit adjusts the label when an inactive window loses its accent fill.
+        self
+        #else
         foregroundStyle(Color(.systemBackground))
+        #endif
     }
 }

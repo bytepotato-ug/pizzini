@@ -20,6 +20,7 @@ struct QRScannerView: UIViewControllerRepresentable {
 }
 
 final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    private let cancel = UIButton(type: .system)
     var onScanned: (@MainActor (String) -> Void)?
     var onCancel: (@MainActor () -> Void)?
 
@@ -34,9 +35,12 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         super.viewDidLoad()
         view.backgroundColor = .black
 
-        let cancel = UIButton(type: .system)
         cancel.setTitle(String(localized: "Cancel", comment: "Button title in the QR scanner screen that closes the scanner"), for: .normal)
         cancel.tintColor = .white
+        cancel.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        cancel.layer.cornerRadius = PizziniStyle.field
+        cancel.titleLabel?.adjustsFontForContentSizeCategory = true
+        cancel.titleLabel?.numberOfLines = 0
         cancel.titleLabel?.font = .preferredFont(forTextStyle: .body)
         cancel.translatesAutoresizingMaskIntoConstraints = false
         cancel.addAction(UIAction { [weak self] _ in
@@ -44,8 +48,11 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         }, for: .touchUpInside)
         view.addSubview(cancel)
         NSLayoutConstraint.activate([
+            cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: PizziniStyle.target),
+            cancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
+            cancel.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
             cancel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
-            cancel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            cancel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
         ])
 
         // Camera-permission gate. A denied / restricted camera (the
@@ -149,6 +156,9 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         detail.textAlignment = .center
         detail.numberOfLines = 0
 
+        title.adjustsFontForContentSizeCategory = true
+        detail.adjustsFontForContentSizeCategory = true
+        title.accessibilityTraits.insert(.header)
         let stack = UIStackView(arrangedSubviews: [title, detail])
         stack.axis = .vertical
         stack.spacing = 12
@@ -166,14 +176,27 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 UIApplication.shared.open(url)
             }, for: .touchUpInside)
+            openSettings.titleLabel?.adjustsFontForContentSizeCategory = true
+            openSettings.titleLabel?.numberOfLines = 0
+            openSettings.tintColor = .white
+            openSettings.heightAnchor.constraint(greaterThanOrEqualToConstant: PizziniStyle.target).isActive = true
             stack.addArrangedSubview(openSettings)
         }
 
-        view.addSubview(stack)
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
+            scroll.topAnchor.constraint(equalTo: cancel.bottomAnchor, constant: 16),
+            scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
         ])
     }
 

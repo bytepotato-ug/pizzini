@@ -77,21 +77,21 @@ struct SafetyNumberView: View {
                     "checkmark.seal.fill",
                     String(localized: "Verified", comment: "Title of the status banner at the top of the Safety number screen"),
                     String(localized: "You confirmed this safety number with \(contact.displayName) on \(when).", comment: "Subtitle of the status banner on the Safety number screen. Placeholders: contact name, date"),
-                    .green
+                    PizziniStyle.verified
                 )
             case .scannedUnverified:
                 return (
                     "qrcode.viewfinder",
                     String(localized: "Scanned in person", comment: "Title of the status banner at the top of the Safety number screen"),
                     String(localized: "You scanned \(contact.displayName)'s QR code on this device. Compare the safety number to upgrade to full trust.", comment: "Subtitle of the status banner on the Safety number screen. The placeholder is the contact name"),
-                    .orange
+                    PizziniStyle.warning
                 )
             case .pastedUnverified:
                 return (
                     "exclamationmark.triangle.fill",
                     String(localized: "Pasted — not yet verified", comment: "Title of the status banner at the top of the Safety number screen"),
                     String(localized: "This identity was pasted from another app. Anything could have edited the bytes in transit. Compare the safety number with \(contact.displayName) before sharing anything sensitive.", comment: "Subtitle of the status banner on the Safety number screen. The placeholder is the contact name"),
-                    .red
+                    PizziniStyle.danger
                 )
             }
         }()
@@ -102,7 +102,7 @@ struct SafetyNumberView: View {
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.95))
+                Text(subtitle).font(.caption).foregroundStyle(.white)
             }
             Spacer(minLength: 0)
         }
@@ -309,6 +309,7 @@ struct SafetyNumberView: View {
 /// hasn't been SAS-verified yet. Tap → opens `SafetyNumberView`.
 /// Hidden the moment `verifiedAt` is set, even mid-session.
 struct VerificationBanner: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let contact: Contact
     let onVerify: () -> Void
 
@@ -318,31 +319,47 @@ struct VerificationBanner: View {
             case .verified:
                 return ("checkmark.seal.fill", "", .clear) // hidden
             case .scannedUnverified:
-                return ("qrcode.viewfinder", String(localized: "Compare safety number to fully verify", comment: "Headline of the orange strip above the message box for a contact who was scanned but not verified"), .orange)
+                return ("qrcode.viewfinder", String(localized: "Compare safety number to fully verify", comment: "Headline of the orange strip above the message box for a contact who was scanned but not verified"), PizziniStyle.warning)
             case .pastedUnverified:
-                return ("exclamationmark.triangle.fill", String(localized: "Identity was pasted — verify safety number before sharing", comment: "Headline of the red strip above the message box for a contact whose identity was pasted"), .red)
+                return ("exclamationmark.triangle.fill", String(localized: "Identity was pasted — verify safety number before sharing", comment: "Headline of the red strip above the message box for a contact whose identity was pasted"), PizziniStyle.danger)
             }
         }()
         if contact.verificationState != .verified {
-            Button(action: onVerify) {
-                HStack(spacing: 10) {
+            let action = Button(action: onVerify) {
+                HStack(spacing: PizziniStyle.small) {
                     Image(systemName: icon)
-                        .foregroundStyle(.white)
+                        .accessibilityHidden(true)
                     Text(headline)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .font(PizziniStyle.status)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.forward")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(tint)
+                .foregroundStyle(.primary)
+                .padding(.horizontal, PizziniStyle.inset)
+                .padding(.vertical, PizziniStyle.small)
+                .frame(minHeight: PizziniStyle.target)
+                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: PizziniStyle.inset))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the safety-number comparison screen")
+            Group {
+                if typeSize.isAccessibilitySize {
+                    ViewThatFits(in: .vertical) {
+                        action.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { action }
+                    }
+                    .frame(maxHeight: 160)
+                } else {
+                    action.fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, PizziniStyle.inset)
+            .padding(.vertical, PizziniStyle.small)
         }
     }
 }

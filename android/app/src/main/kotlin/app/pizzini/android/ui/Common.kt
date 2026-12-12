@@ -9,10 +9,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,8 +28,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,7 +38,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import app.pizzini.android.R
 
-/** The two bars every screen shares: title, a back arrow when there is somewhere to go back to, text actions on the right. */
+@Composable
+internal fun ToolbarAction(icon: Int, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(PizziniStyle.target)) {
+        Icon(painterResource(icon), contentDescription = label)
+    }
+}
+
+/** Shared navigation and content, inside the activity's protected window. */
 @Composable
 fun ScreenFrame(
     title: String,
@@ -43,13 +57,16 @@ fun ScreenFrame(
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 val backLabel = stringResource(R.string.back_76900f)
-                TextButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = backLabel }) { Text("‹", style = MaterialTheme.typography.headlineMedium) }
+                ToolbarAction(R.drawable.ic_back, backLabel, onBack)
             }
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                modifier = Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp),
+                modifier = Modifier.weight(1f)
+                    .padding(start = if (onBack == null) PizziniStyle.small else 0.dp)
+                    .heightIn(max = 112.dp)
+                    .verticalScroll(rememberScrollState())
+                    .semantics { heading() },
             )
             actions()
         }
@@ -91,7 +108,7 @@ fun SecureAlertDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(text) },
+        text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel_19766e)) } },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -123,7 +140,7 @@ class MenuEntry(val label: String, val destructive: Boolean = false, val onClick
 @Composable
 fun SecureMenuDialog(title: String?, entries: List<MenuEntry>, onDismiss: () -> Unit) {
     SecureDialog(title = title, onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             for (e in entries) {
                 TextButton(onClick = { onDismiss(); e.onClick() }, modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -140,7 +157,7 @@ fun SecureMenuDialog(title: String?, entries: List<MenuEntry>, onDismiss: () -> 
 @Composable
 fun CenteredMessage(title: String, body: String? = null, content: @Composable () -> Unit = {}) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PizziniStyle.page),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -8,10 +8,13 @@ import android.os.PersistableBundle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -54,7 +57,7 @@ fun MyCardScreen(messaging: Messaging, onBack: () -> Unit) {
             } else {
                 // Always black on white with a quiet zone, also in dark mode: scanners need the contrast.
                 Canvas(
-                    Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White).padding(16.dp).semantics { contentDescription = qrDescription },
+                    Modifier.widthIn(max = 400.dp).fillMaxWidth().aspectRatio(1f).background(Color.White).padding(16.dp).semantics { contentDescription = qrDescription },
                 ) {
                     val cell = size.width / matrix.size
                     for (y in 0 until matrix.size) for (x in 0 until matrix.size) {
@@ -62,12 +65,7 @@ fun MyCardScreen(messaging: Messaging, onBack: () -> Unit) {
                     }
                 }
             }
-            Text(
-                text,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(vertical = 16.dp),
-            )
+            Spacer(Modifier.height(PizziniStyle.section))
             Button(onClick = {
                 copySensitive(context, text)
                 copied = true
@@ -77,6 +75,12 @@ fun MyCardScreen(messaging: Messaging, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(vertical = 16.dp),
             )
         }
     }

@@ -169,9 +169,9 @@ private fun BlockDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 /** The status banner at the top of the safety number screen: verified (green), scanned in person (orange), pasted (red). Nothing for a contact whose origin is unknown. */
 @Composable
 private fun VerificationBannerBox(state: Verification, who: String, verifiedAt: Long) {
-    val green = Color(0xFF2E7D32)
-    val orange = Color(0xFFB45F06)
-    val red = Color(0xFFB3261E)
+    val green = PizziniStyle.verified
+    val orange = PizziniStyle.warning
+    val red = PizziniStyle.danger
     val (title, body, tint) = when (state) {
         Verification.VERIFIED -> {
             val whenText = if (verifiedAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(verifiedAt)) else stringResource(R.string.earlier_2a51d3)

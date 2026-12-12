@@ -58,7 +58,7 @@ struct OnboardingView: View {
 
     var body: some View {
         NavigationStack {
-            VStack {
+            StepPage {
                 switch step {
                 case .welcome:        welcomeStep
                 case .network:        networkStep
@@ -67,7 +67,11 @@ struct OnboardingView: View {
                 case .biometric:      biometricStep
                 }
             }
-            .padding(.horizontal, 24)
+            .id(step)
+            .padding(.horizontal, PizziniStyle.page)
+            #if os(iOS)
+            .sensoryFeedback(.selection, trigger: step)
+            #endif
         }
         .interactiveDismissDisabled(true)
         // Subscribe to the controller's `@Published` projected
@@ -102,12 +106,12 @@ struct OnboardingView: View {
 
     private var iconsStep: some View {
         VStack(spacing: 24) {
-            Spacer()
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.tint)
             Text("What the ticks mean")
-                .font(.title.bold())
+                .font(PizziniStyle.heading)
+                .accessibilityAddTraits(.isHeader)
                 .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 18) {
                 legendRow(.pending,   "Waiting — your phone or the relay was offline.")
@@ -117,7 +121,6 @@ struct OnboardingView: View {
                 legendRow(.failed,    "Expired before reaching them. Try again.")
             }
             .padding(.top, 8)
-            Spacer()
             Button {
                 step = .notifications
             } label: {
@@ -128,7 +131,7 @@ struct OnboardingView: View {
                     .prominentLabelText()
             }
             .buttonStyle(.borderedProminent)
-            .padding(.bottom, 24)
+            .padding(.bottom, PizziniStyle.small)
         }
     }
 
@@ -138,19 +141,18 @@ struct OnboardingView: View {
     /// system alert only appears in response to a deliberate tap;
     /// the old design fired the alert automatically at first launch.
     private var notificationsStep: some View {
-        VStack(spacing: 18) {
-            Spacer()
+        VStack(spacing: PizziniStyle.section) {
             Image(systemName: "bell.badge.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.tint)
             Text("Get notified of new messages")
-                .font(.title.bold())
+                .font(PizziniStyle.heading)
+                .accessibilityAddTraits(.isHeader)
                 .multilineTextAlignment(.center)
             Text("When a contact messages you while Pizzini is closed, your phone wakes you up. The notification doesn't leak any content — it only says \"New message\". Names, previews, and the message itself stay sealed until you open Pizzini.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Spacer()
             // One button, "Continue", that always leads to the system prompt
             // (App Review 5.1.1(iv)): no "Skip" or "Not now" before the prompt.
             // The person declines in the system prompt itself, and the rest of
@@ -166,7 +168,7 @@ struct OnboardingView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(notificationsInFlight)
-            .padding(.bottom, 24)
+            .padding(.bottom, PizziniStyle.small)
         }
     }
 
@@ -193,7 +195,7 @@ struct OnboardingView: View {
         HStack(alignment: .center, spacing: 16) {
             ChatStatusGlyph(kind: kind)
                 .font(.title3)
-                .frame(width: 36, height: 24, alignment: .center)
+                .frame(minWidth: 36, minHeight: 24)
             Text(label)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -208,7 +210,7 @@ struct OnboardingView: View {
 
     /// Logo, title and the four promises of the first onboarding screen.
     private var welcomeHeader: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: PizziniStyle.section) {
             // Real app logo. Beats an SF Symbol lock here — the
             // welcome screen is the user's first paint of the
             // brand, and recognising the icon they just tapped on
@@ -218,12 +220,13 @@ struct OnboardingView: View {
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 128, height: 128)
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
                 .accessibilityLabel("Pizzini logo")
             Text("Welcome to Pizzini")
-                .font(.largeTitle.bold())
+                .font(PizziniStyle.heading)
+                .accessibilityAddTraits(.isHeader)
                 .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 12) {
                 bullet("End-to-end encrypted by libsignal, Signal's protocol, with post-quantum keys (ML-KEM-1024, SPQR). On top, Pizzini protects your identity with post-quantum signatures (ML-DSA-65).")
@@ -237,21 +240,8 @@ struct OnboardingView: View {
     }
 
     private var welcomeStep: some View {
-        VStack(spacing: 18) {
-            // The logo, title and bullets stay centred when they fit; on a small screen, a long translation or a large text
-            // size they scroll instead, so no line is ever cut off with an ellipsis (seen on an iPhone 18 Pro, 2026-12-12).
-            ViewThatFits(in: .vertical) {
-                VStack(spacing: 18) {
-                    Spacer(minLength: 0)
-                    welcomeHeader
-                    Spacer(minLength: 0)
-                }
-                ScrollView {
-                    welcomeHeader
-                        .padding(.vertical, 16)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-            }
+        VStack(spacing: PizziniStyle.section) {
+            welcomeHeader
             #if os(macOS)
             macWelcomeButtons
             #else
@@ -271,25 +261,28 @@ struct OnboardingView: View {
                 } label: {
                     Text(verbatim: String(localized: "Transfer from my old phone", comment: "Button on the first onboarding screen that moves Pizzini over from an old phone"))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: PizziniStyle.target)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
                     restoreSheet = .link
                 } label: {
                     Text(verbatim: String(localized: "Link to my iPhone", comment: "Button on the first onboarding screen that links this device to the user's existing Pizzini account as an additional device"))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: PizziniStyle.target)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
                     restoreSheet = .backup
                 } label: {
                     Text(verbatim: String(localized: "Restore from backup", comment: "Button on the first onboarding screen that restores an encrypted backup file"))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: PizziniStyle.target)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .buttonStyle(.bordered)
-            .padding(.bottom, 24)
+            .modifier(WelcomeActionStyle())
+            .padding(.bottom, PizziniStyle.small)
             #endif
         }
     }
@@ -321,21 +314,24 @@ struct OnboardingView: View {
                     } label: {
                         Text(verbatim: String(localized: "Use this Mac on its own", comment: "Button on the Mac onboarding screen that starts a separate Pizzini account on this Mac, without an iPhone"))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .frame(minHeight: PizziniStyle.target)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Button {
                         restoreSheet = .transfer
                     } label: {
                         Text(verbatim: String(localized: "Transfer from my old phone", comment: "Button on the first onboarding screen that moves Pizzini over from an old phone"))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .frame(minHeight: PizziniStyle.target)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Button {
                         restoreSheet = .backup
                     } label: {
                         Text(verbatim: String(localized: "Restore from backup", comment: "Button on the first onboarding screen that restores an encrypted backup file"))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .frame(minHeight: PizziniStyle.target)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .buttonStyle(.bordered)
@@ -365,13 +361,13 @@ struct OnboardingView: View {
     private var networkStep: some View {
         let isReady = OnboardingTorGate.isReady(progress: torProgress)
         let canContinueAnyway = OnboardingTorGate.continueAnywayAvailable(waited: networkWaited, progress: torProgress)
-        return VStack(spacing: 18) {
-            Spacer()
+        return VStack(spacing: PizziniStyle.section) {
             Image(systemName: "lock.shield.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.tint)
             Text("Setting up the network")
-                .font(.title.bold())
+                .font(PizziniStyle.heading)
+                .accessibilityAddTraits(.isHeader)
                 .multilineTextAlignment(.center)
             Text(onboardingExplainerText(jurisdictions: currentTrustedJurisdictions()))
                 .font(.body)
@@ -395,7 +391,6 @@ struct OnboardingView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            Spacer()
             Button {
                 step = .icons
             } label: {
@@ -407,7 +402,7 @@ struct OnboardingView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!isReady)
-            .padding(.bottom, canContinueAnyway ? 0 : 24)
+            .padding(.bottom, canContinueAnyway ? 0 : PizziniStyle.small)
             if canContinueAnyway {
                 // The way out on a network that blocks Tor (App Review 2.1:
                 // no waiting screen without an exit). Same path as "Get
@@ -422,7 +417,7 @@ struct OnboardingView: View {
                         .padding()
                 }
                 .buttonStyle(.bordered)
-                .padding(.bottom, 24)
+                .padding(.bottom, PizziniStyle.small)
             }
         }
         .task {
@@ -438,13 +433,13 @@ struct OnboardingView: View {
     }
 
     private var biometricStep: some View {
-        VStack(spacing: 18) {
-            Spacer()
+        VStack(spacing: PizziniStyle.section) {
             Image(systemName: "faceid")
                 .font(.system(size: 72))
                 .foregroundStyle(.tint)
             Text("Lock Pizzini")
-                .font(.title.bold())
+                .font(PizziniStyle.heading)
+                .accessibilityAddTraits(.isHeader)
                 .multilineTextAlignment(.center)
             Text("Anyone with your unlocked phone can read every message in Pizzini unless you add a second lock. Choose Face ID (recommended — fast, biometric-gated) or set an app passcode you'll type to unlock.")
                 .font(.body)
@@ -456,7 +451,6 @@ struct OnboardingView: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
             }
-            Spacer()
             VStack(spacing: 12) {
                 Button {
                     enableBiometric()
@@ -479,7 +473,7 @@ struct OnboardingView: View {
                 .buttonStyle(.bordered)
                 .disabled(authInFlight)
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, PizziniStyle.small)
         }
         .sheet(isPresented: $passcodeSheetPresented) {
             PasscodeSetupView(
@@ -528,8 +522,9 @@ struct OnboardingView: View {
     private func bullet(_ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(.primary)
                 .font(.body)
+                .accessibilityHidden(true)
             Text(text)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -602,4 +597,14 @@ func onboardingExplainerText(jurisdictions: [String]) -> String {
     formatter.locale = language == "en" ? Locale(identifier: "en_US_POSIX") : Locale(identifier: language)
     let list = formatter.string(from: jurisdictions) ?? jurisdictions.joined(separator: ", ")
     return String(localized: "Setting up a private network connection through \(list). About 30 seconds.", comment: "Explanation on the onboarding network setup screen. The placeholder is a list of countries such as Germany, Norway, and USA")
+}
+
+private struct WelcomeActionStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            content.buttonStyle(.glass)
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
 }

@@ -1,15 +1,35 @@
 package app.pizzini.android.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 
-// The monochrome look of the iOS app: the accent is black in light mode and white in dark mode (MonochromeButtonStyle.swift).
-// Material 3 draws the label on a filled button in `onPrimary`, which is the inverse, so the contrast problem the iOS
-// helper exists for does not arise here. No dynamic (wallpaper) colors: they would put a colored accent on a monochrome app.
+/** Status fills always carry white text. Keep the seal and primary actions monochrome. */
+internal object PizziniStyle {
+    val small = 8.dp
+    val inset = 12.dp
+    val section = 16.dp
+    val page = 24.dp
+    val target = 48.dp
+    val bubble = RoundedCornerShape(16.dp)
+    val field = RoundedCornerShape(24.dp)
+    val verified = Color(0xFF176640)
+    val warning = Color(0xFF8F4505)
+    val danger = Color(0xFFA6211F)
+    val heading @Composable get() = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+    val status @Composable get() = MaterialTheme.typography.labelLarge
+}
+
 private val Light = lightColorScheme(
     primary = Color.Black,
     onPrimary = Color.White,
@@ -52,5 +72,13 @@ private val Dark = darkColorScheme(
 
 @Composable
 fun PizziniTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+    val dark = isSystemInDarkTheme()
+    val base = if (dark) Dark else Light
+    // Reserve the device accent for search highlights and other secondary emphasis.
+    val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        val accent = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        base.copy(tertiary = accent.tertiary, onTertiary = accent.onTertiary)
+    } else base
+    MaterialTheme(colorScheme = scheme, content = content)
 }

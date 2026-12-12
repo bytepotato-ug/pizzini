@@ -39,11 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.R
 import app.pizzini.android.engine.Messaging
@@ -96,7 +99,7 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
                 else -> if (clipboardEmpty) stringResource(R.string.your_clipboard_is_empty_7939cd) else null
             }
             if (message != null) {
-                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = PizziniStyle.inset).semantics { liveRegion = LiveRegionMode.Polite })
                 if (state != AddState.Idle) {
                     Button(onClick = { vm.reset(); clipboardEmpty = false }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.try_again_d8b839)) }
                 }
