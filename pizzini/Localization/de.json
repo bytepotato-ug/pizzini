@@ -614,7 +614,7 @@
  "Several connection attempts to this phone failed. Someone on your network may be interfering. Move to a place you trust and start again.": "Mehrere Verbindungsversuche zu diesem Telefon sind fehlgeschlagen. Möglicherweise stört jemand in deinem Netzwerk. Geh an einen Ort, dem du vertraust, und beginne von vorn.",
  "Should match the value `sha256sum` reports for the operator-published `pizzini-relay` artifact. A mismatch means the running binary differs from any audited build.": "Sollte dem Wert entsprechen, den `sha256sum` für das von der Betreiberstelle veröffentlichte Artefakt `pizzini-relay` ausgibt. Eine Abweichung bedeutet, dass die laufende Binärdatei von jedem geprüften Build abweicht.",
  "Show a new code": "Neuen Code anzeigen",
- "Show my QR": "Meinen QR-Code zeigen",
+ "Show my QR": "Mein QR-Code",
  "Show preview": "Vorschau zeigen",
  "Show technical details": "Technische Details zeigen",
  "Show the key again": "Schlüssel erneut anzeigen",

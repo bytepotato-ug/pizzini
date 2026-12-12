@@ -417,7 +417,7 @@
     <string name="sha_256_bbd07c">"SHA-256"</string>
     <string name="show_a_new_code_da4299">"Neuen Code anzeigen"</string>
     <string name="show_my_code_e3a812">"Meinen Code zeigen"</string>
-    <string name="show_my_qr_b3e12f">"Meinen QR-Code zeigen"</string>
+    <string name="show_my_qr_b3e12f">"Mein QR-Code"</string>
     <string name="show_the_key_again_e0a05a">"Schlüssel erneut anzeigen"</string>
     <string name="show_this_code_to_your_contact_07c686">"Zeige diesen Code deinem Kontakt persönlich. Der Kontakt scannt ihn mit Pizzini. Er funktioniert zehn Minuten lang."</string>
     <string name="show_this_only_to_the_person_you_c9b37e">"Zeige das nur der Person, mit der du chatten willst."</string>
