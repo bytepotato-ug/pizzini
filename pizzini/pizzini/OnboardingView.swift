@@ -206,9 +206,9 @@ struct OnboardingView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var welcomeStep: some View {
+    /// Logo, title and the four promises of the first onboarding screen.
+    private var welcomeHeader: some View {
         VStack(spacing: 18) {
-            Spacer()
             // Real app logo. Beats an SF Symbol lock here — the
             // welcome screen is the user's first paint of the
             // brand, and recognising the icon they just tapped on
@@ -233,7 +233,25 @@ struct OnboardingView: View {
             }
             .font(.body)
             .padding(.top, 8)
-            Spacer()
+        }
+    }
+
+    private var welcomeStep: some View {
+        VStack(spacing: 18) {
+            // The logo, title and bullets stay centred when they fit; on a small screen, a long translation or a large text
+            // size they scroll instead, so no line is ever cut off with an ellipsis (seen on an iPhone 18 Pro, 2026-12-12).
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 18) {
+                    Spacer(minLength: 0)
+                    welcomeHeader
+                    Spacer(minLength: 0)
+                }
+                ScrollView {
+                    welcomeHeader
+                        .padding(.vertical, 16)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
             #if os(macOS)
             macWelcomeButtons
             #else
@@ -513,6 +531,7 @@ struct OnboardingView: View {
                 .foregroundStyle(.green)
                 .font(.body)
             Text(text)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
