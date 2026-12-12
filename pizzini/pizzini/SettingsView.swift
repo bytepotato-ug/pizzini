@@ -24,6 +24,19 @@ import SwiftUI
 ///   reset-identity)
 struct SettingsView: View {
     @Bindable var store: ChatStore
+    @State private var passcodeSet = AppPasscode.isPasscodeSet
+
+    /// Face ID wins when both are on; a passcode alone used to show "Off",
+    /// which was wrong.
+    private var appLockSummary: String {
+        if store.state.biometricLockEnabled {
+            return String(localized: "Face ID", comment: "Trailing value of the App lock row in Settings when Face ID unlock is enabled")
+        }
+        if passcodeSet {
+            return String(localized: "App passcode")
+        }
+        return String(localized: "Off", comment: "Trailing value of the App lock row in Settings when no lock is enabled")
+    }
 
     var body: some View {
         Form {
@@ -52,12 +65,13 @@ struct SettingsView: View {
                     SettingsRow(
                         icon: "faceid",
                         title: "App lock",
-                        value: store.state.biometricLockEnabled
-                            ? String(localized: "Face ID", comment: "Trailing value of the App lock row in Settings when Face ID unlock is enabled")
-                            : String(localized: "Off", comment: "Trailing value of the App lock row in Settings when no lock is enabled"),
+                        value: appLockSummary,
                     )
                 }
             }
+            // The passcode lives in the keychain, outside `store.state`:
+            // re-read it whenever Settings comes back into view.
+            .onAppear { passcodeSet = AppPasscode.isPasscodeSet }
 
             BackupAndTransferSection(store: store)
             LinkedDevicesSection(store: store)
@@ -270,30 +284,26 @@ struct SettingsView: View {
     }
 }
 
-/// Keep the full summary below the title if the two do not fit side by side.
+/// A settings row: icon and title on the left, the current value on the right.
+/// `LabeledContent` is the system row: it lays the value out beside the title
+/// and moves it below when large text or a long translation needs the room.
+/// An earlier `ViewThatFits` version mismeasured inside `Form` and rendered
+/// rows several times too tall with the title missing.
 private struct SettingsRow: View {
     let icon: String
     let title: LocalizedStringKey
     var value: String? = nil
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: PizziniStyle.small) {
-                Label(title, systemImage: icon).fixedSize()
-                if let value {
-                    Spacer(minLength: PizziniStyle.small)
-                    Text(value).foregroundStyle(.secondary).fixedSize()
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
+        if let value {
+            LabeledContent {
+                Text(verbatim: value)
+            } label: {
                 Label(title, systemImage: icon)
-                if let value {
-                    Text(value).font(.subheadline).foregroundStyle(.secondary)
-                }
             }
-            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Label(title, systemImage: icon)
         }
-        .frame(minHeight: PizziniStyle.target)
     }
 }
 
