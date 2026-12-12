@@ -220,6 +220,7 @@ struct VoiceDraftBar: View {
         HStack(spacing: 10) {
             Button(action: onDiscard) {
                 Image(systemName: "trash")
+                    .font(.system(size: 20))
                     .foregroundStyle(.red)
                     .frame(width: PizziniStyle.target, height: PizziniStyle.target)
                     .contentShape(Rectangle())
@@ -227,10 +228,13 @@ struct VoiceDraftBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Discard voice message", comment: "VoiceOver label of the button that throws away a recorded voice message that was not sent yet"))
             Image(systemName: "waveform")
+                .font(.system(size: 18))
                 .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
             Text(verbatim: String(localized: "Voice message \(VoiceNote.format(draft.duration))", comment: "Label of a recorded voice message that waits to be sent, in the message field. The placeholder is its length, for example 0:42"))
                 .font(.body.monospacedDigit())
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 6)
@@ -256,13 +260,21 @@ struct VoiceHintView: View {
                 .foregroundStyle(.secondary)
             switch hint {
             case .permissionDenied:
-                Text("Microphone access is off. Turn it on in Settings to record voice messages.")
-                    .font(.caption)
-                Spacer(minLength: 4)
-                Button("Open Settings") {
-                    Platform.openSystemPrivacySettings()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Microphone access is off. Turn it on in Settings to record voice messages.")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        Platform.openSystemPrivacySettings()
+                    } label: {
+                        Text("Open Settings")
+                            .font(.caption.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: PizziniStyle.target)
+                            .contentShape(Rectangle())
+                    }
                 }
-                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
             case .tooShort:
                 Text("Touch and hold the microphone to record.")
                     .font(.caption)
@@ -284,6 +296,7 @@ struct VoiceHintView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Dismiss", comment: "VoiceOver label of a button that closes a small hint above the message field"))
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(Color(.secondarySystemBackground))

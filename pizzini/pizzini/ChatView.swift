@@ -1928,9 +1928,10 @@ struct AttachmentRowCard: View {
         let icon = banner.tone == .danger ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill"
         let fg: Color = banner.tone == .danger ? .red : .orange
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: icon).foregroundStyle(fg)
+            Image(systemName: icon).font(.system(size: 18)).foregroundStyle(fg)
             Text(banner.text)
                 .font(.caption2)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // (i) button deep-links into FAQ for the curious user.
             // Hidden when the parent didn't pass an onInfoTap (e.g.
@@ -1940,7 +1941,10 @@ struct AttachmentRowCard: View {
                     onInfoTap(faq)
                 } label: {
                     Image(systemName: "info.circle")
+                        .font(.system(size: 20))
                         .foregroundStyle(.secondary)
+                        .frame(width: PizziniStyle.target, height: PizziniStyle.target)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("More info")

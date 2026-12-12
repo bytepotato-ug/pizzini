@@ -328,6 +328,7 @@ extension View {
 }
 
 struct EmojiGridSheet: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var cellSize: CGFloat = 48
     let selected: String?
     let onPick: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -335,14 +336,15 @@ struct EmojiGridSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
+                let side = max(PizziniStyle.target, cellSize)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: side), spacing: PizziniStyle.small)], spacing: PizziniStyle.small) {
                     ForEach(QuickReactions.more, id: \.self) { e in
                         Button {
                             onPick(selected == e ? nil : e)
                         } label: {
                             Text(e)
                                 .font(.largeTitle)
-                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .frame(maxWidth: .infinity, minHeight: side)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .fill(selected == e ? Color.accentColor.opacity(0.2) : Color(.tertiarySystemFill))

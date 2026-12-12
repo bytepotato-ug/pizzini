@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -710,7 +711,7 @@ private fun EmojiDialog(selected: String?, onPick: (String) -> Unit, onDismiss: 
 private fun EmojiButton(emoji: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(PizziniStyle.target)
+            .sizeIn(minWidth = PizziniStyle.target, minHeight = PizziniStyle.target)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
