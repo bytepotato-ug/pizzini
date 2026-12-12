@@ -11,5 +11,11 @@
 	<array>
 		<string>_pizzini-xfer._tcp</string>
 	</array>
+	<!-- Export compliance, answered in App Store Connect for builds 1 and 2 (2026-12-12): standard algorithms from
+	     libraries (libsignal, libcrux, rustls), no proprietary cryptography, not distributed in France. Apple records
+	     that as "no non-exempt encryption", so NO here; it saves the question on every TestFlight build. Before a
+	     release in France: ANSSI declaration, export documentation, then YES plus ITSEncryptionExportComplianceCode. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
