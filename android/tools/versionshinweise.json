@@ -1,4 +1,4 @@
 {
- "de-DE": "Interner Test: libsignal 0.108.8, neuer Einleitungstext zur Verschlüsselung, Knopf „Mein QR-Code“.",
- "en-US": "Internal test: libsignal 0.108.8, new onboarding line on encryption, shorter QR button label."
+ "de-DE": "Interner Test: öffnet nach Entsperren per Gesicht oder Fingerabdruck (Android 12), ehrlichere Texte zu Relays und Anhängen, eigene FAQ zum Notfall-Code.",
+ "en-US": "Internal test: opens after a face or fingerprint unlock (Android 12), more precise texts on relays and attachments, an Android FAQ for the duress passcode."
 }
