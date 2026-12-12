@@ -13,11 +13,11 @@ exactly what is below.
 
 | Fact | Evidence |
 |---|---|
-| No account, no name, no email address, no phone number. The only identity is a random key pair on the device; its hash is the **peer ID**. | `docs/PROTOCOL.md` section 1, `OnboardingView.swift` |
+| No account, no name, no email address, no phone number. The only identity is a random key pair on the device; its public key (the 33-byte serialized identity key, not a hash and not one per contact) is the **peer ID**. It stays the same for every contact and on every relay. | `docs/PROTOCOL.md` section 1, `OnboardingView.swift` |
 | The relay (run by the developer, reachable only over Tor, so it never sees an IP address) learns the peer ID of each connected account, connection times, the destination of each frame, sizes and timing. It routes sealed frames and queues them for an offline recipient for **7 days at most**. | `docs/SECURITY-MODEL.md` section 6, `docs/PROTOCOL.md` 7.9 |
 | Message text, voice messages, photos and files are encrypted on the device with keys only the two people have. The relay cannot read them. | `docs/SECURITY-MODEL.md` section 3 |
 | If notifications are on, the **APNs device token** is stored at the relay (encrypted at rest) so the relay can send a content-free wake-up. It is removed when the person turns notifications off or removes the device. The visible push text is only "New message". | `docs/PROTOCOL.md` 7.10, `PushNotifications.swift` |
-| No analytics, no advertising, no tracking, no crash reporting SDK, no third-party code that sends data. | `Package.swift`, `docs/store/texts/en.json`, section "Your device, locked down" |
+| No analytics, no advertising, no tracking, no crash reporting SDK, no third-party code that sends data. The app does contain open-source libraries (for example libsignal and the Tor client Arti); none of them is analytics, advertising or tracking software. | `Package.swift`, `docs/store/texts/en.json`, section "Your device, locked down" |
 | Two requests go to the open internet without Tor, each without any identifier: Apple's captive portal check and the public transparency log file. | `ClearnetSession.swift`, `CaptivePortalProbe.swift`, `TransparencyLog.swift` |
 | The purchase is handled by Apple; the app has no purchase code that talks to us; the app contains no in-app purchase, no subscription and no StoreKit code. | `Marketing/appstore/einreichung.json`, answer 3.1 |
 

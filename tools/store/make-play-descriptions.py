@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write playDescription (the Google Play full description) into docs/store/texts/<code>.json.
 
-Android 0.1.0 lacks voice messages and the app passcode with its duress passcode, which the Apple
-description names. The Play description is the Apple one with exactly two bullets swapped
-(docs/store/play-android-bullets.json). Run again after any change to a description; check-texts.py
+The Play description is the Apple one with exactly two bullets swapped (docs/store/play-android-bullets.json):
+the key protection and the received files, which differ on Android (secure hardware only where the phone has it;
+pictures show a small thumbnail, while the Apple app keeps previews off by default). Run again after any change to a description; check-texts.py
 fails when playDescription is stale.   Usage: python3 tools/store/make-play-descriptions.py
 """
 import json
@@ -18,8 +18,8 @@ def play_description(lang: str, description: str) -> str:
     idx = [i for i, l in enumerate(lines) if l.startswith("• ")]
     if len(idx) != 8:
         raise SystemExit(f"{lang}: expected 8 bullets, found {len(idx)}")
-    lines[idx[1]] = "• " + SWAP[lang]["screen"]  # was: app passcode and duress passcode
-    lines[idx[5]] = "• " + SWAP[lang]["files"]    # was: voice messages, files and photos
+    lines[idx[0]] = "• " + SWAP[lang]["keys"]   # Apple: key protected by the device's secure hardware
+    lines[idx[2]] = "• " + SWAP[lang]["files"]  # Apple: files stored, previews off by default
     return "\n".join(lines)
 
 
