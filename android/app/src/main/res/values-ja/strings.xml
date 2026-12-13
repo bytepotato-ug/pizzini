@@ -264,7 +264,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"追加できる連絡先がもうありません。1対1でペアリングした連絡先は、すべてこのグループに入っています。先に連絡先をペアリングしてください。"</string>
     <string name="no_one_is_blocked_a0c785">"ブロック中の相手はいません。"</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"電話番号は不要です。直接会ってQRコードでペアリングします。"</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"テレメトリも、分析も、サードパーティのSDKもありません。"</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"テレメトリも、分析も、広告も、クラッシュレポートもありません。"</string>
     <string name="none_dc937b">"なし"</string>
     <string name="none_of_your_relays_has_572814">"リンク済みの端末への対応を確認できたリレーが、まだありません。リンクは可能です。リレーが対応した時点で、メッセージが新しい端末に届きます。"</string>
     <string name="not_a_contact_card_301fcb">"連絡先カードではありません"</string>

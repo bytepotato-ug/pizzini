@@ -12160,6 +12160,155 @@
         }
       }
     },
+    "Apple's previewer opens the file in its own sandbox, outside Pizzini." : {
+      "comment" : "Settings, Chats section footer: explains the attachment preview option QuickLook",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple's previewer opens the file in its own sandbox, outside Pizzini."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Náhled od Apple otevře soubor ve vlastním izolovaném prostředí (sandboxu) mimo Pizzini."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apples fremviser åbner filen i sin egen sandbox uden for Pizzini."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apples Vorschau öffnet die Datei in einer eigenen Sandbox außerhalb von Pizzini."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η προεπισκόπηση της Apple ανοίγει το αρχείο στη δική της απομονωμένη περιοχή (sandbox), έξω από το Pizzini."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El visor de Apple abre el archivo en su propio sandbox, fuera de Pizzini."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applen esikatselu avaa tiedoston omassa hiekkalaatikossaan Pizzinin ulkopuolella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’aperçu d’Apple ouvre le fichier dans son propre environnement isolé (sandbox), en dehors de Pizzini."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appleov preglednik otvara datoteku u vlastitom sandboxu, izvan aplikacije Pizzini."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az Apple előnézője a fájlt saját sandboxában nyitja meg, a Pizzinin kívül."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’anteprima di Apple apre il file nella sua sandbox, fuori da Pizzini."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appleのプレビューアは、Pizziniの外にある専用のサンドボックスでファイルを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple의 미리보기는 Pizzini 밖의 자체 샌드박스에서 파일을 열어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apples forhåndsvisning åpner filen i sin egen sandkasse, utenfor Pizzini."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De viewer van Apple opent het bestand in een eigen sandbox, buiten Pizzini."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podgląd Apple otwiera plik we własnej piaskownicy, poza Pizzini."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O visualizador da Apple abre o ficheiro na sua própria sandbox, fora do Pizzini."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previzualizatorul Apple deschide fișierul în propriul sandbox, în afara Pizzini."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukážka od Apple otvorí súbor vo vlastnom izolovanom prostredí (sandboxe), mimo Pizzini."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applov predogledovalnik odpre datoteko v svoji peskovnici, zunaj aplikacije Pizzini."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apples förhandsvisare öppnar filen i sin egen sandbox, utanför Pizzini."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple’ın önizleyicisi dosyayı Pizzini’nin dışında, kendi korumalı alanında açar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Засіб перегляду Apple відкриває файл у власному ізольованому середовищі (sandbox), поза Pizzini."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 的預覽程式會在 Pizzini 之外、自己的沙盒中開啟檔案。"
+          }
+        }
+      }
+    },
     "Ask the new phone again" : {
       "comment" : "Button on the old phone after an unclear device transfer that asks the new phone again whether it has everything",
       "localizations" : {
@@ -17360,7 +17509,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Button that closes the recovery key screen without turning backups on | Cancel button of the confirmation before the recovery key is replaced | Cancel button while linking a device | Cancel button of a confirmation during a device transfer | Cancel button during a device transfer | Cancel button on the device transfer screen of the new phone | Cancel button on the restore screen | Button title in the QR scanner screen that closes the scanner",
+      "comment" : "Button that closes the recovery key screen without turning backups on | Cancel button of the confirmation before the recovery key is replaced | Cancel button while linking a device | Cancel button of a confirmation during a device transfer | Cancel button during a device transfer | Cancel button on the device transfer screen of the new phone | Button title in the QR scanner screen that closes the scanner",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38307,154 +38456,6 @@
         }
       }
     },
-    "Enable notifications" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable notifications"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zapnout oznámení"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Slå notifikationer til"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mitteilungen aktivieren"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ενεργοποίηση ειδοποιήσεων"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activar notificaciones"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ota ilmoitukset käyttöön"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activer les notifications"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uključi obavijesti"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Értesítések bekapcsolása"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attiva le notifiche"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知を有効にする"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "알림 켜기"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Slå på varsler"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zet meldingen aan"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Włącz powiadomienia"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ativar notificações"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activează notificările"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zapnúť oznámenia"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vklopi obvestila"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktivera notiser"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bildirimleri etkinleştir"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Увімкнути сповіщення"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "啟用通知"
-          }
-        }
-      }
-    },
     "Encrypt failed at chunk %lld/%lld: %@" : {
       "comment" : "System line shown inside a one-to-one chat conversation when encrypting an attachment chunk failed. Placeholders: chunk number, total chunks, technical error description",
       "localizations" : {
@@ -39056,7 +39057,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "End-to-end encrypted by libsignal — same protocol Signal uses, with the same post-quantum upgrades."
+            "value" : "End-to-end encrypted by libsignal, Signal's protocol, with post-quantum keys (ML-KEM-1024, SPQR). On top, Pizzini protects your identity with post-quantum signatures (ML-DSA-65)."
           }
         },
         "cs" : {
@@ -60431,150 +60432,150 @@
         }
       }
     },
-    "No telemetry, no analytics, no third-party SDKs." : {
+    "No telemetry, no analytics, no ads, no crash reporting." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No telemetry, no analytics, no third-party SDKs."
+            "value" : "No telemetry, no analytics, no ads, no crash reporting."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Žádná telemetrie, žádná analytika, žádné SDK třetích stran."
+            "value" : "Žádná telemetrie, žádná analytika, žádné reklamy, žádné hlášení o pádech."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ingen telemetri, ingen analyse, ingen SDK'er fra tredjepart."
+            "value" : "Ingen telemetri, ingen analyse, ingen reklamer, ingen nedbrudsrapportering."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Telemetrie, keine Analysen, keine SDKs von Dritten."
+            "value" : "Keine Telemetrie, keine Analysen, keine Werbung, keine Absturzmeldungen."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Χωρίς τηλεμετρία, χωρίς αναλυτικά στοιχεία, χωρίς SDK τρίτων."
+            "value" : "Χωρίς τηλεμετρία, χωρίς αναλυτικά στοιχεία, χωρίς διαφημίσεις, χωρίς αναφορές κατάρρευσης."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin telemetría, sin analítica y sin SDK de terceros."
+            "value" : "Sin telemetría, sin analítica, sin anuncios y sin informes de fallos."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ei telemetriaa, ei analytiikkaa, ei kolmannen osapuolen SDK:ita."
+            "value" : "Ei telemetriaa, ei analytiikkaa, ei mainoksia, ei kaatumisraportointia."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucune télémétrie, aucune analyse, aucun SDK tiers."
+            "value" : "Aucune télémétrie, aucune analyse, aucune publicité, aucun rapport de plantage."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bez telemetrije, bez analitike, bez SDK-ova trećih strana."
+            "value" : "Bez telemetrije, bez analitike, bez oglasa, bez izvješćivanja o rušenjima."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nincs telemetria, nincs analitika, nincsenek külső SDK-k."
+            "value" : "Nincs telemetria, nincs analitika, nincsenek hirdetések, nincs összeomlásjelentés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessuna telemetria, nessuna analisi, nessun SDK di terze parti."
+            "value" : "Nessuna telemetria, nessuna analisi, nessuna pubblicità, nessun report dei crash."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テレメトリも、分析も、サードパーティのSDKもありません。"
+            "value" : "テレメトリも、分析も、広告も、クラッシュレポートもありません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "원격 측정도, 분석도, 서드파티 SDK도 없어요."
+            "value" : "원격 측정도, 분석도, 광고도, 충돌 보고서도 없어요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ingen telemetri, ingen analyse, ingen tredjeparts-SDK-er."
+            "value" : "Ingen telemetri, ingen analyse, ingen reklame, ingen krasjrapportering."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geen telemetrie, geen analyse, geen SDK’s van derden."
+            "value" : "Geen telemetrie, geen analyse, geen advertenties, geen crashrapportage."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bez telemetrii, bez analityki, bez zewnętrznych SDK."
+            "value" : "Bez telemetrii, bez analityki, bez reklam, bez raportowania awarii."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sem telemetria, sem análises, sem SDKs de terceiros."
+            "value" : "Sem telemetria, sem análises, sem publicidade, sem relatórios de falhas."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fără telemetrie, fără analiză, fără SDK-uri terțe."
+            "value" : "Fără telemetrie, fără analiză, fără reclame, fără rapoarte de blocare."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Žiadna telemetria, žiadna analytika, žiadne SDK tretích strán."
+            "value" : "Žiadna telemetria, žiadna analytika, žiadne reklamy, žiadne hlásenia o zlyhaniach."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Brez telemetrije, brez analitike, brez SDK tretjih oseb."
+            "value" : "Brez telemetrije, brez analitike, brez oglasov, brez poročil o zrušitvah."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ingen telemetri, ingen användaranalys, inga SDK:er från tredje part."
+            "value" : "Ingen telemetri, ingen användaranalys, inga annonser, ingen kraschrapportering."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Telemetri yok, analitik yok, üçüncü taraf SDK yok."
+            "value" : "Telemetri yok, analitik yok, reklam yok, çökme raporu yok."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Жодної телеметрії, жодної аналітики, жодних сторонніх SDK."
+            "value" : "Жодної телеметрії, жодної аналітики, жодної реклами, жодних звітів про збої."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有遙測，沒有分析，沒有第三方 SDK。"
+            "value" : "沒有遙測，沒有分析，沒有廣告，沒有當機報告。"
           }
         }
       }
@@ -65784,154 +65785,6 @@
         }
       }
     },
-    "Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC and plays received voice messages in Pizzini's process on tap — trades some parser hardening for convenience." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC and plays received voice messages in Pizzini's process on tap — trades some parser hardening for convenience."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nouzový režim: tři rychlá klepnutí v konverzaci ji okamžitě smažou, bez vrácení zpět. Pořadí seznamu: konverzace 1:1 nad skupinami (nebo pod nimi). Náhled příloh: Vypnuto nevykresluje uvnitř Pizzini žádné bajty, nejdřív soubor uložíte do Souborů. QuickLook předá soubor izolovanému prohlížeči od Apple. Vložená miniatura vykreslí JPEG/PNG/HEIC a přehraje přijaté hlasové zprávy v procesu Pizzini po klepnutí a vyměňuje část odolnosti zpracování vstupu za pohodlí."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panik-tilstand: Tre hurtige tryk i en samtale sletter den øjeblikkeligt, uden mulighed for at fortryde. Rækkefølge: 1:1-samtaler over grupper (eller under). Forhåndsvisning af vedhæftninger: Fra viser ingen bytes inde i Pizzini, du gemmer først i Filer. QuickLook giver filen til Apples sandboxede fremviser. Indlejret miniature viser JPEG/PNG/HEIC og afspiller modtagne lydbeskeder i Pizzinis proces ved tryk og ofrer fortolkerhærdningen for bekvemmelighedens skyld."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panikmodus: Dreimaliges schnelles Tippen in einem Chat löscht ihn sofort, ohne Rückgängig. Listenreihenfolge: 1:1-Chats über den Gruppen (oder darunter). Anhangsvorschau: „Aus“ stellt in Pizzini keine Bytes dar, du sicherst erst in Dateien. QuickLook übergibt die Datei an Apples Vorschaudienst mit Sandbox. Die Inline-Miniatur stellt JPEG/PNG/HEIC dar und spielt empfangene Sprachnachrichten auf Tipp im Prozess von Pizzini ab und tauscht etwas Parser-Härtung gegen Komfort."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Λειτουργία πανικού: τρία γρήγορα πατήματα σε μια συνομιλία τη διαγράφουν αμέσως, χωρίς αναίρεση. Σειρά λίστας: οι συνομιλίες ένας προς έναν πάνω από τις ομάδες (ή κάτω). Προεπισκόπηση συνημμένων: Με «Ανενεργή» δεν εμφανίζεται κανένα byte μέσα στο Pizzini, οπότε αποθηκεύετε πρώτα στα Αρχεία. Το QuickLook παραδίδει το αρχείο στην απομονωμένη προεπισκόπηση της Apple. Η ενσωματωμένη μικρογραφία εμφανίζει JPEG/PNG/HEIC και αναπαράγει τα φωνητικά μηνύματα που λαμβάνετε στη διεργασία του Pizzini με πάτημα και ανταλλάσσει λίγη ασφάλεια ανάλυσης με άνεση."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modo pánico: tres toques rápidos en un chat lo eliminan al instante, sin deshacer. Orden de la lista: chats individuales por encima de los grupos (o por debajo). Vista previa de adjuntos: Desactivada no muestra ningún byte dentro de Pizzini; primero guardas en Archivos. QuickLook entrega el archivo al visor aislado de Apple. La miniatura en línea muestra JPEG, PNG y HEIC y reproduce los mensajes de voz recibidos dentro del proceso de Pizzini al tocar: sacrifica algo de protección del analizador a cambio de comodidad."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paniikkitila: kolme nopeaa napautusta keskustelussa poistaa sen heti, ei kumoamista. Listajärjestys: kahdenkeskiset keskustelut ryhmien yläpuolella (tai alapuolella). Liitteen esikatselu: Pois ei piirrä tavuja Pizzinin sisällä, vaan tallennat ensin Tiedostoihin. QuickLook antaa tiedoston Applen hiekkalaatikoidulle esikatselijalle. Upotettu pikkukuva piirtää JPEG-, PNG- ja HEIC-kuvat ja toistaa vastaanotetut ääniviestit Pizzinin prosessissa napautuksesta, mikä vaihtaa osan jäsentimen kovennuksesta mukavuuteen."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mode panique : trois touchers rapides dans une discussion la suppriment aussitôt, sans annulation possible. Ordre de la liste : discussions individuelles au-dessus des groupes (ou en dessous). Aperçu des pièces jointes : Désactivé n’affiche aucun octet dans Pizzini, vous enregistrez d’abord dans Fichiers. QuickLook confie le fichier au visualiseur isolé d’Apple. Miniature intégrée affiche les JPEG/PNG/HEIC et lit les messages vocaux reçus dans le processus de Pizzini après un toucher, ce qui sacrifie un peu de durcissement de l’analyse au profit du confort."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panični način rada: tri brza dodira u razgovoru odmah ga brišu, bez poništavanja. Redoslijed popisa: razgovori 1:1 iznad grupa (ili ispod). Pregled privitaka: Isključeno ne prikazuje nikakve bajtove unutar aplikacije Pizzini, datoteku prvo spremate u Datoteke. QuickLook predaje datoteku pregledniku tvrtke Apple u sandboxu. Sličica unutar poruke prikazuje JPEG/PNG/HEIC i reproducira primljene glasovne poruke u procesu aplikacije Pizzini nakon dodira, što žrtvuje dio zaštite od napada na parsere radi udobnosti."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pánikmód: egy csevegésben háromszor gyorsan koppintva a csevegés azonnal törlődik, nincs visszavonás. Listasorrend: az egyéni csevegések a csoportok felett (vagy alatt). Mellékletek előnézete: a Ki állapot semmilyen bájtot nem jelenít meg a Pizziniben, előbb a Fájlokba kell menteni. A QuickLook a fájlt az Apple sandbox előnézőjének adja át. A beágyazott miniatűr a JPEG/PNG/HEIC képeket és a kapott hangüzeneteket koppintásra a Pizzini folyamatában jeleníti meg, illetve játssza le: a feldolgozó kód keményítését cseréli kényelemre."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modalità panico: tre tocchi rapidi in una chat la eliminano subito, senza annullamento. Ordine dell’elenco: chat 1:1 sopra i gruppi (o sotto). Anteprima degli allegati: «Disattivata» non mostra alcun byte dentro Pizzini, prima salvi nell’app File. QuickLook passa il file all’anteprima di Apple in sandbox. La miniatura integrata mostra JPEG/PNG/HEIC e riproduce i messaggi vocali ricevuti nel processo di Pizzini dopo un tocco: scambia un po’ di protezione del parser con la comodità."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パニックモード: チャットを素早く3回タップすると、そのチャットがすぐに削除されます。元に戻せません。一覧の順序: 1対1のチャットをグループの上(または下)に表示します。添付ファイルのプレビュー: オフでは、Pizzini内にデータを一切表示せず、先に「ファイル」に保存します。QuickLookは、ファイルをAppleのサンドボックス化されたプレビューアに渡します。インラインサムネールは、タップすると、JPEG/PNG/HEICを表示し、受信したボイスメッセージをPizzini自身のプロセス内で再生します。パーサーの堅牢性の一部と引き換えに、利便性を得ます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "긴급 삭제 모드: 대화에서 빠르게 세 번 탭하면 그 대화가 즉시 삭제되고 되돌릴 수 없어요. 목록 순서: 일대일 대화를 그룹 위(또는 아래)에 둬요. 첨부 파일 미리보기: ‘끔’은 Pizzini 안에서 바이트를 전혀 그리지 않아서 먼저 파일에 저장해야 해요. QuickLook은 파일을 Apple의 샌드박스 미리보기에 넘겨요. 인라인 썸네일은 탭하면 Pizzini 프로세스 안에서 JPEG, PNG, HEIC를 그리고 받은 음성 메시지를 재생해요. 파서 보호를 일부 포기하고 편의를 얻는 방식이에요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panikkmodus: tre raske trykk i en samtale sletter den umiddelbart, uten angring. Listerekkefølge: samtaler med enkeltkontakter over grupper (eller under). Forhåndsvisning av vedlegg: Av viser ikke noe filinnhold i Pizzini, du arkiverer til Filer først. QuickLook gir filen til Apples forhåndsvisning i en sandkasse. Innebygd miniatyrbilde viser JPEG/PNG/HEIC og spiller av mottatte talemeldinger i Pizzinis egen prosess ved trykk. Det bytter bort noe av beskyttelsen mot sårbarheter i filtolkere mot bekvemmelighet."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paniekmodus: drie snelle tikken in een chat verwijderen die direct, zonder ongedaan maken. Volgorde van de lijst: 1-op-1 chats boven groepen (of eronder). Voorbeeld van bijlagen: Uit toont geen bytes in Pizzini, je bewaart eerst in Bestanden. QuickLook geeft het bestand door aan de afgeschermde viewer van Apple. Inline miniatuur toont JPEG/PNG/HEIC en speelt ontvangen spraakberichten na een tik af in het proces van Pizzini. Daarmee ruil je een deel van de bescherming tegen kwetsbare parsers in voor gemak."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tryb paniki: trzy szybkie stuknięcia w czacie natychmiast go usuwają, bez cofania. Kolejność listy: czaty 1:1 nad grupami (lub pod nimi). Podgląd załączników: Wyłączony nie wyświetla w Pizzini żadnych bajtów, najpierw zachowujesz plik w Plikach. QuickLook przekazuje plik do podglądu Apple działającego w piaskownicy. Miniatura w rozmowie wyświetla JPEG/PNG/HEIC i odtwarza odebrane wiadomości głosowe w procesie Pizzini po stuknięciu, osłabiając część zabezpieczeń parsera na rzecz wygody."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modo de pânico: três toques rápidos numa conversa apagam-na de imediato, sem anular. Ordem da lista: conversas individuais acima dos grupos (ou abaixo). Pré-visualização de anexos: Desativada não apresenta bytes dentro do Pizzini, guarda primeiro em Ficheiros. O QuickLook entrega o ficheiro ao visualizador isolado da Apple. A miniatura integrada apresenta JPEG/PNG/HEIC e reproduz as mensagens de voz recebidas no processo do Pizzini ao tocar, o que sacrifica parte da robustez do interpretador em troca de conveniência."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mod panică: trei atingeri rapide într-o conversație o șterg instantaneu, fără anulare. Ordinea listei: conversațiile 1:1 deasupra grupurilor (sau dedesubt). Previzualizare atașamente: Dezactivat nu redă niciun octet în Pizzini, deci salvați mai întâi în Fișiere. QuickLook predă fișierul previzualizatorului Apple izolat în sandbox. Miniatura în aplicație redă JPEG/PNG/HEIC și mesajele vocale primite în procesul Pizzini, la atingere; cedează o parte din întărirea analizorului în schimbul comodității."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tiesňový režim: tri rýchle ťuknutia v konverzácii ju okamžite odstránia bez možnosti vrátenia. Poradie zoznamu: konverzácie 1:1 nad skupinami (alebo pod nimi). Ukážka prílohy: Vypnuté nezobrazuje žiadne bajty v Pizzini, najprv uložíte do Súborov. QuickLook odovzdá súbor izolovanej ukážkovej službe Apple. Vložená miniatúra vykreslí JPEG/PNG/HEIC a prehrá prijaté hlasové správy v procese Pizzini po ťuknutí: vymieňa časť odolnosti spracovania za pohodlie."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Način panike: trije hitri dotiki v klepetu ga takoj izbrišejo, brez razveljavitve. Vrstni red seznama: klepeti 1:1 nad skupinami (ali pod njimi). Predogled priponk: Izklopljeno v Pizzini ne upodobi nobenih bajtov, datoteko najprej shranite v Datoteke. QuickLook preda datoteko Applovemu predogledniku v peskovnici. Vrstična sličica ob dotiku upodobi JPEG/PNG/HEIC in predvaja prejeta glasovna sporočila v procesu aplikacije Pizzini in žrtvuje del utrditve razčlenjevalnika za udobje."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panikläge: tre snabba tryck i en chatt raderar den omedelbart, utan möjlighet att ångra. Listordning: enskilda chattar ovanför grupper (eller under). Förhandsvisning av bilagor: Av visar inga data inuti Pizzini, du sparar först i Filer. QuickLook lämnar filen till Apples sandboxade förhandsvisare. Infogad miniatyr visar JPEG/PNG/HEIC och spelar upp mottagna röstmeddelanden i Pizzinis process efter ett tryck. Det byter en del av skyddet mot sårbarheter i filtolkare mot bekvämlighet."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panik modu: bir sohbette üç hızlı dokunuş onu anında siler, geri alma yok. Liste sırası: bire bir sohbetler grupların üstünde (veya altında). Ek önizleme: Kapalı, Pizzini içinde hiçbir bayt işlemez; önce Dosyalar’a kaydedersiniz. QuickLook, dosyayı Apple’ın korumalı önizleyicisine verir. Satır içi küçük resim, dokununca JPEG/PNG/HEIC dosyalarını işler ve alınan sesli mesajları oynatır, ikisini de Pizzini’nin işleminde yapar; kolaylık karşılığında ayrıştırıcıya karşı korumanın bir kısmından vazgeçer."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Режим паніки: три швидкі дотики в чаті миттєво видаляють його, без скасування. Порядок списку: особисті чати над групами (або під ними). Перегляд вкладень: «Вимк.» не відображає жодних байтів у Pizzini, спершу ви зберігаєте файл у «Файли». QuickLook передає файл ізольованому засобу перегляду Apple. Вбудована мініатюра відображає JPEG/PNG/HEIC і відтворює отримані голосові повідомлення у процесі Pizzini після дотику: послаблює захист розбору заради зручності."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "緊急模式：在聊天中快速連點三下就立即刪除，無法還原。列表順序：一對一聊天排在群組之上（或之下）。附件預覽：關閉時 Pizzini 內不會渲染任何資料，你要先儲存到「檔案」。QuickLook 會把檔案交給 Apple 的沙盒預覽程式。內嵌縮圖則在你點一下後，於 Pizzini 的程序內渲染 JPEG/PNG/HEIC 並播放收到的語音訊息，以降低一些解析器防護來換取便利。"
-          }
-        }
-      }
-    },
     "Passcode" : {
       "localizations" : {
         "en" : {
@@ -70977,6 +70830,304 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pizzini 在啟動時會執行三項輕量檢查，找出明顯已被入侵的 iOS：\n\n• 越獄跡象：只存在於越獄裝置上的檔案與資料夾（Cydia、Sileo、Substrate dylib、SSH 伺服器），以及在我們的容器之外寫入的沙盒逃逸測試。\n• 偵錯器附加：只在正式版建置中標示。附加了 Xcode 的開發版建置不會顯示橫幅。\n• 掛鉤框架：掃描已載入的動態函式庫，尋找常見 iOS 掛鉤工具的名稱（Frida、Cycript、MobileSubstrate、libhooker）。\n\n這個警告的意思：加密不受影響，訊息仍會正確加密與解密。變弱的是螢幕擷取防護：安裝了核心層級螢幕錄影插件的越獄，可以在 iOS 的旗標沒有察覺的情況下擷取畫面，而我們的防護就是讀取這些旗標。\n\n這個警告不代表的是：Pizzini 不會拒絕執行，不會向任何人回報，也不會記錄你是誰。偵測完全在本機進行。"
+          }
+        }
+      }
+    },
+    "Pizzini shows only the file name and opens nothing. Save the file to Files to view it." : {
+      "comment" : "Settings, Chats section footer: explains the attachment preview option Off",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini shows only the file name and opens nothing. Save the file to Files to view it."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini zobrazí jen název souboru a nic neotevře. Pro zobrazení soubor uložte do Souborů."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini viser kun filnavnet og åbner ingenting. Gem filen i Filer for at se den."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini zeigt nur den Dateinamen und öffnet nichts. Sichere die Datei in „Dateien“, um sie anzusehen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini εμφανίζει μόνο το όνομα του αρχείου και δεν ανοίγει τίποτα. Αποθηκεύστε το αρχείο στα Αρχεία για να το δείτε."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini solo muestra el nombre del archivo y no abre nada. Guarda el archivo en Archivos para verlo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini näyttää vain tiedoston nimen eikä avaa mitään. Tallenna tiedosto Tiedostoihin, niin voit katsoa sen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini n’affiche que le nom du fichier et n’ouvre rien. Enregistrez le fichier dans Fichiers pour le consulter."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini prikazuje samo naziv datoteke i ništa ne otvara. Spremite datoteku u Datoteke da biste je pregledali."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini csak a fájl nevét mutatja, és semmit sem nyit meg. A megtekintéshez mentse a fájlt a Fájlok alkalmazásba."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini mostra solo il nome del file e non apre nulla. Salva il file nell’app File per vederlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizziniはファイル名だけを表示し、何も開きません。見るには、ファイルを「ファイル」に保存してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini는 파일 이름만 보여 주고 아무것도 열지 않아요. 파일을 보려면 ‘파일’ 앱에 저장하세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini viser bare filnavnet og åpner ingenting. Lagre filen i Filer for å se den."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini toont alleen de bestandsnaam en opent niets. Bewaar het bestand in Bestanden om het te bekijken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini pokazuje tylko nazwę pliku i niczego nie otwiera. Aby zobaczyć plik, zachowaj go w aplikacji Pliki."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini mostra apenas o nome do ficheiro e não abre nada. Guarde o ficheiro em Ficheiros para o ver."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini afișează doar numele fișierului și nu deschide nimic. Salvați fișierul în Fișiere pentru a-l vedea."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini zobrazí iba názov súboru a nič neotvorí. Ak si ho chcete pozrieť, uložte súbor do Súborov."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini prikaže samo ime datoteke in ničesar ne odpre. Datoteko shranite v Datoteke, da si jo ogledate."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini visar bara filnamnet och öppnar ingenting. Spara filen i Filer för att se den."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini yalnızca dosya adını gösterir ve hiçbir şey açmaz. Dosyayı görmek için Dosyalar’a kaydedin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini показує лише назву файлу й нічого не відкриває. Щоб переглянути файл, збережіть його в «Файли»."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 只顯示檔案名稱，不會開啟任何內容。請將檔案儲存到「檔案」後再查看。"
+          }
+        }
+      }
+    },
+    "Pizzini shows photos (JPEG, PNG, HEIC) and plays voice messages itself. More convenient, but a harmful file is then read by Pizzini directly." : {
+      "comment" : "Settings, Chats section footer: explains the attachment preview option Inline thumbnail",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini shows photos (JPEG, PNG, HEIC) and plays voice messages itself. More convenient, but a harmful file is then read by Pizzini directly."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini samo zobrazí fotky (JPEG, PNG, HEIC) a přehraje hlasové zprávy. Je to pohodlnější, ale škodlivý soubor pak Pizzini čte přímo."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini viser selv billeder (JPEG, PNG, HEIC) og afspiller lydbeskeder. Det er mere bekvemt, men en skadelig fil læses så direkte af Pizzini."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini zeigt Fotos (JPEG, PNG, HEIC) und spielt Sprachnachrichten selbst ab. Das ist bequemer, aber eine schädliche Datei wird dann direkt von Pizzini gelesen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini εμφανίζει το ίδιο τις φωτογραφίες (JPEG, PNG, HEIC) και αναπαράγει τα φωνητικά μηνύματα. Είναι πιο βολικό, αλλά ένα επιβλαβές αρχείο διαβάζεται τότε απευθείας από το Pizzini."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini muestra las fotos (JPEG, PNG, HEIC) y reproduce los mensajes de voz por sí mismo. Es más cómodo, pero entonces Pizzini lee directamente un archivo dañino."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini näyttää valokuvat (JPEG, PNG, HEIC) ja toistaa ääniviestit itse. Se on kätevämpää, mutta haitallinen tiedosto on silloin suoraan Pizzinin luettavana."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini affiche lui-même les photos (JPEG, PNG, HEIC) et lit les messages vocaux. C’est plus pratique, mais un fichier malveillant est alors lu directement par Pizzini."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini sam prikazuje fotografije (JPEG, PNG, HEIC) i reproducira glasovne poruke. Udobnije je, ali Pizzini tada izravno čita štetnu datoteku."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini maga jeleníti meg a fényképeket (JPEG, PNG, HEIC), és maga játssza le a hangüzeneteket. Kényelmesebb, de a káros fájlt ilyenkor közvetlenül a Pizzini olvassa be."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini mostra le foto (JPEG, PNG, HEIC) e riproduce i messaggi vocali da sé. È più comodo, ma un file dannoso viene allora letto direttamente da Pizzini."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini自身が写真(JPEG、PNG、HEIC)を表示し、ボイスメッセージを再生します。便利ですが、その場合、有害なファイルをPizziniが直接読み込みます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini가 직접 사진(JPEG, PNG, HEIC)을 보여 주고 음성 메시지를 재생해요. 더 편하지만, 그러면 해로운 파일을 Pizzini가 직접 읽게 돼요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini viser bilder (JPEG, PNG, HEIC) og spiller av talemeldinger selv. Det er mer praktisk, men en skadelig fil blir da lest direkte av Pizzini."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini toont foto’s (JPEG, PNG, HEIC) en speelt spraakberichten zelf af. Dat is handiger, maar een schadelijk bestand wordt dan rechtstreeks door Pizzini gelezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini samo pokazuje zdjęcia (JPEG, PNG, HEIC) i odtwarza wiadomości głosowe. Jest wygodniej, ale szkodliwy plik jest wtedy odczytywany bezpośrednio przez Pizzini."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini apresenta fotografias (JPEG, PNG, HEIC) e reproduz mensagens de voz por si próprio. É mais cómodo, mas um ficheiro nocivo é então lido diretamente pelo Pizzini."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini afișează singur fotografiile (JPEG, PNG, HEIC) și redă mesajele vocale. Este mai comod, dar un fișier dăunător este atunci citit direct de Pizzini."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini samo zobrazí fotky (JPEG, PNG, HEIC) a prehrá hlasové správy. Je to pohodlnejšie, ale škodlivý súbor potom číta priamo Pizzini."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini sam prikaže fotografije (JPEG, PNG, HEIC) in predvaja glasovna sporočila. To je udobneje, vendar škodljivo datoteko potem neposredno bere Pizzini."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini visar foton (JPEG, PNG, HEIC) och spelar upp röstmeddelanden själv. Det är bekvämare, men en skadlig fil läses då direkt av Pizzini."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini fotoğrafları (JPEG, PNG, HEIC) kendisi gösterir ve sesli mesajları kendisi oynatır. Daha kolaydır, ancak zararlı bir dosya bu durumda doğrudan Pizzini tarafından okunur."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini сам відображає фото (JPEG, PNG, HEIC) і відтворює голосові повідомлення. Це зручніше, але шкідливий файл тоді читає безпосередньо Pizzini."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 會自行顯示照片（JPEG、PNG、HEIC）並播放語音訊息。這樣比較方便，但有害的檔案就會由 Pizzini 直接讀取。"
           }
         }
       }
@@ -93689,150 +93840,151 @@
         }
       }
     },
-    "Skip — I'll enable in Settings later" : {
+    "Shows your 1:1 chats above your groups. Turn it off to show groups first." : {
+      "comment" : "Settings, Chats section footer: explains the Contacts before groups switch",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skip — I'll enable in Settings later"
+            "value" : "Shows your 1:1 chats above your groups. Turn it off to show groups first."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Přeskočit, zapnu to později v Nastavení"
+            "value" : "Zobrazí vaše konverzace 1:1 nad skupinami. Když to vypnete, budou nahoře skupiny."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spring over, jeg slår det til i Indstillinger senere"
+            "value" : "Viser dine 1:1-samtaler over dine grupper. Slå fra for at vise grupper først."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Überspringen, ich aktiviere es später in den Einstellungen"
+            "value" : "Zeigt deine 1:1-Chats über deinen Gruppen. Schalte es aus, um zuerst die Gruppen zu zeigen."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Παράλειψη, θα το ενεργοποιήσω αργότερα στις Ρυθμίσεις"
+            "value" : "Εμφανίζει τις συνομιλίες ένας προς έναν πάνω από τις ομάδες σας. Απενεργοποιήστε το για να εμφανίζονται πρώτα οι ομάδες."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Omitir; lo activaré más tarde en Ajustes"
+            "value" : "Muestra tus chats individuales por encima de tus grupos. Desactívalo para mostrar primero los grupos."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ohita, otan käyttöön myöhemmin Asetuksissa"
+            "value" : "Näyttää kahdenkeskiset keskustelusi ryhmien yläpuolella. Poista käytöstä, niin ryhmät näytetään ensin."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Passer, je l’activerai plus tard dans Réglages"
+            "value" : "Affiche vos discussions individuelles au-dessus de vos groupes. Désactivez l’option pour afficher d’abord les groupes."
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preskoči, kasnije ću to uključiti u Postavkama"
+            "value" : "Prikazuje vaše razgovore 1:1 iznad grupa. Isključite za prikaz grupa na prvom mjestu."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kihagyás, később bekapcsolom a Beállításokban"
+            "value" : "Az egyéni csevegéseit a csoportok fölött jeleníti meg. Kikapcsolva a csoportok kerülnek előre."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salta, le attivo più tardi in Impostazioni"
+            "value" : "Mostra le tue chat 1:1 sopra i gruppi. Disattivalo per mostrare prima i gruppi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スキップ(あとで設定でオンにします)"
+            "value" : "1対1のチャットをグループの上に表示します。オフにすると、グループが先に表示されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "건너뛰기, 나중에 설정에서 켤게요"
+            "value" : "1:1 대화를 그룹 위에 보여 줘요. 끄면 그룹을 먼저 보여 줘요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hopp over, jeg slår på senere i Innstillinger"
+            "value" : "Viser samtalene dine med enkeltkontakter over gruppene. Slå av for å vise gruppene først."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Overslaan, ik zet het later aan in Instellingen"
+            "value" : "Toont je 1-op-1 chats boven je groepen. Zet het uit om eerst de groepen te tonen."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pomiń: włączę później w Ustawieniach"
+            "value" : "Pokazuje twoje czaty 1:1 nad grupami. Wyłącz, aby najpierw pokazywać grupy."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saltar, ativar mais tarde nas Definições"
+            "value" : "Mostra as conversas individuais acima dos grupos. Desative para mostrar primeiro os grupos."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Omite, voi activa mai târziu din Configurări"
+            "value" : "Afișează conversațiile 1:1 deasupra grupurilor. Dezactivați opțiunea pentru a afișa mai întâi grupurile."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preskočiť, zapnem to neskôr v Nastaveniach"
+            "value" : "Zobrazí vaše konverzácie 1:1 nad skupinami. Po vypnutí sa najprv zobrazia skupiny."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preskoči: pozneje v Nastavitvah"
+            "value" : "Prikaže vaše klepete 1:1 nad skupinami. Izklopite, če želite najprej prikazati skupine."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hoppa över, jag aktiverar det i Inställningar senare"
+            "value" : "Visar dina enskilda chattar ovanför dina grupper. Stäng av för att visa grupperna först."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atla, daha sonra Ayarlar’dan açarım"
+            "value" : "Bire bir sohbetlerinizi grupların üstünde gösterir. Önce grupları göstermek için kapatın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пропустити, увімкну пізніше в Параметрах"
+            "value" : "Показує особисті чати над групами. Вимкніть, щоб спершу показувати групи."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "跳過，我稍後在「設定」中開啟"
+            "value" : "把你的一對一聊天顯示在群組上方。關閉後，會先顯示群組。"
           }
         }
       }
@@ -95021,6 +95173,155 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「跟隨系統」會依照你 iOS 的「螢幕顯示與亮度」設定。選擇「淺色」或「深色」，則不論系統為何都固定使用該外觀。"
+          }
+        }
+      }
+    },
+    "Tap a chat three times quickly to delete it at once. There is no undo." : {
+      "comment" : "Settings, Chats section footer: explains the Panic mode switch",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap a chat three times quickly to delete it at once. There is no undo."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klepněte na konverzaci rychle třikrát a okamžitě se smaže. Nelze to vrátit zpět."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryk hurtigt tre gange på en samtale for at slette den med det samme. Det kan ikke fortrydes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe schnell dreimal auf einen Chat, um ihn sofort zu löschen. Das lässt sich nicht rückgängig machen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πατήστε τρεις φορές γρήγορα μια συνομιλία για να τη διαγράψετε αμέσως. Δεν υπάρχει αναίρεση."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca un chat tres veces rápido para eliminarlo al instante. No se puede deshacer."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napauta keskustelua nopeasti kolme kertaa, niin se poistetaan heti. Toimintoa ei voi kumota."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez une discussion trois fois rapidement pour la supprimer aussitôt. Il n’y a pas d’annulation possible."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brzo dodirnite razgovor triput da ga odmah izbrišete. Radnja se ne može poništiti."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koppintson gyorsan háromszor egy csevegésre, hogy azonnal törölje. A művelet nem vonható vissza."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca una chat tre volte velocemente per eliminarla subito. Non si può annullare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットを素早く3回タップすると、すぐに削除されます。元に戻せません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화를 빠르게 세 번 탭하면 바로 삭제돼요. 되돌릴 수 없어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trykk raskt tre ganger på en samtale for å slette den med en gang. Det kan ikke angres."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tik drie keer snel op een chat om hem direct te verwijderen. Ongedaan maken kan niet."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stuknij czat szybko trzy razy, aby usunąć go od razu. Nie można tego cofnąć."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque numa conversa três vezes depressa para a apagar de imediato. Não é possível anular."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atingeți rapid o conversație de trei ori pentru a o șterge imediat. Nu există anulare."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trikrát rýchlo ťuknite na konverzáciu a okamžite sa odstráni. Nedá sa to vrátiť späť."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hitro trikrat se dotaknite klepeta, da ga takoj izbrišete. Razveljavitve ni."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tryck snabbt tre gånger på en chatt för att radera den direkt. Det går inte att ångra."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sohbete hızlıca üç kez dokunarak sohbeti hemen silin. Geri alınamaz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Швидко торкніться чату тричі, щоб миттєво видалити його. Скасувати це неможливо."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天上快速連點三下，就會立即刪除。無法還原。"
           }
         }
       }

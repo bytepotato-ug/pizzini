@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"No more contacts to add — every 1:1-paired contact is already in this group, or pair more contacts first."</string>
     <string name="no_one_is_blocked_a0c785">"No one is blocked."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"No phone numbers. Pair with QR codes in person."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"No telemetry, no analytics, no third-party SDKs."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"No telemetry, no analytics, no ads, no crash reporting."</string>
     <string name="none_dc937b">"None"</string>
     <string name="none_of_your_relays_has_572814">"None of your relays has confirmed support for linked devices yet. Linking is still possible; messages reach the new device once a relay supports it."</string>
     <string name="not_a_contact_card_301fcb">"Not a contact card"</string>

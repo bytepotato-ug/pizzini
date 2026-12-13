@@ -268,7 +268,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nu mai există contacte de adăugat: fiecare contact asociat 1:1 este deja în acest grup. Asociați mai întâi alte contacte."</string>
     <string name="no_one_is_blocked_a0c785">"Niciun contact blocat."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Fără numere de telefon. Asociere prin coduri QR, față în față."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Fără telemetrie, fără analiză, fără SDK-uri terțe."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Fără telemetrie, fără analiză, fără reclame, fără rapoarte de blocare."</string>
     <string name="none_dc937b">"Niciunul"</string>
     <string name="none_of_your_relays_has_572814">"Niciunul dintre releele dvs. nu a confirmat încă suportul pentru dispozitive conectate. Conectarea este totuși posibilă; mesajele ajung la dispozitivul nou după ce un releu îl suportă."</string>
     <string name="not_a_contact_card_301fcb">"Nu este un card de contact"</string>

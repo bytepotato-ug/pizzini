@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"No quedan más contactos que añadir: todos los contactos emparejados individualmente ya están en este grupo. Empareja antes más contactos."</string>
     <string name="no_one_is_blocked_a0c785">"No hay nadie bloqueado."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Sin números de teléfono. Empareja con códigos QR en persona."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Sin telemetría, sin analítica y sin SDK de terceros."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Sin telemetría, sin analítica, sin anuncios y sin informes de fallos."</string>
     <string name="none_dc937b">"Ninguno"</string>
     <string name="none_of_your_relays_has_572814">"Ninguno de tus relés ha confirmado aún que admita dispositivos vinculados. Aun así se puede vincular; los mensajes llegarán al dispositivo nuevo cuando un relé lo admita."</string>
     <string name="not_a_contact_card_301fcb">"No es una tarjeta de contacto"</string>

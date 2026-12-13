@@ -264,7 +264,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"沒有更多可加入的聯絡人：每位一對一配對的聯絡人都已在這個群組中，或請先配對更多聯絡人。"</string>
     <string name="no_one_is_blocked_a0c785">"沒有封鎖任何人。"</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"沒有電話號碼。當面以 QR Code 配對。"</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"沒有遙測，沒有分析，沒有第三方 SDK。"</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"沒有遙測，沒有分析，沒有廣告，沒有當機報告。"</string>
     <string name="none_dc937b">"無"</string>
     <string name="none_of_your_relays_has_572814">"你的中繼站都還沒有確認支援已連結的裝置。仍然可以連結；等有中繼站支援之後，訊息才會送到新裝置。"</string>
     <string name="not_a_contact_card_301fcb">"不是聯絡人名片"</string>

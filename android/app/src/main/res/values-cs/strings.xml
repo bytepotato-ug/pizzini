@@ -270,7 +270,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Už není koho přidat: každý kontakt spárovaný 1:1 už ve skupině je, nebo nejdřív spárujte další kontakty."</string>
     <string name="no_one_is_blocked_a0c785">"Nikdo není blokován."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Žádná telefonní čísla. Párujte osobně přes QR kódy."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Žádná telemetrie, žádná analytika, žádné SDK třetích stran."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Žádná telemetrie, žádná analytika, žádné reklamy, žádné hlášení o pádech."</string>
     <string name="none_dc937b">"Žádné"</string>
     <string name="none_of_your_relays_has_572814">"Žádný z vašich relayů zatím nepotvrdil podporu propojených zařízení. Propojení je přesto možné; zprávy dorazí na nové zařízení, jakmile ho některý relay podpoří."</string>
     <string name="not_a_contact_card_301fcb">"Není to kontaktní karta"</string>

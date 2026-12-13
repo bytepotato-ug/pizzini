@@ -267,7 +267,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Non ci sono altri contatti da aggiungere: ogni contatto abbinato 1:1 è già in questo gruppo, oppure abbina prima altri contatti."</string>
     <string name="no_one_is_blocked_a0c785">"Nessun contatto bloccato."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Niente numeri di telefono. Ci si abbina con i codici QR, di persona."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Nessuna telemetria, nessuna analisi, nessun SDK di terze parti."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Nessuna telemetria, nessuna analisi, nessuna pubblicità, nessun report dei crash."</string>
     <string name="none_dc937b">"Nessuno"</string>
     <string name="none_of_your_relays_has_572814">"Nessuno dei tuoi relay ha ancora confermato di supportare i dispositivi collegati. Il collegamento è comunque possibile; i messaggi arriveranno al nuovo dispositivo quando un relay lo supporterà."</string>
     <string name="not_a_contact_card_301fcb">"Non è una scheda contatto"</string>

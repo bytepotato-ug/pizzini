@@ -53,7 +53,7 @@ Argon2id therefore has two parameter sets, not one: 64 MiB, 3 passes and 1 lane 
 - No new primitives. Every primitive comes from libsignal or from a named, pinned crate (table above). libsignal does the messaging protocol; the protocol code Pizzini composes itself is listed in the table so that a review covers it too.
 - No phone-number-based identity, ever.
 - No clearnet message transport. Documented exceptions are the transparency-log fetch from `raw.githubusercontent.com` over HTTPS and Apple's captive-portal probe when Tor bootstrap stalls.
-- No analytics, telemetry, or third-party SDKs.
+- No analytics, telemetry, ads, or crash reporting. Third-party code is limited to open-source libraries such as libsignal and Arti.
 - No automatic media loading. Pegasus 2021 was an iMessage zero-click via image parsing.
 - Attachment preview defaults off. Strict mode renders no received bytes in Pizzini; the user saves to Files first. QuickLook and tap-to-render inline image thumbnails are explicit opt-ins that widen the parser surface.
 - No auto-download of attachments. The chunked-attachment flow only fires once both peers are paired and the user is in the chat. No automatic thumbnail generation, no in-app archive extraction, no in-app PDF rendering.

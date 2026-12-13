@@ -267,7 +267,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Der er ikke flere kontakter at tilføje. Alle kontakter, du har parret 1:1, er allerede i gruppen. Par dig ellers med flere kontakter først."</string>
     <string name="no_one_is_blocked_a0c785">"Ingen er blokeret."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Ingen telefonnumre. Par jer med QR-koder personligt."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Ingen telemetri, ingen analyse, ingen SDK'er fra tredjepart."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Ingen telemetri, ingen analyse, ingen reklamer, ingen nedbrudsrapportering."</string>
     <string name="none_dc937b">"Ingen"</string>
     <string name="none_of_your_relays_has_572814">"Ingen af dine relæer har endnu bekræftet understøttelse af tilknyttede enheder. Du kan stadig tilknytte; beskeder når frem til den nye enhed, når et relæ understøtter det."</string>
     <string name="not_a_contact_card_301fcb">"Ikke et kontaktkort"</string>

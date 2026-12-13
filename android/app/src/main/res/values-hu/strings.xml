@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nincs több hozzáadható névjegy: minden 1:1-ben párosított névjegy már a csoportban van, vagy előbb párosítson több névjegyet."</string>
     <string name="no_one_is_blocked_a0c785">"Senki sincs letiltva."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Nincs telefonszám. Párosítás személyesen, QR-kóddal."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Nincs telemetria, nincs analitika, nincsenek külső SDK-k."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Nincs telemetria, nincs analitika, nincsenek hirdetések, nincs összeomlásjelentés."</string>
     <string name="none_dc937b">"Nincs"</string>
     <string name="none_of_your_relays_has_572814">"Egyik relé sem erősítette még meg, hogy támogatja a társított eszközöket. A társítás ettől még lehetséges; az üzenetek akkor érnek el az új eszközre, amikor egy relé támogatja."</string>
     <string name="not_a_contact_card_301fcb">"Nem névjegykártya"</string>

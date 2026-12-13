@@ -267,7 +267,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Inga fler kontakter att lägga till. Alla kontakter som du parat ihop dig med personligen finns redan i gruppen, eller så får du para ihop fler kontakter först."</string>
     <string name="no_one_is_blocked_a0c785">"Ingen är blockerad."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Inga telefonnummer. Para ihop med QR-koder personligen."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Ingen telemetri, ingen användaranalys, inga SDK:er från tredje part."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Ingen telemetri, ingen användaranalys, inga annonser, ingen kraschrapportering."</string>
     <string name="none_dc937b">"Inga"</string>
     <string name="none_of_your_relays_has_572814">"Inget av dina reläer har ännu bekräftat stöd för länkade enheter. Det går fortfarande att länka; meddelandena når den nya enheten när ett relä stöder det."</string>
     <string name="not_a_contact_card_301fcb">"Inte ett kontaktkort"</string>

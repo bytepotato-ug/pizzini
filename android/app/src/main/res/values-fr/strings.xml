@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Plus aucun contact à ajouter : tous les contacts appairés en direct sont déjà dans ce groupe, ou appairez d’abord d’autres contacts."</string>
     <string name="no_one_is_blocked_a0c785">"Aucun contact bloqué."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Aucun numéro de téléphone. Appairage par QR code, en personne."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Aucune télémétrie, aucune analyse, aucun SDK tiers."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Aucune télémétrie, aucune analyse, aucune publicité, aucun rapport de plantage."</string>
     <string name="none_dc937b">"Aucun"</string>
     <string name="none_of_your_relays_has_572814">"Aucun de vos relais n’a encore confirmé prendre en charge les appareils associés. L’association reste possible ; les messages parviendront au nouvel appareil dès qu’un relais le prendra en charge."</string>
     <string name="not_a_contact_card_301fcb">"Carte de contact non valide"</string>
