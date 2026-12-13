@@ -267,7 +267,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Ei enempää lisättäviä yhteystietoja. Jokainen yhdistetty yhteystieto on jo tässä ryhmässä, tai yhdistä ensin lisää yhteystietoja."</string>
     <string name="no_one_is_blocked_a0c785">"Ketään ei ole estetty."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Ei puhelinnumeroita. Yhdistä QR-koodeilla kasvokkain."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Ei telemetriaa, ei analytiikkaa, ei kolmannen osapuolen SDK:ita."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Ei telemetriaa, ei analytiikkaa, ei mainoksia, ei kaatumisraportointia."</string>
     <string name="none_dc937b">"Ei yhtään"</string>
     <string name="none_of_your_relays_has_572814">"Mikään välityspalvelimistasi ei ole vielä vahvistanut tukevansa yhdistettyjä laitteita. Yhdistäminen on silti mahdollista; viestit saapuvat uudelle laitteelle, kun jokin välityspalvelin tukee sitä."</string>
     <string name="not_a_contact_card_301fcb">"Ei ole yhteystietokortti"</string>

@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Keine weiteren Kontakte zum Hinzufügen: Jeder 1:1-gekoppelte Kontakt ist schon in dieser Gruppe, oder koppele zuerst weitere Kontakte."</string>
     <string name="no_one_is_blocked_a0c785">"Niemand ist blockiert."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Keine Telefonnummern. Koppeln per QR-Code, persönlich."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Keine Telemetrie, keine Analysen, keine SDKs von Dritten."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Keine Telemetrie, keine Analysen, keine Werbung, keine Absturzmeldungen."</string>
     <string name="none_dc937b">"Keine"</string>
     <string name="none_of_your_relays_has_572814">"Keines deiner Relays hat bisher bestätigt, verknüpfte Geräte zu unterstützen. Das Verknüpfen ist trotzdem möglich; Nachrichten erreichen das neue Gerät, sobald ein Relay es unterstützt."</string>
     <string name="not_a_contact_card_301fcb">"Keine Kontaktkarte"</string>

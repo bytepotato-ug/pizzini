@@ -264,7 +264,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"추가할 연락처가 더 없어요. 일대일로 페어링한 연락처가 모두 이미 이 그룹에 있어요. 먼저 연락처를 더 페어링하세요."</string>
     <string name="no_one_is_blocked_a0c785">"차단한 사람이 없어요."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"전화번호가 없어요. 직접 만나 QR 코드로 페어링해요."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"원격 측정도, 분석도, 서드파티 SDK도 없어요."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"원격 측정도, 분석도, 광고도, 충돌 보고서도 없어요."</string>
     <string name="none_dc937b">"없음"</string>
     <string name="none_of_your_relays_has_572814">"연결된 기기를 지원한다고 확인된 릴레이가 아직 없어요. 그래도 연결은 할 수 있어요. 릴레이가 지원하게 되면 메시지가 새 기기에 도착해요."</string>
     <string name="not_a_contact_card_301fcb">"연락처 카드가 아니에요"</string>

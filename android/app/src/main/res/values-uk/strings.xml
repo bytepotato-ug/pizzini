@@ -270,7 +270,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Більше немає контактів для додавання: кожен контакт, доданий особисто, уже в цій групі, або спершу додайте більше контактів."</string>
     <string name="no_one_is_blocked_a0c785">"Нікого не заблоковано."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Жодних номерів телефонів. Додавайте контакти за QR-кодами особисто."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Жодної телеметрії, жодної аналітики, жодних сторонніх SDK."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Жодної телеметрії, жодної аналітики, жодної реклами, жодних звітів про збої."</string>
     <string name="none_dc937b">"Немає"</string>
     <string name="none_of_your_relays_has_572814">"Жоден із ваших ретрансляторів ще не підтвердив підтримку пов’язаних пристроїв. Пов’язати пристрій усе ж можна; повідомлення дійдуть до нового пристрою, коли ретранслятор це підтримає."</string>
     <string name="not_a_contact_card_301fcb">"Це не контактна картка"</string>

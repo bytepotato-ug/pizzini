@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Geen contacten meer om toe te voegen: elk contact waarmee je 1-op-1 bent gekoppeld, zit al in deze groep. Koppel eerst meer contacten."</string>
     <string name="no_one_is_blocked_a0c785">"Niemand is geblokkeerd."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Geen telefoonnummers. Koppel persoonlijk met QR-codes."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Geen telemetrie, geen analyse, geen SDK’s van derden."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Geen telemetrie, geen analyse, geen advertenties, geen crashrapportage."</string>
     <string name="none_dc937b">"Geen"</string>
     <string name="none_of_your_relays_has_572814">"Geen van je relays heeft al bevestigd dat gekoppelde apparaten worden ondersteund. Koppelen kan nog steeds; berichten bereiken het nieuwe apparaat zodra een relay het ondersteunt."</string>
     <string name="not_a_contact_card_301fcb">"Geen contactkaart"</string>

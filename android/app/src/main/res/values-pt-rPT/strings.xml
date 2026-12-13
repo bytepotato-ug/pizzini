@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Não há mais contactos para adicionar: todos os contactos emparelhados individualmente já estão neste grupo, ou emparelhe primeiro mais contactos."</string>
     <string name="no_one_is_blocked_a0c785">"Ninguém está bloqueado."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Sem números de telefone. Emparelhe com códigos QR, pessoalmente."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Sem telemetria, sem análises, sem SDKs de terceiros."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Sem telemetria, sem análises, sem publicidade, sem relatórios de falhas."</string>
     <string name="none_dc937b">"Nenhum"</string>
     <string name="none_of_your_relays_has_572814">"Nenhum dos seus retransmissores confirmou ainda suportar dispositivos associados. É possível associar na mesma; as mensagens chegam ao dispositivo novo quando um retransmissor o suportar."</string>
     <string name="not_a_contact_card_301fcb">"Não é um cartão de contacto"</string>

@@ -170,7 +170,38 @@ struct SettingsView: View {
             } header: {
                 Text("Chats")
             } footer: {
-                Text("Panic mode: three fast taps in a chat instantly delete it — no undo. List order: 1:1 chats above groups (or below). Attachment preview: Off renders no bytes inside Pizzini — you save to Files first. QuickLook hands the file to Apple's sandboxed previewer. Inline thumbnail renders JPEG/PNG/HEIC and plays received voice messages in Pizzini's process on tap — trades some parser hardening for convenience.")
+                VStack(alignment: .leading, spacing: 10) {
+                    SettingsFooterPoint(
+                        title: "Panic mode",
+                        text: Text("Tap a chat three times quickly to delete it at once. There is no undo.", comment: "Settings, Chats section footer: explains the Panic mode switch")
+                    )
+                    SettingsFooterPoint(
+                        title: "Contacts before groups",
+                        text: Text("Shows your 1:1 chats above your groups. Turn it off to show groups first.", comment: "Settings, Chats section footer: explains the Contacts before groups switch")
+                    )
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Attachment preview").fontWeight(.semibold)
+                        VStack(alignment: .leading, spacing: 8) {
+                            SettingsFooterPoint(
+                                title: "Off (filename only)",
+                                text: Text("Pizzini shows only the file name and opens nothing. Save the file to Files to view it.", comment: "Settings, Chats section footer: explains the attachment preview option Off")
+                            )
+                            SettingsFooterPoint(
+                                title: "QuickLook (Apple sandbox)",
+                                text: Text("Apple's previewer opens the file in its own sandbox, outside Pizzini.", comment: "Settings, Chats section footer: explains the attachment preview option QuickLook")
+                            )
+                            SettingsFooterPoint(
+                                title: "Inline thumbnail (in-process)",
+                                text: Text("Pizzini shows photos (JPEG, PNG, HEIC) and plays voice messages itself. More convenient, but a harmful file is then read by Pizzini directly.", comment: "Settings, Chats section footer: explains the attachment preview option Inline thumbnail")
+                            )
+                        }
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(.tertiary).frame(width: 2)
+                        }
+                    }
+                }
+                .padding(.top, 4)
             }
 
             if store.state.qrBlockEffective == false {
@@ -289,6 +320,21 @@ struct SettingsView: View {
 /// and moves it below when large text or a long translation needs the room.
 /// An earlier `ViewThatFits` version mismeasured inside `Form` and rendered
 /// rows several times too tall with the title missing.
+/// One explained setting in a section footer: the setting's own name in
+/// bold on its own line, the explanation below. Easier to scan than one
+/// paragraph that explains several switches at once.
+private struct SettingsFooterPoint: View {
+    let title: LocalizedStringKey
+    let text: Text
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).fontWeight(.semibold).foregroundStyle(.primary)
+            text
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct SettingsRow: View {
     let icon: String
     let title: LocalizedStringKey

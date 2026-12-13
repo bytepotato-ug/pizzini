@@ -266,7 +266,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Eklenecek başka kişi yok: bire bir eşleştirilmiş her kişi zaten bu grupta. Önce daha fazla kişi eşleştirin."</string>
     <string name="no_one_is_blocked_a0c785">"Hiç kimse engellenmedi."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Telefon numarası yok. Yüz yüze QR kodlarıyla eşleştirin."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Telemetri yok, analitik yok, üçüncü taraf SDK yok."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Telemetri yok, analitik yok, reklam yok, çökme raporu yok."</string>
     <string name="none_dc937b">"Yok"</string>
     <string name="none_of_your_relays_has_572814">"Aktarıcılarınızın hiçbiri henüz bağlı cihazları desteklediğini doğrulamadı. Bağlama yine de mümkün; bir aktarıcı desteklediğinde iletiler yeni cihaza ulaşır."</string>
     <string name="not_a_contact_card_301fcb">"Kişi kartı değil"</string>

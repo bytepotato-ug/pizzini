@@ -268,7 +268,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Nema više kontakata za dodavanje: svaki kontakt povezan 1:1 već je u ovoj grupi, ili prvo povežite još kontakata."</string>
     <string name="no_one_is_blocked_a0c785">"Nema blokiranih kontakata."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Bez telefonskih brojeva. Povezivanje QR kodovima uživo."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Bez telemetrije, bez analitike, bez SDK-ova trećih strana."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Bez telemetrije, bez analitike, bez oglasa, bez izvješćivanja o rušenjima."</string>
     <string name="none_dc937b">"Nema"</string>
     <string name="none_of_your_relays_has_572814">"Nijedan od vaših releja još nije potvrdio podršku za povezane uređaje. Povezivanje je ipak moguće; poruke stižu na novi uređaj čim ga neki relej podrži."</string>
     <string name="not_a_contact_card_301fcb">"Nije kontaktna kartica"</string>

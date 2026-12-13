@@ -151,7 +151,7 @@ fun SettingsScreen(
             PasscodeSection(graph, engine)
             HorizontalDivider()
             Section(stringResource(R.string.privacy_54a57c)) {
-                Text(stringResource(R.string.no_telemetry_no_analytics_no_cb734d), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.no_telemetry_no_analytics_no_ads_43e7a9), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = onFaq) { Text(stringResource(R.string.faq_dbc468)) }
             }
             HorizontalDivider()

@@ -267,7 +267,7 @@
     <string name="no_more_contacts_to_add_every_1_a8fe05">"Ingen flere kontakter å legge til. Alle kontakter du har lagt til direkte (1:1) er allerede i denne gruppen, eller du må legge til flere kontakter først."</string>
     <string name="no_one_is_blocked_a0c785">"Ingen er blokkert."</string>
     <string name="no_phone_numbers_pair_with_qr_45aa53">"Ingen telefonnumre. Legg til kontakter med QR-koder ansikt til ansikt."</string>
-    <string name="no_telemetry_no_analytics_no_cb734d">"Ingen telemetri, ingen analyse, ingen tredjeparts-SDK-er."</string>
+    <string name="no_telemetry_no_analytics_no_ads_43e7a9">"Ingen telemetri, ingen analyse, ingen reklame, ingen krasjrapportering."</string>
     <string name="none_dc937b">"Ingen"</string>
     <string name="none_of_your_relays_has_572814">"Ingen av reléene dine har bekreftet støtte for tilknyttede enheter ennå. Du kan fortsatt knytte til en enhet; meldingene når den nye enheten så snart et relé støtter det."</string>
     <string name="not_a_contact_card_301fcb">"Ikke et kontaktkort"</string>
