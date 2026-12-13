@@ -836,22 +836,29 @@ struct ProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 24) {
-                privacyWarning
+            VStack(spacing: 20) {
+                if revealed && shownCard != nil {
+                    compactWarning
+                        .transition(.opacity)
+                }
                 qrSurface
                 if revealed {
                     usageHint
                     actions
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
             .padding(.bottom, 32)
+            // The code card is a compact element: on iPad and Mac it stays
+            // a comfortable size instead of stretching over the window.
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Your QR code")
         .navigationBarTitleDisplayMode(.inline)
         // Cover this surface during a screen recording or external
-        // display — this is the highest-leak surface in the app
+        // display: this is the highest-leak surface in the app
         // (a single capture deanonymises the user), so the shield
         // applies even if `revealed == false`.
         .screenCaptureShielded()
@@ -872,94 +879,118 @@ struct ProfileView: View {
         }
     }
 
-    private var privacyWarning: some View {
-        HStack(alignment: .top, spacing: 12) {
+    /// Side length of the code itself. The hidden state reserves the same
+    /// height, so revealing the code does not make the page jump.
+    private static let codeSide: CGFloat = 280
+
+    /// One line once the code is visible: the full warning was already
+    /// read on the hidden card before the reveal.
+    private var compactWarning: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.shield.fill")
-                .font(.title3)
                 .foregroundStyle(.orange)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Show this only to the person you want to chat with.")
-                    .font(.callout.weight(.semibold))
-                Text("A photo of this code — even from a window, a security camera, or someone behind you — identifies you on Pizzini's network. Make sure no one else can see your screen before you reveal it.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Show this only to the person you want to chat with.")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.orange.opacity(0.10))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.orange.opacity(0.12))
         )
     }
 
     @ViewBuilder
     private var qrSurface: some View {
         if let card = shownCard {
-            ZStack {
+            Group {
                 if revealed {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) { revealed = false }
-                    } label: {
-                        // The window-level `WindowSecureMask` masks
-                        // every surface in the app's window — sheets,
-                        // covers, this QR — from the screenshot /
-                        // mirroring / AirPlay capture pipeline. No
-                        // per-view shield is required here.
-                        ContactQRImage(card: card)
+                    VStack(spacing: 14) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { revealed = false }
+                        } label: {
+                            // The window-level `WindowSecureMask` masks
+                            // every surface in the app's window, sheets,
+                            // covers and this QR, from the screenshot,
+                            // mirroring and AirPlay capture pipeline. No
+                            // per-view shield is required here.
+                            ContactQRImage(card: card, sideLength: Self.codeSide)
+                        }
+                        .buttonStyle(.plain)
+                        Text("Tap the code to hide it again.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
                     }
-                    .buttonStyle(.plain)
                 } else {
                     hiddenPlaceholder
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: Self.codeSide + 56)
+            .padding(20)
+            .background(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemBackground))
+            )
         } else {
             ProgressView("preparing identity…")
-                .frame(minHeight: 304)
+                .frame(maxWidth: .infinity, minHeight: Self.codeSide + 96)
         }
     }
 
+    /// The hidden card carries the whole warning, so it is read before
+    /// the code is shown, and one clear call to action.
     private var hiddenPlaceholder: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) { revealed = true }
-        } label: {
-            VStack(spacing: 14) {
-                Image(systemName: "eye.slash.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.secondary)
-                Text("Code hidden for privacy")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text("Tap to reveal")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.tint)
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(Color.orange.opacity(0.15))
+                    .frame(width: 64, height: 64)
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(.orange)
             }
-            .frame(maxWidth: .infinity, minHeight: 304)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemBackground))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.secondary.opacity(0.20), lineWidth: 1)
-            )
+            .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                Text("Code hidden for privacy")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                Text("Show this only to the person you want to chat with.")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("A photo of this code — even from a window, a security camera, or someone behind you — identifies you on Pizzini's network. Make sure no one else can see your screen before you reveal it.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { revealed = true }
+            } label: {
+                Label("Tap to reveal", systemImage: "eye")
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .prominentLabelText()
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .accessibilityHint(Text("QR code hidden. Tap to reveal."))
+            .padding(.top, 4)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("QR code hidden. Tap to reveal.")
+        .frame(maxWidth: .infinity)
     }
 
     private var usageHint: some View {
-        VStack(spacing: 6) {
-            Text("Tap the code to hide it again.")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
-            Text("They scan this with Pizzini, then show you theirs. Both scans unlock the chat.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
+        Text("They scan this with Pizzini, then show you theirs. Both scans unlock the chat.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
     }
 
     @ViewBuilder
@@ -970,7 +1001,7 @@ struct ProfileView: View {
         // pushing their identity to the system pasteboard before
         // realising it's the same risk surface.
         if let card = shownCard {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Button {
                     // This writes the identity card to
                     // `UIPasteboard.general` — the SYSTEM-WIDE
@@ -1039,13 +1070,18 @@ struct ProfileView: View {
                     }
                 } label: {
                     Label(copyConfirmation ? "Copied" : "Copy as text", systemImage: copyConfirmation ? "checkmark" : "doc.on.doc")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.large)
+                .buttonBorderShape(.capsule)
                 Text("This copies your identity to the device clipboard. Until it clears (about a minute), any other app on this device can read it — not just the one you paste into. Use only with someone you'd hand the QR to, and paste it right away.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
             }
 
             DisclosureGroup("Show technical details", isExpanded: $showDetails) {
@@ -1063,7 +1099,11 @@ struct ProfileView: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
-            .padding(.top, 4)
+            .padding(16)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemBackground))
+            )
         }
     }
 }
