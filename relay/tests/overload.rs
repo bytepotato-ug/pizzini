@@ -17,6 +17,12 @@ const T_SEND: u8 = 2;
 const T_STATUS_REQUEST: u8 = 8;
 const T_STATUS_RESPONSE: u8 = 9;
 const T_REGISTER_CHAIN: u8 = 12;
+const T_CHAIN_SEED_DELIVERY: u8 = 13;
+
+/// A sealed envelope as large as the biggest padding bucket (262,144 bytes)
+/// with some of the sealing around it; the relay takes SEND frames up to
+/// 278,528 bytes.
+const LARGEST_SEALED: usize = 262_144 + 4_096;
 
 // ---------------------------------------------------------------------
 // Relay process
@@ -272,7 +278,7 @@ fn unread_outbox_stays_bounded_and_the_connection_is_ended() {
     c.send(&chain.register_frame());
     c.barrier();
 
-    let mut sealed = vec![0x5au8; 1_000_000];
+    let mut sealed = vec![0x5au8; LARGEST_SEALED];
     let mut sent = 0u32;
     for i in 1..=120u32 {
         sealed[..4].copy_from_slice(&i.to_be_bytes());
@@ -344,7 +350,7 @@ fn frames_queued_when_a_stalled_connection_ends_arrive_after_reconnect() {
     c.barrier();
 
     let count = 24u32;
-    let mut sealed = vec![0x5au8; 900_000];
+    let mut sealed = vec![0x5au8; LARGEST_SEALED];
     for i in 1..=count {
         sealed[..4].copy_from_slice(&i.to_be_bytes());
         c.send(&send_v3(&x.id, 600, &chain.token(i), &sealed));
@@ -380,4 +386,186 @@ fn frames_queued_when_a_stalled_connection_ends_arrive_after_reconnect() {
     // buffers and load; only completeness and order are guaranteed.
     assert!(delivered_before <= count as usize, "{delivered_before} before the reconnect");
     assert_eq!(seen, (1..=count).collect::<Vec<_>>());
+}
+
+// =====================================================================
+// Offline queue: bounds and who pays for them
+// =====================================================================
+
+fn seed_v3(to: &[u8], from: &[u8], total_len: usize) -> Vec<u8> {
+    let mut f = vec![T_CHAIN_SEED_DELIVERY];
+    blob(&mut f, to);
+    blob(&mut f, from);
+    assert!(f.len() <= total_len);
+    f.resize(total_len, 0x33);
+    f
+}
+
+/// A recipient that registers a delivery chain and goes away.
+fn offline_recipient(relay: &Relay, tag: u8, length: u32) -> (Identity, Chain) {
+    let who = Identity::new();
+    let chain = Chain::new(tag, length);
+    let mut c = online(relay, &who.hello_v3());
+    c.send(&chain.register_frame());
+    c.barrier();
+    drop(c);
+    // Let the relay see the connection end before anybody sends to it.
+    std::thread::sleep(Duration::from_millis(300));
+    (who, chain)
+}
+
+/// How many SEND frames reach `who` when it connects next.
+fn delivered_on_reconnect(relay: &Relay, who: &Identity) -> usize {
+    let mut c = Client::open(relay, &who.hello_v3());
+    let mut n = c.barrier().iter().filter(|f| f[0] == T_SEND).count();
+    while let Some(f) = c.read_frame(700) {
+        if f[0] == T_SEND {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// One honest message of `sealed_len` bytes for an offline recipient, sent
+/// over its own connection.
+fn send_one(relay: &Relay, to: &Identity, chain: &Chain, index: u32, sealed_len: usize) {
+    let sender = Identity::new();
+    let mut c = online(relay, &sender.hello_v3());
+    c.send(&send_v3(&to.id, 600, &chain.token(index), &vec![0x42u8; sealed_len]));
+    c.barrier();
+}
+
+/// One identity with a delivery chain of its own for each of three offline
+/// recipients fills more than the whole pool with large frames. The pool is
+/// made small so that the test is quick (the relay rewrites its queue file
+/// every few seconds, which is slow in a debug build at the full size). The
+/// frames of an honest recipient that has nothing queued yet still get
+/// stored, because the recipients holding the most give way.
+#[test]
+fn offline_queue_survives_a_flood_of_token_frames() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_POOL_BYTES", "3145728")]);
+    let (honest, honest_chain) = offline_recipient(&relay, 0xA1, 10);
+    let victims: Vec<(Identity, Chain)> = (0..3u8).map(|i| offline_recipient(&relay, 0xB0 + i, 100)).collect();
+
+    let attacker = Identity::new();
+    let mut c = online(&relay, &attacker.hello_v3());
+    let mut sealed = vec![0x5au8; 200_000];
+    for i in 1..=12u32 {
+        for (v, (who, chain)) in victims.iter().enumerate() {
+            sealed[..4].copy_from_slice(&(((v as u32) << 16) | i).to_be_bytes());
+            c.send(&send_v3(&who.id, 604_800, &chain.token(i), &sealed));
+        }
+    }
+    c.barrier();
+
+    // A chunk as large as the flood's frames: more than the few bytes the
+    // flood leaves free, so only giving up the flood's frames makes room.
+    send_one(&relay, &honest, &honest_chain, 1, 200_000);
+    assert_eq!(delivered_on_reconnect(&relay, &honest), 1);
+}
+
+/// A sender that holds a token of its own can only push out its own frames
+/// from the queue of a recipient it shares with others.
+#[test]
+fn a_token_holder_cannot_push_other_senders_out_of_a_queue() {
+    let relay = Relay::start(&[]);
+    let (to, chain_a) = offline_recipient(&relay, 0xC1, 10);
+    // A second chain for the same recipient, registered by the recipient.
+    let chain_b = Chain::new(0xC2, 200);
+    let mut rc = online(&relay, &to.hello_v3());
+    rc.send(&chain_b.register_frame());
+    rc.barrier();
+    drop(rc);
+    std::thread::sleep(Duration::from_millis(300));
+
+    send_one(&relay, &to, &chain_a, 1, 1500);
+    let flooder = Identity::new();
+    let mut fc = online(&relay, &flooder.hello_v3());
+    for i in 1..=150u32 {
+        let mut sealed = vec![0x61u8; 1500];
+        sealed[..4].copy_from_slice(&i.to_be_bytes());
+        fc.send(&send_v3(&to.id, 600, &chain_b.token(i), &sealed));
+    }
+    fc.barrier();
+
+    let mut c = Client::open(&relay, &to.hello_v3());
+    let mut got: Vec<Vec<u8>> = c.barrier().into_iter().filter(|f| f[0] == T_SEND).collect();
+    while let Some(f) = c.read_frame(700) {
+        if f[0] == T_SEND {
+            got.push(f);
+        }
+    }
+    let honest = got.iter().filter(|f| f.ends_with(&[0x42u8; 64])).count();
+    assert_eq!(honest, 1, "the frame of the other sender is still there");
+    assert_eq!(got.len(), 100, "and the queue holds the 99 newest of the flood");
+}
+
+/// Seeds are small by construction; one past the limit ends the connection
+/// instead of being queued for a week.
+#[test]
+fn an_oversized_seed_ends_the_connection() {
+    let relay = Relay::start(&[]);
+    let (honest, honest_chain) = offline_recipient(&relay, 0xA2, 10);
+    let attacker = Identity::new();
+    let mut c = online(&relay, &attacker.hello_v3());
+    let to = [5u8; 33];
+    let mut ended = false;
+    for _ in 0..70 {
+        if !c.try_send(&seed_v3(&to, &attacker.id, 700_000)) {
+            ended = true;
+            break;
+        }
+    }
+    assert!(ended || c.ended_within(10), "a 700,000 byte seed must end the connection");
+    send_one(&relay, &honest, &honest_chain, 1, 1500);
+    assert_eq!(delivered_on_reconnect(&relay, &honest), 1);
+}
+
+/// Seeds of the largest allowed size to made-up recipients fill their own
+/// small pool and nothing else.
+#[test]
+fn seeds_to_made_up_recipients_leave_the_offline_queue_usable() {
+    let relay = Relay::start(&[]);
+    let (honest, honest_chain) = offline_recipient(&relay, 0xA3, 10);
+    let attacker = Identity::new();
+    let mut c = online(&relay, &attacker.hello_v3());
+    for i in 0..250u32 {
+        let mut to = [5u8; 33];
+        to[1..5].copy_from_slice(&i.to_be_bytes());
+        c.send(&seed_v3(&to, &attacker.id, 32_768));
+    }
+    c.barrier();
+    send_one(&relay, &honest, &honest_chain, 1, 1500);
+    assert_eq!(delivered_on_reconnect(&relay, &honest), 1);
+}
+
+/// What a frame of each type may weigh: exactly the limit passes, one byte
+/// more ends the connection before the body is read.
+#[test]
+fn frame_length_limits_hold_per_type() {
+    let relay = Relay::start(&[]);
+    let x = Identity::new();
+
+    // SEND: 94 bytes of header with a 52 byte token, then the sealed part.
+    let mut c = online(&relay, &x.hello_v3());
+    let header = send_v3(&[7u8; 33], 600, &[0u8; 52], &[]).len();
+    c.send(&send_v3(&[7u8; 33], 600, &[0u8; 52], &vec![1u8; 278_528 - header]));
+    c.barrier();
+    assert!(!c.try_send(&send_v3(&[7u8; 33], 600, &[0u8; 52], &vec![1u8; 278_529 - header])) || c.ended_within(10));
+
+    // CHAIN_SEED_DELIVERY.
+    let mut c = online(&relay, &x.hello_v3());
+    c.send(&seed_v3(&[5u8; 33], &x.id, 32_768));
+    c.barrier();
+    assert!(!c.try_send(&seed_v3(&[5u8; 33], &x.id, 32_769)) || c.ended_within(10));
+
+    // REGISTER_CHAIN carries 53 bytes; 129 is over the limit.
+    let mut c = online(&relay, &x.hello_v3());
+    let mut f = Chain::new(0xD1, 4).register_frame();
+    f.resize(129, 0);
+    assert!(!c.try_send(&f) || c.ended_within(10));
+
+    // A type clients never send.
+    let mut c = online(&relay, &x.hello_v3());
+    assert!(!c.try_send(&[99u8, 1, 2, 3]) || c.ended_within(10));
 }

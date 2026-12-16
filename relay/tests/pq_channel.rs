@@ -455,8 +455,8 @@ fn old_clients_and_channel_clients_both_get_in_and_talk_to_each_other() {
     cb.send(&routed_v3(T_CHAIN_SEED_DELIVERY, &a.id, &b.id, b"back"));
     let got = ca.read_frame(5_000).expect("delivered through the channel");
     assert_eq!(got, routed_v4(T_CHAIN_SEED_DELIVERY, &a.id, &b.id, b"back"));
-    // A big frame (several records) survives.
-    let big = vec![0x5a; 200_000];
+    // A big frame (several records of 16 KiB; the most a seed frame may weigh is 32,768 bytes) survives.
+    let big = vec![0x5a; 32_000];
     ca.send(&routed_v4(T_CHAIN_SEED_DELIVERY, &b.id, &a.id, &big));
     let got = cb.read_frame(10_000).expect("big frame");
     assert_eq!(got.len(), 1 + 2 + 33 + 2 + 33 + big.len());

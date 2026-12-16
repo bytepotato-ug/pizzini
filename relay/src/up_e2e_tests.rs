@@ -135,6 +135,7 @@ struct Harness {
     addr: SocketAddr,
     push_tokens: PushTokens,
     routes: Routes,
+    pending: Pending,
     _dir: tempfile::TempDir,
 }
 
@@ -148,7 +149,6 @@ impl Harness {
             PendingStore::load_or_create(
                 state_dir,
                 MAX_PENDING_PER_PEER,
-                MAX_PENDING_DISTINCT_PEERS,
                 MAX_PENDING_TOTAL_FRAMES,
                 MAX_PENDING_TOTAL_BYTES,
             )
@@ -175,6 +175,7 @@ impl Harness {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (r, pt) = (routes.clone(), push_tokens.clone());
+        let pending_handle = pending.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((stream, peer)) = listener.accept().await else { return };
@@ -205,7 +206,7 @@ impl Harness {
                 });
             }
         });
-        Harness { addr, push_tokens, routes, _dir: dir }
+        Harness { addr, push_tokens, routes, pending: pending_handle, _dir: dir }
     }
 
     async fn connect(&self, who: &Who) -> Conn {
@@ -408,6 +409,42 @@ async fn offline_message_triggers_exactly_one_content_free_post() {
     assert!(!raw.contains(&hex(&a.id[..4])) && !raw.contains(&hex(&b.id[..4])));
     // The registration survives a delivered wake-up.
     assert!(h.registered(&b).await.is_some());
+}
+
+/// A frame the offline queue has no room for is neither announced to the
+/// recipient (nothing is there to fetch) nor remembered as accepted: the
+/// sender's retry of the very same ciphertext is taken afresh.
+#[tokio::test]
+async fn a_frame_the_offline_queue_refused_gets_no_wake_up_and_no_dedupe_entry() {
+    let server = PushServer::start(201).await;
+    let h = Harness::start(Some(server.client(vec![]))).await;
+    let (b, chain) = offline_recipient_with_endpoint(&h, &server.endpoint(UP_PATH)).await;
+    let recipient_key = devices::store_key(&b.id, 1);
+
+    // A queue that cannot hold the frame refuses it.
+    h.pending.lock().await.set_queue_bytes(100);
+    let a = Who::new();
+    let mut ca = h.connect(&a).await;
+    let sealed = vec![0x42u8; 400];
+    ca.send(&send_frame(&b.id, &chain.token(1), &sealed)).await;
+    ca.barrier().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(server.hits().is_empty(), "no wake-up for a frame that is not queued");
+    assert!(!h.pending.lock().await.has_queue(&recipient_key));
+
+    // Room again: the same ciphertext (a retry, with the next token) is queued
+    // and announced, not dropped as a duplicate of the refused one.
+    h.pending.lock().await.set_queue_bytes(1 << 20);
+    ca.send(&send_frame(&b.id, &chain.token(2), &sealed)).await;
+    ca.barrier().await;
+    eventually(|| async { server.hits().len() == 1 }).await;
+    assert!(h.pending.lock().await.has_queue(&recipient_key));
+
+    // And now that it is stored, one more retry is a duplicate.
+    ca.send(&send_frame(&b.id, &chain.token(3), &sealed)).await;
+    ca.barrier().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.hits().len(), 1);
 }
 
 #[tokio::test]

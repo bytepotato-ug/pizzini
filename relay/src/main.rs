@@ -462,6 +462,40 @@ const COVER_PAYLOAD_LEN: usize = 256;
 /// stays decode-once.
 const STATUS_BIN_HASH_LEN: usize = 32;
 const MAX_FRAME_BYTES: u32 = 1024 * 1024;
+
+/// Longest frame (type byte included) the relay reads for each frame type;
+/// a longer one ends the connection before its body is read, and so does a
+/// type that is not sent by clients. The generic ceiling above stays as the
+/// outer bound. Sender-chosen sizes decide what a recipient queue and the
+/// offline pool hold, so a frame is only as large as an honest client makes
+/// it:
+///
+///  * SEND and ACK carry a sealed envelope of at most the largest padding
+///    bucket (262,144 bytes, docs/PROTOCOL.md 6.2) plus the routing header, the
+///    token and the sealing around the bucket; the limit leaves 16 KiB for
+///    that.
+///  * CHAIN_SEED_DELIVERY carries one session envelope with its proofs
+///    (16 KiB padding bucket at most), twice that is the limit.
+///  * BUNDLE_RESPONSE carries a bundle (10,696 bytes at most).
+///  * The remaining types are fixed in layout and small.
+const MAX_SEND_FRAME_BYTES: usize = 262_144 + 16_384;
+const MAX_BUNDLE_RESPONSE_FRAME_BYTES: usize = 16_384;
+const MAX_HELLO_FRAME_BYTES: usize = 16_384;
+
+fn max_frame_len(frame_type: u8) -> Option<usize> {
+    match frame_type {
+        FRAME_TYPE_SEND | FRAME_TYPE_ACK => Some(MAX_SEND_FRAME_BYTES),
+        FRAME_TYPE_CHAIN_SEED_DELIVERY => Some(pending_store::SEED_FRAME_BYTES),
+        FRAME_TYPE_BUNDLE_RESPONSE => Some(MAX_BUNDLE_RESPONSE_FRAME_BYTES),
+        FRAME_TYPE_HELLO => Some(MAX_HELLO_FRAME_BYTES),
+        FRAME_TYPE_BUNDLE_REQUEST | FRAME_TYPE_REGISTER_PUSH => Some(1024),
+        FRAME_TYPE_REGISTER_CHAIN => Some(128),
+        FRAME_TYPE_DEREGISTER_PUSH => Some(8),
+        FRAME_TYPE_STATUS_REQUEST => Some(64),
+        FRAME_TYPE_COVER => Some(1 + COVER_PAYLOAD_LEN),
+        _ => None,
+    }
+}
 /// Hard ceiling on a single client's APNs device token. Real tokens are
 /// 32 bytes today; Apple has hinted they may grow. Reject anything above
 /// this so we don't memo absurd buffers per peer.
@@ -478,21 +512,18 @@ const MAX_PUSH_TOKEN_BYTES: usize = 64;
 /// post-seizure leak surface. 100 frames is a generous chat burst.
 const MAX_PENDING_PER_PEER: usize = 100;
 /// Global ceiling on the offline-queue store, independent of how many
-/// distinct `to_id` values appear. Without these, a single
-/// authenticated peer can pick a fresh fabricated `to_id` for every
-/// frame (the no-token CHAIN_SEED_DELIVERY pipe makes `to_id`
-/// attacker-chosen) and grow both the in-RAM map and the on-disk
-/// encrypted `pending.bin` without bound. The store fails closed —
-/// refusing the enqueue, never evicting another peer's frames — once
-/// any of these is hit, so an attacker cannot displace a legitimate
-/// recipient's queued messages either.
+/// distinct `to_id` values appear. Without it a single authenticated peer
+/// can pick a fresh fabricated `to_id` for every frame (the no-token
+/// CHAIN_SEED_DELIVERY pipe makes `to_id` attacker-chosen) and grow both
+/// the in-RAM map and the on-disk encrypted `pending.bin` without bound.
+/// At the ceiling the store makes room by taking it from the queue that
+/// holds the most, never by refusing whoever arrives next (see
+/// `pending_store`), so one sender cannot lock every other recipient out.
 ///
-/// `MAX_PENDING_DISTINCT_PEERS`: cap on the number of distinct peer
-/// queues. `MAX_PENDING_TOTAL_FRAMES` / `MAX_PENDING_TOTAL_BYTES`:
-/// aggregate frame-count / byte-count ceilings across all queues.
-/// Sized for the relay's expected scale (single-digit users, ~1-2 KB
-/// sealed envelopes) with generous headroom.
-const MAX_PENDING_DISTINCT_PEERS: usize = 1024;
+/// `MAX_PENDING_TOTAL_FRAMES` / `MAX_PENDING_TOTAL_BYTES`: aggregate
+/// frame-count / byte-count ceilings across all queues. Sized for the
+/// relay's expected scale (single-digit users, ~1-2 KB sealed envelopes)
+/// with generous headroom.
 const MAX_PENDING_TOTAL_FRAMES: usize = 16_384;
 const MAX_PENDING_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 /// Hard ceiling on a sender-chosen TTL. Anything past 7 days is clamped
@@ -824,9 +855,9 @@ const CHAIN_SEED_DELIVERY_MAX_DISTINCT_TO_IDS: usize = 256;
 /// connection-local distinct-`to_id` set, so it is a *soft,
 /// per-process* anti-flood ceiling, not a hard cross-restart
 /// guarantee. The durable backstop is the persistent `PendingStore`:
-/// its distinct-peer cap is partitioned so unauthenticated seeds can
-/// occupy at most `seed_distinct_peers_cap` of it (F-RP-03), which
-/// bounds absolute disk/RAM growth regardless of restarts. Persisting
+/// untokened seeds live in a sub-pool of their own (and a seed frame is
+/// at most `pending_store::SEED_FRAME_BYTES` long), which bounds
+/// absolute disk/RAM growth regardless of restarts. Persisting
 /// this rate table (like `bundle_req_rate_store`) would only harden
 /// the soft window; the store-growth guarantee already holds without
 /// it.
@@ -1173,12 +1204,11 @@ async fn main() -> std::io::Result<()> {
     // cap is `MAX_PENDING_PER_PEER` — the single source of truth on
     // this constant stays in main.rs so a future tune doesn't need
     // to chase it through two files.
-    let pending_store_inst = PendingStore::load_or_create(
+    let mut pending_store_inst = PendingStore::load_or_create(
         &state_dir,
         MAX_PENDING_PER_PEER,
-        MAX_PENDING_DISTINCT_PEERS,
         MAX_PENDING_TOTAL_FRAMES,
-        MAX_PENDING_TOTAL_BYTES,
+        out_queue::env_at_most("PIZZINI_RELAY_POOL_BYTES", MAX_PENDING_TOTAL_BYTES as u64) as usize,
     )
     .map_err(|e| {
         eprintln!(
@@ -1187,6 +1217,9 @@ async fn main() -> std::io::Result<()> {
         );
         e
     })?;
+    pending_store_inst.set_queue_bytes(
+        out_queue::env_at_most("PIZZINI_RELAY_QUEUE_BYTES", pending_store::QUEUE_BYTES as u64) as usize,
+    );
     println!(
         "  pending-queue store: {} ({} frames across {} peers after TTL purge)",
         state_dir.display(),
@@ -1470,6 +1503,7 @@ async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
 fn spawn_pending_gc(pending: Pending) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(PENDING_GC_INTERVAL);
+        let mut reported = pending_store::PendingStats::default();
         loop {
             tick.tick().await;
             let mut store = pending.lock().await;
@@ -1477,6 +1511,18 @@ fn spawn_pending_gc(pending: Pending) {
                 Ok(0) => {}
                 Ok(n) => dev_peer_log!("pending: GC dropped {n} expired frames"),
                 Err(e) => eprintln!("[pizzini-relay] warn: pending GC persist failed: {e}"),
+            }
+            // Pressure on the offline pool, as counts only: how often the
+            // store gave frames up or had no room, never for whom. Printed
+            // when it changed, so a quiet relay stays quiet.
+            let stats = store.stats();
+            drop(store);
+            if stats != reported {
+                println!(
+                    "pending: pool_evicted={} pool_refused={} queue_evicted={} (since start)",
+                    stats.pool_evicted, stats.pool_refused, stats.queue_evicted,
+                );
+                reported = stats;
             }
         }
     });
@@ -2134,19 +2180,20 @@ async fn read_loop(
                     );
                     continue;
                 }
-                if let Err(reason) =
-                    check_delivery_token(&parsed, chain_validators).await
-                {
-                    dev_peer_elog!(
-                        "rejecting {} → {}: {reason}",
-                        match frame[0] {
-                            FRAME_TYPE_SEND => "SEND",
-                            _ => "ACK",
-                        },
-                        short_hex(&parsed.to_id),
-                    );
-                    continue;
-                }
+                let chain_id = match check_delivery_token(&parsed, chain_validators).await {
+                    Ok(id) => id,
+                    Err(reason) => {
+                        dev_peer_elog!(
+                            "rejecting {} → {}: {reason}",
+                            match frame[0] {
+                                FRAME_TYPE_SEND => "SEND",
+                                _ => "ACK",
+                            },
+                            short_hex(&parsed.to_id),
+                        );
+                        continue;
+                    }
+                };
                 // SEND dedupe across client reconnects. If the
                 // socket dies between the relay accepting the SEND
                 // and the client learning the bytes left, the
@@ -2175,7 +2222,11 @@ async fn read_loop(
                 // outbox cannot observe.
                 let body = &frame[1..];
                 let sealed = body.get(parsed.sealed_offset..).unwrap_or(&[]);
-                if dedupe_check_and_insert(send_dedupes, &self_key, sealed).await {
+                // The hash is recorded only once the frame has been delivered
+                // or queued: a frame the offline queue had no room for must
+                // not make the sender's retry look like a duplicate.
+                let dedupe_key = send_dedupe_key(&self_key, sealed);
+                if dedupe_contains(send_dedupes, &dedupe_key).await {
                     dev_peer_log!(
                         "dedupe drop type={} from {} → {} ({} body bytes, {} sealed bytes): \
                          retry of an already-accepted SEND",
@@ -2208,7 +2259,21 @@ async fn read_loop(
                 };
                 drop(map);
                 if let Some(frame) = to_queue {
-                    enqueue_pending(&to_key, frame, parsed.ttl_seconds, pending, PendingClass::Authorized).await;
+                    let stored = enqueue_pending(
+                        &to_key,
+                        frame,
+                        parsed.ttl_seconds,
+                        pending,
+                        PendingClass::Authorized(chain_id),
+                    )
+                    .await;
+                    if !stored {
+                        // Not queued and not delivered: no dedupe entry, so
+                        // the sender's retry is taken afresh, and no wake-up
+                        // for a message that is not there.
+                        continue;
+                    }
+                    dedupe_insert(send_dedupes, dedupe_key).await;
                     // Close the HELLO-insert vs drain race: the recipient
                     // may have finished its reconnect drain between our
                     // offline check above and this enqueue, or its queue was
@@ -2233,6 +2298,7 @@ async fn read_loop(
                             .await;
                     }
                 } else {
+                    dedupe_insert(send_dedupes, dedupe_key).await;
                     dev_peer_log!(
                         "forward type={frame_type} → {} ({frame_len} bytes, ttl={}s)",
                         short_hex(&parsed.to_id),
@@ -2496,7 +2562,7 @@ async fn read_loop(
                     // seeds carry no sender-chosen TTL field and are
                     // useful whenever the recipient drains, up to
                     // the same 7-day bound as offline SENDs.
-                    enqueue_pending(
+                    let stored = enqueue_pending(
                         &to_key,
                         frame,
                         MAX_PENDING_TTL.as_secs() as u32,
@@ -2504,6 +2570,9 @@ async fn read_loop(
                         PendingClass::Seed(&parsed.from_id),
                     )
                     .await;
+                    if !stored {
+                        continue;
+                    }
                     // Close the reconnect-drain race (see SEND path): if
                     // the recipient came online between our offline check
                     // and this enqueue, wake its pump so the seed isn't
@@ -2528,61 +2597,62 @@ async fn read_loop(
     }
 }
 
-/// Which queue-admission class a pending enqueue belongs to. Token-
-/// authorised SEND/ACK frames (`Authorized`) may use the full
-/// distinct-peer cap; unauthenticated CHAIN_SEED_DELIVERY frames
-/// (`Seed`) are bounded below it so they can't exhaust the slots
-/// authorised offline recipients depend on (F-RP-03).
+/// Which kind of frame a pending enqueue is. The class is the frame's origin
+/// in the offline queue: when a queue or the pool is full, the origin that
+/// holds the most gives way first, so one chain holder or one sending account
+/// can only push out its own frames.
 #[derive(Clone, Copy)]
 enum PendingClass<'a> {
-    Authorized,
+    /// Token-authorised SEND/ACK, with the id of the chain the token is from.
+    Authorized([u8; TOKEN_V2_CHAIN_ID_LEN]),
     /// Untokened seed frame, with the sending account's peer id.
     Seed(&'a [u8]),
 }
 
+/// Queue `frame` for `recipient`. True if it was stored, false if the offline
+/// queue refused it (too large, or nothing could be given up for it) or could
+/// not be written: the caller then neither remembers it as accepted nor wakes
+/// the recipient.
 async fn enqueue_pending(
     recipient: &[u8],
     frame: Vec<u8>,
     ttl_seconds: u32,
     pending: &Pending,
     class: PendingClass<'_>,
-) {
+) -> bool {
     // Per-peer cap + arrival-order eviction live in `PendingStore`.
-    // `enqueue` also atomically persists the new queue state, so a
-    // relay bounce immediately after a SEND from an offline-recipient
-    // path preserves the frame for the recipient's next reconnect —
-    // exactly the failure mode that lost the "dde" message during
-    // the push-token-persistence rollout.
+    // The store defers the write to disk to its flush task: a graceful
+    // shutdown flushes, a crash loses at most the frames of the last flush
+    // interval (the queue is best-effort by design).
     let ttl = clamp_ttl(ttl_seconds);
     let expires_at_unix = encrypted_file::unix_now() + ttl.as_secs();
     let entry = PendingFrame::new(frame, expires_at_unix);
-    let mut store = pending.lock().await;
-    let outcome = match class {
-        PendingClass::Authorized => store.enqueue(recipient.to_vec(), entry),
-        PendingClass::Seed(sender) => store.enqueue_seed(recipient.to_vec(), entry, sender),
+    let origin = match class {
+        PendingClass::Authorized(chain_id) => pending_store::Origin::Chain(chain_id),
+        PendingClass::Seed(sender) => pending_store::Origin::Seed(sender.to_vec()),
     };
-    match outcome {
-        Ok(pending_store::EnqueueOutcome::Stored) => {}
-        Ok(pending_store::EnqueueOutcome::RejectedGlobalCap) => {
-            // The offline-queue store hit a global ceiling (distinct
-            // peers / total frames / total bytes). Fail closed: the
-            // frame is dropped rather than the store grown without
-            // bound or another peer's queue evicted. This is the
-            // intended response to a sender spraying fabricated
-            // `to_id`s — the relay's footprint stays bounded.
+    let mut store = pending.lock().await;
+    match store.enqueue(recipient.to_vec(), entry, origin) {
+        Ok(pending_store::EnqueueOutcome::Stored { evicted }) => {
+            if evicted > 0 {
+                dev_peer_log!(
+                    "pending: {evicted} frames given up to make room for one for {}",
+                    short_hex(recipient),
+                );
+            }
+            true
+        }
+        Ok(pending_store::EnqueueOutcome::Refused(why)) => {
+            // Counted in the store's statistics and reported by the GC task.
             dev_peer_elog!(
-                "[pizzini-relay] pending enqueue refused for {}: global queue cap reached",
+                "pending enqueue refused for {}: {why:?}",
                 short_hex(recipient),
             );
+            false
         }
         Err(e) => {
-            // Persist failure is logged but doesn't fail the
-            // connection. The in-memory copy of the queue is still
-            // valid for this process's lifetime — push delivery
-            // (already best-effort) continues to work; only the
-            // cross-restart guarantee is at risk. Better than
-            // dropping the connection over an I/O hiccup.
-            eprintln!("[pizzini-relay] warn: pending enqueue persist failed: {e}");
+            eprintln!("[pizzini-relay] warn: pending enqueue failed: {e}");
+            false
         }
     }
 }
@@ -2692,16 +2762,20 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
     }
     let mut forwarded = 0usize;
     while let Some(entry) = queue.pop_front() {
-        let bytes = entry.bytes();
         // A frame that cannot be decoded can never be delivered.
-        if bytes.is_empty() {
+        if entry.bytes().is_empty() {
             continue;
         }
-        if out.force_deliver(bytes).is_err() {
-            queue.push_front(entry);
-            break;
+        let mut entry = entry;
+        match out.force_deliver(entry.take_bytes()) {
+            Ok(()) => forwarded += 1,
+            Err(bytes) => {
+                // Not taken: back in front, with its origin and expiry.
+                entry.put_bytes(bytes);
+                queue.push_front(entry);
+                break;
+            }
         }
-        forwarded += 1;
     }
     let outcome = if queue.is_empty() { DrainOutcome::Delivered } else { DrainOutcome::Blocked };
     if outcome == DrainOutcome::Blocked {
@@ -2730,8 +2804,14 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
 fn unwritten_entry(frame: Vec<u8>, now: u64) -> Option<PendingFrame> {
     match frame.first().copied() {
         Some(FRAME_TYPE_SEND | FRAME_TYPE_ACK) => {
-            let ttl_seconds = parse_sealed_v4(&frame[1..]).ok()?.ttl_seconds;
-            Some(PendingFrame::new(frame, now + clamp_ttl(ttl_seconds).as_secs()))
+            let parsed = parse_sealed_v4(&frame[1..]).ok()?;
+            let expires = now + clamp_ttl(parsed.ttl_seconds).as_secs();
+            // The chain the token belongs to stays the frame's origin.
+            let entry = PendingFrame::new(frame, expires);
+            Some(match parsed.token.get(..TOKEN_V2_CHAIN_ID_LEN) {
+                Some(chain_id) => entry.with_chain(chain_id),
+                None => entry,
+            })
         }
         Some(FRAME_TYPE_CHAIN_SEED_DELIVERY) => {
             let from_id = parse_routed_v4(&frame[1..]).ok()?.from_id;
@@ -2808,12 +2888,13 @@ async fn pump(route_key: Vec<u8>, out: OutHandle, pending: Pending, routes: Rout
 
 /// Verifies a sealed-frame's delivery token against the recipient's
 /// published verify_key, expiry, and the recently-seen replay set.
-/// Returns `Ok(())` on accept, `Err(reason)` on any failure — caller
-/// logs the reason and refuses to forward / queue.
+/// Returns the id of the chain the token belongs to on accept,
+/// `Err(reason)` on any failure; the caller logs the reason and refuses to
+/// forward / queue.
 async fn check_delivery_token(
     parsed: &ParsedSealed,
     chain_validators: &ChainValidators,
-) -> Result<(), String> {
+) -> Result<[u8; TOKEN_V2_CHAIN_ID_LEN], String> {
     // v2 hash-chained token (52 B): validate against the recipient's
     // registered chain state. v1 (84 B) is gone — no length-based
     // dispatch needed.
@@ -2829,7 +2910,7 @@ async fn check_delivery_token(
         .validate_for(&parsed.to_id, parsed.to_device, &v2.chain_id, v2.index, &v2.value)
         .map_err(|e| format!("chain-validator persist failed: {e}"))?;
     match outcome {
-        chain_validator_store::ValidateOutcome::Accepted => Ok(()),
+        chain_validator_store::ValidateOutcome::Accepted => Ok(v2.chain_id),
         chain_validator_store::ValidateOutcome::UnknownChain => Err(format!(
             "v2 token references unknown chain for recipient {}",
             short_hex(&parsed.to_id),
@@ -3061,8 +3142,7 @@ const PUSH_JITTER_MAX: Duration = Duration::from_secs(25);
 /// dropped — best-effort, since the message is already in the offline
 /// queue and is delivered on the recipient's next reconnect. Without
 /// this bound a flood of offline SENDs drives unbounded `tokio::spawn`
-/// calls, each holding a token blob and a 25 s timer. Mirrors the
-/// `MAX_PENDING_DISTINCT_PEERS` offline-queue ceiling: a relay
+/// calls, each holding a token blob and a 25 s timer. A relay
 /// legitimately waking more than this many *distinct* recipients inside
 /// a single jitter window is already past its design envelope.
 const MAX_INFLIGHT_PUSH: usize = 1024;
@@ -3722,29 +3802,30 @@ impl HelloReplaySet {
     }
 }
 
-/// Check the SEND dedupe table for `(sender, blake3(sealed_ciphertext))`.
-/// On hit, return `true` and do NOT update the timestamp — the
-/// dedupe lifetime is anchored to first observation, so a sustained
-/// retry storm cannot keep the entry alive past the GC window. On
-/// miss, insert the entry and return `false`.
+/// The SEND dedupe table is keyed by `(sender, blake3(sealed_ciphertext))`.
+/// The lifetime of an entry is anchored to its first insertion, so a
+/// sustained retry storm cannot keep it alive past the GC window.
 ///
 /// Bounded growth: at `SEND_DEDUPE_MAX_ENTRIES` the oldest entry by
 /// timestamp is evicted before the new one lands. Operates in O(N)
 /// over the table on the rare cap-hit path; the common path is the
 /// O(1) HashMap insert. See module-level comment on
 /// `SEND_DEDUPE_MAX_ENTRIES` for sizing rationale.
-async fn dedupe_check_and_insert(
-    dedupes: &SendDedupes,
-    sender_id: &[u8],
-    sealed_ciphertext: &[u8],
-) -> bool {
-    let hash = blake3::hash(sealed_ciphertext);
-    let key: SendDedupeKey = (sender_id.to_vec(), *hash.as_bytes());
+fn send_dedupe_key(sender_id: &[u8], sealed_ciphertext: &[u8]) -> SendDedupeKey {
+    (sender_id.to_vec(), *blake3::hash(sealed_ciphertext).as_bytes())
+}
+
+/// Whether this exact SEND was already accepted.
+async fn dedupe_contains(dedupes: &SendDedupes, key: &SendDedupeKey) -> bool {
+    dedupes.lock().await.contains_key(key)
+}
+
+/// Record a SEND as accepted: delivered, or stored in the offline queue.
+/// Done only then, so a frame the queue could not take is not taken for a
+/// duplicate when the sender sends it again.
+async fn dedupe_insert(dedupes: &SendDedupes, key: SendDedupeKey) {
     let mut table = dedupes.lock().await;
-    if table.contains_key(&key) {
-        return true;
-    }
-    if table.len() >= SEND_DEDUPE_MAX_ENTRIES {
+    if table.len() >= SEND_DEDUPE_MAX_ENTRIES && !table.contains_key(&key) {
         // Pathological-burst path. Evict the single oldest entry by
         // Instant so a steady stream of distinct SENDs at the cap
         // never grows the table. Cheap because the cap is hit only
@@ -3758,7 +3839,17 @@ async fn dedupe_check_and_insert(
             table.remove(&oldest);
         }
     }
-    table.insert(key, Instant::now());
+    table.entry(key).or_insert_with(Instant::now);
+}
+
+/// Check-then-record in one step, for the tests of the table itself.
+#[cfg(test)]
+async fn dedupe_check_and_insert(dedupes: &SendDedupes, sender_id: &[u8], sealed_ciphertext: &[u8]) -> bool {
+    let key = send_dedupe_key(sender_id, sealed_ciphertext);
+    if dedupe_contains(dedupes, &key).await {
+        return true;
+    }
+    dedupe_insert(dedupes, key).await;
     false
 }
 
@@ -4087,8 +4178,22 @@ async fn read_frame(reader: &mut (impl AsyncReadExt + Unpin)) -> std::io::Result
     if len > MAX_FRAME_BYTES {
         return Err(invalid(&format!("frame too large: {len} bytes")));
     }
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    // The type decides how long the frame may be, so the type is read first
+    // and a frame over its limit is refused before any of its body is.
+    let mut frame_type = [0u8; 1];
+    reader.read_exact(&mut frame_type).await?;
+    let Some(max) = max_frame_len(frame_type[0]) else {
+        return Err(invalid(&format!("unknown frame type {}", frame_type[0])));
+    };
+    if len as usize > max {
+        return Err(invalid(&format!("frame type {} too large: {len} bytes", frame_type[0])));
+    }
     let mut payload = vec![0u8; len as usize];
-    reader.read_exact(&mut payload).await?;
+    payload[0] = frame_type[0];
+    reader.read_exact(&mut payload[1..]).await?;
     Ok(payload)
 }
 
@@ -6069,7 +6174,6 @@ mod tests {
             PendingStore::load_or_create(
                 dir,
                 MAX_PENDING_PER_PEER,
-                MAX_PENDING_DISTINCT_PEERS,
                 MAX_PENDING_TOTAL_FRAMES,
                 MAX_PENDING_TOTAL_BYTES,
             )
@@ -6106,7 +6210,11 @@ mod tests {
         pending
             .lock()
             .await
-            .enqueue(key.clone(), PendingFrame::new(vec![7u8; 10], encrypted_file::unix_now() + 600))
+            .enqueue(
+                key.clone(),
+                PendingFrame::new(vec![7u8; 10], encrypted_file::unix_now() + 600),
+                pending_store::Origin::Chain([1; 16]),
+            )
             .unwrap();
         // A chain seed in the outbound queue: no TTL field, seed class.
         let mut seed = vec![FRAME_TYPE_CHAIN_SEED_DELIVERY];
@@ -6121,7 +6229,7 @@ mod tests {
         bundle.extend_from_slice(&seed[1..]);
         requeue_unwritten(&key, &pending, &routes, vec![canonical.clone(), seed.clone(), bundle, vec![1u8; 20]]).await;
         let drained = pending.lock().await.drain(&key).unwrap();
-        let order: Vec<Vec<u8>> = drained.iter().map(|f| f.bytes()).collect();
+        let order: Vec<Vec<u8>> = drained.iter().map(|f| f.bytes().to_vec()).collect();
         assert_eq!(order, vec![canonical, seed, vec![7u8; 10]]);
         let left = drained[0].expires_at_unix.saturating_sub(encrypted_file::unix_now());
         assert!((590..=600).contains(&left), "ttl from the header, got {left}");
@@ -6132,6 +6240,64 @@ mod tests {
             "a seed keeps the full time to live, got {seed_left}"
         );
         assert_eq!(drained[1].seed_sender_hex, Some(encrypted_file::hex_encode(&[6u8; 33])));
+    }
+
+    /// A frame over the limit of its type is refused from its header alone,
+    /// before any of its body is read; one at the limit and the types without
+    /// a limit behave as before.
+    #[tokio::test]
+    async fn read_frame_judges_the_length_by_the_type() {
+        use tokio::io::AsyncWriteExt;
+        let header = |len: usize, frame_type: u8| {
+            let mut h = (len as u32).to_be_bytes().to_vec();
+            h.push(frame_type);
+            h
+        };
+        // Over the limit: the error comes with only the header sent.
+        for (frame_type, limit) in [
+            (FRAME_TYPE_SEND, MAX_SEND_FRAME_BYTES),
+            (FRAME_TYPE_ACK, MAX_SEND_FRAME_BYTES),
+            (FRAME_TYPE_CHAIN_SEED_DELIVERY, 32_768),
+            (FRAME_TYPE_BUNDLE_RESPONSE, 16_384),
+            (FRAME_TYPE_HELLO, 16_384),
+            (FRAME_TYPE_REGISTER_PUSH, 1024),
+            (FRAME_TYPE_REGISTER_CHAIN, 128),
+            (FRAME_TYPE_STATUS_REQUEST, 64),
+        ] {
+            let (mut tx, mut rx) = tokio::io::duplex(64);
+            tx.write_all(&header(limit + 1, frame_type)).await.unwrap();
+            let err = tokio::time::timeout(Duration::from_secs(1), read_frame(&mut rx))
+                .await
+                .expect("refused without waiting for the body")
+                .unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "type {frame_type}");
+        }
+        // At the limit: the whole frame comes back.
+        let (mut tx, mut rx) = tokio::io::duplex(64 * 1024);
+        let writer = tokio::spawn(async move {
+            tx.write_all(&header(1 + COVER_PAYLOAD_LEN, FRAME_TYPE_COVER)).await.unwrap();
+            tx.write_all(&[0u8; COVER_PAYLOAD_LEN]).await.unwrap();
+            tx.write_all(&header(16_384, FRAME_TYPE_HELLO)).await.unwrap();
+            tx.write_all(&vec![0u8; 16_383]).await.unwrap();
+            tx
+        });
+        let cover = read_frame(&mut rx).await.unwrap();
+        assert_eq!((cover.len(), cover[0]), (1 + COVER_PAYLOAD_LEN, FRAME_TYPE_COVER));
+        let hello = read_frame(&mut rx).await.unwrap();
+        assert_eq!((hello.len(), hello[0]), (16_384, FRAME_TYPE_HELLO));
+        let _tx = writer.await.unwrap();
+        // A type clients never send, an empty frame, and the outer ceiling.
+        for (len, frame_type) in [(5usize, 99u8), (5, FRAME_TYPE_STATUS_RESPONSE), (5, 14)] {
+            let (mut tx, mut rx) = tokio::io::duplex(64);
+            tx.write_all(&header(len, frame_type)).await.unwrap();
+            assert!(read_frame(&mut rx).await.is_err(), "type {frame_type}");
+        }
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        tx.write_all(&0u32.to_be_bytes()).await.unwrap();
+        assert!(read_frame(&mut rx).await.unwrap().is_empty());
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        tx.write_all(&header(MAX_FRAME_BYTES as usize + 1, FRAME_TYPE_SEND)).await.unwrap();
+        assert!(read_frame(&mut rx).await.is_err());
     }
 
     /// The pump ends when asked to, without being aborted.
@@ -6159,7 +6325,7 @@ mod tests {
         let key = b"recipient".to_vec();
         for i in 0..5u8 {
             let f = PendingFrame::new(vec![i; 100], encrypted_file::unix_now() + 600);
-            pending.lock().await.enqueue(key.clone(), f).unwrap();
+            pending.lock().await.enqueue(key.clone(), f, pending_store::Origin::Chain([1; 16])).unwrap();
         }
         let pool = OutPool::new(out_queue::OutLimits::new(250, 16, 1024 * 1024, Duration::from_secs(5)));
         let (out, rx) = pool.channel(false, PROTOCOL_VERSION_V4);
@@ -6213,7 +6379,7 @@ mod tests {
         let frame = vec![7u8; 100];
         assert!(routes.lock().await.get(&key).unwrap().deliver(frame.clone()).is_err());
         let f = PendingFrame::new(frame.clone(), encrypted_file::unix_now() + 600);
-        pending.lock().await.enqueue(key.clone(), f).unwrap();
+        pending.lock().await.enqueue(key.clone(), f, pending_store::Origin::Chain([1; 16])).unwrap();
         assert_eq!(settle_enqueued(&routes, &key).await, RouteState::Congested);
         // The pump tries once and is blocked; then the other connection ends
         // and gives its budget back, with no further frame for this one.

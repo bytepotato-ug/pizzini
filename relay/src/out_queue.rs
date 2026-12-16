@@ -77,7 +77,7 @@ impl OutLimits {
 
 /// `name` from the environment if it parses to a positive number, never more
 /// than `max`; otherwise `max`.
-fn env_at_most(name: &str, max: u64) -> u64 {
+pub(crate) fn env_at_most(name: &str, max: u64) -> u64 {
     std::env::var(name)
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
