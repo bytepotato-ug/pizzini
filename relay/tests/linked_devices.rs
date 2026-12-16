@@ -35,6 +35,9 @@ struct Relay {
     child: Option<Child>,
     port: u16,
     state_dir: tempfile::TempDir,
+    /// Another relay program to run instead of the one of this build (only
+    /// the test of a rollback sets it).
+    binary: Option<std::path::PathBuf>,
 }
 
 impl Relay {
@@ -47,7 +50,7 @@ impl Relay {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        let mut r = Relay { child: None, port, state_dir };
+        let mut r = Relay { child: None, port, state_dir, binary: None };
         r.spawn();
         r
     }
@@ -68,7 +71,8 @@ impl Relay {
                 let l = TcpListener::bind("127.0.0.1:0").unwrap();
                 self.port = l.local_addr().unwrap().port();
             }
-            let mut child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
+            let program = self.binary.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_BIN_EXE_pizzini-relay")));
+            let mut child = Command::new(program)
                 .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
                 .env("PIZZINI_RELAY_HEALTH_BIND", "off")
                 .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
@@ -116,6 +120,14 @@ impl Relay {
     /// Stop the process and start it again on the same state directory.
     fn restart(&mut self) {
         self.kill();
+        self.spawn();
+    }
+
+    /// Stop the process and start `binary` on the same state directory, and
+    /// keep using it for further restarts (`None` goes back to this build).
+    fn restart_with(&mut self, binary: Option<std::path::PathBuf>) {
+        self.kill();
+        self.binary = binary;
         self.spawn();
     }
 
@@ -760,6 +772,77 @@ fn queues_survive_a_restart_per_device() {
     a1.send(&next);
     a1.barrier();
     assert_eq!(b2.take(), vec![next]);
+}
+
+/// A rollback: the relay program that was running before the hardening reads
+/// the state this one wrote (queues, chains, pins and the book of identities,
+/// with the fields that are new), serves it, and the current program reads it
+/// back after that. Needs the previous program, built from the tree it was
+/// released from: `PIZZINI_OLD_RELAY_BIN=<path> cargo test -p pizzini-relay
+/// --test linked_devices -- --ignored an_older_relay`.
+#[test]
+#[ignore = "needs the previous relay program in PIZZINI_OLD_RELAY_BIN"]
+fn an_older_relay_reads_the_state_this_one_wrote() {
+    let old = std::path::PathBuf::from(std::env::var("PIZZINI_OLD_RELAY_BIN").expect("PIZZINI_OLD_RELAY_BIN"));
+    let mut relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let (chain_b1, chain_b2) = (Chain::new(0xC1, 16), Chain::new(0xC2, 16));
+    let l1 = b.list(&[1, 2], 1000);
+    {
+        let mut b1 = online(&relay, &b.hello_v4_list(1, &l1));
+        b1.send(&chain_b1.register_frame());
+        let mut reg = vec![T_REGISTER_PUSH];
+        blob(&mut reg, &[0x11u8; 32]);
+        b1.send(&reg);
+        let mut b2 = online(&relay, &b.hello_v4_list(2, &l1));
+        b2.send(&chain_b2.register_frame());
+        b1.barrier();
+        b2.barrier();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    let f1 = send_v4(T_SEND, &b.id, 1, 3600, &chain_b1.token(1), &unique("q1"));
+    let f2 = send_v4(T_SEND, &b.id, 2, 3600, &chain_b2.token(1), &unique("q2"));
+    let seed = routed_v4(T_CHAIN_SEED_DELIVERY, &b.id, 2, &a.id, 1, b"seed");
+    a1.send(&f1);
+    a1.send(&f2);
+    a1.send(&seed);
+    a1.barrier();
+    drop(a1);
+    // Every store is written by a task every 5 seconds.
+    std::thread::sleep(Duration::from_secs(7));
+
+    // The program of before takes over the state directory.
+    relay.restart_with(Some(old));
+    let mut b2 = online(&relay, &b.hello_v4_list(2, &l1));
+    assert_eq!(b2.take(), vec![f2, seed], "the queue of device 2 is intact");
+    let mut b1 = online(&relay, &b.hello_v4_list(1, &l1));
+    assert_eq!(b1.take(), vec![f1], "the queue of device 1 is intact");
+    // The chains went on where they were: the next token of each is accepted
+    // and the used one is not.
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    let next1 = send_v4(T_SEND, &b.id, 1, 600, &chain_b1.token(2), &unique("old-1"));
+    let again = send_v4(T_SEND, &b.id, 1, 600, &chain_b1.token(1), &unique("replay"));
+    a1.send(&next1);
+    a1.send(&again);
+    a1.barrier();
+    assert_eq!(b1.take(), vec![next1]);
+    // The pinned device list is known to it as well: a stranger's device key is refused.
+    let mut rng = rand::rngs::OsRng.unwrap_err();
+    let thief = KeyPair::generate(&mut rng);
+    let hello = b.hello_v4_full(1, &thief, &[], b"pizzini.hello.v4", 1, now_secs(), rand::random());
+    assert!(Client::open(&relay, &hello).is_closed(), "the pins were read");
+    drop((a1, b1, b2));
+    std::thread::sleep(Duration::from_secs(7));
+
+    // And forward again to the program of this build.
+    relay.restart_with(None);
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    let queued = send_v4(T_SEND, &b.id, 2, 600, &chain_b2.token(2), &unique("new-again"));
+    a1.send(&queued);
+    a1.barrier();
+    let mut b2 = online(&relay, &b.hello_v4_list(2, &l1));
+    assert_eq!(b2.take(), vec![queued], "chain state written by the older program is read by this one");
 }
 
 #[test]

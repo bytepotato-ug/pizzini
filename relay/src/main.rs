@@ -105,6 +105,9 @@
 //! brings the app forward. On reconnect, the queue drains.
 
 mod accept_policy;
+mod bind_policy;
+#[cfg(test)]
+mod load_state;
 mod apns;
 mod bundle_req_rate_store;
 mod chain_validator_store;
@@ -131,12 +134,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use tokio::sync::Semaphore;
 
 use crate::apns::{ApnsClient, ApnsConfig};
 use crate::bundle_req_rate_store::BundleReqRateStore;
-use crate::conn_registry::{Activity, ConnLimits, ConnRegistry};
+use crate::conn_registry::{Activity, ConnGuard, ConnLimits, ConnRegistry};
 use crate::out_queue::{OutHandle, OutPool};
 use crate::pending_store::{PendingFrame, PendingStore};
 use crate::push_token_store::{PushKind, PushTarget, PushTokenStore};
@@ -466,8 +469,10 @@ const MAX_FRAME_BYTES: u32 = 1024 * 1024;
 ///    bucket (262,144 bytes, docs/PROTOCOL.md 6.2) plus the routing header, the
 ///    token and the sealing around the bucket; the limit leaves 16 KiB for
 ///    that.
-///  * CHAIN_SEED_DELIVERY carries one session envelope with its proofs
-///    (16 KiB padding bucket at most), twice that is the limit.
+///  * CHAIN_SEED_DELIVERY carries one session envelope with its proofs: the
+///    16 KiB padding bucket, or the 64 KiB one when a device list with its
+///    attestation rides along; the limit is 90 KiB, a quarter above the
+///    largest frame measured (see `pending_store::SEED_FRAME_BYTES`).
 ///  * BUNDLE_RESPONSE carries a bundle (10,696 bytes at most).
 ///  * The remaining types are fixed in layout and small.
 const MAX_SEND_FRAME_BYTES: usize = 262_144 + 16_384;
@@ -1095,6 +1100,16 @@ async fn main() -> std::io::Result<()> {
             format!("PIZZINI_RELAY_BIND={bind_str:?} not a valid SocketAddr: {e}"),
         )
     })?;
+    let allow_nonloopback = bind_policy::allow_nonloopback(std::env::var(bind_policy::ALLOW_NONLOOPBACK_VAR).ok().as_deref());
+    bind_policy::check("PIZZINI_RELAY_BIND", &bind, allow_nonloopback)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    // The health port is refused the same way, before anything is opened. An
+    // address that does not parse keeps its old meaning (reported later, health
+    // endpoint left off).
+    if let Some(Ok(health_bind)) = std::env::var("PIZZINI_RELAY_HEALTH_BIND").ok().map(|s| s.parse::<SocketAddr>()) {
+        bind_policy::check("PIZZINI_RELAY_HEALTH_BIND", &health_bind, allow_nonloopback)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    }
     let max_conns: usize = std::env::var("PIZZINI_RELAY_MAX_CONNS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -1416,7 +1431,7 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    spawn_conn_stats(conns.clone());
+    spawn_stats(conns.clone(), pending.clone(), chain_validators.clone(), device_auth.clone(), pq_pins.clone(), push_tokens.clone());
 
     // Graceful-shutdown signal. SIGINT (Ctrl-C) and SIGTERM (systemd
     // `systemctl stop`) both end the accept loop and let spawned
@@ -1494,6 +1509,10 @@ async fn main() -> std::io::Result<()> {
                 let status_snapshot = status_snapshot.clone();
                 let out_pool = out_pool.clone();
                 let conns = conns.clone();
+                // Admitted here and not in the task: the ids then follow the
+                // order in which connections were accepted, which is what
+                // "the oldest" means when the pool makes room.
+                let admitted = conns.admit_unbound();
                 tokio::spawn(async move {
                     if let Err(e) = handle_connection(
                         stream,
@@ -1514,6 +1533,7 @@ async fn main() -> std::io::Result<()> {
                         status_snapshot,
                         out_pool,
                         conns,
+                        admitted,
                         peer_addr,
                     )
                     .await
@@ -1629,7 +1649,6 @@ async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
 fn spawn_pending_gc(pending: Pending) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(PENDING_GC_INTERVAL);
-        let mut reported = pending_store::PendingStats::default();
         loop {
             tick.tick().await;
             let mut store = pending.lock().await;
@@ -1638,36 +1657,47 @@ fn spawn_pending_gc(pending: Pending) {
                 Ok(n) => dev_peer_log!("pending: GC dropped {n} expired frames"),
                 Err(e) => eprintln!("[pizzini-relay] warn: pending GC persist failed: {e}"),
             }
-            // Pressure on the offline pool, as counts only: how often the
-            // store gave frames up or had no room, never for whom. Printed
-            // when it changed, so a quiet relay stays quiet.
-            let stats = store.stats();
-            drop(store);
-            if stats != reported {
-                println!(
-                    "pending: pool_evicted={} pool_refused={} queue_evicted={} (since start)",
-                    stats.pool_evicted, stats.pool_refused, stats.queue_evicted,
-                );
-                reported = stats;
-            }
         }
     });
 }
 
-/// Print the connection counters now and then, only when they changed so a
-/// quiet relay stays quiet. Counts only, never attributed to anybody: the
-/// operator sees that a pool is being pushed on, not by whom.
-fn spawn_conn_stats(conns: Arc<ConnRegistry>) {
+/// Print the pressure counters of the whole relay as one line every
+/// `CONN_STATS_INTERVAL`, so the operator sees that a pool is being pushed on,
+/// never by whom. Counts only. The locks are taken one at a time and briefly.
+fn spawn_stats(
+    conns: Arc<ConnRegistry>,
+    pending: Pending,
+    chain_validators: ChainValidators,
+    device_auth: DeviceAuth,
+    pq_pins: PqPins,
+    push_tokens: PushTokens,
+) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CONN_STATS_INTERVAL);
-        let mut reported = String::new();
+        // The first tick fires at once; the first line follows one interval after the start.
+        tick.tick().await;
         loop {
             tick.tick().await;
-            let line = conns.stats.line();
-            if line != reported {
-                println!("stats: {line}");
-                reported = line;
-            }
+            let p = pending.lock().await.stats();
+            let chains_evicted = chain_validators.lock().await.evicted();
+            let auth_evicted = device_auth.lock().await.evicted();
+            let pins_evicted = pq_pins.lock().await.evicted();
+            let (push_evicted, push_refused) = {
+                let t = push_tokens.lock().await;
+                (t.evicted(), t.refused())
+            };
+            let stores = conn_registry::StoreCounts {
+                pool_evicted: p.pool_evicted,
+                pool_refused: p.pool_refused,
+                queue_evicted: p.queue_evicted,
+                chains_evicted,
+                pins_evicted,
+                auth_evicted,
+                push_evicted,
+                push_refused,
+                accept_errors: accept_policy::accept_errors(),
+            };
+            println!("stats: {}", conns.stats.line(&stores));
         }
     });
 }
@@ -1882,12 +1912,13 @@ async fn handle_connection(
     status_snapshot: Arc<RelayStatus>,
     out_pool: Arc<OutPool>,
     conns: Arc<ConnRegistry>,
+    admitted: (ConnGuard, Arc<Notify>),
     peer_addr: SocketAddr,
 ) -> std::io::Result<()> {
     // The connection is in the registry from the moment it is accepted. When
     // the pools are full the relay closes the oldest connection that has not
     // finished its HELLO, or the quietest bound one, by notifying `kill`.
-    let (conn_guard, kill) = conns.admit_unbound();
+    let (conn_guard, kill) = admitted;
     // One time limit for the whole of the HELLO phase, and the same `kill`
     // that ends a connection later ends it here: without it making room would
     // not reach a connection that is stalled in the handshake.
@@ -2020,7 +2051,10 @@ async fn handle_connection(
             Ok(Err(e)) => Err(e),
             Err(_) => Err(invalid("writer task failed")),
         },
-        _ = out_queue::overload_guard(&our_out) => Err(invalid("outbound backlog stayed above half of its limit")),
+        _ = out_queue::overload_guard(&our_out) => {
+            conns.stats.out_congested_kills.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(invalid("outbound backlog stayed above half of its limit"))
+        }
     };
 
     // Read side closed → this connection is done. Remove our route entry
@@ -3281,7 +3315,6 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
 fn spawn_push_tokens_gc(push_tokens: PushTokens) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
-        let mut reported = (0u64, 0u64);
         loop {
             tick.tick().await;
             let mut store = push_tokens.lock().await;
@@ -3289,14 +3322,6 @@ fn spawn_push_tokens_gc(push_tokens: PushTokens) {
                 Ok(0) => {}
                 Ok(n) => println!("push-token GC: pruned {n} → {} entries", store.len()),
                 Err(e) => eprintln!("[pizzini-relay] push-token GC persist failed: {e}"),
-            }
-            // Pressure on the table as counts only, never for whom, and only
-            // when they changed.
-            let now = (store.evicted(), store.refused());
-            drop(store);
-            if now != reported {
-                println!("push-token: registrations_evicted={} registrations_refused={} (since start)", now.0, now.1);
-                reported = now;
             }
         }
     });
@@ -3323,7 +3348,8 @@ async fn register_chain(
 
 /// One GC pass over the chain register. Compaction writes the snapshot under
 /// the lock, so the work goes through `persist::blocking`. Returns the count
-/// of chains given up for room since start, for the pressure report.
+/// of chains given up for room since start; the pressure report reads the
+/// same counter.
 async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
     let mut store = validators.lock().await;
     match persist::blocking(|| store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL)) {
@@ -3331,8 +3357,6 @@ async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
         Ok(n) => println!("chain-validator GC: pruned {n} → {}", store.len()),
         Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
     }
-    // Pressure on the register as a count only, never for whom, and
-    // only when it changed.
     store.evicted()
 }
 
@@ -3341,14 +3365,9 @@ async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
 fn spawn_chain_validator_gc(validators: ChainValidators) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CHAIN_VALIDATOR_GC_INTERVAL);
-        let mut reported_evicted = 0u64;
         loop {
             tick.tick().await;
-            let evicted = chain_validator_gc_once(&validators).await;
-            if evicted != reported_evicted {
-                println!("chain-validator: chains_evicted={evicted} (since start)");
-                reported_evicted = evicted;
-            }
+            chain_validator_gc_once(&validators).await;
         }
     });
 }
@@ -6979,7 +6998,7 @@ mod tests {
         for (frame_type, limit) in [
             (FRAME_TYPE_SEND, MAX_SEND_FRAME_BYTES),
             (FRAME_TYPE_ACK, MAX_SEND_FRAME_BYTES),
-            (FRAME_TYPE_CHAIN_SEED_DELIVERY, 32_768),
+            (FRAME_TYPE_CHAIN_SEED_DELIVERY, 92_160),
             (FRAME_TYPE_BUNDLE_RESPONSE, 16_384),
             (FRAME_TYPE_HELLO, 16_384),
             (FRAME_TYPE_REGISTER_PUSH, 1024),

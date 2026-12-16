@@ -86,12 +86,18 @@ const AAD: &[u8] = b"pizzini.relay.pending.v1";
 pub const QUEUE_BYTES: usize = 24 * 1024 * 1024;
 
 /// Sub-pool for untokened seed frames: total bytes, total frames and the
-/// size of one frame. A seed is a session envelope with a certificate and a
-/// device proof, in the 16 KiB padding bucket at most; 32 KiB is about twice
-/// the largest one the clients produce.
+/// size of one frame. A seed is a session envelope with its proofs. The first
+/// envelope of a session carries a certificate, a post-quantum proof and a
+/// device proof, which put it in the 16 KiB padding bucket; with the attestation
+/// of a device list attached it grows into the 65,536 byte bucket, and the
+/// largest frame the clients were measured to build is 67,850 bytes (length
+/// with the type byte). The limit leaves a quarter of itself above that
+/// measurement: 90 KiB. The next bucket (262,144) cannot be reached by a seed.
+/// The sub-pool is bounded in bytes as well: 8 MiB hold about 91 frames of
+/// the limit's size, and several hundred of the usual 2 to 19 KiB.
 pub const SEED_POOL_BYTES: usize = 8 * 1024 * 1024;
 pub const SEED_POOL_FRAMES: usize = 4096;
-pub const SEED_FRAME_BYTES: usize = 32 * 1024;
+pub const SEED_FRAME_BYTES: usize = 90 * 1024;
 
 /// Upper bound on the frames one `enqueue` may displace, so the time the
 /// store lock is held stays bounded however the pool is filled.
@@ -252,6 +258,19 @@ struct StoreDoc {
 struct StoreDocOut {
     version: u32,
     queues: HashMap<String, VecDeque<PendingFrame>>,
+}
+
+/// An upper bound of the length of the document as JSON text, close enough to
+/// it to be reserved: every frame is its bytes in hex plus its few fields (the
+/// optional hex fields are at most a sender id and a chain id).
+fn doc_size_hint(doc: &StoreDocOut) -> usize {
+    const PER_FRAME: usize = 64 + 2 * 33 + 2 * 16 + 96;
+    const PER_QUEUE: usize = 64;
+    doc.queues
+        .iter()
+        .map(|(key, frames)| key.len() + PER_QUEUE + frames.iter().map(|f| 2 * f.byte_len() + PER_FRAME).sum::<usize>())
+        .sum::<usize>()
+        + 64
 }
 
 /// Queues ordered by how much they hold, once by bytes and once by frames,
@@ -1078,7 +1097,15 @@ impl PendingStore {
             queues.insert(key_str, queue.frames.clone());
         }
         let doc = StoreDocOut { version: DOC_VERSION, queues };
-        self.order.job(self.pending_path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other))
+        // The text of a full pool is over a hundred megabytes. A buffer that
+        // grows by doubling holds the old and the new block at the same time
+        // while it is copied, and the allocator may keep every block it has
+        // had, so the size is reserved once instead.
+        let hint = doc_size_hint(&doc);
+        self.order.job(self.pending_path.clone(), self.key, AAD, move |buf| {
+            buf.reserve_exact(hint);
+            serde_json::to_writer(buf, &doc).map_err(io::Error::other)
+        })
     }
 
     fn persist(&self) -> io::Result<()> {
@@ -1640,6 +1667,22 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The richest first envelope of a session measured on the clients (67,850
+    /// bytes, in the 65,536 byte padding bucket) is stored, and the limit
+    /// leaves a quarter of itself above it.
+    #[test]
+    fn the_richest_measured_seed_is_stored() {
+        let (mut store, dir) = pool("richestseed", 100, 16_384, 64 << 20);
+        let recipient = vec![14u8, 1];
+        for (i, len) in [67_850usize, SEED_FRAME_BYTES].into_iter().enumerate() {
+            let out = store.put_seed(recipient.clone(), sized(len, i as u8), &[i as u8 + 1; 33]).unwrap();
+            assert!(out.is_stored(), "{len} bytes");
+        }
+        assert!(SEED_FRAME_BYTES - 67_850 >= SEED_FRAME_BYTES / 4, "a quarter of the limit above the measurement");
+        store.check_invariants();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// Seeds to made-up recipients cannot use up the pool for token frames.
     #[test]
     fn seeds_to_made_up_recipients_leave_room_for_token_frames() {
@@ -2160,6 +2203,34 @@ mod tests {
         let reloaded = PendingStore::load_or_create(&dir, 100, 1000, 8 * 1024 * 1024).unwrap();
         assert_eq!(reloaded.total_frames(), 1, "the snapshot still has the frame");
         drop(reloaded);
+        drop(store);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The buffer for the file is reserved once and is neither too small (a
+    /// regrowth would hold two copies of a document of over a hundred
+    /// megabytes) nor wasteful.
+    #[test]
+    fn the_size_of_the_document_is_reserved_closely() {
+        let (mut store, dir) = pool("sizehint", 100, 16_384, 64 << 20);
+        for q in 0..20u8 {
+            for i in 0..30u8 {
+                let len = 50 + usize::from(i) * 300;
+                let f = PendingFrame::new(vec![i; len], encrypted_file::unix_now() + 3600).with_chain(&[q; 16]);
+                store.enqueue(vec![q; 34], f, Origin::Chain([q; 16]), Tier::Established).unwrap();
+            }
+        }
+        let seed = PendingFrame::new(vec![9; 500], encrypted_file::unix_now() + 3600);
+        store.enqueue(vec![99; 34], seed, Origin::Seed(vec![7; 33]), Tier::Established).unwrap();
+        let mut queues = HashMap::new();
+        for (peer_id, queue) in &store.queues {
+            queues.insert(devices::key_to_string(peer_id).unwrap(), queue.frames.clone());
+        }
+        let doc = StoreDocOut { version: DOC_VERSION, queues };
+        let actual = serde_json::to_vec(&doc).unwrap().len();
+        let hint = doc_size_hint(&doc);
+        assert!(hint >= actual, "hint {hint} below the {actual} bytes written");
+        assert!(hint <= actual + actual / 10, "hint {hint} far above the {actual} bytes written");
         drop(store);
         let _ = fs::remove_dir_all(&dir);
     }

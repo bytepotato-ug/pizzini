@@ -231,6 +231,7 @@ impl DeviceAuthStore {
     pub fn insert_established(&mut self, peer_id: &[u8]) {
         let rec = PeerAuth { seen: Seen::legacy(encrypted_file::unix_now()), last_seen: encrypted_file::unix_now(), ..PeerAuth::default() };
         self.peers.insert(peer_id.to_vec(), rec);
+        self.dirty = true;
     }
 
     #[cfg(test)]

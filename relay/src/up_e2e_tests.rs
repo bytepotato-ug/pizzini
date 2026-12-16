@@ -136,6 +136,7 @@ struct Harness {
     push_tokens: PushTokens,
     routes: Routes,
     pending: Pending,
+    device_auth: DeviceAuth,
     _dir: tempfile::TempDir,
 }
 
@@ -177,6 +178,7 @@ impl Harness {
         let addr = listener.local_addr().unwrap();
         let (r, pt) = (routes.clone(), push_tokens.clone());
         let pending_handle = pending.clone();
+        let device_auth_handle = device_auth.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((stream, peer)) = listener.accept().await else { return };
@@ -199,16 +201,17 @@ impl Harness {
                     out_pool.clone(),
                     conns.clone(),
                 );
+                let admitted = args.16.admit_unbound();
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, args.13, args.14, args.15, args.16, peer,
+                        args.11, args.12, args.13, args.14, args.15, args.16, admitted, peer,
                     )
                     .await;
                 });
             }
         });
-        Harness { addr, push_tokens, routes, pending: pending_handle, _dir: dir }
+        Harness { addr, push_tokens, routes, pending: pending_handle, device_auth: device_auth_handle, _dir: dir }
     }
 
     async fn connect(&self, who: &Who) -> Conn {
@@ -606,6 +609,25 @@ async fn a_new_identity_finds_no_room_in_a_table_of_established_ones() {
     assert_eq!(h.registered(&b).await, None);
     assert_eq!(h.push_tokens.lock().await.len(), 5);
     assert_eq!(h.push_tokens.lock().await.refused(), 1);
+}
+
+/// A connection is charged to the outbound budget by the standing of its
+/// identity: an established one to the whole budget, a new one to the quarter
+/// reserved for new identities, so a crowd of new ones cannot take the room of
+/// the others.
+#[tokio::test]
+async fn a_connection_is_charged_to_the_outbound_budget_by_its_standing() {
+    let h = Harness::start(None).await;
+    let (old_hand, newcomer) = (Who::new(), Who::new());
+    h.device_auth.lock().await.insert_established(&old_hand.id);
+    let mut co = h.connect(&old_hand).await;
+    let mut cn = h.connect(&newcomer).await;
+    co.barrier().await;
+    cn.barrier().await;
+    let routes = h.routes.lock().await;
+    let tier_of = |who: &Who| routes.get(&devices::store_key(&who.id, 1)).expect("route").out.tier();
+    assert_eq!(tier_of(&old_hand), Tier::Established);
+    assert_eq!(tier_of(&newcomer), Tier::New);
 }
 
 /// One connection lands a burst of registrations and then only one every ten

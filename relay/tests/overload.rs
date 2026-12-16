@@ -640,7 +640,7 @@ fn seeds_to_made_up_recipients_leave_the_offline_queue_usable() {
     for i in 0..250u32 {
         let mut to = [5u8; 33];
         to[1..5].copy_from_slice(&i.to_be_bytes());
-        c.send(&seed_v3(&to, &attacker.id, 32_768));
+        c.send(&seed_v3(&to, &attacker.id, 92_160));
     }
     c.barrier();
     send_one(&relay, &honest, &honest_chain, 1, 1500);
@@ -699,9 +699,9 @@ fn frame_length_limits_hold_per_type() {
 
     // CHAIN_SEED_DELIVERY.
     let mut c = online(&relay, &x.hello_v3());
-    c.send(&seed_v3(&[5u8; 33], &x.id, 32_768));
+    c.send(&seed_v3(&[5u8; 33], &x.id, 92_160));
     c.barrier();
-    assert!(!c.try_send(&seed_v3(&[5u8; 33], &x.id, 32_769)) || c.ended_within(10));
+    assert!(!c.try_send(&seed_v3(&[5u8; 33], &x.id, 92_161)) || c.ended_within(10));
 
     // REGISTER_CHAIN carries 53 bytes; 129 is over the limit.
     let mut c = online(&relay, &x.hello_v3());
@@ -889,6 +889,100 @@ fn seeds_are_only_queued_for_recipients_the_relay_knows() {
         }
     }
     assert_eq!(other, 0, "nothing was kept for the stranger");
+}
+
+/// The richest first envelope of a session the clients were measured to build
+/// (67,850 bytes with the attestation of a five device list attached) must
+/// reach its recipient, not end the connection of the sender.
+#[test]
+fn the_richest_measured_seed_reaches_its_recipient() {
+    let relay = Relay::start(&[]);
+    let (known, _chain) = offline_recipient(&relay, 0xA9, 10);
+    let sender = Identity::new();
+    let mut c = online(&relay, &sender.hello_v3());
+    assert!(c.try_send(&seed_v3(&known.id, &sender.id, 67_850)));
+    c.barrier();
+
+    let mut kc = Client::open(&relay, &known.hello_v3());
+    let mut sizes: Vec<usize> = kc.barrier().iter().filter(|f| f[0] == T_CHAIN_SEED_DELIVERY).map(Vec::len).collect();
+    while let Some(f) = kc.read_frame(700) {
+        if f[0] == T_CHAIN_SEED_DELIVERY {
+            sizes.push(f.len());
+        }
+    }
+    assert_eq!(sizes, [67_850]);
+}
+
+/// Start the relay with the given listen addresses and report whether it
+/// came up (printed its listening line) or ended with an error before.
+fn start_outcome(bind: &str, health: &str, extra: &[(&str, &str)]) -> (bool, Option<String>) {
+    let state_dir = tempfile::tempdir().unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"));
+    cmd.env("PIZZINI_RELAY_BIND", bind)
+        .env("PIZZINI_RELAY_HEALTH_BIND", health)
+        .env("PIZZINI_RELAY_STATE_DIR", state_dir.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in extra {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().expect("spawn relay");
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        let mut tx = Some(tx);
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if line.contains(" listening on ") {
+                if let Some(tx) = tx.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut came_up = false;
+    let mut failure = None;
+    while Instant::now() < deadline {
+        if rx.try_recv().is_ok() {
+            came_up = true;
+            break;
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(!status.success());
+            let mut text = String::new();
+            let _ = child.stderr.take().unwrap().read_to_string(&mut text);
+            failure = Some(text);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    (came_up, failure)
+}
+
+/// The relay is meant to be reachable only through the local Tor service: a
+/// listen address on other interfaces, for the relay or for its health port,
+/// is refused at the start unless the operator allows it on purpose.
+#[test]
+fn listening_beyond_loopback_needs_the_switch() {
+    let free = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    for bind in ["0.0.0.0", "[::]"] {
+        let (up, failure) = start_outcome(&format!("{bind}:{}", free()), "off", &[]);
+        assert!(!up, "{bind} must be refused");
+        let failure = failure.expect("the relay ended");
+        assert!(failure.contains("PIZZINI_RELAY_ALLOW_NONLOOPBACK"), "{failure}");
+    }
+    let (up, failure) = start_outcome(&format!("127.0.0.1:{}", free()), &format!("0.0.0.0:{}", free()), &[]);
+    assert!(!up, "a health port on all interfaces must be refused");
+    assert!(failure.expect("the relay ended").contains("PIZZINI_RELAY_HEALTH_BIND"));
+    // With the switch, both come up; loopback needs none.
+    let (up, _) = start_outcome(&format!("0.0.0.0:{}", free()), &format!("0.0.0.0:{}", free()), &[("PIZZINI_RELAY_ALLOW_NONLOOPBACK", "1")]);
+    assert!(up, "the switch allows it");
+    let (up, _) = start_outcome(&format!("[::1]:{}", free()), "off", &[]);
+    assert!(up || !std::net::TcpListener::bind("[::1]:0").is_ok(), "an IPv6 loopback address needs no switch");
 }
 
 /// The host runs out of descriptors: `accept()` fails until connections are

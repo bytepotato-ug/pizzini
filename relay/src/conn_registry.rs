@@ -108,6 +108,9 @@ pub struct ConnStats {
     pub evicted_new: AtomicU64,
     pub evicted_established: AtomicU64,
     pub refused: AtomicU64,
+    /// Connections ended because their outbound backlog stayed above half of
+    /// its limit.
+    pub out_congested_kills: AtomicU64,
     /// Information fields: they may be non-zero on a quiet relay.
     pub route_replaced: AtomicU64,
     pub idle_closed: AtomicU64,
@@ -116,19 +119,54 @@ pub struct ConnStats {
     pub register_push_dropped: AtomicU64,
 }
 
+/// What the stores and the accept loop did under pressure, gathered for the
+/// report line next to the connection counters. All are totals since the start.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StoreCounts {
+    /// Offline pool: frames given up for room, frames turned away (warning
+    /// fields) and frames given up because their own queue was full (not a
+    /// sign of pressure on the relay).
+    pub pool_evicted: u64,
+    pub pool_refused: u64,
+    pub queue_evicted: u64,
+    /// Delivery chains given up for room in the register.
+    pub chains_evicted: u64,
+    /// Post-quantum pins and device-auth records given up for room.
+    pub pins_evicted: u64,
+    pub auth_evicted: u64,
+    /// Push registrations given up for room or turned away.
+    pub push_evicted: u64,
+    pub push_refused: u64,
+    /// Failed accepts.
+    pub accept_errors: u64,
+}
+
 impl ConnStats {
-    /// The counters as one log line fragment, warning fields first.
-    pub fn line(&self) -> String {
+    /// The counters as one report line, warning fields first. A warning field
+    /// counts pressure on a global limit and stays at zero on a relay that is
+    /// not under attack; the fields after `| info:` may be non-zero in normal
+    /// use (a phone that reconnects, a recipient that was offline for long).
+    pub fn line(&self, stores: &StoreCounts) -> String {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         format!(
-            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} | info: route_replaced={} idle_closed={} seeds_dropped={} register_push_dropped={}",
+            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} pool_evicted={} pool_refused={} chains_evicted={} pins_evicted={} auth_evicted={} push_evicted={} push_refused={} accept_errors={} out_congested_kills={} | info: route_replaced={} idle_closed={} seeds_dropped={} queue_evicted={} register_push_dropped={}",
             g(&self.evicted_unbound),
             g(&self.evicted_new),
             g(&self.evicted_established),
             g(&self.refused),
+            stores.pool_evicted,
+            stores.pool_refused,
+            stores.chains_evicted,
+            stores.pins_evicted,
+            stores.auth_evicted,
+            stores.push_evicted,
+            stores.push_refused,
+            stores.accept_errors,
+            g(&self.out_congested_kills),
             g(&self.route_replaced),
             g(&self.idle_closed),
             g(&self.seeds_dropped),
+            stores.queue_evicted,
             g(&self.register_push_dropped),
         )
     }
@@ -363,6 +401,26 @@ impl ReadBudget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The report line keeps its field order: warning fields before the bar,
+    /// information fields after it, one `name=value` per field.
+    #[test]
+    fn the_report_line_lists_warning_fields_before_the_bar() {
+        let reg = small();
+        reg.stats.evicted_new.store(2, Ordering::Relaxed);
+        reg.stats.out_congested_kills.store(3, Ordering::Relaxed);
+        reg.stats.idle_closed.store(4, Ordering::Relaxed);
+        let stores = StoreCounts { pool_evicted: 5, chains_evicted: 6, accept_errors: 7, queue_evicted: 8, ..Default::default() };
+        let line = reg.stats.line(&stores);
+        let (warn, info) = line.split_once(" | info: ").expect("the bar");
+        for field in ["conn_evicted_new=2", "pool_evicted=5", "chains_evicted=6", "accept_errors=7", "out_congested_kills=3", "conn_refused=0", "pins_evicted=0", "push_evicted=0"] {
+            assert!(warn.split(' ').any(|f| f == field), "{field} in {warn}");
+        }
+        for field in ["idle_closed=4", "queue_evicted=8", "route_replaced=0", "seeds_dropped=0"] {
+            assert!(info.split(' ').any(|f| f == field), "{field} in {info}");
+        }
+        assert!(!warn.contains("idle_closed") && !warn.contains("queue_evicted"));
+    }
 
     /// `bound_max` 8, `new_max` 6, `unbound_max` 4.
     fn small() -> Arc<ConnRegistry> {
