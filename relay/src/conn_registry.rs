@@ -112,6 +112,8 @@ pub struct ConnStats {
     pub route_replaced: AtomicU64,
     pub idle_closed: AtomicU64,
     pub seeds_dropped: AtomicU64,
+    /// REGISTER_PUSH frames past a connection's budget.
+    pub register_push_dropped: AtomicU64,
 }
 
 impl ConnStats {
@@ -119,7 +121,7 @@ impl ConnStats {
     pub fn line(&self) -> String {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         format!(
-            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} | info: route_replaced={} idle_closed={} seeds_dropped={}",
+            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} | info: route_replaced={} idle_closed={} seeds_dropped={} register_push_dropped={}",
             g(&self.evicted_unbound),
             g(&self.evicted_new),
             g(&self.evicted_established),
@@ -127,6 +129,7 @@ impl ConnStats {
             g(&self.route_replaced),
             g(&self.idle_closed),
             g(&self.seeds_dropped),
+            g(&self.register_push_dropped),
         )
     }
 }

@@ -991,15 +991,11 @@ fn bundle_req_admit(
         }
     }
     match store.increment(devices::store_key(to_id, to_device), bucket) {
-        Ok(count) if count <= BUNDLE_REQ_PER_RECIPIENT_PER_HOUR => Ok(()),
-        Ok(_) => Err(BundleReqRefusal::Recipient),
-        Err(e) => {
-            // Persisting failed: fail closed for this request, but do not
-            // drop the connection over an I/O hiccup. The in-memory count
-            // was still bumped.
-            eprintln!("[pizzini-relay] warn: bundle-req rate persist failed: {e}");
-            Err(BundleReqRefusal::Recipient)
-        }
+        Some(count) if count > BUNDLE_REQ_PER_RECIPIENT_PER_HOUR => Err(BundleReqRefusal::Recipient),
+        // Within the cap, or the table of counts is full of other recipients
+        // and this one is not counted (see `increment`): the hashcash and
+        // the cap of the requester still hold.
+        _ => Ok(()),
     }
 }
 /// Rate-limit table for accepted `BUNDLE_REQUEST` frames. Keyed by
@@ -1866,6 +1862,7 @@ async fn handle_connection(
     // register follow it (an identity that became established is no longer
     // the first to give up chains).
     chain_validators.lock().await.note_owner(&route_key, tier);
+    push_tokens.lock().await.note_standing(&route_key, tier);
     // A newer list that no longer names a device takes its live route and push
     // token away; a connection it already had does not outlive its removal.
     for gone in removed_devices {
@@ -2008,6 +2005,41 @@ async fn handle_connection(
     read_result
 }
 
+/// How many REGISTER_PUSH frames one connection may land in a burst, and how
+/// often it earns another one back. An honest client sends one when it
+/// connects and again only when its token or endpoint changes, so a
+/// connection that sends more than this is not one. Every registration can
+/// push another one out of the shared table, which the frames of a single
+/// connection must not be able to do at the pace of the frame limiter.
+const REGISTER_PUSH_BURST: f64 = 8.0;
+const REGISTER_PUSH_REFILL_SECS: f64 = 10.0;
+
+/// Connection-local bucket for REGISTER_PUSH. Unlike `FrameRateLimiter` it
+/// never makes the connection wait: a frame past the budget is dropped, the
+/// connection stays up and the earlier registration stays in force.
+struct RegisterPushLimiter {
+    tokens: f64,
+    last: Instant,
+}
+
+impl RegisterPushLimiter {
+    fn new(now: Instant) -> Self {
+        Self { tokens: REGISTER_PUSH_BURST, last: now }
+    }
+
+    fn allow(&mut self, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.last).as_secs_f64();
+        self.last = now;
+        self.tokens = (self.tokens + elapsed / REGISTER_PUSH_REFILL_SECS).min(REGISTER_PUSH_BURST);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// PZ-M6: connection-local token bucket throttling inbound frame
 /// processing. One per connection, created at the top of `read_loop`
 /// and dropped with the connection. `now` is injected (not read from a
@@ -2104,6 +2136,7 @@ async fn read_loop(
     let mut frame_rate =
         FrameRateLimiter::new(FRAME_RATE_BURST, FRAME_RATE_REFILL_PER_SEC, Instant::now());
     let mut status_limiter = out_queue::StatusLimiter::new(Instant::now());
+    let mut register_push_limiter = RegisterPushLimiter::new(Instant::now());
     loop {
         // The idle window restarts with every frame, cover traffic included:
         // an honest client sends cover after 30 s of silence, so a connection
@@ -2193,35 +2226,41 @@ async fn read_loop(
                         continue;
                     }
                 };
+                // A registration past the connection's budget is dropped
+                // without a word: the connection stays, the registration it
+                // made before stays in force.
+                if !register_push_limiter.allow(Instant::now()) {
+                    conns.stats.register_push_dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
                 let token_len = match &registration {
                     PushRegistration::Apns(t) => t.len(),
                     PushRegistration::UnifiedPush(u) => u.len(),
                 };
-                // `insert` updates the in-memory map AND atomically
-                // rewrites the encrypted file on disk. A persistence
-                // error is logged but doesn't drop the connection —
-                // the in-memory copy is still valid for the current
-                // process lifetime, so push works at least until next
-                // restart. Better degradation than refusing the
-                // TOKEN_REGISTER outright and silently breaking push
-                // for this device.
+                // `register` updates the in-memory map; the periodic flush
+                // writes the file. A new registration at the limit of the
+                // table makes room by giving up those of new identities
+                // first, and is refused only when nothing is left that an
+                // identity of its standing may displace.
                 let stored = {
-                    let mut store = push_tokens.lock().await;
-                    match registration {
-                        PushRegistration::Apns(token) => store.insert(self_key.clone(), token),
-                        PushRegistration::UnifiedPush(url) => {
-                            store.insert_unified_push(self_key.clone(), url)
-                        }
-                    }
+                    let target = match registration {
+                        PushRegistration::Apns(token) => PushTarget::Apns(token),
+                        PushRegistration::UnifiedPush(url) => PushTarget::UnifiedPush(url),
+                    };
+                    push_tokens.lock().await.register(self_key.clone(), target, tier)
                 };
                 match stored {
-                    Ok(()) => dev_peer_log!(
-                        "REGISTER_PUSH from {}: token recorded ({} bytes, persisted)",
+                    Ok(true) => dev_peer_log!(
+                        "REGISTER_PUSH from {}: token recorded ({} bytes)",
                         short_hex(self_id),
                         token_len,
                     ),
+                    Ok(false) => dev_peer_elog!(
+                        "REGISTER_PUSH from {}: table full of registrations it may not displace",
+                        short_hex(self_id),
+                    ),
                     Err(e) => dev_peer_elog!(
-                        "REGISTER_PUSH from {}: in-memory only — persist failed: {e}",
+                        "REGISTER_PUSH from {}: not recorded: {e}",
                         short_hex(self_id),
                     ),
                 }
@@ -3173,6 +3212,7 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
 fn spawn_push_tokens_gc(push_tokens: PushTokens) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
+        let mut reported = (0u64, 0u64);
         loop {
             tick.tick().await;
             let mut store = push_tokens.lock().await;
@@ -3180,6 +3220,14 @@ fn spawn_push_tokens_gc(push_tokens: PushTokens) {
                 Ok(0) => {}
                 Ok(n) => println!("push-token GC: pruned {n} → {} entries", store.len()),
                 Err(e) => eprintln!("[pizzini-relay] push-token GC persist failed: {e}"),
+            }
+            // Pressure on the table as counts only, never for whom, and only
+            // when they changed.
+            let now = (store.evicted(), store.refused());
+            drop(store);
+            if now != reported {
+                println!("push-token: registrations_evicted={} registrations_refused={} (since start)", now.0, now.1);
+                reported = now;
             }
         }
     });
@@ -3342,6 +3390,11 @@ const MAX_INFLIGHT_PUSH: usize = 1024;
 /// left to clear the marker.
 struct PushGate {
     limit: Arc<Semaphore>,
+    /// The share of the places that wake-ups for devices of new identities
+    /// may use between them. A wake-up for such a device needs a place here
+    /// and one in `limit`, one for an established identity only the latter,
+    /// so a crowd of new identities cannot take the places of honest ones.
+    new_limit: Arc<Semaphore>,
     /// Recipients with a wake-up task currently in flight. A plain
     /// `std::sync` mutex (not tokio): each critical section is one set
     /// probe/insert/remove, never held across an `.await`, and
@@ -3353,6 +3406,7 @@ impl PushGate {
     fn new(max_inflight: usize) -> Arc<Self> {
         Arc::new(Self {
             limit: Arc::new(Semaphore::new(max_inflight)),
+            new_limit: Arc::new(Semaphore::new((max_inflight / 4).max(1))),
             in_flight: std::sync::Mutex::new(HashSet::new()),
         })
     }
@@ -3362,10 +3416,13 @@ impl PushGate {
     /// because a wake-up for this recipient is already in flight
     /// (coalesced) or the global ceiling is reached (dropped). On
     /// `None` the in-flight set is left exactly as it was.
-    fn try_admit(self: &Arc<Self>, recipient: &[u8]) -> Option<PushAdmit> {
-        // Permit first: if the ceiling is hit we return without ever
+    fn try_admit(self: &Arc<Self>, recipient: &[u8], tier: Tier) -> Option<PushAdmit> {
+        // Permits first: if a ceiling is hit we return without ever
         // inserting into the in-flight set (see the type docs for why
-        // that ordering matters).
+        // that ordering matters). The share of the new identities is taken
+        // first; if the global ceiling then refuses, it is given back by
+        // the drop.
+        let new_permit = if tier.is_new() { Some(Arc::clone(&self.new_limit).try_acquire_owned().ok()?) } else { None };
         let permit = Arc::clone(&self.limit).try_acquire_owned().ok()?;
         let key = recipient.to_vec();
         {
@@ -3379,6 +3436,7 @@ impl PushGate {
             recipient: key,
             gate: Arc::clone(self),
             _permit: permit,
+            _new_permit: new_permit,
         })
     }
 
@@ -3391,6 +3449,11 @@ impl PushGate {
     fn available_permits(&self) -> usize {
         self.limit.available_permits()
     }
+
+    #[cfg(test)]
+    fn available_new_permits(&self) -> usize {
+        self.new_limit.available_permits()
+    }
 }
 
 /// RAII guard for an admitted offline-push wake-up, held inside the
@@ -3402,6 +3465,7 @@ struct PushAdmit {
     recipient: PeerId,
     gate: Arc<PushGate>,
     _permit: tokio::sync::OwnedSemaphorePermit,
+    _new_permit: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
 impl Drop for PushAdmit {
@@ -3420,7 +3484,7 @@ async fn maybe_send_push(
     senders: &PushSenders,
     push_gate: &Arc<PushGate>,
 ) {
-    let target = match push_tokens.lock().await.get_target(recipient) {
+    let (target, tier) = match push_tokens.lock().await.lookup(recipient) {
         Some(t) => t,
         None => return,
     };
@@ -3446,7 +3510,7 @@ async fn maybe_send_push(
     // the device after this message is queued) or when the global
     // in-flight ceiling is reached. Push is best-effort, so a skipped
     // wake-up just relies on the recipient's next reconnect.
-    let Some(admit) = push_gate.try_admit(recipient) else {
+    let Some(admit) = push_gate.try_admit(recipient, tier) else {
         dev_peer_log!(
             "push: skipped wake-up for {} (coalesced or at in-flight ceiling)",
             short_hex(recipient),
@@ -4082,6 +4146,7 @@ fn spawn_chain_seed_rate_gc(rate: ChainSeedRate) {
 fn spawn_bundle_req_rate_gc(rate: BundleReqRate) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(BUNDLE_REQ_RATE_GC_INTERVAL);
+        let mut reported_refused = 0u64;
         loop {
             tick.tick().await;
             // Drop buckets past the store's retention window. The
@@ -4102,6 +4167,13 @@ fn spawn_bundle_req_rate_gc(rate: BundleReqRate) {
                 Err(e) => {
                     eprintln!("[pizzini-relay] warn: bundle-req-rate GC persist failed: {e}");
                 }
+            }
+            // Pressure on the table as a count only, and only when it changed.
+            let refused = store.counts_refused();
+            drop(store);
+            if refused != reported_refused {
+                println!("bundle-req-rate: recipients_not_counted={refused} (since start)");
+                reported_refused = refused;
             }
         }
     });
@@ -5923,14 +5995,14 @@ mod tests {
         let a = b"recipient-A".as_slice();
 
         // First wake-up for A is admitted and holds a permit.
-        let admit1 = gate.try_admit(a).expect("first wake-up admitted");
+        let admit1 = gate.try_admit(a, Tier::Established).expect("first wake-up admitted");
         assert_eq!(gate.in_flight_len(), 1);
         assert_eq!(gate.available_permits(), 3);
 
         // A second offline SEND to A while the first is still in flight is
         // coalesced: no new task, no second permit consumed.
         assert!(
-            gate.try_admit(a).is_none(),
+            gate.try_admit(a, Tier::Established).is_none(),
             "a wake-up already in flight for A must coalesce",
         );
         assert_eq!(gate.in_flight_len(), 1, "coalesce must not grow the set");
@@ -5945,7 +6017,7 @@ mod tests {
         drop(admit1);
         assert_eq!(gate.in_flight_len(), 0);
         assert_eq!(gate.available_permits(), 4);
-        let _admit2 = gate.try_admit(a).expect("wake-up admitted again after drop");
+        let _admit2 = gate.try_admit(a, Tier::Established).expect("wake-up admitted again after drop");
         assert_eq!(gate.in_flight_len(), 1);
         assert_eq!(gate.available_permits(), 3);
     }
@@ -5958,15 +6030,15 @@ mod tests {
         let b = b"recipient-B".as_slice();
         let c = b"recipient-C".as_slice();
 
-        let admit_a = gate.try_admit(a).expect("A admitted");
-        let _admit_b = gate.try_admit(b).expect("B admitted");
+        let admit_a = gate.try_admit(a, Tier::Established).expect("A admitted");
+        let _admit_b = gate.try_admit(b, Tier::Established).expect("B admitted");
         assert_eq!(gate.available_permits(), 0);
         assert_eq!(gate.in_flight_len(), 2);
 
         // C arrives at the ceiling: dropped (best-effort). Crucially, the
         // rejection must NOT mark C in-flight — otherwise C's future
         // wake-ups would be suppressed forever with no task to clear it.
-        assert!(gate.try_admit(c).is_none(), "C must be dropped at the ceiling");
+        assert!(gate.try_admit(c, Tier::Established).is_none(), "C must be dropped at the ceiling");
         assert_eq!(
             gate.in_flight_len(),
             2,
@@ -5977,7 +6049,7 @@ mod tests {
         drop(admit_a);
         assert_eq!(gate.available_permits(), 1);
         assert_eq!(gate.in_flight_len(), 1);
-        let _admit_c = gate.try_admit(c).expect("C admitted once a permit frees");
+        let _admit_c = gate.try_admit(c, Tier::Established).expect("C admitted once a permit frees");
         assert_eq!(gate.in_flight_len(), 2);
         assert_eq!(gate.available_permits(), 0);
     }
@@ -5987,9 +6059,9 @@ mod tests {
         // Coalescing is per-recipient, not a global single-flight: distinct
         // recipients each get their own wake-up while permits remain.
         let gate = PushGate::new(4);
-        let _a = gate.try_admit(b"A").expect("A admitted");
-        let _b = gate.try_admit(b"B").expect("B admitted");
-        let _c = gate.try_admit(b"C").expect("C admitted");
+        let _a = gate.try_admit(b"A", Tier::Established).expect("A admitted");
+        let _b = gate.try_admit(b"B", Tier::Established).expect("B admitted");
+        let _c = gate.try_admit(b"C", Tier::Established).expect("C admitted");
         assert_eq!(gate.in_flight_len(), 3);
         assert_eq!(gate.available_permits(), 1);
     }
@@ -6841,6 +6913,62 @@ mod tests {
         writer.abort();
     }
 
+    /// Wake-ups for devices of new identities share a quarter of the places;
+    /// a crowd of them cannot use the places an established identity needs.
+    #[test]
+    fn push_gate_keeps_places_for_established_identities() {
+        let gate = PushGate::new(8);
+        let n1 = gate.try_admit(b"n1", Tier::New).expect("first new admitted");
+        let n2 = gate.try_admit(b"n2", Tier::New).expect("second new admitted");
+        assert!(gate.try_admit(b"n3", Tier::New).is_none(), "a third new one is turned away with six places free");
+        assert_eq!(gate.available_permits(), 6);
+        assert_eq!(gate.available_new_permits(), 0);
+        assert_eq!(gate.in_flight_len(), 2, "a turned-away wake-up leaves no marker");
+        let mut established = Vec::new();
+        for i in 0..6u8 {
+            established.push(gate.try_admit(&[i], Tier::Established).expect("established admitted"));
+        }
+        assert!(gate.try_admit(b"e7", Tier::Established).is_none(), "the seventh established one hits the ceiling");
+        // Giving a new one back lets the next new one in, and no more.
+        drop(n1);
+        let n4 = gate.try_admit(b"n4", Tier::New).expect("a new one is admitted once its share has room");
+        assert!(gate.try_admit(b"n5", Tier::New).is_none());
+        drop((n2, n4, established));
+        assert_eq!(gate.available_permits(), 8);
+        assert_eq!(gate.available_new_permits(), 2);
+    }
+
+    /// A new wake-up that finds the global ceiling full gives its place in the
+    /// share of the new identities back.
+    #[test]
+    fn push_gate_returns_the_new_share_when_the_ceiling_refuses() {
+        let gate = PushGate::new(4);
+        let held: Vec<_> = (0..4u8).map(|i| gate.try_admit(&[i], Tier::Established).unwrap()).collect();
+        assert!(gate.try_admit(b"n", Tier::New).is_none());
+        assert_eq!(gate.available_new_permits(), 1);
+        drop(held);
+    }
+
+    /// The limiter of REGISTER_PUSH: a burst, then one more every ten seconds.
+    #[test]
+    fn register_push_limiter_allows_a_burst_then_one_in_ten_seconds() {
+        let t0 = Instant::now();
+        let mut l = RegisterPushLimiter::new(t0);
+        for _ in 0..8 {
+            assert!(l.allow(t0));
+        }
+        assert!(!l.allow(t0));
+        assert!(!l.allow(t0 + Duration::from_secs(9)));
+        assert!(l.allow(t0 + Duration::from_secs(10)));
+        assert!(!l.allow(t0 + Duration::from_secs(10)));
+        // A long pause earns the burst back, not more.
+        let later = t0 + Duration::from_secs(10_000);
+        for _ in 0..8 {
+            assert!(l.allow(later));
+        }
+        assert!(!l.allow(later));
+    }
+
     /// One wake-up at a time per recipient device, but two devices of the same
     /// peer are woken independently, and a SEND produces no more than one.
     #[test]
@@ -6849,9 +6977,9 @@ mod tests {
         let peer = [0x43u8; 33];
         let d1 = devices::store_key(&peer, 1);
         let d2 = devices::store_key(&peer, 2);
-        let a1 = gate.try_admit(&d1).expect("device 1 admitted");
-        assert!(gate.try_admit(&d1).is_none(), "second wake-up for device 1 coalesces");
-        let a2 = gate.try_admit(&d2).expect("device 2 admitted independently");
+        let a1 = gate.try_admit(&d1, Tier::Established).expect("device 1 admitted");
+        assert!(gate.try_admit(&d1, Tier::Established).is_none(), "second wake-up for device 1 coalesces");
+        let a2 = gate.try_admit(&d2, Tier::Established).expect("device 2 admitted independently");
         assert_eq!(gate.in_flight_len(), 2);
         drop((a1, a2));
         assert_eq!(gate.in_flight_len(), 0);

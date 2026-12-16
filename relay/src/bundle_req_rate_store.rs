@@ -61,6 +61,11 @@ const BUCKET_RETENTION_HOURS: u64 = 2;
 /// the retention window every 30 minutes.
 const MAX_REQUESTER_ENTRIES: usize = 200_000;
 
+/// Cap on distinct `(recipient, hour)` keys, for the same reason and with the
+/// same size: a key costs a hashcash proof for its recipient, but proofs are
+/// computed in advance and a swarm can bring many.
+const MAX_RECIPIENT_ENTRIES: usize = 200_000;
+
 /// Inner JSON document: a single `counts` map keyed by
 /// `"{recipient_peer_id_hex}:{hour_bucket}"` for JSON flatness.
 /// On-disk document version; see `push_token_store::DOC_VERSION`. Version 2
@@ -91,6 +96,8 @@ pub struct BundleReqRateStore {
     /// one, so a restart cannot hand a requester more than one extra
     /// per-requester budget and never reopens the recipient budget.
     requester_counts: HashMap<(Vec<u8>, u64), u32>,
+    /// Recipient keys that were not counted because the table was full.
+    counts_refused: u64,
     /// PZ-H2: mutations set this and return immediately. The periodic
     /// flush task in `main.rs` (and `Drop`) writes the file out — the
     /// hot path no longer re-encrypts + double-fsyncs per request.
@@ -141,7 +148,7 @@ impl BundleReqRateStore {
             Err(e) => return Err(e),
         };
 
-        Ok(BundleReqRateStore { path, key, counts, requester_counts: HashMap::new(), dirty: migrated })
+        Ok(BundleReqRateStore { path, key, counts, requester_counts: HashMap::new(), counts_refused: 0, dirty: migrated })
     }
 
     /// Distinct live `(recipient, hour)` buckets. Drives the startup
@@ -153,7 +160,12 @@ impl BundleReqRateStore {
     /// Increment the accepted-count for `(recipient, hour)` and
     /// return the post-increment count so the caller can compare it
     /// against the cap with the same atomic-under-lock semantics the
-    /// in-memory version had.
+    /// in-memory version had. Returns `None` when the table already holds
+    /// `MAX_RECIPIENT_ENTRIES` keys and this one is new: the caller then
+    /// skips the per-recipient cap (fail open, like `increment_requester`:
+    /// hashcash and the per-requester cap still bound the load, and failing
+    /// closed would let a swarm of made-up recipients lock every honest
+    /// requester out). A key that is held keeps counting.
     ///
     /// PZ-H2: persistence is now DEFERRED. The increment is in-memory
     /// only; the periodic flush task (or `Drop`) writes it to disk.
@@ -163,12 +175,26 @@ impl BundleReqRateStore {
     /// (seconds), still vastly tighter than the pre-store wipe-on-
     /// restart behaviour, and a Sybil burst still hits the in-memory
     /// cap inside the same process.
-    pub fn increment(&mut self, recipient: Vec<u8>, hour: u64) -> io::Result<u32> {
-        let entry = self.counts.entry((recipient, hour)).or_insert(0);
+    pub fn increment(&mut self, recipient: Vec<u8>, hour: u64) -> Option<u32> {
+        self.increment_with_cap(recipient, hour, MAX_RECIPIENT_ENTRIES)
+    }
+
+    fn increment_with_cap(&mut self, recipient: Vec<u8>, hour: u64, cap: usize) -> Option<u32> {
+        let key = (recipient, hour);
+        if !self.counts.contains_key(&key) && self.counts.len() >= cap {
+            self.counts_refused += 1;
+            return None;
+        }
+        let entry = self.counts.entry(key).or_insert(0);
         *entry = entry.saturating_add(1);
         let count = *entry;
         self.dirty = true;
-        Ok(count)
+        Some(count)
+    }
+
+    /// Keys that found the table full since the process started.
+    pub fn counts_refused(&self) -> u64 {
+        self.counts_refused
     }
 
     /// Count one attempt of `requester` (an opaque key built by the caller
@@ -497,4 +523,42 @@ mod tests {
         assert_eq!(store.increment(d1, 480_000).unwrap(), 5);
         assert_eq!(store.increment(devices::store_key(&[0x05; 33], 2), 480_000).unwrap(), 2);
     }
+
+    #[test]
+    fn a_full_table_does_not_count_new_recipients_but_keeps_counting_known_ones() {
+        let dir = fresh_state_dir("counts-full");
+        let mut store = BundleReqRateStore::load_or_create(&dir, 480_000).unwrap();
+        let hour = 480_000u64;
+        for i in 0..3u32 {
+            assert_eq!(store.increment_with_cap(i.to_be_bytes().to_vec(), hour, 3), Some(1));
+        }
+        assert_eq!(store.increment_with_cap(99u32.to_be_bytes().to_vec(), hour, 3), None);
+        assert_eq!(store.counts_refused(), 1);
+        assert_eq!(store.len(), 3);
+        // A recipient that is held keeps its count, in this hour and, once
+        // the old hours are gone, a new hour can be entered as well.
+        assert_eq!(store.increment_with_cap(1u32.to_be_bytes().to_vec(), hour, 3), Some(2));
+        assert_eq!(store.increment_with_cap(1u32.to_be_bytes().to_vec(), hour + 1, 3), None);
+        store.gc_stale(hour + BUCKET_RETENTION_HOURS + 1).unwrap();
+        assert_eq!(store.len(), 0);
+        assert_eq!(store.increment_with_cap(1u32.to_be_bytes().to_vec(), hour + 3, 3), Some(1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_table_of_recipients_stops_at_its_limit() {
+        let dir = fresh_state_dir("counts-limit");
+        let mut store = BundleReqRateStore::load_or_create(&dir, 480_000).unwrap();
+        for i in 0..MAX_RECIPIENT_ENTRIES as u32 {
+            assert!(store.increment(i.to_be_bytes().to_vec(), 480_000).is_some());
+        }
+        assert_eq!(store.len(), MAX_RECIPIENT_ENTRIES);
+        assert_eq!(store.increment(u32::MAX.to_be_bytes().to_vec(), 480_000), None);
+        assert_eq!(store.len(), MAX_RECIPIENT_ENTRIES);
+        assert_eq!(store.increment(7u32.to_be_bytes().to_vec(), 480_000), Some(2));
+        // Nothing here is worth writing out, and the file would be large.
+        store.dirty = false;
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
+

@@ -552,6 +552,82 @@ async fn private_and_malformed_endpoints_are_refused_at_registration() {
     );
 }
 
+/// Every connection of this harness is a new identity (HELLO v3). A flood of
+/// them, each with a registration of its own, cannot grow the table past its
+/// limit and cannot take the registrations of established identities.
+#[tokio::test]
+async fn a_flood_of_new_identities_cannot_grow_or_empty_the_push_table() {
+    let h = Harness::start(Some(UnifiedPushClient::new())).await;
+    h.push_tokens.lock().await.set_max_entries(20);
+    let old: Vec<Who> = (0..3).map(|_| Who::new()).collect();
+    {
+        let mut store = h.push_tokens.lock().await;
+        for (i, w) in old.iter().enumerate() {
+            store
+                .insert_unified_push(devices::store_key(&w.id, 1), format!("https://ntfy.example.org/old{i}"))
+                .unwrap();
+        }
+    }
+    let mut conns = Vec::new();
+    for i in 0..60 {
+        let w = Who::new();
+        let mut c = h.connect(&w).await;
+        c.send(&register_unified(&format!("https://ntfy.example.org/flood{i}"))).await;
+        c.barrier().await;
+        conns.push(c);
+        assert!(h.push_tokens.lock().await.len() <= 20);
+    }
+    let store = h.push_tokens.lock().await;
+    assert_eq!(store.len(), 20);
+    assert!(store.evicted() > 0);
+    for w in &old {
+        assert!(store.get_target(&devices::store_key(&w.id, 1)).is_some(), "an established registration stays");
+    }
+}
+
+/// Once the table holds nothing but established registrations, a new identity
+/// is not registered, and the connection is not harmed by it.
+#[tokio::test]
+async fn a_new_identity_finds_no_room_in_a_table_of_established_ones() {
+    let h = Harness::start(Some(UnifiedPushClient::new())).await;
+    h.push_tokens.lock().await.set_max_entries(5);
+    {
+        let mut store = h.push_tokens.lock().await;
+        for i in 0..5u8 {
+            store
+                .insert_unified_push(devices::store_key(&[0x60 + i; 33], 1), format!("https://ntfy.example.org/old{i}"))
+                .unwrap();
+        }
+    }
+    let b = Who::new();
+    let mut cb = h.connect(&b).await;
+    cb.send(&register_unified("https://ntfy.example.org/new")).await;
+    cb.barrier().await;
+    assert_eq!(h.registered(&b).await, None);
+    assert_eq!(h.push_tokens.lock().await.len(), 5);
+    assert_eq!(h.push_tokens.lock().await.refused(), 1);
+}
+
+/// One connection lands a burst of registrations and then only one every ten
+/// seconds: the later ones are dropped, the earlier registration stays.
+#[tokio::test]
+async fn a_connection_cannot_register_faster_than_its_budget() {
+    let h = Harness::start(Some(UnifiedPushClient::new())).await;
+    let b = Who::new();
+    let mut cb = h.connect(&b).await;
+    for i in 0..14 {
+        cb.send(&register_unified(&format!("https://ntfy.example.org/up{i}"))).await;
+    }
+    cb.barrier().await;
+    assert_eq!(
+        h.registered(&b).await,
+        Some(PushTarget::UnifiedPush("https://ntfy.example.org/up7".into())),
+        "the eighth registration is the last one this connection could make"
+    );
+    // The connection is still in good order.
+    cb.barrier().await;
+}
+
 #[tokio::test]
 async fn legacy_apns_frames_and_deregister_variants() {
     let h = Harness::start(Some(UnifiedPushClient::new())).await;
