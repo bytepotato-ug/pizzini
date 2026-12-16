@@ -38,6 +38,8 @@
 
 use crate::devices;
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
+use crate::standing::Tier;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -69,6 +71,14 @@ const AAD: &[u8] = b"pizzini.relay.push-tokens.v1";
 /// indefinitely. Re-evaluated on every load; entries are only ever
 /// dropped, never resurrected.
 pub const MAX_TOKEN_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// How many device registrations the table holds. Every identity costs the
+/// relay nothing to make, so the table cannot be left to grow with them: a
+/// flood of throwaway identities would fill memory and make every flush
+/// rewrite a file of that size. At the limit a new registration makes room
+/// by giving up the registrations of new identities with the oldest refresh
+/// first (see `make_room`). The environment can only lower it.
+pub const MAX_PUSH_TOKENS: usize = 50_000;
 
 /// Which push service a registration is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +117,15 @@ struct StoredEntry {
     /// hex crate.
     token_hex: String,
     last_refreshed_unix: u64,
+    /// Whether the identity was established when the entry was last written.
+    /// A file from before standing was kept has no field, and every entry in
+    /// it counts as established; an older relay ignores the field.
+    #[serde(default = "established_by_default")]
+    est: bool,
+}
+
+fn established_by_default() -> bool {
+    true
 }
 
 /// Inner JSON document. A single `entries` map keyed by hex-encoded
@@ -130,6 +149,18 @@ const DOC_VERSION: u32 = 2;
 struct StoredUnifiedPush {
     endpoint: String,
     last_refreshed_unix: u64,
+    #[serde(default = "established_by_default")]
+    est: bool,
+}
+
+/// One registration in memory.
+#[derive(Debug, Clone)]
+struct Entry {
+    target: PushTarget,
+    /// Unix time of the last registration, from the relay's clock.
+    refreshed: u64,
+    /// The standing of the identity the registration belongs to.
+    tier: Tier,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -152,13 +183,21 @@ pub struct PushTokenStore {
     tokens_path: PathBuf,
     key: [u8; encrypted_file::KEY_LEN],
     /// Keyed by `devices::store_key(peer_id, device_id)`.
-    map: HashMap<Vec<u8>, (PushTarget, u64)>,
+    map: HashMap<Vec<u8>, Entry>,
+    /// The most registrations held at once (`MAX_PUSH_TOKENS`, or less).
+    max_entries: usize,
+    /// Registrations given up to make room, and new ones refused because
+    /// nothing a new identity may displace was left. Counted, never
+    /// attributed.
+    evicted: u64,
+    refused: u64,
     /// PZ-H2: mutations set this and return; the periodic flush task
     /// in `main.rs` (and `Drop`) does the actual rewrite, so the hot
     /// path stops re-encrypting + double-fsyncing on every insert /
     /// remove / GC tick. Crash-loss of an un-flushed token registration
     /// is recoverable — the iOS client re-registers on every reconnect.
     dirty: bool,
+    order: WriteOrder,
 }
 
 // Manual `Debug` rather than `#[derive]` — a derived impl would print
@@ -235,8 +274,12 @@ impl PushTokenStore {
             tokens_path,
             key,
             map,
+            max_entries: crate::out_queue::env_at_most("PIZZINI_RELAY_PUSH_MAX_ENTRIES", MAX_PUSH_TOKENS as u64) as usize,
+            evicted: 0,
+            refused: 0,
             // A migrated file is rewritten in the new format by the next flush.
             dirty: migrated,
+            order: WriteOrder::new(),
         })
     }
 
@@ -247,32 +290,105 @@ impl PushTokenStore {
         self.map.len()
     }
 
-    /// Insert / update an entry for `peer_id` and persist. The
-    /// timestamp is captured from the system clock at call time
-    /// (not from the wire frame — peers shouldn't be able to set
-    /// `last_refreshed` retroactively to extend their own
-    /// retention).
-    pub fn insert(&mut self, peer_id: Vec<u8>, token: Vec<u8>) -> io::Result<()> {
-        self.insert_target(peer_id, PushTarget::Apns(token))
+    /// Register a device's APNs token. Test shorthand for `register` with an
+    /// established identity.
+    #[cfg(test)]
+    pub fn insert(&mut self, peer_id: Vec<u8>, token: Vec<u8>) -> io::Result<bool> {
+        self.register(peer_id, PushTarget::Apns(token), Tier::Established)
     }
 
-    /// Register a UnifiedPush endpoint for the device (replaces any earlier
-    /// registration of either kind). Same timestamp and lifetime rules.
-    pub fn insert_unified_push(&mut self, peer_id: Vec<u8>, endpoint: String) -> io::Result<()> {
-        self.insert_target(peer_id, PushTarget::UnifiedPush(endpoint))
+    /// Register a UnifiedPush endpoint. Test shorthand like `insert`.
+    #[cfg(test)]
+    pub fn insert_unified_push(&mut self, peer_id: Vec<u8>, endpoint: String) -> io::Result<bool> {
+        self.register(peer_id, PushTarget::UnifiedPush(endpoint), Tier::Established)
     }
 
-    fn insert_target(&mut self, peer_id: Vec<u8>, target: PushTarget) -> io::Result<()> {
+    /// Insert / update the registration of `peer_id`, which replaces any earlier
+    /// one of either kind, and mark the table for the next flush. The timestamp
+    /// is captured from the system clock at call time (not from the wire frame:
+    /// peers shouldn't be able to set `last_refreshed` retroactively to extend
+    /// their own retention). `tier` is the standing of the identity.
+    ///
+    /// A device that is already registered is always updated. A new one at the
+    /// limit makes room first; false means that nothing could be given up for
+    /// it (an identity that is still new may only displace registrations of new
+    /// identities) and it was not stored.
+    pub fn register(&mut self, peer_id: Vec<u8>, target: PushTarget, tier: Tier) -> io::Result<bool> {
+        if !self.map.contains_key(&peer_id) && self.map.len() >= self.max_entries && !self.make_room(tier) {
+            self.refused += 1;
+            return Ok(false);
+        }
         let now = encrypted_file::unix_now();
-        self.map.insert(peer_id, (target, now));
+        self.map.insert(peer_id, Entry { target, refreshed: now, tier });
         self.dirty = true;
-        Ok(())
+        Ok(true)
+    }
+
+    /// The table is full: give up one batch of registrations for a new one.
+    /// Those of new identities go first, the least recently refreshed first;
+    /// only a registration of an established identity may also displace those
+    /// of established ones (again the least recently refreshed first). A crowd
+    /// of new identities therefore only ever pays with its own registrations.
+    /// A batch (one hundredth of the limit) keeps the selection, which looks
+    /// at every entry, off the path of each registration. False if there was
+    /// nothing `incoming` may displace.
+    fn make_room(&mut self, incoming: Tier) -> bool {
+        let mut candidates: Vec<(bool, u64, &Vec<u8>)> = self
+            .map
+            .iter()
+            .filter(|(_, e)| incoming == Tier::Established || e.tier.is_new())
+            .map(|(k, e)| (!e.tier.is_new(), e.refreshed, k))
+            .collect();
+        if candidates.is_empty() {
+            return false;
+        }
+        let batch = (self.max_entries / 100).max(1);
+        let over = (self.map.len() + 1).saturating_sub(self.max_entries);
+        let n = batch.max(over).min(candidates.len());
+        if n < candidates.len() {
+            candidates.select_nth_unstable(n - 1);
+        }
+        let victims: Vec<Vec<u8>> = candidates[..n].iter().map(|(_, _, k)| (*k).clone()).collect();
+        for k in &victims {
+            self.map.remove(k);
+        }
+        self.evicted += victims.len() as u64;
+        self.dirty = true;
+        true
+    }
+
+    /// Record the standing of the identity behind `peer_id`. Called at every
+    /// HELLO, so that an identity that has become established takes its
+    /// registration along.
+    pub fn note_standing(&mut self, peer_id: &[u8], tier: Tier) {
+        if let Some(e) = self.map.get_mut(peer_id) {
+            if e.tier != tier {
+                e.tier = tier;
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Lower the limit of the table.
+    #[cfg(test)]
+    pub fn set_max_entries(&mut self, max: usize) {
+        self.max_entries = max;
+    }
+
+    /// Registrations given up to make room since the process started.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
+
+    /// New registrations that found no room since the process started.
+    pub fn refused(&self) -> u64 {
+        self.refused
     }
 
     /// Remove the entry only if it is of `kind` (DEREGISTER_PUSH with a kind
     /// byte). Returns whether something was removed.
     pub fn remove_kind(&mut self, peer_id: &[u8], kind: PushKind) -> io::Result<bool> {
-        if self.map.get(peer_id).is_some_and(|(t, _)| t.kind() == kind) {
+        if self.map.get(peer_id).is_some_and(|e| e.target.kind() == kind) {
             self.map.remove(peer_id);
             self.dirty = true;
             Ok(true)
@@ -285,7 +401,7 @@ impl PushTokenStore {
     /// but only if it still holds the endpoint that failed: a device that
     /// re-registered a new endpoint in the meantime keeps it.
     pub fn remove_unified_push_if(&mut self, peer_id: &[u8], endpoint: &str) -> bool {
-        let same = matches!(self.map.get(peer_id), Some((PushTarget::UnifiedPush(e), _)) if e == endpoint);
+        let same = matches!(self.map.get(peer_id), Some(Entry { target: PushTarget::UnifiedPush(e), .. }) if e == endpoint);
         if same {
             self.map.remove(peer_id);
             self.dirty = true;
@@ -318,7 +434,7 @@ impl PushTokenStore {
         let now = encrypted_file::unix_now();
         let cutoff = now.saturating_sub(max_age.as_secs());
         let before = self.map.len();
-        self.map.retain(|_, (_, ts)| !is_stale(*ts, cutoff));
+        self.map.retain(|_, e| !is_stale(e.refreshed, cutoff));
         let removed = before - self.map.len();
         if removed > 0 {
             self.dirty = true;
@@ -334,24 +450,33 @@ impl PushTokenStore {
     #[cfg(test)]
     pub fn get_cloned(&self, peer_id: &[u8]) -> Option<Vec<u8>> {
         match self.map.get(peer_id) {
-            Some((PushTarget::Apns(token), _)) => Some(token.clone()),
+            Some(Entry { target: PushTarget::Apns(token), .. }) => Some(token.clone()),
             _ => None,
         }
     }
 
     /// The device's registration of either kind, cloned for the same reason.
+    #[cfg(test)]
     pub fn get_target(&self, peer_id: &[u8]) -> Option<PushTarget> {
-        self.map.get(peer_id).map(|(t, _)| t.clone())
+        self.lookup(peer_id).map(|(t, _)| t)
     }
 
-    /// Serialize the in-memory map, encrypt, and atomically replace
-    /// the file. Uses `encrypted_file::write_atomic` so a crash
+    /// The device's registration with the standing of its identity, which
+    /// decides how much of the wake-up capacity the registration may use.
+    pub fn lookup(&self, peer_id: &[u8]) -> Option<(PushTarget, Tier)> {
+        self.map.get(peer_id).map(|e| (e.target.clone(), e.tier))
+    }
+
+    /// The job that writes the current state (the document is built here,
+    /// under the caller's lock; serializing, encrypting and the atomic
+    /// replacement happen where the job runs). Uses `encrypted_file::write_atomic` so a crash
     /// mid-write can never corrupt the canonical file — the rename
     /// is the commit point.
-    fn persist(&self) -> io::Result<()> {
+    fn write_job(&self) -> WriteJob {
         let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
-        for (peer_id, (target, ts)) in &self.map {
+        for (peer_id, Entry { target, refreshed: ts, tier }) in &self.map {
             let Some(key_str) = devices::key_to_string(peer_id) else { continue };
+            let est = !tier.is_new();
             match target {
                 PushTarget::Apns(token) => {
                     doc.entries.insert(
@@ -359,25 +484,29 @@ impl PushTokenStore {
                         StoredEntry {
                             token_hex: encrypted_file::hex_encode(token),
                             last_refreshed_unix: *ts,
+                            est,
                         },
                     );
                 }
                 PushTarget::UnifiedPush(endpoint) => {
                     doc.unified_push.insert(
                         key_str,
-                        StoredUnifiedPush { endpoint: endpoint.clone(), last_refreshed_unix: *ts },
+                        StoredUnifiedPush { endpoint: endpoint.clone(), last_refreshed_unix: *ts, est },
                     );
                 }
             }
         }
-        let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
-        encrypted_file::write_atomic(&self.tokens_path, &ciphertext)
+        self.order.job(self.tokens_path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other))
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        self.write_job().run()
     }
 
     /// PZ-H2: write pending mutations to disk if any, then clear dirty.
     /// Called periodically from `main.rs` and on `Drop`. No-op when
     /// clean — an idle relay rewrites nothing.
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -385,6 +514,20 @@ impl PushTokenStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for PushTokenStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        Some(self.write_job())
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -424,7 +567,15 @@ fn is_stale(last_refreshed_unix: u64, cutoff: u64) -> bool {
     last_refreshed_unix <= cutoff
 }
 
-fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (PushTarget, u64)> {
+fn tier_of(est: bool) -> Tier {
+    if est {
+        Tier::Established
+    } else {
+        Tier::New
+    }
+}
+
+fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, Entry> {
     let now = encrypted_file::unix_now();
     let cutoff = now.saturating_sub(max_age.as_secs());
     let mut map = HashMap::with_capacity(doc.entries.len() + doc.unified_push.len());
@@ -438,7 +589,14 @@ fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (PushTarget
             continue;
         }
         let Some(peer_id) = devices::key_from_string(&peer_hex) else { continue };
-        map.insert(peer_id, (PushTarget::UnifiedPush(entry.endpoint), entry.last_refreshed_unix));
+        map.insert(
+            peer_id,
+            Entry {
+                target: PushTarget::UnifiedPush(entry.endpoint),
+                refreshed: entry.last_refreshed_unix,
+                tier: tier_of(entry.est),
+            },
+        );
     }
     for (peer_hex, entry) in doc.entries {
         if is_stale(entry.last_refreshed_unix, cutoff) {
@@ -455,9 +613,12 @@ fn purge_stale(doc: StoreDoc, max_age: Duration) -> HashMap<Vec<u8>, (PushTarget
         // The writer never produces both kinds for one device; if a corrupt file
         // has both, the newer registration wins.
         match map.get(&peer_id) {
-            Some((_, ts)) if *ts >= entry.last_refreshed_unix => {}
+            Some(e) if e.refreshed >= entry.last_refreshed_unix => {}
             _ => {
-                map.insert(peer_id, (PushTarget::Apns(token), entry.last_refreshed_unix));
+                map.insert(
+                    peer_id,
+                    Entry { target: PushTarget::Apns(token), refreshed: entry.last_refreshed_unix, tier: tier_of(entry.est) },
+                );
             }
         }
     }
@@ -557,7 +718,7 @@ mod tests {
             let stale_unix =
                 encrypted_file::unix_now() - MAX_TOKEN_AGE.as_secs() - 3600;
             if let Some(slot) = store.map.get_mut(&stale_peer) {
-                slot.1 = stale_unix;
+                slot.refreshed = stale_unix;
             }
             store.persist().unwrap();
         }
@@ -862,4 +1023,182 @@ mod tests {
         assert_eq!(store.len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    // ─── Limit of the table and standing ────────────────────────────────
+
+    fn key_n(n: u32) -> Vec<u8> {
+        let mut id = [0x50u8; 33];
+        id[..4].copy_from_slice(&n.to_be_bytes());
+        devices::store_key(&id, 1)
+    }
+
+    /// Put an entry in with a chosen refresh time, as if registered then.
+    fn put(store: &mut PushTokenStore, n: u32, tier: Tier, refreshed: u64) {
+        store.map.insert(
+            key_n(n),
+            Entry { target: PushTarget::Apns(vec![n as u8; 32]), refreshed, tier },
+        );
+    }
+
+    fn held(store: &PushTokenStore, n: u32) -> bool {
+        store.map.contains_key(&key_n(n))
+    }
+
+    #[test]
+    fn a_full_table_gives_up_new_identities_first_and_the_oldest_of_them() {
+        let dir = fresh_state_dir("limit-new-first");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.set_max_entries(100);
+        for i in 0..95 {
+            put(&mut store, i, Tier::New, 1000 + u64::from(i));
+        }
+        for i in 95..100 {
+            put(&mut store, i, Tier::Established, 10 + u64::from(i));
+        }
+        for i in 100..150 {
+            assert!(store.register(key_n(i), PushTarget::Apns(vec![1; 32]), Tier::New).unwrap());
+        }
+        assert_eq!(store.len(), 100);
+        assert_eq!(store.evicted(), 50);
+        assert_eq!(store.refused(), 0);
+        for i in 95..100 {
+            assert!(held(&store, i), "established registration {i} stays");
+        }
+        for i in 0..50 {
+            assert!(!held(&store, i), "the oldest new registration {i} went");
+        }
+        for i in 50..95 {
+            assert!(held(&store, i), "the younger new registration {i} stays");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_identity_never_displaces_an_established_one() {
+        let dir = fresh_state_dir("limit-new-refused");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.set_max_entries(100);
+        for i in 0..100 {
+            put(&mut store, i, Tier::Established, 1000 + u64::from(i));
+        }
+        assert!(!store.register(key_n(500), PushTarget::Apns(vec![1; 32]), Tier::New).unwrap());
+        assert_eq!(store.len(), 100);
+        assert_eq!(store.refused(), 1);
+        assert!(!held(&store, 500));
+        assert!((0..100).all(|i| held(&store, i)));
+        // An established identity does: the least recently refreshed goes.
+        assert!(store.register(key_n(501), PushTarget::Apns(vec![1; 32]), Tier::Established).unwrap());
+        assert_eq!(store.len(), 100);
+        assert!(held(&store, 501));
+        assert!(!held(&store, 0));
+        assert!(held(&store, 1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_registration_that_is_held_is_updated_at_the_limit() {
+        let dir = fresh_state_dir("limit-update");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.set_max_entries(10);
+        for i in 0..10 {
+            put(&mut store, i, Tier::Established, 1000);
+        }
+        assert!(store.register(key_n(3), PushTarget::Apns(vec![0xEE; 32]), Tier::New).unwrap());
+        assert_eq!(store.len(), 10);
+        assert_eq!(store.evicted(), 0);
+        assert_eq!(store.get_cloned(&key_n(3)), Some(vec![0xEE; 32]));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_room_is_made_in_batches_of_a_hundredth() {
+        let dir = fresh_state_dir("limit-batch");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.set_max_entries(300);
+        for i in 0..300 {
+            put(&mut store, i, Tier::New, 1000 + u64::from(i));
+        }
+        assert!(store.register(key_n(1000), PushTarget::Apns(vec![1; 32]), Tier::New).unwrap());
+        assert_eq!(store.len(), 300 - 3 + 1);
+        assert_eq!(store.evicted(), 3);
+        assert!(!held(&store, 0) && !held(&store, 2) && held(&store, 3));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_flood_of_new_identities_stays_within_the_limit() {
+        let dir = fresh_state_dir("limit-flood");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.set_max_entries(1000);
+        for i in 0..20 {
+            put(&mut store, i, Tier::Established, 5);
+        }
+        for i in 100..6000 {
+            store.register(key_n(i), PushTarget::UnifiedPush(UP_URL.to_string()), Tier::New).unwrap();
+            assert!(store.len() <= 1000);
+        }
+        assert!((0..20).all(|i| held(&store, i)), "no flood displaced an established registration");
+        store.flush().unwrap();
+        let reloaded = PushTokenStore::load_or_create(&dir).unwrap();
+        assert!(reloaded.len() <= 1000);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_standing_survives_a_restart_and_follows_the_identity() {
+        let dir = fresh_state_dir("standing");
+        {
+            let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+            store.register(key_n(1), PushTarget::Apns(vec![1; 32]), Tier::New).unwrap();
+            store.register(key_n(2), PushTarget::UnifiedPush(UP_URL.to_string()), Tier::New).unwrap();
+            store.register(key_n(3), PushTarget::Apns(vec![3; 32]), Tier::Established).unwrap();
+            store.flush().unwrap();
+        }
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.lookup(&key_n(1)).unwrap().1, Tier::New);
+        assert_eq!(store.lookup(&key_n(2)).unwrap().1, Tier::New);
+        assert_eq!(store.lookup(&key_n(3)).unwrap().1, Tier::Established);
+        // The identity has been seen on a fourth day.
+        store.note_standing(&key_n(1), Tier::Established);
+        assert_eq!(store.lookup(&key_n(1)).unwrap().1, Tier::Established);
+        // An identity without a registration changes nothing.
+        store.note_standing(&key_n(9), Tier::Established);
+        assert_eq!(store.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_from_before_standing_was_kept_counts_as_established() {
+        let dir = fresh_state_dir("standing-legacy");
+        fs::create_dir_all(&dir).unwrap();
+        let now = encrypted_file::unix_now();
+        let a = devices::key_to_string(&key_n(1)).unwrap();
+        let b = devices::key_to_string(&key_n(2)).unwrap();
+        let token = encrypted_file::hex_encode(&[7u8; 32]);
+        write_doc_json(
+            &dir,
+            &format!(
+                "{{\"version\":2,\"entries\":{{\"{a}\":{{\"token_hex\":\"{token}\",\"last_refreshed_unix\":{now}}}}},\
+                 \"unified_push\":{{\"{b}\":{{\"endpoint\":\"{UP_URL}\",\"last_refreshed_unix\":{now}}}}}}}"
+            ),
+        );
+        let store = PushTokenStore::load_or_create(&dir).unwrap();
+        assert_eq!(store.len(), 2);
+        assert_eq!(store.lookup(&key_n(1)).unwrap().1, Tier::Established);
+        assert_eq!(store.lookup(&key_n(2)).unwrap().1, Tier::Established);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A slow disk must not hold the store lock while the file is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lock_is_free_while_the_file_is_written() {
+        let dir = fresh_state_dir("offlock");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.order.set_delay_ms(400);
+        store.dirty = true;
+        let store = crate::persist::assert_lock_free_during_flush(store, "push token").await;
+        assert!(!store.dirty, "a finished write leaves nothing due");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

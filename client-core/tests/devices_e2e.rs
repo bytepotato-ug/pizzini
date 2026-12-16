@@ -443,7 +443,18 @@ async fn a_restored_primary_is_accepted_by_its_contacts() {
     let mut accepted = false;
     for _attempt in 0..3 {
         let start = b1r.m.start_session_refresh(&a.id, true).await;
-        assert!(matches!(start, pizzini_client_core::refresh::Start::Started | pizzini_client_core::refresh::Start::AlreadyPending), "{start:?}");
+        // A frame of A that was still on its way when B1 went offline reaches the restored device, which has no session for it
+        // and starts the refresh on its own (ratchet failure). The explicit start then finds it pending or already counted
+        // against the minimum interval. The refresh runs in each of these cases, and the loop below waits for its result.
+        assert!(
+            matches!(
+                start,
+                pizzini_client_core::refresh::Start::Started
+                    | pizzini_client_core::refresh::Start::AlreadyPending
+                    | pizzini_client_core::refresh::Start::RateLimited(pizzini_client_core::refresh::Decision::TooSoon)
+            ),
+            "{start:?}"
+        );
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline && !accepted {
             {

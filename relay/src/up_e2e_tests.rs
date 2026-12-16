@@ -135,6 +135,8 @@ struct Harness {
     addr: SocketAddr,
     push_tokens: PushTokens,
     routes: Routes,
+    pending: Pending,
+    device_auth: DeviceAuth,
     _dir: tempfile::TempDir,
 }
 
@@ -148,7 +150,6 @@ impl Harness {
             PendingStore::load_or_create(
                 state_dir,
                 MAX_PENDING_PER_PEER,
-                MAX_PENDING_DISTINCT_PEERS,
                 MAX_PENDING_TOTAL_FRAMES,
                 MAX_PENDING_TOTAL_BYTES,
             )
@@ -171,9 +172,13 @@ impl Harness {
         let push_gate = PushGate::new(MAX_INFLIGHT_PUSH);
         let status = Arc::new(RelayStatus::capture().unwrap());
 
+        let out_pool = OutPool::new(out_queue::OutLimits::from_env());
+        let conns = crate::conn_registry::ConnRegistry::new(crate::conn_registry::ConnLimits::new(4096));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (r, pt) = (routes.clone(), push_tokens.clone());
+        let pending_handle = pending.clone();
+        let device_auth_handle = device_auth.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((stream, peer)) = listener.accept().await else { return };
@@ -193,17 +198,20 @@ impl Harness {
                     senders.clone(),
                     push_gate.clone(),
                     status.clone(),
+                    out_pool.clone(),
+                    conns.clone(),
                 );
+                let admitted = args.16.admit_unbound();
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, args.13, args.14, peer,
+                        args.11, args.12, args.13, args.14, args.15, args.16, admitted, peer,
                     )
                     .await;
                 });
             }
         });
-        Harness { addr, push_tokens, routes, _dir: dir }
+        Harness { addr, push_tokens, routes, pending: pending_handle, device_auth: device_auth_handle, _dir: dir }
     }
 
     async fn connect(&self, who: &Who) -> Conn {
@@ -408,6 +416,42 @@ async fn offline_message_triggers_exactly_one_content_free_post() {
     assert!(h.registered(&b).await.is_some());
 }
 
+/// A frame the offline queue has no room for is neither announced to the
+/// recipient (nothing is there to fetch) nor remembered as accepted: the
+/// sender's retry of the very same ciphertext is taken afresh.
+#[tokio::test]
+async fn a_frame_the_offline_queue_refused_gets_no_wake_up_and_no_dedupe_entry() {
+    let server = PushServer::start(201).await;
+    let h = Harness::start(Some(server.client(vec![]))).await;
+    let (b, chain) = offline_recipient_with_endpoint(&h, &server.endpoint(UP_PATH)).await;
+    let recipient_key = devices::store_key(&b.id, 1);
+
+    // A queue that cannot hold the frame refuses it.
+    h.pending.lock().await.set_queue_bytes(100);
+    let a = Who::new();
+    let mut ca = h.connect(&a).await;
+    let sealed = vec![0x42u8; 400];
+    ca.send(&send_frame(&b.id, &chain.token(1), &sealed)).await;
+    ca.barrier().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(server.hits().is_empty(), "no wake-up for a frame that is not queued");
+    assert!(!h.pending.lock().await.has_queue(&recipient_key));
+
+    // Room again: the same ciphertext (a retry, with the next token) is queued
+    // and announced, not dropped as a duplicate of the refused one.
+    h.pending.lock().await.set_queue_bytes(1 << 20);
+    ca.send(&send_frame(&b.id, &chain.token(2), &sealed)).await;
+    ca.barrier().await;
+    eventually(|| async { server.hits().len() == 1 }).await;
+    assert!(h.pending.lock().await.has_queue(&recipient_key));
+
+    // And now that it is stored, one more retry is a duplicate.
+    ca.send(&send_frame(&b.id, &chain.token(3), &sealed)).await;
+    ca.barrier().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.hits().len(), 1);
+}
+
 #[tokio::test]
 async fn gone_endpoints_drop_the_registration() {
     for status in [404u16, 410] {
@@ -509,6 +553,101 @@ async fn private_and_malformed_endpoints_are_refused_at_registration() {
         h.registered(&b).await,
         Some(PushTarget::UnifiedPush("https://ntfy.example.org/upAbC".into()))
     );
+}
+
+/// Every connection of this harness is a new identity (HELLO v3). A flood of
+/// them, each with a registration of its own, cannot grow the table past its
+/// limit and cannot take the registrations of established identities.
+#[tokio::test]
+async fn a_flood_of_new_identities_cannot_grow_or_empty_the_push_table() {
+    let h = Harness::start(Some(UnifiedPushClient::new())).await;
+    h.push_tokens.lock().await.set_max_entries(20);
+    let old: Vec<Who> = (0..3).map(|_| Who::new()).collect();
+    {
+        let mut store = h.push_tokens.lock().await;
+        for (i, w) in old.iter().enumerate() {
+            store
+                .insert_unified_push(devices::store_key(&w.id, 1), format!("https://ntfy.example.org/old{i}"))
+                .unwrap();
+        }
+    }
+    let mut conns = Vec::new();
+    for i in 0..60 {
+        let w = Who::new();
+        let mut c = h.connect(&w).await;
+        c.send(&register_unified(&format!("https://ntfy.example.org/flood{i}"))).await;
+        c.barrier().await;
+        conns.push(c);
+        assert!(h.push_tokens.lock().await.len() <= 20);
+    }
+    let store = h.push_tokens.lock().await;
+    assert_eq!(store.len(), 20);
+    assert!(store.evicted() > 0);
+    for w in &old {
+        assert!(store.get_target(&devices::store_key(&w.id, 1)).is_some(), "an established registration stays");
+    }
+}
+
+/// Once the table holds nothing but established registrations, a new identity
+/// is not registered, and the connection is not harmed by it.
+#[tokio::test]
+async fn a_new_identity_finds_no_room_in_a_table_of_established_ones() {
+    let h = Harness::start(Some(UnifiedPushClient::new())).await;
+    h.push_tokens.lock().await.set_max_entries(5);
+    {
+        let mut store = h.push_tokens.lock().await;
+        for i in 0..5u8 {
+            store
+                .insert_unified_push(devices::store_key(&[0x60 + i; 33], 1), format!("https://ntfy.example.org/old{i}"))
+                .unwrap();
+        }
+    }
+    let b = Who::new();
+    let mut cb = h.connect(&b).await;
+    cb.send(&register_unified("https://ntfy.example.org/new")).await;
+    cb.barrier().await;
+    assert_eq!(h.registered(&b).await, None);
+    assert_eq!(h.push_tokens.lock().await.len(), 5);
+    assert_eq!(h.push_tokens.lock().await.refused(), 1);
+}
+
+/// A connection is charged to the outbound budget by the standing of its
+/// identity: an established one to the whole budget, a new one to the quarter
+/// reserved for new identities, so a crowd of new ones cannot take the room of
+/// the others.
+#[tokio::test]
+async fn a_connection_is_charged_to_the_outbound_budget_by_its_standing() {
+    let h = Harness::start(None).await;
+    let (old_hand, newcomer) = (Who::new(), Who::new());
+    h.device_auth.lock().await.insert_established(&old_hand.id);
+    let mut co = h.connect(&old_hand).await;
+    let mut cn = h.connect(&newcomer).await;
+    co.barrier().await;
+    cn.barrier().await;
+    let routes = h.routes.lock().await;
+    let tier_of = |who: &Who| routes.get(&devices::store_key(&who.id, 1)).expect("route").out.tier();
+    assert_eq!(tier_of(&old_hand), Tier::Established);
+    assert_eq!(tier_of(&newcomer), Tier::New);
+}
+
+/// One connection lands a burst of registrations and then only one every ten
+/// seconds: the later ones are dropped, the earlier registration stays.
+#[tokio::test]
+async fn a_connection_cannot_register_faster_than_its_budget() {
+    let h = Harness::start(Some(UnifiedPushClient::new())).await;
+    let b = Who::new();
+    let mut cb = h.connect(&b).await;
+    for i in 0..14 {
+        cb.send(&register_unified(&format!("https://ntfy.example.org/up{i}"))).await;
+    }
+    cb.barrier().await;
+    assert_eq!(
+        h.registered(&b).await,
+        Some(PushTarget::UnifiedPush("https://ntfy.example.org/up7".into())),
+        "the eighth registration is the last one this connection could make"
+    );
+    // The connection is still in good order.
+    cb.barrier().await;
 }
 
 #[tokio::test]

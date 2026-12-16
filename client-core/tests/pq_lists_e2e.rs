@@ -537,6 +537,10 @@ async fn c5_a_restored_primary_keeps_q_list_and_its_contacts_take_the_attestatio
     // B is restored on a new phone: the backup has the list key and `Q_list`, the sessions are dropped, the device key and `Q_dev` are new.
     let backup = b1.store.lock().unwrap().serialize_export().unwrap();
     let backup = pizzini_client_core::backup::restore::drop_restored_sessions(&backup, std::slice::from_ref(&a.id)).unwrap();
+    // Let the frames of the pairing exchange settle before B goes offline. A frame of A that is still on its way would reach
+    // the restored device, which has no session for it and starts a refresh of its own. The explicit refresh below, the one
+    // this test follows, would then not be the first.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     b1.client.disconnect();
     let restored = DeviceStore::from_serialized(&backup).unwrap();
     assert!(restored.holds_pq_list_key(), "a backup keeps Q_list");

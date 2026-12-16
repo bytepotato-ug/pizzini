@@ -455,8 +455,8 @@ fn old_clients_and_channel_clients_both_get_in_and_talk_to_each_other() {
     cb.send(&routed_v3(T_CHAIN_SEED_DELIVERY, &a.id, &b.id, b"back"));
     let got = ca.read_frame(5_000).expect("delivered through the channel");
     assert_eq!(got, routed_v4(T_CHAIN_SEED_DELIVERY, &a.id, &b.id, b"back"));
-    // A big frame (several records) survives.
-    let big = vec![0x5a; 200_000];
+    // A big frame (several records of 16 KiB; the most a seed frame may weigh is 32,768 bytes) survives.
+    let big = vec![0x5a; 32_000];
     ca.send(&routed_v4(T_CHAIN_SEED_DELIVERY, &b.id, &a.id, &big));
     let got = cb.read_frame(10_000).expect("big frame");
     assert_eq!(got.len(), 1 + 2 + 33 + 2 + 33 + big.len());
@@ -622,4 +622,29 @@ fn the_pin_survives_a_restart() {
     let mut c = Client::plain(&relay);
     c.send(&a.hello_v3());
     assert!(!c.alive(), "the pin is persisted");
+}
+
+#[test]
+fn pin_table_full_does_not_lock_out_new_accounts() {
+    // The tables hold 30 identities. Forty throwaway identities fill both of them (device keys and post-quantum pins)
+    // and go on; an account that comes after them is admitted all the same, and keeps its pin.
+    let (relay, pinned) = Relay::start(true, &[("PIZZINI_RELAY_MAX_PEERS", "30")]);
+    let pinned = pinned.unwrap();
+    for i in 0..40 {
+        let a = Identity::new();
+        let q = a.pq();
+        let mut c = Client::channel(&relay, &pinned).unwrap();
+        c.send(&a.hello_v5(&q, &c.binding()));
+        assert!(c.alive(), "throwaway identity {i} is admitted");
+    }
+    let honest = Identity::new();
+    let q = honest.pq();
+    let mut c = Client::channel(&relay, &pinned).unwrap();
+    c.send(&honest.hello_v5(&q, &c.binding()));
+    assert!(c.alive(), "a new account is admitted although the tables are full");
+    assert_eq!(c.refused(), None, "and gets no refusal notice");
+    // Its pin holds: a plain HELLO for the same peer is refused with the pin reason, not with a full table.
+    let mut plain = Client::plain(&relay);
+    plain.send(&honest.hello_v3());
+    assert_eq!(plain.refused().map(|(reason, _)| reason), Some(2));
 }

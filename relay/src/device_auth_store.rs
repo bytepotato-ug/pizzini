@@ -34,6 +34,8 @@
 //! seconds). A pin lost to a crash in that window is pinned again on the next HELLO.
 
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
+use crate::standing::{self, Seen, Tier};
 use pizzini_device_list::SignedList;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -45,11 +47,6 @@ const FILE_NAME: &str = "device_auth.bin";
 const KEY_FILE_NAME: &str = "device_auth.key";
 const AAD: &[u8] = b"pizzini.relay.device-auth.v1";
 
-/// At most this many peer ids are tracked. A peer needs a valid identity signature
-/// to get a record, and a record is a few hundred bytes (at most about 700 bytes
-/// of JSON), so memory and disk stay under 40 MB. At the cap a NEW peer id cannot
-/// use HELLO v4 until a record ages out; peers that already have a record are unaffected.
-pub const MAX_PEERS: usize = 50_000;
 /// A record not touched for this long is dropped (the pins are re-learned on the next HELLO).
 pub const MAX_AGE_SECS: u64 = 180 * 24 * 60 * 60;
 /// Longest signed list the relay reads from a HELLO: 5 devices, see `pizzini-device-list`.
@@ -70,6 +67,8 @@ pub struct PeerAuth {
     /// Pinned device key per device id (index `id - 1`).
     pub keys: [Option<Vec<u8>>; MAX_DEVICES as usize],
     pub last_seen: u64,
+    /// On how many distinct days the relay has seen this identity (see `standing`).
+    pub seen: Seen,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -82,8 +81,6 @@ pub enum Refusal {
     PinnedKeyDiffers,
     /// A device other than 1 without any pinned list.
     NeedsList,
-    /// The table of peers is full and this peer is new.
-    TableFull,
     /// HELLO v3 for a peer that has a pinned device key for device 1.
     V3ForPinnedPeer,
 }
@@ -95,17 +92,18 @@ impl Refusal {
             Refusal::WrongDeviceKey => "device key differs from the one the newest device list names",
             Refusal::PinnedKeyDiffers => "device key differs from the pinned one and no newer list names it",
             Refusal::NeedsList => "a device other than 1 needs a device list",
-            Refusal::TableFull => "device-auth table full",
             Refusal::V3ForPinnedPeer => "this peer uses device keys: HELLO v3 refused",
         }
     }
 }
 
 /// Outcome of an admitted HELLO: the devices that the list change took out (the
-/// caller drops their live routes and push tokens).
-#[derive(Debug, Default, PartialEq, Eq)]
+/// caller drops their live routes and push tokens) and the standing of the
+/// identity after this sighting was counted.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Admitted {
     pub removed_devices: Vec<u8>,
+    pub tier: Tier,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -115,6 +113,14 @@ struct DocEntry {
     devices: Vec<(u8, String)>,
     keys: Vec<(u8, String)>,
     last_seen: u64,
+    /// Standing (see `standing`). A record written before these fields existed
+    /// has all three at zero and is read as established.
+    #[serde(default)]
+    first_seen: u64,
+    #[serde(default)]
+    last_day: u32,
+    #[serde(default)]
+    days: u16,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -127,7 +133,10 @@ pub struct DeviceAuthStore {
     path: Option<PathBuf>,
     key: [u8; encrypted_file::KEY_LEN],
     peers: HashMap<Vec<u8>, PeerAuth>,
+    max_peers: usize,
+    evicted: u64,
     dirty: bool,
+    order: WriteOrder,
 }
 
 impl std::fmt::Debug for DeviceAuthStore {
@@ -139,7 +148,13 @@ impl std::fmt::Debug for DeviceAuthStore {
 impl DeviceAuthStore {
     #[cfg(test)]
     pub fn in_memory() -> Self {
-        DeviceAuthStore { path: None, key: [0u8; encrypted_file::KEY_LEN], peers: HashMap::new(), dirty: false }
+        DeviceAuthStore { path: None, key: [0u8; encrypted_file::KEY_LEN], peers: HashMap::new(), max_peers: standing::MAX_PEERS, evicted: 0, dirty: false, order: WriteOrder::new() }
+    }
+
+    /// Lower the limit of the table.
+    #[cfg(test)]
+    pub fn set_max_peers(&mut self, max: usize) {
+        self.max_peers = max;
     }
 
     pub fn load_or_create(state_dir: &Path) -> io::Result<Self> {
@@ -147,6 +162,7 @@ impl DeviceAuthStore {
         encrypted_file::restrict_permissions(state_dir, 0o700);
         let path = state_dir.join(FILE_NAME);
         let key = encrypted_file::load_or_create_key(&state_dir.join(KEY_FILE_NAME), "device-auth")?;
+        let max_peers = standing::max_peers_from_env();
         let mut peers = HashMap::new();
         match fs::read(&path) {
             Ok(bytes) => {
@@ -155,7 +171,7 @@ impl DeviceAuthStore {
                 let cutoff = encrypted_file::unix_now().saturating_sub(MAX_AGE_SECS);
                 for (peer_hex, e) in doc.peers {
                     let Some(peer) = encrypted_file::hex_decode(&peer_hex) else { continue };
-                    if e.last_seen <= cutoff || peers.len() >= MAX_PEERS {
+                    if e.last_seen <= cutoff || peers.len() >= max_peers {
                         continue;
                     }
                     if let Some(a) = decode_entry(e) {
@@ -166,11 +182,56 @@ impl DeviceAuthStore {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        Ok(DeviceAuthStore { path: Some(path), key, peers, dirty: false })
+        Ok(DeviceAuthStore { path: Some(path), key, peers, max_peers, evicted: 0, dirty: false, order: WriteOrder::new() })
     }
 
     pub fn len(&self) -> usize {
         self.peers.len()
+    }
+
+    /// The limit of the table in force.
+    pub fn max_peers(&self) -> usize {
+        self.max_peers
+    }
+
+    /// Records given up to make room since the process started.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
+
+    /// The table is full and a new peer needs a record: give up one batch. Records of identities seen on fewer than four
+    /// days go first, then the rest; within a class the one whose last HELLO is oldest.
+    fn make_room(&mut self) {
+        let candidates: Vec<((u8, u64), &Vec<u8>)> =
+            self.peers.iter().map(|(k, p)| ((u8::from(!p.seen.tier().is_new()), p.last_seen), k)).collect();
+        let over = (self.peers.len() + 1).saturating_sub(self.max_peers);
+        let victims = standing::pick_victims(candidates, standing::eviction_batch(self.max_peers).max(over));
+        for k in &victims {
+            self.peers.remove(k);
+        }
+        self.evicted += victims.len() as u64;
+        self.dirty = true;
+    }
+
+    /// Whether the relay has a record of this identity (it said HELLO v4 or v5
+    /// at some point and was admitted).
+    pub fn knows(&self, peer_id: &[u8]) -> bool {
+        self.peers.contains_key(peer_id)
+    }
+
+    /// Standing of an identity. One the relay has no record of (HELLO v3 never
+    /// makes one) is new.
+    pub fn tier(&self, peer_id: &[u8]) -> Tier {
+        self.peers.get(peer_id).map(|p| p.seen.tier()).unwrap_or(Tier::New)
+    }
+
+    /// A record of an identity that has been seen for long, as if it had been
+    /// admitted on four different days (tests).
+    #[cfg(test)]
+    pub fn insert_established(&mut self, peer_id: &[u8]) {
+        let rec = PeerAuth { seen: Seen::legacy(encrypted_file::unix_now()), last_seen: encrypted_file::unix_now(), ..PeerAuth::default() };
+        self.peers.insert(peer_id.to_vec(), rec);
+        self.dirty = true;
     }
 
     #[cfg(test)]
@@ -196,9 +257,6 @@ impl DeviceAuthStore {
         list: Option<&SignedList>,
         now: u64,
     ) -> Result<Admitted, Refusal> {
-        if !self.peers.contains_key(peer_id) && self.peers.len() >= MAX_PEERS {
-            return Err(Refusal::TableFull);
-        }
         // Work on a copy: nothing is stored unless the HELLO is admitted.
         let mut rec = self.peers.get(peer_id).cloned().unwrap_or_default();
         let mut removed = Vec::new();
@@ -266,12 +324,18 @@ impl DeviceAuthStore {
             }
         }
         rec.last_seen = now;
+        rec.seen.touch(now);
+        let tier = rec.seen.tier();
         let changed = self.peers.get(peer_id) != Some(&rec);
+        // Room is made only for a HELLO that is admitted, so a refused one cannot push anybody out.
+        if !self.peers.contains_key(peer_id) && self.peers.len() >= self.max_peers {
+            self.make_room();
+        }
         self.peers.insert(peer_id.to_vec(), rec);
         if changed {
             self.dirty = true;
         }
-        Ok(Admitted { removed_devices: removed })
+        Ok(Admitted { removed_devices: removed, tier })
     }
 
     /// Drop records not seen for `MAX_AGE_SECS`. Returns how many.
@@ -286,8 +350,10 @@ impl DeviceAuthStore {
         n
     }
 
-    fn persist(&self) -> io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
+    /// The job that writes the current state, or none for a store without a
+    /// file. The document is built here, under the caller's lock.
+    fn write_job(&self) -> Option<WriteJob> {
+        let path = self.path.as_ref()?;
         let mut doc = Doc { version: 1, peers: HashMap::new() };
         for (peer, a) in &self.peers {
             let (list_pub, counter, devices) = match &a.list {
@@ -306,14 +372,29 @@ impl DeviceAuthStore {
                 .collect();
             doc.peers.insert(
                 encrypted_file::hex_encode(peer),
-                DocEntry { list_pub, counter, devices, keys, last_seen: a.last_seen },
+                DocEntry {
+                    list_pub,
+                    counter,
+                    devices,
+                    keys,
+                    last_seen: a.last_seen,
+                    first_seen: a.seen.first,
+                    last_day: a.seen.last_day,
+                    days: a.seen.days,
+                },
             );
         }
-        let plain = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let cipher = encrypted_file::encrypt_with_aad(&self.key, &plain, AAD)?;
-        encrypted_file::write_atomic(path, &cipher)
+        Some(self.order.job(path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other)))
     }
 
+    fn persist(&self) -> io::Result<()> {
+        match self.write_job() {
+            Some(job) => job.run(),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -321,6 +402,20 @@ impl DeviceAuthStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for DeviceAuthStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        self.write_job()
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -335,7 +430,12 @@ impl Drop for DeviceAuthStore {
 }
 
 fn decode_entry(e: DocEntry) -> Option<PeerAuth> {
-    let mut a = PeerAuth { last_seen: e.last_seen, ..PeerAuth::default() };
+    let seen = if e.days == 0 && e.first_seen == 0 {
+        Seen::legacy(e.last_seen)
+    } else {
+        Seen { first: e.first_seen, last_day: e.last_day, days: e.days }
+    };
+    let mut a = PeerAuth { last_seen: e.last_seen, seen, ..PeerAuth::default() };
     if let Some(lp) = e.list_pub {
         let list_pub = encrypted_file::hex_decode(&lp)?;
         if e.devices.is_empty() || e.devices.len() > MAX_DEVICES as usize {
@@ -440,20 +540,138 @@ mod tests {
         assert_eq!(st.admit_v4(&id, 2, &a.dev(2), None, 3).unwrap_err(), Refusal::NeedsList);
     }
 
+    fn put(st: &mut DeviceAuthStore, key: u64, last_seen: u64, days: u16) {
+        let seen = Seen { first: last_seen, last_day: (last_seen / 86_400) as u32, days };
+        st.peers.insert(key.to_be_bytes().to_vec(), PeerAuth { last_seen, seen, ..PeerAuth::default() });
+    }
+
+    fn has(st: &DeviceAuthStore, key: u64) -> bool {
+        st.peers.contains_key(&key.to_be_bytes().to_vec())
+    }
+
     #[test]
-    fn the_table_is_bounded_and_ages_out() {
+    fn a_full_table_admits_a_new_peer_and_gives_up_the_oldest_new_one() {
         let mut st = DeviceAuthStore::in_memory();
-        for i in 0..MAX_PEERS {
-            st.peers.insert(i.to_be_bytes().to_vec(), PeerAuth { last_seen: 1_000, ..PeerAuth::default() });
+        st.set_max_peers(100);
+        // 90 identities seen on one day (new), 10 established ones whose last HELLO is the oldest of all.
+        for i in 0..90 {
+            put(&mut st, i, 1_000 + i, 1);
+        }
+        for i in 90..100 {
+            put(&mut st, i, 10 + i, 9);
         }
         let a = acct();
-        assert_eq!(st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 2_000).unwrap_err(), Refusal::TableFull);
-        assert_eq!(st.len(), MAX_PEERS);
-        // Known peers are not affected, and aged records free the table.
-        st.peers.insert(a.id_bytes(), PeerAuth { last_seen: 1_000, ..PeerAuth::default() });
-        let n = st.gc(1_000 + MAX_AGE_SECS + 1);
-        assert_eq!(n, MAX_PEERS + 1);
-        assert!(st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 1_000 + MAX_AGE_SECS + 2).is_ok());
+        assert!(st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 2_000).is_ok(), "no refusal at the cap");
+        assert_eq!(st.len(), 100, "one batch of one went, one came");
+        assert!(!has(&st, 0), "the new record with the oldest HELLO went");
+        assert!(has(&st, 1) && (90..100).all(|i| has(&st, i)), "the established are kept while a new one can go");
+        assert!(st.knows(&a.id_bytes()));
+        assert_eq!(st.evicted(), 1);
+        // A peer that has a record never makes room.
+        st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 2_001).unwrap();
+        assert_eq!(st.evicted(), 1);
+    }
+
+    #[test]
+    fn when_all_are_established_the_oldest_goes() {
+        let mut st = DeviceAuthStore::in_memory();
+        st.set_max_peers(100);
+        for i in 0..100 {
+            put(&mut st, i, 5_000 + (100 - i), 9);
+        }
+        let a = acct();
+        st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 6_000).unwrap();
+        assert!(!has(&st, 99), "the one with the oldest last HELLO went");
+        assert_eq!(st.len(), 100);
+    }
+
+    #[test]
+    fn a_hello_that_is_refused_makes_no_room() {
+        let mut st = DeviceAuthStore::in_memory();
+        st.set_max_peers(100);
+        for i in 0..100 {
+            put(&mut st, i, 1_000 + i, 1);
+        }
+        // Device 2 without a list is refused for a peer the table does not know.
+        let a = acct();
+        assert_eq!(st.admit_v4(&a.id_bytes(), 2, &a.dev(2), None, 2_000).unwrap_err(), Refusal::NeedsList);
+        assert_eq!(st.evicted(), 0);
+        assert!((0..100).all(|i| has(&st, i)));
+    }
+
+    #[test]
+    fn a_flood_of_throwaway_identities_cannot_lock_new_accounts_out() {
+        let mut st = DeviceAuthStore::in_memory();
+        st.set_max_peers(100);
+        for _ in 0..250 {
+            let a = acct();
+            st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 1_000).unwrap();
+        }
+        assert!(st.len() <= 100);
+        let honest = acct();
+        assert!(st.admit_v4(&honest.id_bytes(), 1, &honest.dev(1), None, 2_000).is_ok());
+        assert!(st.knows(&honest.id_bytes()));
+    }
+
+    #[test]
+    fn aged_records_still_free_the_table() {
+        let mut st = DeviceAuthStore::in_memory();
+        st.set_max_peers(100);
+        for i in 0..100 {
+            put(&mut st, i, 1_000, 1);
+        }
+        assert_eq!(st.gc(1_000 + MAX_AGE_SECS + 1), 100);
+        assert_eq!(st.len(), 0);
+    }
+
+    #[test]
+    fn an_identity_is_established_after_four_days_and_the_standing_is_kept_across_a_restart() {
+        const DAY: u64 = 86_400;
+        let dir = tempfile::tempdir().unwrap();
+        let a = acct();
+        let id = a.id_bytes();
+        let t0 = encrypted_file::unix_now() - 5 * DAY;
+        {
+            let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+            assert_eq!(st.tier(&id), Tier::New, "unknown identities are new");
+            for (i, expect) in [Tier::New, Tier::New, Tier::New, Tier::Established].into_iter().enumerate() {
+                let now = t0 + i as u64 * DAY;
+                let got = st.admit_v4(&id, 1, &a.dev(1), None, now).unwrap().tier;
+                assert_eq!(got, expect, "after {} days", i + 1);
+                // More HELLOs on the same day change nothing.
+                assert_eq!(st.admit_v4(&id, 1, &a.dev(1), None, now + 60).unwrap().tier, expect);
+            }
+            st.flush().unwrap();
+        }
+        let st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.tier(&id), Tier::Established);
+        assert!(st.knows(&id));
+    }
+
+    #[test]
+    fn a_record_written_before_standing_existed_loads_as_established() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = acct();
+        let id = a.id_bytes();
+        {
+            let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+            st.admit_v4(&id, 1, &a.dev(1), None, encrypted_file::unix_now()).unwrap();
+            // Rewrite the file the way an older relay did: without the standing fields.
+            let mut doc = Doc { version: 1, peers: HashMap::new() };
+            for (peer, p) in &st.peers {
+                let keys = p.keys.iter().enumerate().filter_map(|(i, k)| k.as_ref().map(|k| ((i + 1) as u8, encrypted_file::hex_encode(k)))).collect();
+                doc.peers.insert(
+                    encrypted_file::hex_encode(peer),
+                    DocEntry { keys, last_seen: p.last_seen, ..DocEntry::default() },
+                );
+            }
+            let plain = serde_json::to_vec(&doc).unwrap();
+            let cipher = encrypted_file::encrypt_with_aad(&st.key, &plain, AAD).unwrap();
+            encrypted_file::write_atomic(&dir.path().join(FILE_NAME), &cipher).unwrap();
+            st.dirty = false;
+        }
+        let st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.tier(&id), Tier::Established);
     }
 
     #[test]
@@ -473,4 +691,17 @@ mod tests {
         assert_eq!(st.admit_v3(&a.id_bytes()).unwrap_err(), Refusal::V3ForPinnedPeer);
         assert_eq!(st.admit_v4(&a.id_bytes(), 2, &a.dev(3), None, encrypted_file::unix_now()).unwrap_err(), Refusal::WrongDeviceKey);
     }
+
+    /// A slow disk must not hold the store lock while the file is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lock_is_free_while_the_file_is_written() {
+        let dir = std::env::temp_dir().join(format!("pizzini-relay-auth-offlock-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let mut store = DeviceAuthStore::load_or_create(&dir).unwrap();
+        store.order.set_delay_ms(400);
+        store.dirty = true;
+        let store = crate::persist::assert_lock_free_during_flush(store, "device auth").await;
+        assert!(!store.dirty, "a finished write leaves nothing due");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }
