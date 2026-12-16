@@ -623,3 +623,28 @@ fn the_pin_survives_a_restart() {
     c.send(&a.hello_v3());
     assert!(!c.alive(), "the pin is persisted");
 }
+
+#[test]
+fn pin_table_full_does_not_lock_out_new_accounts() {
+    // The tables hold 30 identities. Forty throwaway identities fill both of them (device keys and post-quantum pins)
+    // and go on; an account that comes after them is admitted all the same, and keeps its pin.
+    let (relay, pinned) = Relay::start(true, &[("PIZZINI_RELAY_MAX_PEERS", "30")]);
+    let pinned = pinned.unwrap();
+    for i in 0..40 {
+        let a = Identity::new();
+        let q = a.pq();
+        let mut c = Client::channel(&relay, &pinned).unwrap();
+        c.send(&a.hello_v5(&q, &c.binding()));
+        assert!(c.alive(), "throwaway identity {i} is admitted");
+    }
+    let honest = Identity::new();
+    let q = honest.pq();
+    let mut c = Client::channel(&relay, &pinned).unwrap();
+    c.send(&honest.hello_v5(&q, &c.binding()));
+    assert!(c.alive(), "a new account is admitted although the tables are full");
+    assert_eq!(c.refused(), None, "and gets no refusal notice");
+    // Its pin holds: a plain HELLO for the same peer is refused with the pin reason, not with a full table.
+    let mut plain = Client::plain(&relay);
+    plain.send(&honest.hello_v3());
+    assert_eq!(plain.refused().map(|(reason, _)| reason), Some(2));
+}

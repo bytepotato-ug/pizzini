@@ -18,9 +18,16 @@
 //! frame for at most 7 days; a push registration is re-sent by the client). The price is the usual one of trust on first use: whoever HELLOs first
 //! after a pin lapsed (or first ever) pins.
 //!
+//! The table is bounded (`standing::MAX_PEERS`) but a full table never turns a new account away: a new `F` makes room by giving up a
+//! batch of records, first the pins that no longer bind, then those of identities the relay has seen on fewer than four
+//! days, then the longest silent of the rest. An identity costs nothing to make, so a refusal would let anybody lock new
+//! accounts out for as long as the records live; giving up the weakest record instead means a crowd of throwaway
+//! identities can only crowd out each other.
+//!
 //! Persistence: encrypted file like the other stores, flushed with them.
 
 use crate::encrypted_file;
+use crate::standing::{self, Seen};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -31,23 +38,22 @@ const FILE_NAME: &str = "pq_pins.bin";
 const KEY_FILE_NAME: &str = "pq_pins.key";
 const AAD: &[u8] = b"pizzini.relay.pq-pins.v1";
 
-/// Same bound as the device-auth store: a peer id needs a valid identity signature AND an ML-DSA signature to get a record,
-/// and a record is a few dozen bytes.
-pub const MAX_PEERS: usize = 50_000;
 /// A pin not renewed by a v5 HELLO of the SAME `F` for this long no longer binds (see the module comment). Seven days is the
 /// lifetime of an offline queued frame (docs/PROTOCOL.md 7.5): by then nothing is left at the relay that a takeover or a
 /// reset could touch, so a longer pin protects nothing more. It counts from the last HELLO with the pinned `F` only, never from
 /// a refused attempt, so someone who registered first has to keep connecting, every day, to hold the pin, and that is visible
 /// in the operator's connection counts.
 pub const PIN_IDLE_SECS: u64 = 7 * 24 * 60 * 60;
-/// Records are dropped after this long without a HELLO (the pin only matters while it binds; kept a little longer so the table
-/// is not rewritten every day).
-pub const MAX_AGE_SECS: u64 = 90 * 24 * 60 * 60;
+/// Records are dropped after this long without a HELLO. A pin only matters while it binds, so this is the lapse plus one day
+/// (a little longer so the table is not rewritten every day). Keeping an idle record for months would protect nothing and
+/// only let unused records fill the table.
+pub const MAX_AGE_SECS: u64 = PIN_IDLE_SECS + 24 * 60 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Pin {
     fp: [u8; 32],
     last_seen: u64,
+    seen: Seen,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -56,19 +62,18 @@ pub enum Refusal {
     FingerprintDiffers,
     /// HELLO v3 or v4 for a peer with a live pin.
     PlainHelloForPinnedPeer,
-    TableFull,
 }
 
 /// Frame type of the refusal notice the relay sends before it closes (docs/PROTOCOL.md 7.14.5a).
 pub const FRAME_TYPE_REFUSED: u8 = 14;
 
 impl Refusal {
-    /// The reason byte of the notice. 3 is the full table (not a statement about this account).
+    /// The reason byte of the notice. 3 (a full table) is reserved: the relay no longer refuses for it, clients still
+    /// understand it.
     pub fn code(&self) -> u8 {
         match self {
             Refusal::FingerprintDiffers => 1,
             Refusal::PlainHelloForPinnedPeer => 2,
-            Refusal::TableFull => 3,
         }
     }
 
@@ -76,7 +81,6 @@ impl Refusal {
         match self {
             Refusal::FingerprintDiffers => "this peer is pinned to another post-quantum identity",
             Refusal::PlainHelloForPinnedPeer => "this peer uses a post-quantum identity: HELLO v3 and v4 refused",
-            Refusal::TableFull => "post-quantum pin table full",
         }
     }
 }
@@ -85,12 +89,18 @@ impl Refusal {
 struct Doc {
     version: u32,
     peers: HashMap<String, (String, u64)>,
+    /// Standing per peer (`first`, `last_day`, `days`, see `standing`). A pin without an entry comes from before standing was
+    /// kept and is read as established; a relay that does not know the field ignores it.
+    #[serde(default)]
+    seen: HashMap<String, (u64, u32, u16)>,
 }
 
 pub struct PqPinStore {
     path: Option<PathBuf>,
     key: [u8; encrypted_file::KEY_LEN],
     pins: HashMap<Vec<u8>, Pin>,
+    max_peers: usize,
+    evicted: u64,
     dirty: bool,
 }
 
@@ -103,7 +113,13 @@ impl std::fmt::Debug for PqPinStore {
 impl PqPinStore {
     #[cfg(test)]
     pub fn in_memory() -> Self {
-        PqPinStore { path: None, key: [0u8; encrypted_file::KEY_LEN], pins: HashMap::new(), dirty: false }
+        PqPinStore { path: None, key: [0u8; encrypted_file::KEY_LEN], pins: HashMap::new(), max_peers: standing::MAX_PEERS, evicted: 0, dirty: false }
+    }
+
+    /// Lower the limit of the table.
+    #[cfg(test)]
+    pub fn set_max_peers(&mut self, max: usize) {
+        self.max_peers = max;
     }
 
     pub fn load_or_create(state_dir: &Path) -> io::Result<Self> {
@@ -111,28 +127,71 @@ impl PqPinStore {
         encrypted_file::restrict_permissions(state_dir, 0o700);
         let path = state_dir.join(FILE_NAME);
         let key = encrypted_file::load_or_create_key(&state_dir.join(KEY_FILE_NAME), "pq-pins")?;
+        let max_peers = standing::max_peers_from_env();
         let mut pins = HashMap::new();
         match fs::read(&path) {
             Ok(bytes) => {
                 let plain = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)?;
                 let doc: Doc = serde_json::from_slice(&plain).map_err(io::Error::other)?;
                 let cutoff = encrypted_file::unix_now().saturating_sub(MAX_AGE_SECS);
+                let mut seen = doc.seen;
                 for (peer_hex, (fp_hex, last_seen)) in doc.peers {
+                    let seen = match seen.remove(&peer_hex) {
+                        Some((first, last_day, days)) if days > 0 => Seen { first, last_day, days },
+                        _ => Seen::legacy(last_seen),
+                    };
                     let (Some(peer), Some(fp)) = (encrypted_file::hex_decode(&peer_hex), encrypted_file::hex_decode(&fp_hex)) else { continue };
                     let Ok(fp) = <[u8; 32]>::try_from(fp.as_slice()) else { continue };
-                    if last_seen > cutoff && pins.len() < MAX_PEERS {
-                        pins.insert(peer, Pin { fp, last_seen });
+                    if last_seen > cutoff && pins.len() < max_peers {
+                        pins.insert(peer, Pin { fp, last_seen, seen });
                     }
                 }
             }
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        Ok(PqPinStore { path: Some(path), key, pins, dirty: false })
+        Ok(PqPinStore { path: Some(path), key, pins, max_peers, evicted: 0, dirty: false })
     }
 
     pub fn len(&self) -> usize {
         self.pins.len()
+    }
+
+    /// The limit of the table in force.
+    pub fn max_peers(&self) -> usize {
+        self.max_peers
+    }
+
+    /// Pins given up to make room since the process started.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
+
+    /// The table is full and a new peer needs a place: give up one batch. Pins that no longer bind go first (they only
+    /// matter as a place), then those of identities seen on fewer than four days, then the rest; within a class the one
+    /// whose last HELLO is oldest. A crowd of new identities therefore only ever pays with its own pins.
+    fn make_room(&mut self, now: u64) {
+        let candidates: Vec<((u8, u64), &Vec<u8>)> = self
+            .pins
+            .iter()
+            .map(|(k, p)| {
+                let class = if now.saturating_sub(p.last_seen) >= PIN_IDLE_SECS {
+                    0
+                } else if p.seen.tier().is_new() {
+                    1
+                } else {
+                    2
+                };
+                ((class, p.last_seen), k)
+            })
+            .collect();
+        let over = (self.pins.len() + 1).saturating_sub(self.max_peers);
+        let victims = standing::pick_victims(candidates, standing::eviction_batch(self.max_peers).max(over));
+        for k in &victims {
+            self.pins.remove(k);
+        }
+        self.evicted += victims.len() as u64;
+        self.dirty = true;
     }
 
     fn live(&self, peer: &[u8], now: u64) -> Option<&Pin> {
@@ -165,19 +224,23 @@ impl PqPinStore {
 
     /// HELLO v5 whose certificate and signatures the caller verified: pin on first use, refuse another `F` while the pin lives.
     pub fn admit_v5(&mut self, peer: &[u8], fp: &[u8; 32], now: u64) -> Result<(), Refusal> {
-        match self.live(peer, now) {
-            Some(p) if &p.fp != fp => return Err(Refusal::FingerprintDiffers),
-            Some(_) => {}
-            None => {
-                if !self.pins.contains_key(peer) && self.pins.len() >= MAX_PEERS {
-                    return Err(Refusal::TableFull);
-                }
-            }
+        if matches!(self.live(peer, now), Some(p) if &p.fp != fp) {
+            return Err(Refusal::FingerprintDiffers);
         }
+        if !self.pins.contains_key(peer) && self.pins.len() >= self.max_peers {
+            self.make_room(now);
+        }
+        // Standing carries on for the same `F`; another one (a lapsed pin taken over) starts again.
+        let mut seen = match self.pins.get(peer) {
+            Some(p) if p.fp == *fp => p.seen,
+            _ => Seen::default(),
+        };
+        seen.touch(now);
         // The stamp is renewed in memory on every accepted HELLO (the lapse counts from the last one). The file is rewritten only
-        // when the fingerprint changed or the stamp moved by a day, so a reconnecting phone does not cause a disk write each time.
-        let rewrite = self.pins.get(peer).map(|p| p.fp != *fp || now.saturating_sub(p.last_seen) >= 24 * 3600).unwrap_or(true);
-        self.pins.insert(peer.to_vec(), Pin { fp: *fp, last_seen: now });
+        // when the fingerprint or the standing changed or the stamp moved by a day, so a reconnecting phone does not cause a disk
+        // write each time.
+        let rewrite = self.pins.get(peer).map(|p| p.fp != *fp || p.seen != seen || now.saturating_sub(p.last_seen) >= 24 * 3600).unwrap_or(true);
+        self.pins.insert(peer.to_vec(), Pin { fp: *fp, last_seen: now, seen });
         if rewrite {
             self.dirty = true;
         }
@@ -197,9 +260,10 @@ impl PqPinStore {
 
     fn persist(&self) -> io::Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
-        let mut doc = Doc { version: 1, peers: HashMap::new() };
+        let mut doc = Doc { version: 1, peers: HashMap::new(), seen: HashMap::new() };
         for (peer, p) in &self.pins {
             doc.peers.insert(encrypted_file::hex_encode(peer), (encrypted_file::hex_encode(&p.fp), p.last_seen));
+            doc.seen.insert(encrypted_file::hex_encode(peer), (p.seen.first, p.seen.last_day, p.seen.days));
         }
         let plain = serde_json::to_vec(&doc).map_err(io::Error::other)?;
         let cipher = encrypted_file::encrypt_with_aad(&self.key, &plain, AAD)?;
@@ -297,15 +361,149 @@ mod tests {
         assert_eq!(st.admit_plain(&peer, t + 1).unwrap_err(), Refusal::PlainHelloForPinnedPeer);
     }
 
+    fn put(st: &mut PqPinStore, key: u64, last_seen: u64, days: u16) {
+        let seen = Seen { first: last_seen, last_day: (last_seen / 86_400) as u32, days };
+        st.pins.insert(key.to_be_bytes().to_vec(), Pin { fp: [0; 32], last_seen, seen });
+    }
+
+    fn has(st: &PqPinStore, key: u64) -> bool {
+        st.pins.contains_key(&key.to_be_bytes().to_vec())
+    }
+
     #[test]
-    fn the_table_is_bounded() {
+    fn a_full_table_admits_a_new_peer_and_gives_up_the_oldest_new_one() {
         let mut st = PqPinStore::in_memory();
-        for i in 0..MAX_PEERS {
-            st.pins.insert((i as u64).to_be_bytes().to_vec(), Pin { fp: [0; 32], last_seen: 5 });
+        st.set_max_peers(100);
+        let now = 10_000;
+        // 90 identities seen on one day (new), 10 established ones whose last HELLO is the oldest of all.
+        for i in 0..90 {
+            put(&mut st, i, 1_000 + i, 1);
         }
-        assert_eq!(st.admit_v5(&[9u8; 33], &[1u8; 32], 10).unwrap_err(), Refusal::TableFull);
-        assert_eq!(st.gc(5 + MAX_AGE_SECS + 1), MAX_PEERS);
-        assert!(st.admit_v5(&[9u8; 33], &[1u8; 32], 5 + MAX_AGE_SECS + 2).is_ok());
+        for i in 90..100 {
+            put(&mut st, i, 10 + i, 9);
+        }
+        assert_eq!(st.len(), 100);
+        st.admit_v5(&[9u8; 33], &[1u8; 32], now).unwrap();
+        assert_eq!(st.len(), 100, "one batch of one went, one came");
+        assert!(!has(&st, 0), "the new pin with the oldest HELLO went");
+        assert!(has(&st, 1) && (90..100).all(|i| has(&st, i)), "the established are kept while a new one can go");
+        assert_eq!(st.evicted(), 1);
+        // A peer that has a pin never makes room.
+        st.admit_v5(&[9u8; 33], &[1u8; 32], now + 1).unwrap();
+        assert_eq!(st.evicted(), 1);
+        assert_eq!(st.len(), 100);
+    }
+
+    #[test]
+    fn when_all_are_established_the_oldest_goes() {
+        let mut st = PqPinStore::in_memory();
+        st.set_max_peers(100);
+        for i in 0..100 {
+            put(&mut st, i, 5_000 + (100 - i), 9);
+        }
+        st.admit_v5(&[9u8; 33], &[1u8; 32], 6_000).unwrap();
+        assert!(!has(&st, 99), "the one with the oldest last HELLO went");
+        assert_eq!(st.len(), 100);
+    }
+
+    #[test]
+    fn pins_that_no_longer_bind_go_before_the_new_and_the_established() {
+        let mut st = PqPinStore::in_memory();
+        st.set_max_peers(100);
+        let now = 10 * PIN_IDLE_SECS;
+        for i in 0..60 {
+            // Not renewed for a week: they do not bind, whatever their standing.
+            put(&mut st, i, now - PIN_IDLE_SECS - 100 + i, if i % 2 == 0 { 9 } else { 1 });
+        }
+        for i in 60..100 {
+            put(&mut st, i, now - 100 + i, 1);
+        }
+        st.admit_v5(&[9u8; 33], &[1u8; 32], now).unwrap();
+        assert!(!has(&st, 0), "the lapsed pin with the oldest HELLO went");
+        assert!(has(&st, 1) && (60..100).all(|i| has(&st, i)));
+    }
+
+    #[test]
+    fn a_batch_is_one_hundredth_of_the_table() {
+        let mut st = PqPinStore::in_memory();
+        st.set_max_peers(1_000);
+        for i in 0..1_000 {
+            put(&mut st, i, 1_000 + i, 1);
+        }
+        st.admit_v5(&[9u8; 33], &[1u8; 32], 5_000).unwrap();
+        assert_eq!(st.evicted(), 10);
+        assert_eq!(st.len(), 1_000 - 10 + 1);
+        assert!(!has(&st, 9) && has(&st, 10));
+        // The next nine new peers fit without anyone leaving.
+        for i in 0..9u8 {
+            st.admit_v5(&[i; 33], &[1u8; 32], 5_001).unwrap();
+        }
+        assert_eq!(st.evicted(), 10);
+    }
+
+    #[test]
+    fn a_flood_of_throwaway_identities_cannot_lock_new_accounts_out() {
+        let mut st = PqPinStore::in_memory();
+        st.set_max_peers(100);
+        for i in 0..100u64 {
+            let mut peer = vec![0u8; 33];
+            peer[..8].copy_from_slice(&i.to_be_bytes());
+            st.admit_v5(&peer, &[2u8; 32], 100 + i).unwrap();
+        }
+        // The relay is full of throwaway pins; an honest new account is admitted and keeps its pin.
+        let honest = vec![0xAAu8; 33];
+        assert!(st.admit_v5(&honest, &[1u8; 32], 1_000).is_ok());
+        assert_eq!(st.admit_plain(&honest, 1_001).unwrap_err(), Refusal::PlainHelloForPinnedPeer);
+        assert!(st.len() <= 100);
+    }
+
+    #[test]
+    fn a_lapsed_pin_is_dropped_a_day_after_it_stops_binding_not_after_months() {
+        let mut st = PqPinStore::in_memory();
+        let peer = vec![5u8; 33];
+        st.admit_v5(&peer, &[1u8; 32], 1_000).unwrap();
+        assert_eq!(st.gc(1_000 + PIN_IDLE_SECS + 3_600), 0, "kept for the day of buffer");
+        assert_eq!(st.gc(1_000 + PIN_IDLE_SECS + 24 * 3_600 + 1), 1);
+        assert_eq!(st.len(), 0);
+    }
+
+    #[test]
+    fn standing_is_counted_on_distinct_days_and_survives_a_restart() {
+        const DAY: u64 = 86_400;
+        let dir = tempfile::tempdir().unwrap();
+        let peer = vec![7u8; 33];
+        let t0 = encrypted_file::unix_now() - 5 * DAY;
+        {
+            let mut st = PqPinStore::load_or_create(dir.path()).unwrap();
+            for d in 0..4 {
+                st.admit_v5(&peer, &[3u8; 32], t0 + d * DAY).unwrap();
+                st.admit_v5(&peer, &[3u8; 32], t0 + d * DAY + 60).unwrap();
+            }
+            assert!(!st.pins[&peer].seen.tier().is_new());
+            st.flush().unwrap();
+        }
+        let st = PqPinStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.pins[&peer].seen.days, 4);
+    }
+
+    #[test]
+    fn a_file_from_before_standing_loads_as_established() {
+        let dir = tempfile::tempdir().unwrap();
+        let peer = vec![7u8; 33];
+        let now = encrypted_file::unix_now();
+        {
+            let mut st = PqPinStore::load_or_create(dir.path()).unwrap();
+            st.admit_v5(&peer, &[3u8; 32], now).unwrap();
+            // Rewrite the file the way an older relay did: no standing.
+            let mut doc = Doc { version: 1, peers: HashMap::new(), seen: HashMap::new() };
+            doc.peers.insert(encrypted_file::hex_encode(&peer), (encrypted_file::hex_encode(&[3u8; 32]), now));
+            let plain = serde_json::to_vec(&doc).unwrap();
+            let cipher = encrypted_file::encrypt_with_aad(&st.key, &plain, AAD).unwrap();
+            encrypted_file::write_atomic(&dir.path().join(FILE_NAME), &cipher).unwrap();
+            st.dirty = false;
+        }
+        let st = PqPinStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.pins[&peer].seen.tier(), standing::Tier::Established);
     }
 
     #[test]

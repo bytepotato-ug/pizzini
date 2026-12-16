@@ -3169,6 +3169,11 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
                 if n > 0 {
                     println!("device-auth GC: pruned {n} → {}", store.len());
                 }
+                // A table near its limit is the first sign of a crowd of new identities. Counts only, once an hour.
+                let fill = standing::fill_percent(store.len(), store.max_peers());
+                if fill >= 80 {
+                    eprintln!("[pizzini-relay] warn: device-auth table at {fill} percent of its limit, records given up since start: {}", store.evicted());
+                }
                 last_gc = Instant::now();
             }
             if let Err(e) = store.flush() {
@@ -3199,6 +3204,10 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
                 let n = store.gc(now);
                 if n > 0 {
                     println!("pq-pin GC: pruned {n} → {}", store.len());
+                }
+                let fill = standing::fill_percent(store.len(), store.max_peers());
+                if fill >= 80 {
+                    eprintln!("[pizzini-relay] warn: pq-pin table at {fill} percent of its limit, pins given up since start: {}", store.evicted());
                 }
                 last_gc = Instant::now();
             }

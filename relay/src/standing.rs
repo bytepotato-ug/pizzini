@@ -19,6 +19,43 @@ pub const ESTABLISHED_DAYS: u16 = 4;
 
 const SECS_PER_DAY: u64 = 24 * 60 * 60;
 
+/// Records each identity table (device keys, post-quantum pins) may hold. A peer
+/// needs valid signatures to get a record, and a record is a few hundred bytes at
+/// most, so memory and disk stay under 40 MB. At the limit a new peer still gets
+/// its record: the table gives up one batch of older ones (see `pick_victims`).
+pub const MAX_PEERS: usize = 50_000;
+
+/// The table limit in force: `MAX_PEERS`, or less when the environment asks
+/// for less (tests and small hosts; it can never raise the limit).
+pub fn max_peers_from_env() -> usize {
+    crate::out_queue::env_at_most("PIZZINI_RELAY_MAX_PEERS", MAX_PEERS as u64) as usize
+}
+
+/// How many records a full table gives up at once: one hundredth of the limit,
+/// at least one. A batch keeps the selection, which looks at every record,
+/// off the path of each new identity.
+pub fn eviction_batch(max: usize) -> usize {
+    (max / 100).max(1)
+}
+
+/// The `n` candidates to give up first: the lowest rank (a class, then the
+/// time of the last HELLO, oldest first). `n` is cut to what there is.
+pub fn pick_victims<K: Clone>(mut candidates: Vec<((u8, u64), &K)>, n: usize) -> Vec<K> {
+    let n = n.min(candidates.len());
+    if n == 0 {
+        return Vec::new();
+    }
+    if n < candidates.len() {
+        candidates.select_nth_unstable_by_key(n - 1, |(rank, _)| *rank);
+    }
+    candidates[..n].iter().map(|(_, k)| (*k).clone()).collect()
+}
+
+/// How full a table is, in whole percent of its limit.
+pub fn fill_percent(len: usize, max: usize) -> usize {
+    len.saturating_mul(100) / max.max(1)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     New,
@@ -116,6 +153,22 @@ mod tests {
         s.touch(10 * SECS_PER_DAY);
         assert_eq!(s.days, u16::MAX);
         assert_eq!(s.tier(), Tier::Established);
+    }
+
+    #[test]
+    fn the_victims_are_the_lowest_ranks_and_a_batch_is_at_least_one() {
+        assert_eq!(eviction_batch(50_000), 500);
+        assert_eq!(eviction_batch(100), 1);
+        assert_eq!(eviction_batch(5), 1);
+        let keys: Vec<u8> = (0..10).collect();
+        let cands: Vec<((u8, u64), &u8)> = keys.iter().map(|k| (((*k % 2), 100 - u64::from(*k)), k)).collect();
+        let mut v = pick_victims(cands.clone(), 3);
+        v.sort();
+        // Class 0 holds 0, 2, 4, 6, 8; the oldest of those (smallest time) are 8, 6, 4.
+        assert_eq!(v, vec![4, 6, 8]);
+        assert_eq!(pick_victims(cands.clone(), 99).len(), 10);
+        assert!(pick_victims(cands, 0).is_empty());
+        assert_eq!(fill_percent(40_000, 50_000), 80);
     }
 
     #[test]
