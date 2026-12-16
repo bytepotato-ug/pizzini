@@ -289,7 +289,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Asociați mai întâi câteva contacte: grupurile pot invita doar persoane cu care v-ați asociat prin cod QR, față în față."</string>
     <string name="passcode_56c371">"Cod"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Lungimea minimă a codului (în caractere): %1$d."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Codul este blocat definitiv după prea multe încercări eșuate. Reinstalați aplicația pentru recuperare."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Lipește contactul din clipboard"</string>
     <string name="pasted_not_yet_verified_1da517">"Lipit, încă neverificat"</string>
     <string name="pause_voice_message_bc3690">"Pune mesajul vocal pe pauză"</string>
@@ -586,6 +585,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Număr de siguranță confirmat cu %1$s. Data confirmării: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Ați șters acest mesaj"</string>
     <string name="you_re_added_as_admin_443686">"Primiți automat rolul de administrator. Număr maxim de membri pe grup: %1$d."</string>
+    <string name="you_re_already_paired_with_a13398">"Asocierea cu %1$s există deja. Pizzini a retrimis pachetul dumneavoastră, în cazul în care nu a ajuns prima dată."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Ați scanat codul QR al contactului %1$s pe acest dispozitiv. Comparați numărul de siguranță pentru a ajunge la încredere deplină."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Un administrator cu care v-ați asociat prin cod QR v-a adăugat în acest grup. La intrarea în grup, acest dispozitiv generează un lanț de chei de expeditor și îl transmite celorlalți membri, pentru ca aceștia să vă poată decripta mesajele."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Conversațiile și contactele dumneavoastră sunt aici. Telefonul vechi se șterge."</string>

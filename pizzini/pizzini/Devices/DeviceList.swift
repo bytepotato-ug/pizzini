@@ -31,6 +31,8 @@ nonisolated struct DeviceList: Equatable, Sendable {
     static let listTag = Data("pizzini.device-list.v2.list".utf8)
     static let signatureLength = 64
     static let keyLength = 33
+    /// Leading byte of every public key in the list (the Curve25519 key type of the core).
+    static let keyType: UInt8 = 5
     private static let headerLength = 6 + keyLength
     private static let entryLength = 9 + keyLength
 
@@ -66,6 +68,8 @@ nonisolated struct DeviceList: Equatable, Sendable {
         guard b.count >= headerLength, b[0] == version else { return nil }
         let counter = (UInt32(b[1]) << 24) | (UInt32(b[2]) << 16) | (UInt32(b[3]) << 8) | UInt32(b[4])
         let listPub = Data(b[5..<(5 + keyLength)])
+        // Key type byte 0x05, as the core's key parser demands; length alone let other types through.
+        guard listPub[listPub.startIndex] == keyType else { return nil }
         let n = Int(b[5 + keyLength])
         guard n >= 1, n <= maxDevices, b.count == headerLength + n * entryLength else { return nil }
         var entries: [Entry] = []
@@ -77,6 +81,7 @@ nonisolated struct DeviceList: Equatable, Sendable {
             previous = id
             var at: UInt64 = 0
             for j in 1...8 { at = (at << 8) | UInt64(b[o + j]) }
+            guard b[o + 9] == keyType else { return nil }
             entries.append(Entry(id: id, addedAt: at, devicePub: Data(b[(o + 9)..<(o + 9 + keyLength)])))
         }
         // Device 1 is the primary and the only one that publishes lists; a list

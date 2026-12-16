@@ -66,6 +66,14 @@ pub mod restore_publish {
             _ => true,
         }
     }
+
+    /// The devices of the backup's own list that the fallback publication keeps. A backup older than a removal still names the
+    /// removed device, and a list published from it would bring that device back with a counter above everything the contacts
+    /// hold. So the list names device 1 and only the devices that proved themselves alive during the wait (an envelope under
+    /// their listed key); a device the backup named that never answered is dropped, and its id is never handed out again.
+    pub fn entries_to_keep(backup_ids: &[u8], proven: &std::collections::BTreeSet<u8>) -> std::collections::BTreeSet<u8> {
+        std::iter::once(1).chain(backup_ids.iter().copied().filter(|d| *d != 1 && proven.contains(d))).collect()
+    }
 }
 
 // ───── channels ──────────────────────────────────────────────────────────────────────────────────────────
@@ -299,6 +307,18 @@ mod tests {
         assert!(restore_publish::publish_now(Some(0.0), false, 1.0));
         assert!(!restore_publish::publish_now(Some(0.0), true, 299.0));
         assert!(restore_publish::publish_now(Some(0.0), true, 300.0));
+    }
+
+    #[test]
+    fn a_restored_primary_keeps_only_the_proven_devices() {
+        let keep = |proven: &[u8]| restore_publish::entries_to_keep(&[1, 2, 3], &proven.iter().copied().collect()).into_iter().collect::<Vec<u8>>();
+        assert_eq!(keep(&[]), vec![1]);
+        assert_eq!(keep(&[3]), vec![1, 3]);
+        assert_eq!(keep(&[2, 3]), vec![1, 2, 3]);
+        // A device the backup did not name is not taken in, whatever the proof says.
+        assert_eq!(keep(&[4]), vec![1]);
+        // Device 1 stays even when the backup list does not name it.
+        assert_eq!(restore_publish::entries_to_keep(&[], &Default::default()).into_iter().collect::<Vec<u8>>(), vec![1]);
     }
 
     #[test]

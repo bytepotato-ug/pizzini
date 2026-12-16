@@ -75,16 +75,25 @@ fn main() {
         ("NDEBUG", "1"),
         ("HAVE_USLEEP", "1"),
         ("SQLITE_OS_UNIX", "1"),
+        // Hardening, the same set on every platform. A double-quoted string is never a literal, so a
+        // misspelled identifier is an error instead of a silent string.
+        ("SQLITE_DQS", "0"),
+        // Defensive mode on for every connection, Arti's directory cache included.
+        ("SQLITE_DEFAULT_DEFENSIVE", "1"),
+        // Schema objects (views, triggers, CHECK, defaults) may only call innocuous functions.
+        ("SQLITE_TRUSTED_SCHEMA", "0"),
+        ("SQLITE_DEFAULT_FOREIGN_KEYS", "1"),
+        // No dlopen: no loadable extensions, no libdl, on Apple too.
+        ("SQLITE_OMIT_LOAD_EXTENSION", "1"),
     ] {
         build.define(k, v);
-    }
-    if !apple {
-        // No dlopen: no loadable extensions, no libdl.
-        build.define("SQLITE_OMIT_LOAD_EXTENSION", "1");
     }
     if codec {
         build.define("SQLITE_HAS_CODEC", None);
         build.define("SQLCIPHER_CRYPTO_CC", None);
+        // No default log sink: SQLCipher would otherwise write warnings to os_log or logcat.
+        build.define("SQLCIPHER_OMIT_DEFAULT_LOGGING", "1");
+        build.define("SQLCIPHER_OMIT_LOG_DEVICE", "1");
         if force_shim || !apple {
             // CommonCrypto stand-in: the provider code of the amalgamation is the iOS one, byte for
             // byte; only the handful of CommonCrypto calls it makes are answered by

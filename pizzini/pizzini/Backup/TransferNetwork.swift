@@ -69,9 +69,16 @@ nonisolated enum TransferNetwork {
 
     // MARK: Listener (new phone)
 
+    /// What the flow needs from a listener, so that a test can stand in for the network.
+    nonisolated protocol Listening: AnyObject {
+        func start(onState: @escaping (NWListener.State) -> Void)
+        /// Idempotent. After it returns no new connection is handed out.
+        func stop()
+    }
+
     /// Advertises `serviceName` and hands every incoming connection to
     /// `onConnection`. Not started until `start()`; `stop()` is idempotent.
-    final class Listener {
+    final class Listener: Listening {
         private let listener: NWListener
         private let queue = DispatchQueue(label: "app.pizzini.transfer.listener")
 
@@ -102,24 +109,37 @@ nonisolated enum TransferNetwork {
 
     // MARK: Browser (old phone)
 
-    /// Find the service named in the QR and open a connection to it.
-    static func connect(serviceName: String, timeout: TimeInterval = 45) async throws -> NWTransferTransport {
+    /// Find the service named in the QR and open a connection to it. `tried` remembers which advertised names earlier attempts
+    /// of the same transfer already used, so that a retry moves on to another candidate (see `pickCandidate`).
+    static func connect(
+        serviceName: String, timeout: TimeInterval = 45, tried: UsedCandidates = UsedCandidates(),
+    ) async throws -> NWTransferTransport {
         let queue = DispatchQueue(label: "app.pizzini.transfer.browser")
         let browser = NWBrowser(for: .bonjour(type: TransferQRPayload.serviceType, domain: nil), using: parameters())
         let endpoint: NWEndpoint = try await withCheckedThrowingContinuation { cont in
             let box = OnceBox(cont)
+            let seen = BrowseState()
+            func evaluate() {
+                guard let pick = pickCandidate(
+                    names: Array(seen.endpoints.keys), serviceName: serviceName, tried: tried.names, exactGraceOver: seen.graceOver,
+                ), let endpoint = seen.endpoints[pick] else { return }
+                tried.insert(pick)
+                box.resume(returning: endpoint)
+            }
             browser.browseResultsChangedHandler = { results, _ in
+                var found: [String: NWEndpoint] = [:]
                 for r in results {
-                    if case .service(let name, _, _, _) = r.endpoint, name == serviceName {
-                        box.resume(returning: r.endpoint)
-                        return
-                    }
+                    if case .service(let name, _, _, _) = r.endpoint { found[name] = r.endpoint }
                 }
+                seen.endpoints = found
+                evaluate()
             }
             browser.stateUpdateHandler = { state in
                 if case .failed = state { box.resume(throwing: TransferError.connectionClosed) }
                 if case .waiting = state { /* keep waiting: the permission prompt may be open */ }
             }
+            // Only after the exact name had a head start does a renamed duplicate ("<name> (2)") qualify.
+            queue.asyncAfter(deadline: .now() + exactNameHeadStart) { seen.graceOver = true; evaluate() }
             queue.asyncAfter(deadline: .now() + timeout) { box.resume(throwing: TransferError.timedOut) }
             browser.start(queue: queue)
         }
@@ -128,6 +148,46 @@ nonisolated enum TransferNetwork {
         let transport = NWTransferTransport(connection: connection)
         try await transport.start(timeout: timeout)
         return transport
+    }
+
+    /// How long the service with exactly the name from the QR code has to show up before a renamed duplicate is considered.
+    static let exactNameHeadStart: TimeInterval = 2
+
+    /// Which of the advertised service names to connect to next. The system renames a second service of the same name to
+    /// "<name> (2)", so the QR code's name can match several results (a stranger registering it, or a stale record).
+    /// - The exact name comes first, as long as no attempt used it yet.
+    /// - A renamed duplicate only once the exact name had its head start (`graceOver`) or was already tried.
+    /// - A name that earlier attempts used comes last: only when nothing untried is left and the head start is over, so a
+    ///   hiccup with a single service can still be retried.
+    static func pickCandidate(names: [String], serviceName: String, tried: Set<String>, exactGraceOver: Bool) -> String? {
+        let exactPresent = names.contains(serviceName)
+        let variants = names.filter { isRenamedDuplicate($0, of: serviceName) }.sorted()
+        if exactPresent, !tried.contains(serviceName) { return serviceName }
+        if exactGraceOver || tried.contains(serviceName), let fresh = variants.first(where: { !tried.contains($0) }) { return fresh }
+        guard exactGraceOver else { return nil }
+        return exactPresent ? serviceName : variants.first
+    }
+
+    /// "<name> (n)" with a decimal n, the form the system gives a service whose name is taken.
+    static func isRenamedDuplicate(_ candidate: String, of serviceName: String) -> Bool {
+        let prefix = serviceName + " ("
+        guard candidate.hasPrefix(prefix), candidate.hasSuffix(")") else { return false }
+        let digits = candidate.dropFirst(prefix.count).dropLast()
+        return !digits.isEmpty && digits.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    /// Service names that attempts of one transfer already connected to.
+    final class UsedCandidates: @unchecked Sendable {
+        private let lock = NSLock()
+        private var used: Set<String> = []
+        var names: Set<String> { lock.lock(); defer { lock.unlock() }; return used }
+        func insert(_ name: String) { lock.lock(); used.insert(name); lock.unlock() }
+    }
+
+    /// Browser state; only touched on the browser's serial queue.
+    private final class BrowseState: @unchecked Sendable {
+        var endpoints: [String: NWEndpoint] = [:]
+        var graceOver = false
     }
 
     /// Resume a checked continuation exactly once.
@@ -150,6 +210,13 @@ nonisolated final class NWTransferTransport: TransferTransport, @unchecked Senda
     private let queue = DispatchQueue(label: "app.pizzini.transfer.connection")
 
     init(connection: NWConnection) { self.connection = connection }
+
+    func prepare(timeout: TimeInterval) async throws { try await start(timeout: timeout) }
+
+    /// The remote address as the connection reports it: the endpoint of an accepted connection, else the path once ready.
+    var sourceLabel: String? {
+        TransferSource.label(endpoint: connection.endpoint) ?? TransferSource.label(endpoint: connection.currentPath?.remoteEndpoint)
+    }
 
     /// Wait until the connection is ready and on the local network.
     func start(timeout: TimeInterval = 45) async throws {

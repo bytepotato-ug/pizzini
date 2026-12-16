@@ -175,6 +175,9 @@ data class RelayReport(
 
 sealed interface AddResult {
     data class Added(val idHex: String) : AddResult
+
+    /** A pasted card of a contact the user has already: nothing was renamed or re-pinned. [name] is the contact's name here (may be blank). */
+    data class AlreadyPaired(val name: String, val idHex: String = "") : AddResult
     data object OwnCard : AddResult
 
     /** The card is of a contact the user blocked (`MessengerError::Blocked`): unblock first. */
@@ -292,11 +295,14 @@ interface Messaging {
     /** The global "send read receipts" setting (off by default). */
     val defaultReadReceipts: StateFlow<Boolean>
 
+    /** Whether received pictures are decoded into a small preview in the chat (off by default). */
+    val inlineThumbnails: StateFlow<Boolean>
+
     /** The rows of a conversation: [scopeHex] is a contact (66 hex digits) or a group (32). */
     fun chat(scopeHex: String): StateFlow<List<ChatRow>>
     fun group(groupHex: String): StateFlow<GroupDetail?>
     fun ownCardText(): String
-    suspend fun addContact(cardText: String, name: String): AddResult
+    suspend fun addContact(cardText: String, name: String, inPerson: Boolean = false): AddResult
 
     /** Text to a contact or a group. [replyToHex]: the `referenceHex` of the quoted row. */
     suspend fun sendText(scopeHex: String, text: String, replyToHex: String? = null): SendResultUi
@@ -312,6 +318,7 @@ interface Messaging {
     suspend fun createGroup(name: String, memberHexes: List<String>): GroupResultUi
     suspend fun groupAction(groupHex: String, action: GroupAction): GroupResultUi
     fun setDefaultReadReceipts(on: Boolean)
+    fun setInlineThumbnails(on: Boolean)
     fun setReadReceipts(peerHex: String, mode: ReceiptMode)
 
     /**

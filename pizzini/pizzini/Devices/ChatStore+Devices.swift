@@ -409,29 +409,45 @@ extension ChatStore {
     func serveDeviceChain(peer: Data, device d: UInt8) {
         guard let session, deviceChannel(peer, d).sessionEstablished else { return }
         let chain = HashChainToken.mintChain()
-        broadcastToRelays {
-            $0.sendRegisterChain(
-                chainID: HashChainToken.relayScopedChainID(baseChainID: chain.chainID, relayNamespace: $0.deliveryTokenNamespace),
-                root: chain.root, length: UInt32(chain.length),
-            )
+        let shipped = ChainIssuance.issue(
+            chain: chain, owner: peer, device: d, storage: SQLiteStorage.shared, relays: chainIssuanceRelays(),
+        ) {
+            var inner = Data([RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue])
+            inner.append(HashChainToken.encodeSeedDelivery(chain))
+            do {
+                let sealed = try session.encryptSealed(peer: peer, device: d, messageId: Self.makeMessageId(), plaintext: inner)
+                guard persistSession() else { return false }
+                // No relay that can address the device means the seed went nowhere.
+                return broadcastToRelays(supporting: d) { $0.sendChainSeedFrame(toPeer: peer, toDevice: d, sealedCiphertext: sealed) } > 0
+            } catch {
+                pzLog("[pizzini] chain seed for a device failed: \(error)")
+                return false
+            }
         }
-        var inner = Data([RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue])
-        inner.append(HashChainToken.encodeSeedDelivery(chain))
-        do {
-            let sealed = try session.encryptSealed(peer: peer, device: d, messageId: Self.makeMessageId(), plaintext: inner)
-            guard persistSession() else { return }
-            broadcastToRelays(supporting: d) { $0.sendChainSeedFrame(toPeer: peer, toDevice: d, sealedCiphertext: sealed) }
-            mutateDeviceChannel(peer, d) { $0.lastChainServedAt = Date() }
-        } catch {
-            pzLog("[pizzini] chain seed for a device failed: \(error)")
-        }
+        if shipped { mutateDeviceChannel(peer, d) { $0.lastChainServedAt = Date() } }
     }
 
     /// A chain seed arrived from (peer, device). Device 1 of a contact is the
     /// legacy path; everything else installs into the directory.
     @MainActor
     func installDeviceChain(payload: Data, peer: Data, device d: UInt8) {
-        guard let chain = HashChainToken.decodeSeedDelivery(payload) else { return }
+        // The root check runs off the main actor, installs keep arrival order.
+        HashChainToken.decodeSeedDeliveryOffMain(payload) { [weak self] chain in
+            guard let chain else { return }
+            self?.installVerifiedDeviceChain(chain, peer: peer, device: d)
+        }
+    }
+
+    @MainActor
+    private func installVerifiedDeviceChain(_ chain: HashChainToken.Chain, peer: Data, device d: UInt8) {
+        // The root check hopped off the main actor; the contact may have been removed or the
+        // state wiped meanwhile, and installing now would write a channel back into an empty state.
+        guard let own = myIdentityPublicCached, session != nil else { return }
+        if peer == own {
+            guard devices.siblings(ownIdentity: own).contains(d) else { return }
+        } else {
+            guard contactIndex(forIdentity: peer) != nil, devices.devices(of: peer).contains(d) else { return }
+        }
         mutateDeviceChannel(peer, d) { $0.outboundChain = chain }
         flushDeviceBacklog(identity: peer, device: d)
         if peer != myIdentityPublicCached, let idx = contactIndex(forIdentity: peer) {
@@ -528,19 +544,21 @@ extension ChatStore {
             // newest list has been assigned: a restored primary must not reuse one its backup did not know.
             session?.raiseAssignedWatermark(maxID)
             // Learning the newest own list ends the wait of a restored primary.
-            Storage.setPrimaryRestoreWait(nil)
+            endRestoreWait()
         }
         if isOwn {
             var rows = devices.ownDevices
             rows.removeAll { !after.contains($0.id) }
             for d in signed.list.devices where !rows.contains(where: { $0.id == d.id }) {
-                rows.append(.init(id: d.id, name: Self.defaultDeviceName(d.id), addedAt: Date(timeIntervalSince1970: TimeInterval(d.addedAt)), isLocal: d.id == myDeviceID))
+                rows.append(.init(id: d.id, name: Self.defaultDeviceName(d.id), addedAt: Self.ownDeviceAddedAt(d.addedAt), isLocal: d.id == myDeviceID))
             }
             devices.ownDevices = rows.sorted { $0.id < $1.id }
             Storage.saveOwnDevices(devices.ownDevices)
         }
         applyDeviceGates()
         for d in removed {
+            // The removed device still holds the seed of the chain we issued to it: withdraw that chain.
+            revokeIssuedChains(of: owner, device: d)
             try? session?.forgetPeer(peerIdentity: owner, device: d)
             let key = DeviceDirectory.Key(identity: owner, device: d)
             devices.channels[key] = nil
@@ -614,6 +632,7 @@ extension ChatStore {
             return
         }
         ownListSentTo[state.contacts[idx].identityPub] = signed.list.counter
+        listOffers.contacts[state.contacts[idx].identityPub] = Date()
         var inner = Data([RelayClient.InnerEnvelopeKind.deviceList.rawValue])
         inner.append(signed.encode())
         let messageId = Self.makeMessageId()
@@ -686,15 +705,36 @@ extension ChatStore {
     /// public key it showed, and/or `removing` devices. Signs it (identity key and
     /// list key), adopts it, tells every contact and every device of ours (old
     /// and new, so a removed device learns it was removed), and drops the
-    /// session, channel and backlog of every removed device.
+    /// session, channel and backlog of every removed device. A removal also rebuilds
+    /// the relay connections, so every relay sees the new list at once, and opens
+    /// the window in which the list is offered again (`OwnListRemoval.swift`).
+    /// Once the core holds the new list the list is sent even if the database
+    /// refuses to store it (`publishedNotSaved`): stopping there would leave
+    /// contacts and the removed device on the old list.
     @discardableResult
     @MainActor
-    func publishOwnDeviceList(adding: (id: UInt8, name: String, devicePub: Data)? = nil, removing: Set<UInt8> = [], preSigned: SignedDeviceList? = nil) -> Bool {
+    func publishOwnDeviceList(adding: (id: UInt8, name: String, devicePub: Data)? = nil, removing requested: Set<UInt8> = [], preSigned: SignedDeviceList? = nil) -> DeviceListPublishResult {
         guard myDeviceID == 1, let session, let own = myIdentityPublicCached,
-              let myKey = try? session.devicePublic() else { return false }
+              let myKey = try? session.devicePublic() else { return .failed }
+        // Whatever list a restored primary publishes while it still waits for its devices is built from the backup's copy, so
+        // no path (a removal by hand, linking) may bring back a device the backup names but nobody has proven since.
+        var removing = requested
+        var endsRestoreWait = false
+        var restoreReportToStore: RestoreReport?
+        if Storage.primaryRestoreWaitSince() != nil, !session.ownDeviceKeyListed() {
+            let plan = restoreFallbackPlan(own: own)
+            // A list signed earlier names the backup's devices byte for byte; it cannot be published without them.
+            if preSigned != nil, !plan.removing.isEmpty { return .failed }
+            removing.formUnion(plan.removing)
+            endsRestoreWait = true
+            let linked = Set(devices.devices(of: own)).filter(RestoreProofCodec.isLinkedID)
+            if !linked.isEmpty {
+                restoreReportToStore = RestoreReport(kept: linked.subtracting(removing).sorted(), dropped: linked.intersection(removing).sorted())
+            }
+        }
         var entries = ownListEntries(removing: removing, deviceKey: myKey)
         if let adding {
-            guard !entries.contains(where: { $0.id == adding.id }), entries.count < DeviceList.maxDevices else { return false }
+            guard !entries.contains(where: { $0.id == adding.id }), entries.count < DeviceList.maxDevices else { return .failed }
             entries.append(.init(id: adding.id, addedAt: UInt64(Date().timeIntervalSince1970), devicePub: adding.devicePub))
         }
         entries.sort { $0.id < $1.id }
@@ -703,24 +743,27 @@ extension ChatStore {
             // A list signed earlier (the one the new device already holds) is
             // published byte for byte, but only if it still names exactly what we add.
             guard preSigned.list.deviceIDs == entries.map(\.id),
-                  preSigned.list.devices.map(\.devicePub) == entries.map(\.devicePub) else { return false }
+                  preSigned.list.devices.map(\.devicePub) == entries.map(\.devicePub) else { return .failed }
             signed = preSigned
         } else {
-            guard let fresh = try? SignedDeviceList.sign(counter: session.nextListCounter(), entries: entries, with: session) else { return false }
+            guard let fresh = try? SignedDeviceList.sign(counter: session.nextListCounter(), entries: entries, with: session) else { return .failed }
             signed = fresh
         }
         // The core is the judge of the counter, the signatures and the pinned key.
         do { try session.applyDeviceList(owner: own, signed: signed.encode()) }
-        catch { diagLog("devices", "own list not adopted: \(error)"); return false }
+        catch { diagLog("devices", "own list not adopted: \(error)"); return .failed }
         // The attestation of this very list (docs/PROTOCOL.md 11.12); nil without a post-quantum list key (an old store).
         let pqObject = session.signPQAttestation(list: signed.encode())
         let oldIDs = Set(devices.devices(of: own))
-        guard Storage.saveDeviceList(signed, for: own) else { return false }
+        // The core holds the list now: a failed write must not end the publication here (it is written again by the maintenance loop).
+        let stored = listOffers.saveList(signed, own)
+        listOffers.listUnsaved = !stored
+        if !stored { diagLog("devices", "own list adopted but not stored; sending it and storing it again later") }
         devices.lists[own] = signed
         if let adding { session.markDeviceAssigned(adding.id) }
         var rows = devices.ownDevices
         if rows.isEmpty {
-            rows = [.init(id: 1, name: Self.defaultPrimaryName, addedAt: Date(timeIntervalSince1970: TimeInterval(entries.first?.addedAt ?? 0)), isLocal: true)]
+            rows = [.init(id: 1, name: Self.defaultPrimaryName, addedAt: Self.ownDeviceAddedAt(entries.first?.addedAt ?? 0), isLocal: true)]
         }
         rows.removeAll { !Set(signed.list.deviceIDs).contains($0.id) }
         if let adding { rows.append(.init(id: adding.id, name: adding.name, addedAt: Date(), isLocal: false)) }
@@ -735,6 +778,7 @@ extension ChatStore {
         plain.append(signed.encode())
         for d in oldIDs.union(signed.list.deviceIDs).subtracting([1]) {
             sendToSibling(device: d, plaintext: plain, messageId: Self.makeMessageId(), ttl: 7 * 86_400)
+            listOffers.siblings[d] = Date()
         }
         // Our linked devices pin the attestation of the account like a contact does, so a classical list alone no longer moves
         // them: the device that was removed gets the attested list too, it is how it learns that it must erase itself.
@@ -743,6 +787,7 @@ extension ChatStore {
             // The notice above is encrypted by now (a device without a ready channel
             // gets nothing). Drop what we hold for the removed device: its libsignal
             // session, its channel row, its backlog. Its id is never reused.
+            revokeIssuedChains(of: own, device: d)
             try? session.forgetPeer(peerIdentity: own, device: d)
             let key = DeviceDirectory.Key(identity: own, device: d)
             devices.channels[key] = nil
@@ -757,26 +802,42 @@ extension ChatStore {
             for i in state.contacts.indices { appendSystem(text, to: i) }
         }
         persistSession()
-        reconnectIfProtocolChanged()
-        return true
+        if endsRestoreWait {
+            if let restoreReportToStore {
+                Storage.setRestoreReport(restoreReportToStore)
+                restoreReport = restoreReportToStore
+            }
+            endRestoreWait()
+        }
+        if removing.isEmpty {
+            reconnectIfProtocolChanged()
+        } else {
+            // The HELLO of every relay carries the newest list: a relay that sees it takes route and push token from the removed
+            // device. After the session was stored, so the HELLO reads the list just adopted.
+            listOffers.openRemovalWindow()
+            restartRelaysAfterRemoval()
+        }
+        return stored ? .published : .publishedNotSaved
     }
 
     static var defaultPrimaryName: String {
         String(localized: "This device", comment: "Name of the primary device in the list of linked devices")
     }
 
+    @discardableResult
     @MainActor
-    func removeLinkedDevice(_ id: UInt8) {
-        guard id != 1 else { return }
-        publishOwnDeviceList(removing: [id])
+    func removeLinkedDevice(_ id: UInt8) -> DeviceListPublishResult {
+        guard id != 1 else { return .failed }
+        return publishOwnDeviceList(removing: [id])
     }
 
+    @discardableResult
     @MainActor
-    func removeAllOtherDevices() {
-        guard let own = myIdentityPublicCached else { return }
+    func removeAllOtherDevices() -> DeviceListPublishResult {
+        guard let own = myIdentityPublicCached else { return .failed }
         let others = Set(devices.devices(of: own)).subtracting([1])
-        guard !others.isEmpty else { return }
-        publishOwnDeviceList(removing: others)
+        guard !others.isEmpty else { return .failed }
+        return publishOwnDeviceList(removing: others)
     }
 
     // MARK: - Receiving what a sibling sent
@@ -787,6 +848,8 @@ extension ChatStore {
         guard let own = myIdentityPublicCached else { return }
         // The envelope carried a proof by that device's listed key: the device is live.
         siblingLastHeard[received.device] = Date()
+        noteRestoreProof(received.device)
+        offerListToSiblingIfDue(received.device)
         if received.device == 1 { confirmLinkedIfPending() }
         switch kind {
         case .deviceList:

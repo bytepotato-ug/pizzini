@@ -46,6 +46,8 @@ mod messaging;
 mod persist;
 mod storage;
 mod store;
+pub mod transparency;
+pub mod transparency_rules;
 
 uniffi::setup_scaffolding!();
 

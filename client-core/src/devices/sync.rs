@@ -69,7 +69,8 @@ impl StampTable {
 }
 
 /// A synced block of an identity is applied only for a contact we hold, or while the block list is small: a device
-/// that is not what it seems cannot fill the list and the stamp table with identities nobody knows.
+/// that is not what it seems cannot fill the list and the stamp table with identities nobody knows. `blocked_count` is
+/// every blocked identity: blocked contacts plus blocked identities that are no contact (the same count on every platform).
 pub fn block_change_allowed(identity: &[u8], own_identity: &[u8], is_contact: bool, already_blocked: bool, blocked_count: usize) -> bool {
     identity != own_identity && (is_contact || already_blocked || blocked_count < MAX_SYNCED_BLOCKS)
 }
@@ -79,9 +80,10 @@ pub fn contact_change_valid(s: &ContactState, is_contact: bool) -> bool {
     s.ttl_seconds >= 1 && s.ttl_seconds <= MAX_SYNCED_TTL && is_contact
 }
 
-/// "Last seen" after `chatCleared` at `cutoff_secs`: never moves past now (`clearChatFromSibling`).
+/// "Last seen" after `chatCleared` at `cutoff_secs`: never moves past now, also when no mark is held yet, because a stamp may
+/// lead by a few minutes (`clearChatFromSibling`).
 pub fn last_seen_after_clear(held: Option<f64>, cutoff_secs: f64, now_secs: f64) -> f64 {
-    held.unwrap_or(cutoff_secs).max(cutoff_secs.min(now_secs))
+    held.unwrap_or(f64::NEG_INFINITY).max(cutoff_secs.min(now_secs))
 }
 
 /// What kind of a decision the apply produced for the golden vectors: the change type byte.
@@ -129,7 +131,7 @@ mod tests {
         assert!(!contact_change_valid(&c, true));
         c.ttl_seconds = MAX_SYNCED_TTL;
         assert!(contact_change_valid(&c, true) && !contact_change_valid(&c, false));
-        assert_eq!(last_seen_after_clear(None, 100.0, 50.0), 100.0f64.max(50.0));
+        assert_eq!(last_seen_after_clear(None, 100.0, 50.0), 50.0);
         assert_eq!(last_seen_after_clear(Some(10.0), 100.0, 50.0), 50.0);
     }
 }

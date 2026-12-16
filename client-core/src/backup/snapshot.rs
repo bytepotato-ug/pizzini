@@ -133,8 +133,15 @@ const NO_OVERRIDES: &[(&str, Override)] = &[];
 const CHAIN_OVERRIDES: &[(&str, Override)] =
     &[("outbound_token_chain", Override::Null), ("last_chain_served_at", Override::Null), ("last_bundle_served_at", Override::Null)];
 
-/// What is copied, in dependency order (parents before children), and what is rewritten on the way. `meta` and
-/// `session_refresh_log` are deliberately absent.
+/// Tables that a backup, a transfer and a linked device provisioning leave out on purpose, next to [`TABLES`]. Every table
+/// of the schema is in exactly one of the two lists (a test in the storage crate checks that, so a new table has to be
+/// decided here). `issued_chains` is the register of the chains this device issued ([`crate::issued`]): a backup is an
+/// older state than the relays hold, and a restored register would announce chains that were replaced or revoked since,
+/// which makes a blocked contact's chain valid again. The restored install issues new chains instead.
+pub const EXCLUDED_TABLES: [&str; 4] = ["meta", "session_refresh_log", "device_backlog", "issued_chains"];
+
+/// What is copied, in dependency order (parents before children), and what is rewritten on the way. The tables of
+/// [`EXCLUDED_TABLES`] are deliberately absent.
 pub const TABLES: [TableRule; 18] = [
     // The new install runs the rest of onboarding (lock choice, notifications) itself; the screenshot self-test cache belongs
     // to the old device and OS. Relay host and auto lock are checked.

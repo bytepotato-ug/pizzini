@@ -176,7 +176,7 @@ class PizziniClientTest {
     /** Register `chain` and wait until the relay has processed it (STATUS_RESPONSE behind it). */
     private fun register(p: Peer, chain: Chain) = runBlocking {
         val host = "127.0.0.1"
-        assertEquals(RelayOutcomeRecord.Ack, p.client.registerChain(host, chain.id, chain.root, chain.length.toUInt()))
+        assertEquals(RelayOutcomeRecord.Ack, p.client.registerChain(host, chain.id, chain.root, chain.length.toUInt(), 0u))
         assertEquals(RelayOutcomeRecord.Ack, p.client.requestStatus(host))
         p.log.next { it as? ClientEvent.Status }
         Unit

@@ -47,6 +47,35 @@ class SealedFileStorageTest {
     }
 
     @Test
+    fun notExistsOnly() {
+        val dir = tempDir()
+        val w = PlainKeyWrapper()
+        SealedFileStorage(dir, w).saveSnapshot(byteArrayOf(7))
+        val key = File(dir, "dbkey.wrap")
+        val before = key.readBytes()
+        val moved = File(dir, "dbkey.wrap.real")
+        assertTrue(key.renameTo(moved))
+        // A directory where the key file belongs exists but cannot be read: not "missing", so no new master key.
+        key.mkdir()
+        File(key, "x").writeBytes(byteArrayOf(1))
+        assertThrows(app.pizzini.android.security.KeyUnavailableException::class.java) { SealedFileStorage(dir, w) }
+        assertTrue(key.isDirectory)
+        assertTrue(File(key, "x").exists())
+        File(key, "x").delete()
+        key.delete()
+        assertTrue(moved.renameTo(key))
+        assertArrayEquals(before, key.readBytes())
+        assertArrayEquals(byteArrayOf(7), SealedFileStorage(dir, w).loadSnapshot())
+    }
+
+    @Test
+    fun aMissingKeyFileStillCreatesAMasterKey() {
+        val dir = tempDir()
+        SealedFileStorage(dir, PlainKeyWrapper())
+        assertTrue(File(dir, "dbkey.wrap").isFile)
+    }
+
+    @Test
     fun aWrongWrappingKeyDoesNotOpenTheDatabase() {
         val dir = tempDir()
         SealedFileStorage(dir, PlainKeyWrapper()).saveSnapshot(byteArrayOf(9))

@@ -165,8 +165,8 @@ class PizziniMessengerTest {
 
         // Cards go both ways (PROTOCOL 4.3): Bob adds Alice first, so Alice's bundle request finds a contact.
         runBlocking {
-            bob.messenger.addContactCard(card(alice))
-            alice.messenger.addContactCard(card(bob))
+            bob.messenger.addContactCard(card(alice), false)
+            alice.messenger.addContactCard(card(bob), false)
         }
         alice.events.next("Alice: chain from Bob") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob.id) } }
         bob.events.next("Bob: chain from Alice") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(alice.id) } }

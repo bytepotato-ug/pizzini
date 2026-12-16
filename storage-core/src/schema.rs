@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 
 /// Current schema version. Same number as `Schema.currentVersion` in Swift.
-pub const CURRENT_VERSION: i32 = 6;
+pub const CURRENT_VERSION: i32 = 7;
 
 pub struct Migration {
     pub from: i32,
@@ -24,13 +24,14 @@ pub struct Migration {
 }
 
 /// Index `i` is the step from version `i` to `i + 1`.
-pub const MIGRATIONS: [Migration; 6] = [
+pub const MIGRATIONS: [Migration; 7] = [
     Migration { from: 0, to: 1, sql: include_str!("migrations/v1_initial.sql") },
     Migration { from: 1, to: 2, sql: include_str!("migrations/v2_message_actions.sql") },
     Migration { from: 2, to: 3, sql: include_str!("migrations/v3_action_ledger.sql") },
     Migration { from: 3, to: 4, sql: include_str!("migrations/v4_session_refresh_log.sql") },
     Migration { from: 4, to: 5, sql: include_str!("migrations/v5_held_messages.sql") },
     Migration { from: 5, to: 6, sql: include_str!("migrations/v6_linked_devices.sql") },
+    Migration { from: 6, to: 7, sql: include_str!("migrations/v7_issued_chains.sql") },
 ];
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

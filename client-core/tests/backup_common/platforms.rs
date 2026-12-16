@@ -189,6 +189,12 @@ impl NewPhonePlatform for NewPlatform {
         self.store.import_snapshot(source, summary, &mut sink, ApplyOptions { now_ms: 1_700_000_100_000, accept_new_list_key: false })?;
         Ok(())
     }
+    fn committing(&self, _kind: SnapshotKind) {
+        self.log.lock().unwrap().push("new:committing".into());
+    }
+    fn commit_failed(&self) {
+        self.log.lock().unwrap().push("new:commit_failed".into());
+    }
     fn committed(&self, _kind: SnapshotKind, hash: &[u8; 32]) {
         self.log.lock().unwrap().push("new:committed".into());
         *self.committed_hash.lock().unwrap() = Some(*hash);

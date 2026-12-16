@@ -12,12 +12,15 @@ use crate::devices::sync::{self, StampPlan};
 use crate::envelope::{AccountChange, AccountSync, ContactState, ReadSync, SentTranscript};
 use pizzini_crypto_core::SealReceived;
 
+/// The system row of a contact that came from another device of the account (the same words on every platform).
+pub const ADDED_FROM_SIBLING_TEXT: &str = "Added from your other device. Not verified here.";
+
 impl Messenger {
     /// Dispatch for an envelope whose verified sender is OUR OWN identity (`handleSiblingEnvelope`).
     pub(crate) async fn handle_sibling_envelope(&self, rx: &SealReceived) {
         let device = rx.sender_device;
         // The envelope carried a proof by that device's listed key: the device is live.
-        self.note_sibling_alive(device);
+        self.note_sibling_alive(device).await;
         let own = self.0.own.clone();
         let local = self.local_device();
         let inner = match decode_inner(&rx.plaintext) {
@@ -55,6 +58,13 @@ impl Messenger {
             Inner::ChainSeedDelivery(chain) => self.install_device_chain(&own, device, chain).await,
             other => self.diag(format!("ignored kind {:?} from a sibling device", inner_name(&other))),
         }
+    }
+
+    /// Test hook, compiled only with the loopback transport (never in a shipped build): apply one `accountSync` as if a listed
+    /// sibling had sent it, so a test can play a sibling without a second device and a relay.
+    #[cfg(feature = "loopback-transport")]
+    pub async fn apply_account_sync_for_test(&self, sync_msg: AccountSync) {
+        self.handle_account_sync(sync_msg).await;
     }
 
     fn scope_for(&self, recipient: &[u8]) -> Option<Scope> {
@@ -264,9 +274,10 @@ impl Messenger {
             }
             AccountChange::BlockChanged { identity, blocked } => {
                 let is_contact = self.contact(identity).is_some();
+                // The limit counts every blocked identity, blocked contacts and blocked strangers alike.
                 let (already, count) = {
                     let st = self.st();
-                    (st.dev.blocked_unknown.contains(identity.as_slice()), st.dev.blocked_unknown.len())
+                    (st.dev.blocked_unknown.contains(identity.as_slice()), st.contacts.values().filter(|c| c.blocked).count() + st.dev.blocked_unknown.len())
                 };
                 if !sync::block_change_allowed(identity, &own, is_contact, already, count) {
                     return;
@@ -354,6 +365,8 @@ impl Messenger {
             let _ = self.with_store(|s| s.apply_device_list(identity, list_wire, now));
             self.sync_list_from_core(identity).await;
         }
+        // A contact a sibling made is never shown as checked here: the user sees where it came from.
+        self.append_system(identity, ADDED_FROM_SIBLING_TEXT.to_string());
         let _ = self.persist();
         if self.connected() {
             self.request_bundle(identity).await;
@@ -383,8 +396,11 @@ impl Messenger {
     }
 
     /// Delete a contact on this device only (the other device did it): its chat, ledger entries, device state and sessions go.
+    /// The chains issued to it are withdrawn at the relays too; the register is its own table and keeps those rows (as
+    /// revoked) after the contact is gone, so the withdrawal is repeated on every connection until they age out.
     pub(crate) fn remove_contact_locally(&self, identity: &[u8]) {
         self.st().contacts.remove(identity);
+        let revoked = self.issued_revoke_contact(identity);
         self.forget_scope(identity);
         {
             let mut st = self.st();
@@ -398,6 +414,7 @@ impl Messenger {
         });
         let _ = self.persist();
         self.changed();
+        self.withdraw_revoked(revoked);
     }
 
     /// Delete a contact on this device and tell our other devices (`deleteContact(syncToSiblings:)`).

@@ -111,9 +111,9 @@
 /**
  * FFI ceiling on `bits` to prevent an untrusted caller from wedging
  * the host thread. 26 is well above the protocol's
- * `HASHCASH_DEFAULT_BITS = 18` (which costs ~1s on a modern phone),
+ * `HASHCASH_DEFAULT_BITS = 22` (which costs ~1s on a modern phone),
  * well below the wall-clock-infinite region. At 26 the expected runtime
- * is ~64x default → ~1 minute on a phone, ~3 seconds on a desktop.
+ * is 16x the default (each extra bit doubles it).
  * Anything stricter the caller wants must come from a separate API
  * that takes a wall-clock budget. F-702.
  */

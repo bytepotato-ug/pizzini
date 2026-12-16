@@ -13,6 +13,7 @@ import app.pizzini.android.backup.SealedAttachmentFiles
 import app.pizzini.android.backup.StreamSink
 import app.pizzini.android.engine.AddResult
 import app.pizzini.android.engine.ChatRow
+import app.pizzini.android.engine.PqIdentityAuthentication
 import app.pizzini.android.engine.EngineOptions
 import app.pizzini.android.engine.NoTor
 import app.pizzini.android.engine.PizziniEngine
@@ -24,6 +25,7 @@ import app.pizzini.android.transfer.Discovery
 import app.pizzini.android.transfer.LinkSendFlow
 import app.pizzini.android.transfer.NetworkPolicy
 import app.pizzini.android.transfer.NewPhoneFlow
+import app.pizzini.android.transfer.DoubtMark
 import app.pizzini.android.transfer.NewPhoneOps
 import app.pizzini.android.transfer.OldPhoneFlow
 import app.pizzini.android.transfer.OldPhoneOps
@@ -48,6 +50,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -106,6 +109,8 @@ class AccountMovesTest {
             return Discovery.Withdrawal { table.remove(name) }
         }
 
+        fun names(): Set<String> = table.keys.toSet()
+
         override fun find(name: String, timeoutMs: Long): Discovery.Endpoint? {
             val end = System.nanoTime() + timeoutMs * 1_000_000L
             while (System.nanoTime() < end) {
@@ -127,6 +132,8 @@ class AccountMovesTest {
         override fun goOnline() { log += "online" }
         @Volatile var resume: app.pizzini.ffi.ResumeMaterialRecord? = null
         @Volatile var hash: ByteArray? = null
+        override fun committing(kind: SnapshotKindRecord) { log += "committing:$kind" }
+        override fun commitFailed() { log += "commitFailed" }
         override fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray, resume: app.pizzini.ffi.ResumeMaterialRecord?) {
             log += "committed:$kind"
             this.resume = resume
@@ -283,6 +290,11 @@ class AccountMovesTest {
             await("the new phone to finish") { receiving.phase.value.takeIf { it == NewPhaseRecord.Finished } }
             await("the old phone to erase itself") { oldOps.log.takeIf { "wipe" in it } }
             assertTrue(newOps.log.contains("committed:${SnapshotKindRecord.TRANSFER}"))
+            assertEquals(
+                "the mark is asked for before the import and never taken back after a good one",
+                listOf("hold", "committing:${SnapshotKindRecord.TRANSFER}", "committed:${SnapshotKindRecord.TRANSFER}"),
+                newOps.log.toList().filter { it.startsWith("commit") || it == "hold" },
+            )
             assertTrue(newOps.log.contains("online"))
             assertFalse("a transfer that worked was never in doubt on the old phone", "resume" in oldOps.log)
 
@@ -431,6 +443,77 @@ class AccountMovesTest {
     }
 
     @Test
+    fun anImportThatRollsBackTakesTheDoubtMarkBack() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            assertEquals(AddResult.Added(alice.id), runBlocking { bob.engine.addContact(alice.card, "Alice") })
+            val n = net()
+            // The target already holds an account, so the core refuses the import after it asked the app for the mark.
+            val newOps = NewOps()
+            val receiving = NewPhoneFlow(SnapshotKindRecord.TRANSFER, n, bob.engine.database!!, SealedAttachmentFiles(bob.storage), File(tempDir(), "spool"), newOps, null, fast())
+            cleanup += { receiving.close() }
+            assertTrue(receiving.start())
+            val sending = OldPhoneFlow(n, alice.engine.database!!, SealedAttachmentFiles(alice.storage), OldOps(alice.engine), fast())
+            cleanup += { sending.close() }
+            assertTrue(sending.start(receiving.qrText!!))
+            await("number on the old phone") { (sending.phase.value as? OldPhaseRecord.Checking)?.number }
+            await("number on the new phone") { (receiving.phase.value as? NewPhaseRecord.Checking)?.number }
+            sending.confirmCheckNumber()
+            receiving.confirmCheckNumber()
+            await("the failed import") { newOps.log.takeIf { "commitFailed" in it } }
+            val steps = newOps.log.toList().filter { it.startsWith("commit") }
+            assertEquals(listOf("committing:${SnapshotKindRecord.TRANSFER}", "commitFailed"), steps)
+        }
+    }
+
+    @Test
+    fun theDoubtMarkIsSetOnlyForATransferAndTakenBackAndLeftoversGo() {
+        val (_, storage, _) = freshDatabase()
+        DoubtMark.set(storage, SnapshotKindRecord.LINKED_DEVICE, 10L)
+        assertNull("linking keeps the main device: no mark", storage.loadState(TransferDoubt.NAME))
+        DoubtMark.set(storage, SnapshotKindRecord.TRANSFER, 10L)
+        val mark = TransferDoubt.decode(storage.loadState(TransferDoubt.NAME))!!
+        assertEquals(TransferDoubt.Role.NEW, mark.role)
+        assertNull(mark.snapshotHash)
+        assertFalse("without the hash there is nothing to answer a late question with", mark.canListenAgain(11L))
+        DoubtMark.clear(storage)
+        assertNull(storage.loadState(TransferDoubt.NAME))
+        assertFalse(DoubtMark.clearLeftover(storage))
+        DoubtMark.set(storage, SnapshotKindRecord.TRANSFER, 10L)
+        assertTrue("a mark without an identity is a leftover", DoubtMark.clearLeftover(storage))
+        assertNull(storage.loadState(TransferDoubt.NAME))
+        // The old phone's record is never a leftover.
+        storage.saveState(TransferDoubt.NAME, TransferDoubt(TransferDoubt.Role.OLD, "x", ByteArray(32), 1L).encode())
+        assertFalse(DoubtMark.clearLeftover(storage))
+    }
+
+    @Test
+    fun theCodeIsRenewedAfterItsLifetimeAndTheOldServiceIsWithdrawn() {
+        val discovery = MemoryDiscovery()
+        val n = TcpTransferNet(discovery, NetworkPolicy { true })
+        val (dirB, storageB, dbB) = freshDatabase()
+        val flow = NewPhoneFlow(SnapshotKindRecord.TRANSFER, n, dbB, SealedAttachmentFiles(storageB), File(dirB, "spool"), NewOps(), null, fast().copy(qrLifetimeMs = 400uL))
+        cleanup += { flow.close() }
+        assertTrue(flow.start())
+        val first = flow.qrText!!
+        val second = await("a new code") { flow.qr.value?.takeIf { it != first } }
+        assertEquals("the phase stays the same, the code is what changes", NewPhaseRecord.Waiting, flow.phase.value)
+        assertNotEquals(first, second)
+        assertEquals("only the service of the current code is published", 1, discovery.names().size)
+    }
+
+    @Test
+    fun theTransportNamesTheAddressOfThePeerWithoutThePort() {
+        val seen = java.util.concurrent.LinkedBlockingQueue<String?>()
+        val d = MemoryDiscovery()
+        val listening = TcpTransferNet(d, NetworkPolicy { true }).listen("pz-label") { t -> seen.add(t.remoteLabel()); t.hangUp() }
+        cleanup += { listening.stop() }
+        TcpTransferNet(d, NetworkPolicy { true }).connect("pz-label", 2_000).hangUp()
+        assertEquals("127.0.0.1", seen.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
+    @Test
     fun theTransferDoubtRecordRoundTripsAndTheOldPhoneMayAskAgainForTenMinutes() {
         val hash = ByteArray(32) { it.toByte() }
         val old = TransferDoubt(TransferDoubt.Role.OLD, "pizzini-transfer:1:abc", hash, 1_000L)
@@ -503,7 +586,9 @@ class AccountMovesTest {
             val lines = await("the lines about Bob") { alice.engine.identityLines(bob.id)?.takeIf { it.pqFingerprint != null } }
             assertEquals("four groups of eight hex digits", 4, lines.pqFingerprint!!.split(" ").size)
             assertTrue(lines.pqFingerprint!!.all { it == ' ' || it in "0123456789ABCDEF" })
-            assertTrue("the post-quantum line came from the QR code that was scanned", lines.pqFromCard)
+            assertFalse("a pasted card is not shown as a scanned one", lines.pqFromCard)
+            alice.engine.noteAddedHow(bob.id, inPerson = true)
+            assertTrue("the post-quantum line came from the QR code that was scanned", alice.engine.identityLines(bob.id)!!.pqFromCard)
             assertNotNull(alice.engine.safetyNumber(bob.id))
         }
     }
@@ -555,7 +640,78 @@ class AccountMovesTest {
             assertEquals(1, line.kind)
             Thread.sleep(500)
             assertEquals("said once", 1, bob.engine.chat(alice.id).value.filterIsInstance<ChatRow.Session>().count { it.kind != 0 })
-            // A contact that was verified is told to compare again.
+        }
+    }
+
+    @Test
+    fun aVerifiedContactLosesTheMarkWhenTheSafetyNumberBecomesVersion2() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            val oldCard = app.pizzini.ffi.contactCardEncode(PizziniEngine.unhex(alice.id), ByteArray(0), false)
+            assertEquals(AddResult.Added(alice.id), runBlocking { bob.engine.addContact(oldCard, "Alice") })
+            // Verified before the session exists, so the line cannot have been written for an unverified contact.
+            bob.engine.setVerified(alice.id, true)
+            assertEquals(AddResult.Added(bob.id), runBlocking { alice.engine.addContact(bob.card, "Bob") })
+            await("the session") { bob.engine.contacts.value.firstOrNull { it.idHex == alice.id && it.sessionReady } }
+            await("Alice's session") { alice.engine.contacts.value.firstOrNull { it.idHex == bob.id && it.sessionReady } }
+            runBlocking { alice.engine.sendText(bob.id, "hello") }
+            runBlocking { bob.engine.sendText(alice.id, "hi") }
+            val line = await("the line about the changed safety number") { bob.engine.chat(alice.id).value.filterIsInstance<ChatRow.Session>().firstOrNull { it.kind != 0 } }
+            assertEquals("the line for a contact that was verified", 2, line.kind)
+            assertTrue("the mark of the number that no longer exists is gone", bob.engine.contacts.value.single().verification != app.pizzini.android.engine.Verification.VERIFIED)
+            assertEquals(0L, bob.engine.contacts.value.single().verifiedAtMillis)
+        }
+    }
+
+    /** A card of [of] that carries a post-quantum fingerprint the contact never had: what someone could hand the user as text. */
+    private fun forgedCard(of: Node, fill: Byte) =
+        app.pizzini.ffi.contactCardEncodePq(PizziniEngine.unhex(of.id), ByteArray(0), ByteArray(32) { fill }, false)
+
+    @Test
+    fun aPastedCardOfAKnownContactChangesNothingAndAScanReplacesThePinAndDropsTheMark() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            assertEquals(AddResult.Added(alice.id), runBlocking { bob.engine.addContact(alice.card, "Alice") })
+            assertEquals(AddResult.Added(bob.id), runBlocking { alice.engine.addContact(bob.card, "Bob") })
+            await("the session") { alice.engine.contacts.value.firstOrNull { it.idHex == bob.id && it.sessionReady } }
+            alice.engine.noteAddedHow(bob.id, inPerson = true)
+            alice.engine.setVerified(bob.id, true)
+            val numberBefore = alice.engine.safetyNumber(bob.id)
+            val pinBefore = alice.engine.identityLines(bob.id)!!.pqFingerprint
+
+            val pasted = runBlocking { alice.engine.addContact(forgedCard(bob, 0x11), "Mallory", inPerson = false) }
+            assertEquals(AddResult.AlreadyPaired("Bob", bob.id), pasted)
+            assertEquals("the name is not overwritten", "Bob", alice.engine.contacts.value.single().name)
+            assertEquals("the pin is not replaced", pinBefore, alice.engine.identityLines(bob.id)!!.pqFingerprint)
+            assertEquals(numberBefore, alice.engine.safetyNumber(bob.id))
+            assertEquals(app.pizzini.android.engine.Verification.VERIFIED, alice.engine.contacts.value.single().verification)
+            assertTrue(alice.engine.chat(bob.id).value.filterIsInstance<ChatRow.Session>().none { it.kind == 3 })
+
+            val scanned = runBlocking { alice.engine.addContact(forgedCard(bob, 0x11), "", inPerson = true) }
+            assertEquals(AddResult.Added(bob.id), scanned)
+            assertTrue("the scan replaced the pin", pinBefore != alice.engine.identityLines(bob.id)!!.pqFingerprint)
+            assertTrue(numberBefore != alice.engine.safetyNumber(bob.id))
+            assertTrue("the old comparison no longer counts", alice.engine.contacts.value.single().verification != app.pizzini.android.engine.Verification.VERIFIED)
+            assertEquals("the contact keeps its name when the scan came without one", "Bob", alice.engine.contacts.value.single().name)
+            assertEquals(1, alice.engine.chat(bob.id).value.filterIsInstance<ChatRow.Session>().count { it.kind == 3 })
+        }
+    }
+
+    @Test
+    fun aPastedCardIsNeverShownAsScanned() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            assertEquals(AddResult.Added(alice.id), runBlocking { bob.engine.addContact(alice.card, "Alice") })
+            assertEquals(AddResult.Added(bob.id), runBlocking { alice.engine.addContact(bob.card, "Bob") })
+            alice.engine.noteAddedHow(bob.id, inPerson = false)
+            val pasted = alice.engine.pqIdentityAuthentication(bob.id)
+            assertTrue("pasted: $pasted", pasted != PqIdentityAuthentication.SCANNED_AND_PROVEN && pasted != PqIdentityAuthentication.SCANNED_AWAITING_PROOF)
+            alice.engine.noteAddedHow(bob.id, inPerson = true)
+            val scanned = alice.engine.pqIdentityAuthentication(bob.id)
+            assertTrue("scanned: $scanned", scanned == PqIdentityAuthentication.SCANNED_AND_PROVEN || scanned == PqIdentityAuthentication.SCANNED_AWAITING_PROOF)
         }
     }
 

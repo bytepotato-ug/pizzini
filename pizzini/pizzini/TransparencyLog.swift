@@ -3,231 +3,42 @@ import Foundation
 import PizziniCryptoCore
 import PizziniTor
 
-/// Client-side parser + verifier for the
-/// operator-signed transparency log of relay binary deploys.
+/// Client-side checker for the operator-signed transparency log of relay
+/// binary deploys.
 ///
 /// **The trust chain end-to-end:**
 ///
 ///   1. Pizzini is open source (AGPL).
 ///   2. `scripts/build-relay-release.sh` produces a deterministic
 ///      binary and prints `{git_sha, binary_sha256, binary_size}`.
-///   3. The operator signs that JSON twice, with an offline Ed25519
-///      key and an offline SLH-DSA-SHA2-128s key, via
+///   3. The operator signs an entry for that binary twice, with an offline
+///      Ed25519 key and an offline SLH-DSA-SHA2-128s key, via
 ///      `scripts/sign-transparency-entry.sh` and appends the signed
-///      entry to a public log file (NDJSON).
+///      line to a public log file (NDJSON). Later lines can withdraw a
+///      program (`revoke`) or replace the operating key (`retire`).
 ///   4. The relay's `STATUS_RESPONSE` frame reports the SHA-256 of
-///      `/proc/self/exe` at runtime (already
-///      shipped).
-///   5. This module fetches/loads the log, verifies both signatures
-///      of every entry against the operator's pinned public keys
-///      (`TransparencyLogConfig.operatorVerifyKey` and
-///      `operatorPQVerifyKey`), and exposes a
-///      `contains(binarySha256:)` predicate the
-///      `RelayAttestationView` uses to colour the UI green/red.
+///      `/proc/self/exe` at runtime.
+///   5. `TransparencyLog.evaluate(_:keys:)` (TransparencyLogEvaluate.swift)
+///      checks the whole file against the pinned public keys
+///      (`TransparencyLogConfig`) and returns a `Snapshot`;
+///      `TransparencyLog.verdict(reportedSha256Hex:snapshot:)` turns a
+///      reported hash into the verdict the `RelayAttestationView` shows.
 ///
-/// **What this defends against**: an operator with their relay
-/// host compromised cannot make the running binary look
-/// legitimate to clients — to do so they would need access to
-/// the offline-stored operator signing key. Even a malicious
-/// operator can't backdate signatures (each entry carries a
-/// `signed_at` timestamp covered by the signature). On top of
-/// that, `fetchAndCache` enforces monotonic ordering: it persists
-/// the highest `signed_at` it has ever observed and rejects a
-/// fetched log whose maximum `signed_at` regresses — so an
-/// attacker who serves a strictly-older but otherwise-valid log
-/// slice (same SHAs, same count, older timestamps) is caught even
-/// though the count-based rollback guard would not see it.
+/// **What this defends against**: an operator with their relay host
+/// compromised cannot make the running binary look legitimate to
+/// clients: they would need the offline operator signing key. Entries
+/// carry `signed_at`, a sequence number and the hash of the previous
+/// line, so removing, inserting or reordering a line breaks the chain.
+/// A withdrawn program stays withdrawn, because a `revoke` line is
+/// progress for the rollback guard while removing a line is not.
+/// `fetchAndCache` remembers the head of the last accepted log and
+/// refuses a log that does not extend it.
 ///
 /// **What this does NOT defend against**: an attacker who
-/// exfiltrates the operator's signing key. Defence-in-depth
-/// recommendations live in `scripts/generate-operator-key.sh`'s
-/// header comments (offline key generation, two-factor controls,
-/// rotation plan).
+/// exfiltrates the operator's signing key (the recovery key pair exists
+/// for that case), and a compromised relay host that reports a genuine
+/// hash while running other code: the hash is the relay's own claim.
 enum TransparencyLog {
-    /// One entry — the structured `{git_sha, binary_sha256, ...}`
-    /// JSON line produced by `scripts/build-relay-release.sh`,
-    /// before the signature wrapper is layered on top.
-    struct Entry: Equatable, Sendable {
-        let gitSha: String
-        let binarySha256Hex: String
-        let binarySize: Int
-        /// Canonical bytes the signature was computed over —
-        /// `compact-jq(entry)`. Stored alongside the decoded
-        /// fields so verification can replay the exact input
-        /// bytes the signer fed to openssl, byte-for-byte.
-        let canonicalJSON: Data
-    }
-
-    /// One signed log line. `entry.canonicalJSON || "\n" || signedAt`
-    /// is the message the Ed25519 signature covers. See
-    /// `scripts/sign-transparency-entry.sh` for the producer side.
-    struct SignedEntry: Equatable, Sendable {
-        let entry: Entry
-        let signedAt: String
-        let signatureBase64: String
-        /// SLH-DSA-SHA2-128s signature over the same bytes as the
-        /// Ed25519 one (`sig_slh_dsa_b64`), FIPS 205 context
-        /// `TransparencyLogConfig.pqSignatureContext`. Required since
-        /// 2026-12-01; nil only in logs from before then, and such an
-        /// entry does not verify.
-        var pqSignatureBase64: String? = nil
-    }
-
-    /// Verification outcomes. Cases ordered by severity for tests
-    /// that want "must be at most X" assertions.
-    enum VerificationResult: Sendable, Equatable {
-        /// Entry validates against the pinned operator key.
-        case valid
-        /// Entry's JSON was malformed (missing fields, wrong shape).
-        case malformedEntry(String)
-        /// Signature failed cryptographic verification (either of the
-        /// two).
-        case badSignature
-        /// The entry has no SLH-DSA signature. Both signatures are
-        /// required, so this is a verification failure, kept apart from
-        /// `badSignature` so the UI can name it.
-        case pqSignatureMissing
-        /// `TransparencyLogConfig.operatorVerifyKey` is unset.
-        /// Treated as a verification failure so an unconfigured
-        /// app doesn't accidentally show "verified" for entries
-        /// it can't actually check.
-        case operatorKeyMissing
-    }
-
-    /// Parse a single signed-entry JSON object. Returns nil for
-    /// malformed input; pair with `verify` for full validation.
-    static func parseSignedEntry(_ json: Data) -> SignedEntry? {
-        guard let raw = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
-            return nil
-        }
-        guard let entryDict = raw["entry"] as? [String: Any],
-              let signedAt = raw["signed_at"] as? String,
-              let sig = raw["sig_b64"] as? String
-        else { return nil }
-        guard let entry = decodeEntry(entryDict) else { return nil }
-        return SignedEntry(
-            entry: entry,
-            signedAt: signedAt,
-            signatureBase64: sig,
-            pqSignatureBase64: raw["sig_slh_dsa_b64"] as? String,
-        )
-    }
-
-    /// Parse an NDJSON-style log (one signed entry per line,
-    /// blank lines ignored). Lines that don't parse are dropped
-    /// with an NSLog diagnostic and don't fail the whole load —
-    /// future format additions shouldn't brick an old client.
-    static func parseLog(_ data: Data) -> [SignedEntry] {
-        var entries: [SignedEntry] = []
-        var lineStart = data.startIndex
-        var i = data.startIndex
-        while i < data.endIndex {
-            if data[i] == 0x0A {  // newline
-                let line = data[lineStart..<i]
-                if !line.isEmpty,
-                   let entry = parseSignedEntry(Data(line))
-                {
-                    entries.append(entry)
-                }
-                lineStart = data.index(after: i)
-            }
-            i = data.index(after: i)
-        }
-        // Last line might not have a trailing newline.
-        if lineStart < data.endIndex {
-            let line = data[lineStart..<data.endIndex]
-            if let entry = parseSignedEntry(Data(line)) {
-                entries.append(entry)
-            }
-        }
-        return entries
-    }
-
-    /// Verify one signed entry against both pinned operator keys.
-    /// Both signatures cover `canonicalJSON || "\n" || signedAt`, the
-    /// exact byte pattern the signer assembled in
-    /// `sign-transparency-entry.sh`. `.valid` needs the Ed25519
-    /// signature AND the SLH-DSA-SHA2-128s signature to verify: a
-    /// forger would have to break elliptic curves and SHA-256 at once
-    /// (ROADMAP Phase 1, item 2).
-    static func verify(_ signed: SignedEntry) -> VerificationResult {
-        guard let publicKey = TransparencyLogConfig.operatorVerifyKey,
-              let pqPublicKey = TransparencyLogConfig.operatorPQVerifyKey
-        else {
-            return .operatorKeyMissing
-        }
-        guard let sig = Data(base64Encoded: signed.signatureBase64) else {
-            return .badSignature
-        }
-        var input = signed.entry.canonicalJSON
-        input.append(0x0A) // newline separator, see signer script
-        input.append(contentsOf: signed.signedAt.utf8)
-        guard publicKey.isValidSignature(sig, for: input) else { return .badSignature }
-
-        guard let pqB64 = signed.pqSignatureBase64, !pqB64.isEmpty else {
-            return .pqSignatureMissing
-        }
-        guard let pqSig = Data(base64Encoded: pqB64),
-              let ok = try? Session.verifySlhDsaSha2_128s(
-                  publicKey: pqPublicKey,
-                  context: TransparencyLogConfig.pqSignatureContext,
-                  message: input,
-                  signature: pqSig,
-              ),
-              ok
-        else { return .badSignature }
-        return .valid
-    }
-
-    /// Convenience: does `log` contain any verified entry whose
-    /// `binarySha256Hex` matches `sha256Hex`? Case-insensitive on
-    /// the hex compare so a relay reporting upper-case or the log
-    /// containing lower-case don't accidentally miss each other.
-    static func contains(binarySha256Hex sha256Hex: String, in log: [SignedEntry]) -> Bool {
-        let needle = sha256Hex.lowercased()
-        return log.contains { entry in
-            guard verify(entry) == .valid else { return false }
-            return entry.entry.binarySha256Hex.lowercased() == needle
-        }
-    }
-
-    // MARK: - private
-
-    private static func decodeEntry(_ dict: [String: Any]) -> Entry? {
-        guard let gitSha = dict["git_sha"] as? String,
-              let sha = dict["binary_sha256"] as? String,
-              let size = (dict["binary_size"] as? Int)
-                ?? (dict["binary_size"] as? Double).map({ Int($0) })
-        else { return nil }
-        // Re-serialise the entry dict in canonical (sorted-keys,
-        // compact) form so the signature input matches what
-        // `sign-transparency-entry.sh` produced via `jq -cS`. We
-        // can't reuse the input bytes directly because
-        // `JSONSerialization` doesn't preserve the original
-        // ordering — we have to canonicalise ourselves to be
-        // sure.
-        guard let canonical = canonicalJSON(dict) else { return nil }
-        return Entry(
-            gitSha: gitSha,
-            binarySha256Hex: sha,
-            binarySize: size,
-            canonicalJSON: canonical
-        )
-    }
-
-    /// Sorted-keys, no-whitespace JSON serialisation matching
-    /// `jq -cS`. JSONSerialization's `.sortedKeys` option gives
-    /// us this directly when `.withoutEscapingSlashes` is added
-    /// (`/` would otherwise be escaped to `\/` on older runtimes;
-    /// jq doesn't escape it, so we must match).
-    private static func canonicalJSON(_ value: Any) -> Data? {
-        guard JSONSerialization.isValidJSONObject(value) else { return nil }
-        let options: JSONSerialization.WritingOptions = [
-            .sortedKeys,
-            .withoutEscapingSlashes,
-        ]
-        return try? JSONSerialization.data(withJSONObject: value, options: options)
-    }
 }
 
 /// Per-deployment configuration for the transparency log. The
@@ -263,6 +74,15 @@ enum TransparencyLogConfig {
         return raw
     }
 
+    /// The keys `TransparencyLog.evaluate` checks against. The recovery
+    /// pair is not pinned in this build yet, so a line signed by the
+    /// recovery key fails the whole log (fail closed). Nil when the
+    /// primary pair is not configured.
+    nonisolated static var logKeys: TransparencyLog.Keys? {
+        guard let ed = operatorVerifyKey?.rawRepresentation, let slh = operatorPQVerifyKey else { return nil }
+        return TransparencyLog.Keys(primaryEd: ed, primarySlh: slh)
+    }
+
     /// Public URL of the operator's NDJSON transparency log file.
     /// MUST be hosted on infrastructure **independent of the
     /// relay** (GitHub Pages, IPFS, an operator-owned static
@@ -283,8 +103,7 @@ enum TransparencyLogConfig {
     nonisolated static let logURLString: String = "https://raw.githubusercontent.com/bytepotato-ug/pizzini/main/transparency-log.ndjson"
 
     /// Decoded form. Returns nil for unset / malformed keys —
-    /// the verifier propagates this to
-    /// `VerificationResult.operatorKeyMissing` so the UI can
+    /// `logKeys` is nil then, so the UI can
     /// surface "transparency log not configured" rather than a
     /// confusing "signature invalid".
     nonisolated static var operatorVerifyKey: Curve25519.Signing.PublicKey? {
@@ -346,17 +165,17 @@ extension TransparencyLog {
         /// timeout, DNS failure, etc.). The wrapped String is
         /// developer-facing.
         case http(String)
-        /// Body downloaded but produced zero valid signed entries
-        /// (parse / signature errors only). Treated separately
-        /// from `http` because the network worked; the data did
-        /// not.
+        /// Body downloaded but is not a valid log: `evaluate` rejects a
+        /// log as a whole, so one bad line, a broken chain or a wrong
+        /// signature leaves no entries at all. Treated separately from
+        /// `http` because the network worked; the data did not.
         case empty
-        /// **Rollback defence.** Newly-fetched log has fewer
-        /// VALID entries than the previously-cached one, OR is
-        /// missing a previously-known SHA. Returned by
-        /// `fetchAndCache` so the host can surface a stronger
-        /// warning than a normal load failure ("an attacker may
-        /// be feeding you a stale log").
+        /// **Rollback defence.** The fetched log does not extend the log
+        /// accepted before (it is shorter, or carries a different line
+        /// where the remembered head sits), or it is older than the
+        /// legacy `signed_at` floor. Returned by `fetchAndCache` so the
+        /// host can surface a stronger warning than a normal load
+        /// failure ("an attacker may be feeding you a stale log").
         case rollback
         /// Filesystem error while writing or reading the cache.
         case cache(String)
@@ -377,25 +196,59 @@ extension TransparencyLog {
         return cachesDir.appendingPathComponent("pizzini-transparency-log.ndjson", isDirectory: false)
     }
 
-    /// Load the cached log from disk, if any. Returns an empty
-    /// array on first launch / missing cache / parse failure —
-    /// the caller can immediately call `fetchAndCache` to
-    /// repopulate, and rendering an empty log is the same as
-    /// "not yet fetched" semantically.
-    static func loadCachedLog() -> [SignedEntry] {
-        guard let url = try? cacheURL(),
-              let data = try? Data(contentsOf: url)
-        else { return [] }
-        return parseLog(data)
+    /// The last accepted log head: its line count and the SHA-256 of its
+    /// last line. A later log is only accepted if the line at that
+    /// position is unchanged, which also makes removing or replacing an
+    /// earlier line impossible.
+    struct Head: Equatable, Sendable {
+        let seq: Int
+        let lineSha256: String
     }
 
-    /// UserDefaults key holding the highest `signed_at` ever observed
-    /// across every fetched log, as a `timeIntervalSince1970` Double.
-    /// Stored in UserDefaults — NOT the evictable `Library/Caches` dir —
-    /// so iOS reclaiming disk space can't silently reset the rollback
-    /// floor (F-TL-03). The floor must be at least as durable as the
-    /// decision it gates; the log cache itself stays in Caches because
-    /// it is re-fetchable, but the rollback floor is not.
+    /// Removes the cached log and the legacy watermark sidecar. Used by the
+    /// duress wipe: the cache names the log entries this device fetched and
+    /// the file's dates say since when Pizzini ran here. True when neither
+    /// file is left. The head, the ETag and the fetch times live in
+    /// `UserDefaults`; they are removed here too, so the wipe does not
+    /// depend on the sweep of the whole domain.
+    @discardableResult
+    static func eraseCache(cachesDirectory: URL? = nil, defaults: UserDefaults = .standard) -> Bool {
+        let fm = FileManager.default
+        let urls: [URL]
+        if let cachesDirectory {
+            urls = [
+                cachesDirectory.appendingPathComponent("pizzini-transparency-log.ndjson", isDirectory: false),
+                cachesDirectory.appendingPathComponent("pizzini-transparency-log-watermark", isDirectory: false),
+            ]
+        } else {
+            urls = [try? cacheURL(), try? legacyWatermarkURL()].compactMap { $0 }
+            if urls.count < 2 { return false }
+        }
+        var clean = eraseDefaults(defaults)
+        for url in urls {
+            do {
+                try fm.removeItem(at: url)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+                // Already gone.
+            } catch {
+                clean = false
+            }
+            if fm.fileExists(atPath: url.path) { clean = false }
+        }
+        return clean
+    }
+
+    /// UserDefaults key holding the accepted head as `"<seq>:<hex64>"`.
+    /// Stored in UserDefaults, NOT the evictable `Library/Caches` dir, so
+    /// iOS reclaiming disk space cannot silently reset the rollback floor
+    /// (F-TL-03): the floor must be at least as durable as the decision
+    /// it gates, while the log cache itself is re-fetchable.
+    private static let headDefaultsKey = "pizzini.transparencyLog.head"
+
+    /// Legacy floor of the pre-chain format: the highest `signed_at` ever
+    /// seen, as a `timeIntervalSince1970` Double. Read as an extra lower
+    /// bound until the first log is accepted under the new rule, then
+    /// removed.
     private static let watermarkDefaultsKey = "pizzini.transparencyLog.signedAtWatermark"
 
     /// Legacy sidecar location for the watermark (pre-F-TL-03, in
@@ -413,16 +266,12 @@ extension TransparencyLog {
 
     /// Parse an entry's `signed_at` (RFC3339 UTC, e.g.
     /// `2026-05-13T09:56:16Z`) into a `Date`. Returns nil for any
-    /// unparseable value — a log whose newest entry has an
-    /// unparseable timestamp cannot be monotonicity-checked, which
-    /// `fetchAndCache` treats as a hard reject (fail-closed).
+    /// unparseable value.
     static func parseSignedAt(_ raw: String) -> Date? {
-        // Whole-second UTC is what the current signer emits
-        // (sign-transparency-entry.sh). Accept fractional seconds too so
-        // a future signer that emits e.g. `…:16.123Z` doesn't make
-        // `maxSignedAt` nil and brick refresh fail-closed (F-TL-07) —
-        // `.withFractionalSeconds` parses ONLY the fractional form, so we
-        // try the plain form first and fall back.
+        // Whole-second UTC is what the signer emits and what the line
+        // grammar allows; fractional seconds stay accepted for the legacy
+        // floor comparison. `.withFractionalSeconds` parses ONLY the
+        // fractional form, so the plain form is tried first.
         let fmt = ISO8601DateFormatter()
         fmt.formatOptions = [.withInternetDateTime]
         if let date = fmt.date(from: raw) { return date }
@@ -430,21 +279,46 @@ extension TransparencyLog {
         return fmt.date(from: raw)
     }
 
-    /// Highest `signed_at` across `log`'s VALID entries, or nil if
-    /// the log has no valid entries or none with a parseable
-    /// timestamp.
-    private static func maxSignedAt(in log: [SignedEntry]) -> Date? {
-        log.compactMap { entry -> Date? in
-            guard verify(entry) == .valid else { return nil }
-            return parseSignedAt(entry.signedAt)
-        }.max()
+    /// Read the persisted head, if any. A malformed value counts as no
+    /// head, which is the safe direction only because the legacy floor
+    /// and the cached log still apply; the value is only ever written by
+    /// `storeHead`.
+    static func loadHead(defaults: UserDefaults = .standard) -> Head? {
+        guard let raw = defaults.string(forKey: headDefaultsKey) else { return nil }
+        let parts = raw.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let seq = Int(parts[0]), seq >= 1,
+              parts[1].count == 64,
+              parts[1].utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) })
+        else { return nil }
+        return Head(seq: seq, lineSha256: String(parts[1]))
     }
 
-    /// Read the persisted high-water `signed_at`, if any. Prefers the
-    /// durable UserDefaults value; on first run after the F-TL-03
-    /// upgrade it falls back to (migrates from) the legacy Caches
-    /// sidecar so the floor isn't momentarily lost across the update.
-    /// `defaults` is injectable for tests.
+    /// Remember `snapshot` as the accepted head. Never moves backwards.
+    static func storeHead(_ snapshot: Snapshot, defaults: UserDefaults = .standard) {
+        if let current = loadHead(defaults: defaults), current.seq > snapshot.headSeq { return }
+        defaults.set("\(snapshot.headSeq):\(snapshot.headLineSha256)", forKey: headDefaultsKey)
+        // The head supersedes the legacy `signed_at` floor.
+        defaults.removeObject(forKey: watermarkDefaultsKey)
+        if let sidecar = try? legacyWatermarkURL() { try? FileManager.default.removeItem(at: sidecar) }
+    }
+
+    /// Settles the legacy `signed_at` floor of older versions, once. The
+    /// built-in log is the new floor: when it is at least as new as the old
+    /// floor, it becomes the stored head and the old floor is deleted. When
+    /// the old floor is newer (the device had fetched a log newer than this
+    /// build), it stays until the first newer log is accepted.
+    static func migrateLegacyWatermark(bundled: Snapshot?, defaults: UserDefaults = .standard) {
+        guard let floor = loadWatermark(defaults: defaults),
+              let bundled,
+              let signed = parseSignedAt(bundled.headSignedAt),
+              signed >= floor
+        else { return }
+        storeHead(bundled, defaults: defaults)
+    }
+
+    /// The legacy `signed_at` floor, if any. Prefers the UserDefaults
+    /// value and falls back to the old Caches sidecar so the floor isn't
+    /// lost across the update. `defaults` is injectable for tests.
     static func loadWatermark(defaults: UserDefaults = .standard) -> Date? {
         if let epoch = defaults.object(forKey: watermarkDefaultsKey) as? Double {
             return Date(timeIntervalSince1970: epoch)
@@ -457,35 +331,68 @@ extension TransparencyLog {
         return Date(timeIntervalSince1970: epoch)
     }
 
-    /// Persist `date` as the new high-water `signed_at` in the durable
-    /// (non-evictable) store. `defaults` is injectable for tests.
+    /// Persist `date` as the legacy floor. Only the tests write it now;
+    /// the app removes it with the first accepted head.
     static func storeWatermark(_ date: Date, defaults: UserDefaults = .standard) {
         defaults.set(date.timeIntervalSince1970, forKey: watermarkDefaultsKey)
     }
 
-    /// Count entries in `log` whose signature passes against the
-    /// configured operator key. Used by the rollback guard +
-    /// returned to the host so the UI can render
-    /// "N verified entries". Linear in `log.count` × Ed25519
-    /// verify cost (~30 µs each) — fine for the realistic log
-    /// size of dozens of entries.
-    static func verifiedCount(in log: [SignedEntry]) -> Int {
-        log.filter { verify($0) == .valid }.count
+    /// Pure rollback decision: may `snapshot` replace what the app has
+    /// accepted so far? It must extend the remembered head (same line at
+    /// that position, at least as long) and must not be older than the
+    /// legacy floor. A log must also extend the log built into the app
+    /// (`bundled`, nil when the build has none): a fetched or cached log
+    /// that lacks a line of the built-in one is a rollback however validly
+    /// the rest is signed.
+    static func isAcceptable(_ snapshot: Snapshot, head: Head?, watermark: Date?, bundled: Snapshot? = nil) -> Bool {
+        if let bundled, !snapshot.extends(headSeq: bundled.headSeq, headLineSha256: bundled.headLineSha256) {
+            return false
+        }
+        if let head, !snapshot.extends(headSeq: head.seq, headLineSha256: head.lineSha256) {
+            return false
+        }
+        if let watermark {
+            guard let newest = parseSignedAt(snapshot.headSignedAt), newest >= watermark else { return false }
+        }
+        return true
     }
 
-    /// Fetch the configured log URL, parse, and persist to the
-    /// on-disk cache. Returns the loaded entries on success.
-    /// Rejects (without overwriting the cache) if the new log
-    /// represents a rollback vs the existing cache.
+    /// Load and re-check the cached log. It is treated like a fresh
+    /// download: it must evaluate and extend the remembered head, else it
+    /// is deleted. Returns nil on first launch, a missing cache or any
+    /// failure, which reads as "not yet fetched".
+    static func loadCachedLog(
+        keys: Keys? = TransparencyLogConfig.logKeys,
+        cacheFile: URL? = nil,
+        defaults: UserDefaults = .standard,
+        bundled: Snapshot? = TransparencyLog.bundledSnapshot,
+    ) -> Snapshot? {
+        guard let keys,
+              let url = cacheFile ?? (try? cacheURL()),
+              let data = try? Data(contentsOf: url)
+        else { return nil }
+        if case .success(let snapshot) = evaluate(data, keys: keys),
+           isAcceptable(snapshot, head: loadHead(defaults: defaults), watermark: loadWatermark(defaults: defaults), bundled: bundled)
+        {
+            return snapshot
+        }
+        try? FileManager.default.removeItem(at: url)
+        return nil
+    }
+
+    /// Fetch the configured log URL, evaluate it and persist it to the
+    /// on-disk cache. Returns the snapshot on success. Rejects (without
+    /// overwriting the cache) a log that does not extend the one accepted
+    /// before.
     ///
     /// `urlSession` is injectable for tests. Production callers
     /// pass `nil` and the session is built based on the URL host:
     ///
     ///   • `.onion` host → Tor SOCKS5 (default `OnionTrafficOnly`).
-    ///   • Clearnet host → `URLSession.shared`. The Tor daemon
-    ///     refuses clearnet via the SOCKS port at the proxy layer
-    ///     (defence-in-depth in case RelayClient forgets to dial
-    ///     an `.onion`), so a Tor-routed fetch of a github.com log
+    ///   • Clearnet host → an isolated, cookie-less `ClearnetSession`.
+    ///     The Tor daemon refuses clearnet via the SOCKS port at the
+    ///     proxy layer (defence-in-depth in case RelayClient forgets to
+    ///     dial an `.onion`), so a Tor-routed fetch of a github.com log
     ///     URL fails with "Refusing to connect to non-hidden-
     ///     service hostname." Until the operator ships an onion
     ///     mirror of the transparency log, we accept the IP-leak
@@ -494,7 +401,11 @@ extension TransparencyLog {
     static func fetchAndCache(
         from url: URL? = TransparencyLogConfig.logURL,
         urlSession: URLSession? = nil,
-    ) async throws -> [SignedEntry] {
+        keys: Keys? = TransparencyLogConfig.logKeys,
+        cacheFile: URL? = nil,
+        defaults: UserDefaults = .standard,
+        bundled: Snapshot? = TransparencyLog.bundledSnapshot,
+    ) async throws -> Snapshot {
         guard let url else { throw FetchError.urlNotConfigured }
 
         // Modest 30 s timeout. Transparency logs are NDJSON text
@@ -503,6 +414,17 @@ extension TransparencyLog {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        // No app name, build or system version in the request head.
+        ClearnetSession.neutralize(&request)
+        // Ask the host to answer 304 only when the log it would confirm is
+        // still on disk and still acceptable: the cache lives in
+        // `Library/Caches`, which iOS may empty, and a 304 without a log to
+        // fall back on would leave the app with nothing newer than the
+        // built-in one.
+        let cached = loadCachedLog(keys: keys, cacheFile: cacheFile, defaults: defaults, bundled: bundled)
+        if cached != nil, let etag = loadETag(defaults: defaults) {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
 
         let session: URLSession
         if let urlSession {
@@ -531,82 +453,66 @@ extension TransparencyLog {
             // (no shared cookie jar — F-TOR-02).
             session = ClearnetSession.make()
         }
-        let (data, response): (Data, URLResponse)
+        // The body is read as a stream and abandoned the moment it passes
+        // the limit `evaluate` enforces anyway, so a hostile or broken
+        // host cannot make the app buffer an unbounded download before
+        // any line is looked at.
+        var data = Data()
+        var responseETag: String?
         do {
-            (data, response) = try await session.data(for: request)
+            let (stream, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw FetchError.http("non-HTTP response")
+            }
+            if http.statusCode == 304, let cached, request.value(forHTTPHeaderField: "If-None-Match") != nil {
+                return cached
+            }
+            guard (200...299).contains(http.statusCode) else {
+                throw FetchError.http("HTTP \(http.statusCode)")
+            }
+            responseETag = http.value(forHTTPHeaderField: "ETag")
+            if http.expectedContentLength > Int64(Limits.maxLogBytes) {
+                throw FetchError.http("response too large")
+            }
+            for try await byte in stream {
+                data.append(byte)
+                if data.count > Limits.maxLogBytes {
+                    throw FetchError.http("response too large")
+                }
+            }
+        } catch let error as FetchError {
+            throw error
         } catch {
             throw FetchError.http("network error: \(error.localizedDescription)")
         }
-        guard let http = response as? HTTPURLResponse else {
-            throw FetchError.http("non-HTTP response")
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw FetchError.http("HTTP \(http.statusCode)")
-        }
 
-        let entries = parseLog(data)
-        guard !entries.isEmpty else { throw FetchError.empty }
-        let validEntries = entries.filter { verify($0) == .valid }
-        guard !validEntries.isEmpty else { throw FetchError.empty }
+        guard let keys else { throw FetchError.empty }
+        // Every line is checked once, inside `evaluate`, off the main actor.
+        let outcome = await Task.detached(priority: .utility) { evaluate(data, keys: keys) }.value
+        guard case .success(let snapshot) = outcome else { throw FetchError.empty }
 
-        // Rollback defence. If we've previously cached a log
-        // with N valid entries, refuse to overwrite with a log
-        // that has fewer than N — this catches an attacker
-        // serving a truncated / older version of the log to
-        // make a tampered binary "fit" by claiming the
-        // operator's matching entry hadn't been published yet.
-        //
-        // Note: monotonicity-by-count is a coarse check. A
-        // future improvement is monotonicity-by-content: refuse
-        // to overwrite if ANY previously-cached valid SHA is
-        // absent from the new log. We do that here too — it
-        // catches the case where the attacker replaces (not
-        // truncates) the log.
-        let cached = loadCachedLog()
-        let cachedValid = cached.filter { verify($0) == .valid }
-        if !cachedValid.isEmpty {
-            if validEntries.count < cachedValid.count {
-                throw FetchError.rollback
-            }
-            let newShas = Set(validEntries.map { $0.entry.binarySha256Hex.lowercased() })
-            let missing = cachedValid
-                .map { $0.entry.binarySha256Hex.lowercased() }
-                .first(where: { !newShas.contains($0) })
-            if missing != nil {
-                throw FetchError.rollback
-            }
-        }
-
-        // Monotonic-timestamp rollback defence. The count + missing-SHA
-        // guard above does not catch an attacker who serves a
-        // strictly-older but otherwise-valid log slice — same count,
-        // same SHAs, older `signed_at` values. Persist the highest
-        // `signed_at` ever observed and refuse a fetched log whose
-        // newest valid entry's `signed_at` regresses below it. A log
-        // whose newest entry has an unparseable timestamp cannot be
-        // checked, so it is rejected (fail-closed) rather than
-        // accepted unchecked.
-        guard let newMax = maxSignedAt(in: entries) else {
-            throw FetchError.rollback
-        }
-        if let watermark = loadWatermark(), newMax < watermark {
+        // Rollback defence: the new log must extend the one accepted
+        // before. A truncated log, a replaced line or a log with a removed
+        // revoke line fails here, however validly the rest is signed.
+        guard isAcceptable(snapshot, head: loadHead(defaults: defaults), watermark: loadWatermark(defaults: defaults), bundled: bundled) else {
             throw FetchError.rollback
         }
 
         // Persist. Atomic write so a crash mid-write leaves the
         // old cache intact, not a half-truncated file.
         do {
-            let target = try cacheURL()
+            let target = try cacheFile ?? cacheURL()
             try data.write(to: target, options: [.atomic])
         } catch {
             throw FetchError.cache("write failed: \(error.localizedDescription)")
         }
-        // Advance the high-water mark only after the cache write
+        // Advance the remembered head only after the cache write
         // landed — if the write failed we did not actually accept
-        // this log, so the watermark must not move.
-        storeWatermark(newMax)
+        // this log, so the head must not move.
+        storeHead(snapshot, defaults: defaults)
+        storeETag(responseETag, defaults: defaults)
 
-        return entries
+        return snapshot
     }
 
     /// Build a `URLSession` that routes an onion-hosted transparency

@@ -110,7 +110,7 @@ enum StorageMigration {
     }
 
     private static func secureDeleteLegacySlot(account: String) {
-        if let existing = Keychain.read(account: account) {
+        if let existing = Keychain.lookup(account: account).data {
             var noise = [UInt8](repeating: 0, count: max(existing.count, 16))
             let rc = SecRandomCopyBytes(kSecRandomDefault, noise.count, &noise)
             if rc == errSecSuccess {
@@ -130,14 +130,14 @@ enum StorageMigration {
     // MARK: - Migration steps
 
     private static func hasLegacyContent() -> Bool {
-        Keychain.read(account: legacyAppStateAccount) != nil
-            || Keychain.read(account: legacyOutboxAccount) != nil
-            || Keychain.read(account: legacyDeviceStoreAccount) != nil
-            || Keychain.read(account: legacyIdentityAccount) != nil
+        Keychain.lookup(account: legacyAppStateAccount).data != nil
+            || Keychain.lookup(account: legacyOutboxAccount).data != nil
+            || Keychain.lookup(account: legacyDeviceStoreAccount).data != nil
+            || Keychain.lookup(account: legacyIdentityAccount).data != nil
     }
 
     private static func migrateAppState(into storage: SQLiteStorage) throws {
-        guard let data = Keychain.read(account: legacyAppStateAccount) else {
+        guard let data = Keychain.lookup(account: legacyAppStateAccount).data else {
             return
         }
         // `try` (not `try?`) — a decode failure here is a hard
@@ -172,7 +172,7 @@ enum StorageMigration {
     }
 
     private static func migrateOutbox(into storage: SQLiteStorage) throws {
-        guard let data = Keychain.read(account: legacyOutboxAccount) else {
+        guard let data = Keychain.lookup(account: legacyOutboxAccount).data else {
             return
         }
         // Same reasoning as `migrateAppState`: a decode failure must
@@ -194,7 +194,7 @@ enum StorageMigration {
         // is the pre-persistence identity seed; if both exist the
         // device-store blob wins because it carries the active
         // ratchet state.
-        if let blob = Keychain.read(account: legacyDeviceStoreAccount) {
+        if let blob = Keychain.lookup(account: legacyDeviceStoreAccount).data {
             // QA-DIAG (2026-05-14): if this fires on a launch where the
             // user already has chat history, the frozen legacy blob is
             // overwriting a live, ratchet-advanced device_store.
@@ -203,7 +203,7 @@ enum StorageMigration {
             try storage.saveDeviceStore(blob)
             return
         }
-        if let seed = Keychain.read(account: legacyIdentityAccount) {
+        if let seed = Keychain.lookup(account: legacyIdentityAccount).data {
             // Rehydrate just enough to bootstrap a fresh DeviceStore
             // from the identity seed, then persist its serialize().
             // Mirrors the F-603 defensive path in the old
@@ -227,8 +227,8 @@ enum StorageMigration {
         // persisting a zero-length blob (an UPSERT no-op, a future
         // regression in the blob path) would otherwise wipe the only
         // copy of the user's identity seed with no verification gate.
-        if Keychain.read(account: legacyDeviceStoreAccount) != nil
-            || Keychain.read(account: legacyIdentityAccount) != nil {
+        if Keychain.lookup(account: legacyDeviceStoreAccount).data != nil
+            || Keychain.lookup(account: legacyIdentityAccount).data != nil {
             guard let blob = try storage.loadDeviceStore(), !blob.isEmpty else {
                 throw MigrationError.deviceStoreNotReadable
             }
@@ -236,7 +236,7 @@ enum StorageMigration {
         // For app_state + outbox, an empty Keychain blob is
         // legitimate (user with no contacts / empty outbox). The
         // settings row should exist after upsertSettings.
-        if Keychain.read(account: legacyAppStateAccount) != nil {
+        if Keychain.lookup(account: legacyAppStateAccount).data != nil {
             guard try storage.loadSettings() != nil else {
                 throw MigrationError.settingsNotReadable
             }
@@ -247,7 +247,7 @@ enum StorageMigration {
         // a decode failure would have thrown earlier; this check
         // catches any UPSERT path that silently no-ops (which would
         // also be a bug, but is worth catching at the verify step).
-        if let data = Keychain.read(account: legacyOutboxAccount) {
+        if let data = Keychain.lookup(account: legacyOutboxAccount).data {
             let legacyCount: Int
             do {
                 let store = try JSONDecoder().decode(OutboxStore.self, from: data)

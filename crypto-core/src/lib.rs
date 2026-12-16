@@ -1422,9 +1422,9 @@ pub unsafe extern "C" fn pizzini_safety_number_derive(
 
 /// FFI ceiling on `bits` to prevent an untrusted caller from wedging
 /// the host thread. 26 is well above the protocol's
-/// `HASHCASH_DEFAULT_BITS = 18` (which costs ~1s on a modern phone),
+/// `HASHCASH_DEFAULT_BITS = 22` (which costs ~1s on a modern phone),
 /// well below the wall-clock-infinite region. At 26 the expected runtime
-/// is ~64x default → ~1 minute on a phone, ~3 seconds on a desktop.
+/// is 16x the default (each extra bit doubles it).
 /// Anything stricter the caller wants must come from a separate API
 /// that takes a wall-clock budget. F-702.
 pub const HASHCASH_FFI_MAX_BITS: u32 = 26;
@@ -2133,7 +2133,12 @@ unsafe fn seal_receive_impl(
     // This opens the outer USMC envelope but does NOT call message_decrypt,
     // so the Double Ratchet is untouched on a too-small return. The
     // caller's documented retry-with-bigger-buffer pattern is now safe.
-    let (sender_upper, plaintext_upper) = match s.peek_sealed_lengths(sealed_bytes) {
+    // The envelope is opened once here and handed on, so the asymmetric part of the open is paid once per frame.
+    let usmc = match s.open_sealed(sealed_bytes) {
+        Ok(u) => u,
+        Err(_) => return PIZZINI_ERR_INTERNAL,
+    };
+    let (sender_upper, plaintext_upper) = match DeviceStore::peek_lengths_of(&usmc) {
         Ok(t) => t,
         Err(_) => return PIZZINI_ERR_INTERNAL,
     };
@@ -2156,7 +2161,7 @@ unsafe fn seal_receive_impl(
     // `PIZZINI_ERR_BAD_SIGNATURE`, distinct from a generic internal
     // error. The host may still choose to keep the user-facing surface
     // indistinguishable, but the FFI contract carries the truth.
-    let mut received = match s.seal_receive(sealed_bytes) {
+    let mut received = match s.seal_receive_opened(usmc) {
         Ok(r) => r,
         Err(SealReceiveError::BadSignature(_)) => return PIZZINI_ERR_BAD_SIGNATURE,
         // A device the gate does not accept: dropped like a forged sender.
@@ -4451,6 +4456,43 @@ mod tests {
             )
         };
         assert_eq!(rc, PIZZINI_OK);
+    }
+
+    /// The FFI receive opens the sealed-sender envelope once per call, also when the buffers are too small and the
+    /// caller retries (each call opens once, none twice).
+    #[test]
+    fn seal_receive_opens_the_envelope_once_per_call() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        bob.register_peer(&alice_id);
+        let sealed = alice.seal_send(&bob_id, &[7u8; 16], b"open me once").unwrap();
+        let bob = Box::into_raw(Box::new(bob));
+        let mut sender = [0u8; 64];
+        let mut sender_len = 0usize;
+        let mut id = [0u8; 16];
+        let mut pt = [0u8; 4096];
+        let mut pt_len = 0usize;
+        let mut dup = 0u8;
+        let mut call = |plaintext_cap: usize| {
+            store::OPEN_SEALED_CALLS.with(|c| c.set(0));
+            let rc = unsafe {
+                pizzini_store_seal_receive(
+                    bob, sealed.as_ptr(), sealed.len(),
+                    sender.as_mut_ptr(), sender.len(), &mut sender_len,
+                    id.as_mut_ptr(),
+                    pt.as_mut_ptr(), plaintext_cap, &mut pt_len,
+                    &mut dup,
+                )
+            };
+            (rc, store::OPEN_SEALED_CALLS.with(|c| c.get()))
+        };
+        assert_eq!(call(0), (PIZZINI_ERR_BUFFER_TOO_SMALL, 1));
+        assert_eq!(call(4096), (PIZZINI_OK, 1));
+        assert_eq!(&pt[..pt_len], b"open me once");
+        unsafe { pizzini_store_free(bob) };
     }
 
     /// Regression for F-101 / F-701: `pizzini_store_seal_receive` MUST NOT

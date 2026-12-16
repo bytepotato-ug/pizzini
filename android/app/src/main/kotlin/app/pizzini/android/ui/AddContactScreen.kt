@@ -96,10 +96,12 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
                 AddState.OwnCard -> stringResource(R.string.that_s_your_own_card_72757f)
                 AddState.Blocked -> stringResource(R.string.you_blocked_this_contact_424287) + " " + stringResource(R.string.unblock_them_from_settings_9b6828)
                 is AddState.Failed -> s.message
+                is AddState.AlreadyPaired -> stringResource(R.string.you_re_already_paired_with_a13398, s.name.ifBlank { stringResource(R.string.contact_d3347e, s.idHex.drop(2).take(8)) })
                 else -> if (clipboardEmpty) stringResource(R.string.your_clipboard_is_empty_7939cd) else null
             }
             if (message != null) {
-                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = PizziniStyle.inset).semantics { liveRegion = LiveRegionMode.Polite })
+                // "Already paired" is not a failure, so it is not drawn in the error colour.
+                Text(message, color = if (state is AddState.AlreadyPaired) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = PizziniStyle.inset).semantics { liveRegion = LiveRegionMode.Polite })
                 if (state != AddState.Idle) {
                     Button(onClick = { vm.reset(); clipboardEmpty = false }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.try_again_d8b839)) }
                 }

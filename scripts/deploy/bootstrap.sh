@@ -18,14 +18,18 @@
 #   onion/hs_ed25519_public_key
 #   onion/hs_ed25519_secret_key
 #   pizzini-relay.service      — systemd unit (this repo's copy)
-#   torrc-pizzini.conf         — tor config snippet
+#   torrc-pizzini.conf         : tor config template
 #   nftables-pizzini.rules     — firewall ruleset
+#   host-lib.sh                : shared helpers (tor package source, torrc, firewall)
+#
+# The host gets a break-glass account, pizzini-admin, whose sudo is a fixed
+# list of service restarts and log reads (/etc/sudoers.d/90-pizzini-admin).
 #
 # Anything destructive (`useradd`, `install`, `systemctl restart`)
 # only fires when the resulting state differs from the desired
 # state, so re-runs are safe.
 #
-# TODO: full-disk LUKS + dropbear-initramfs for remote unlock at
+# Follow-up: full-disk LUKS + dropbear-initramfs for remote unlock at
 # reboot. Not in this pass — would require reinstalling the box
 # with a custom partition layout. Tracked as a follow-up hardening
 # step; until it's done, encryption-at-rest of the relay's
@@ -52,6 +56,7 @@ required=(
     pizzini-relay.service
     torrc-pizzini.conf
     nftables-pizzini.rules
+    host-lib.sh
 )
 missing=0
 for f in "${required[@]}"; do
@@ -65,6 +70,17 @@ if (( missing != 0 )); then
     exit 1
 fi
 
+# shellcheck source=scripts/deploy/host-lib.sh
+source "$STAGE/host-lib.sh"
+
+# The relay must listen on loopback only; anything else would bypass the
+# onion service. The relay's own default is loopback, so the usual env file
+# does not set the variables at all.
+if ! env_binds_loopback_only "$STAGE/env"; then
+    echo "[bootstrap] refusing: the staged env file binds the relay or its health port to a non-loopback address" >&2
+    exit 1
+fi
+
 echo "[bootstrap] target: $(hostname) ($(hostnamectl --static 2>/dev/null || echo ?))"
 
 # ---- 1. apt install ----
@@ -72,7 +88,12 @@ echo "[bootstrap] installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y --no-install-recommends \
-    tor nftables fail2ban unattended-upgrades openssl jq curl ca-certificates >/dev/null
+    nftables fail2ban unattended-upgrades openssl jq curl ca-certificates gnupg >/dev/null
+
+# tor comes from the Tor Project's own package source (checked signing key,
+# pinned, covered by unattended-upgrades), not from the distribution: the
+# distribution's package trails the upstream security releases.
+tor_install_from_torproject
 
 # ---- 2. mask ufw (we manage the firewall via nftables directly) ----
 # Two firewall managers fighting is the #1 cause of accidental SSH
@@ -117,31 +138,28 @@ install -m 0600 -o root -g root "$STAGE/env" /etc/pizzini-relay/env
 install -m 0644 -o root -g root "$STAGE/pizzini-relay.service" /etc/systemd/system/pizzini-relay.service
 
 # ---- 9. tor config ----
-install -d -m 0755 -o root -g root /etc/tor/torrc.d
-install -m 0644 -o root -g root "$STAGE/torrc-pizzini.conf" /etc/tor/torrc.d/pizzini.conf
+# One template feeds this script and restore-single-host.sh; the single
+# onion service of this host listens on 7777.
+TORCONF_TMP="$(mktemp)"
+trap 'rm -f "$TORCONF_TMP"' EXIT
+{
+    tor_render_global "$STAGE/torrc-pizzini.conf"
+    tor_render_service "$STAGE/torrc-pizzini.conf" /var/lib/tor/pizzini 7777
+} > "$TORCONF_TMP"
 
-# Ubuntu's default /etc/tor/torrc does NOT auto-include torrc.d/.
-# Append the include line idempotently.
-if ! grep -qE '^[[:space:]]*%include[[:space:]]+/etc/tor/torrc\.d/pizzini\.conf' /etc/tor/torrc; then
-    printf '\n# Pizzini relay (added by bootstrap.sh)\n%%include /etc/tor/torrc.d/pizzini.conf\n' \
-        >> /etc/tor/torrc
-fi
+# Ubuntu's default /etc/tor/torrc does NOT auto-include torrc.d/;
+# tor_install_torrc_d appends the include line idempotently.
 
 # Ubuntu's `system_tor` AppArmor profile only whitelists
 # `/etc/tor/torrc`. Reading our `/etc/tor/torrc.d/pizzini.conf`
-# from the include directive above gets DENIED at kernel level by
+# from the include directive gets DENIED at kernel level by
 # AppArmor even though file perms are 0644 — tor fails to start
 # with "Could not open ... Permission denied" and the `[err]
 # Reading config failed`. The fix is a one-line local override
 # (the upstream profile includes `local/system_tor` for exactly
-# this purpose). Idempotent: rewrites the same content if it
-# already exists.
-install -d -m 0755 -o root -g root /etc/apparmor.d/local
-echo '/etc/tor/torrc.d/*.conf r,' > /etc/apparmor.d/local/system_tor
-chmod 0644 /etc/apparmor.d/local/system_tor
-if command -v apparmor_parser >/dev/null 2>&1 && [[ -f /etc/apparmor.d/system_tor ]]; then
-    apparmor_parser -r /etc/apparmor.d/system_tor 2>/dev/null || true
-fi
+# this purpose). tor_install_torrc_d appends it only if missing, so
+# additions the operator made to that file survive a re-run.
+tor_install_torrc_d "$TORCONF_TMP"
 
 # ---- 10. onion key material ----
 # debian-tor is the user Ubuntu's tor package runs as. /var/lib/tor
@@ -153,22 +171,33 @@ install -m 0600 -o debian-tor -g debian-tor "$STAGE/onion/hs_ed25519_public_key"
 install -m 0600 -o debian-tor -g debian-tor "$STAGE/onion/hostname"              /var/lib/tor/pizzini/hostname
 
 # ---- 11. nftables ruleset ----
-install -m 0644 -o root -g root "$STAGE/nftables-pizzini.rules" /etc/nftables.conf
+# The template lets SSH through on the ports sshd really listens on, read
+# here instead of assumed: a hardcoded port that differs from the daemon's
+# would lock the operator out the moment the ruleset loads.
+SSH_PORTS="$(host_ssh_ports)"
+echo "[bootstrap] firewall: ssh ports $SSH_PORTS"
+NFT_TMP="$(mktemp)"
+nft_render_rules "$STAGE/nftables-pizzini.rules" "$SSH_PORTS" > "$NFT_TMP"
 # Validate before activating. `nft -c -f` parses + checks without
-# loading — if anything is wrong we abort BEFORE flushing the
-# current ruleset, so an SSH session in progress survives.
-if ! nft -c -f /etc/nftables.conf; then
+# loading; if anything is wrong we abort BEFORE touching
+# /etc/nftables.conf or flushing the current ruleset, so an SSH
+# session in progress survives and so does the next reboot.
+if ! nft -c -f "$NFT_TMP"; then
     echo "[bootstrap] nftables ruleset failed validation — leaving existing ruleset in place" >&2
+    rm -f "$NFT_TMP"
     exit 1
 fi
+install -m 0644 -o root -g root "$NFT_TMP" /etc/nftables.conf
+rm -f "$NFT_TMP"
 systemctl enable nftables >/dev/null 2>&1
 systemctl restart nftables
 
 # ---- 12a. self-lock guard: ensure a non-root sudo user exists ----
 # `PermitRootLogin no` below would lock the operator out of a fresh
 # Hetzner-style image where root is the only login user. Mirror
-# root's authorized_keys into a `pizzini-admin` account with NOPASSWD
-# sudo before disabling root, so there is always a way back in.
+# root's authorized_keys into a `pizzini-admin` account whose sudo is
+# limited to a fixed command list before disabling root, so there is
+# always a way back in.
 #
 # Idempotent: if the user already exists (e.g. operator already
 # created their own `monitor` / `deploy` user and ran the script as
@@ -236,7 +265,7 @@ chmod 0600 /home/pizzini-admin/.ssh/authorized_keys
 # Final guard: only proceed if pizzini-admin actually has at least
 # one key. Otherwise disabling root login *would* lock the box.
 # We do this BEFORE installing the sudoers drop-in below — bailing
-# here leaves the system without an unnecessary NOPASSWD entry, and
+# here leaves the system without an unnecessary sudo entry, and
 # with sshd still permitting root, so the operator can re-run after
 # fixing their key state.
 if [[ ! -s /home/pizzini-admin/.ssh/authorized_keys ]]; then
@@ -244,60 +273,14 @@ if [[ ! -s /home/pizzini-admin/.ssh/authorized_keys ]]; then
     echo "[bootstrap]   seed sources tried: /root/.ssh/authorized_keys, /root/.ssh/authorized_keys2, /etc/ssh/authorized_keys/root, sshd -G AuthorizedKeysFile, SUDO_USER home" >&2
     exit 1
 fi
-# Capability-restricted sudo. The pre-fix `NOPASSWD: ALL` made any
-# remote code execution that landed as `pizzini-admin` an instant
-# root escalation; cap to the smallest set of commands the
-# break-glass story actually needs:
-#
-#   * systemctl  — restart / status / journal-style ops
-#   * journalctl — read service logs to diagnose
-#   * apt-get update / upgrade — apply security patches manually if
-#     unattended-upgrades got stuck
-#   * nft list ruleset — inspect the firewall without mutating it
-#   * tail / less of /var/log — read log files unrelated to journald
-#
-# Anything destructive beyond service restarts (useradd,
-# usermod, partition ops, mount changes) still requires the
-# operator to first log in as root via a recovery image or
-# Hetzner / Cherry Servers' rescue console. That's a deliberate
-# operational handcuff: a pwned shell user can't, e.g., add their
-# own SSH key to /root or rotate the box password.
+# Fixed-list sudo for the break-glass account (see admin_sudoers_render in
+# host-lib.sh): restart and status of the relay and tor, their journals and
+# the firewall listing, each with its complete argument list. No blanket
+# rule, no wildcards, no pager or editor. The file is validated with visudo
+# before it replaces anything; a rejected file aborts the bootstrap while
+# root login is still allowed.
 install -d -m 0750 -o root -g root /etc/sudoers.d
-cat > /etc/sudoers.d/90-pizzini-admin <<'SUDOEOF'
-# Pizzini relay shell account — installed by scripts/deploy/bootstrap.sh.
-#
-# Full NOPASSWD: ALL. The rationale: pizzini-admin authenticates by
-# SSH key only (`PasswordAuthentication no`, `PermitRootLogin no` in
-# 90-pizzini-hardening.conf). There is no realistic path to a
-# pizzini-admin shell on this box without that key — the relay binary
-# runs as a different user (pizzini-relay) under a systemd sandbox,
-# no web service runs as pizzini-admin, and no cron jobs are
-# installed for it. The capability-restrict that lived here briefly
-# (systemctl + journalctl + apt-get + tail + less only) was
-# theoretical defense-in-depth that imposed real operational pain:
-# every relay-protocol bump needs a binary refresh, every config
-# tweak needs a sudoers update, and routing the operator through
-# the provider's web console for each one didn't scale.
-#
-# What still hardens this box and survives:
-#   * Root SSH off, password auth off (90-pizzini-hardening.conf)
-#   * fail2ban on sshd
-#   * nftables drop-by-default in + out
-#   * AppArmor on tor; systemd sandbox on the relay service
-#   * Onion-only inbound (no 7777 on the public internet)
-#   * The relay binary runs as pizzini-relay, not pizzini-admin
-pizzini-admin ALL=(ALL) NOPASSWD: ALL
-SUDOEOF
-chmod 0440 /etc/sudoers.d/90-pizzini-admin
-# Validate the sudoers drop-in before continuing — a syntax error
-# in a sudoers.d file can break sudo entirely. `visudo -cf` parses
-# without applying. If it rejects our file, remove it and fall
-# back to passwordful sudo so we don't soft-lock the operator.
-if ! visudo -cf /etc/sudoers.d/90-pizzini-admin >/dev/null 2>&1; then
-    echo "[bootstrap] sudoers drop-in failed validation — removing" >&2
-    rm -f /etc/sudoers.d/90-pizzini-admin
-    exit 1
-fi
+admin_sudoers_install /etc/sudoers.d/90-pizzini-admin || exit 1
 
 # Pre-hardening sanity check: pizzini-admin's authorized_keys must
 # parse as valid SSH public keys. The 0-byte guard above catches
@@ -310,13 +293,12 @@ if ! ssh-keygen -l -f /home/pizzini-admin/.ssh/authorized_keys >/dev/null 2>&1; 
     ssh-keygen -l -f /home/pizzini-admin/.ssh/authorized_keys 2>&1 | head -10 >&2
     exit 1
 fi
-# Second pre-hardening sanity: pizzini-admin must be able to sudo
-# non-interactively. With NOPASSWD: ALL this is trivially true, but
-# the check is cheap and guards against a future sudoers tightening
-# that accidentally requires a password.
-if ! runuser -l pizzini-admin -c 'sudo -n true' 2>/dev/null; then
-    echo "[bootstrap] refusing to harden sshd: pizzini-admin cannot sudo non-interactively" >&2
-    runuser -l pizzini-admin -c 'sudo -n true' 2>&1 | head -5 >&2
+# Second pre-hardening sanity: pizzini-admin must be allowed to restart the
+# relay without a password. `sudo -n -l COMMAND` asks sudo whether that exact
+# command is permitted and runs nothing.
+if ! runuser -l pizzini-admin -c 'sudo -n -l /usr/bin/systemctl restart pizzini-relay.service' >/dev/null 2>&1; then
+    echo "[bootstrap] refusing to harden sshd: pizzini-admin may not restart the relay through sudo" >&2
+    runuser -l pizzini-admin -c 'sudo -n -l /usr/bin/systemctl restart pizzini-relay.service' 2>&1 | head -5 >&2
     exit 1
 fi
 
@@ -404,87 +386,16 @@ done
 
 systemctl restart pizzini-relay.service
 
-# ---- 15b. operator path self-test ----
-# Before we declare bootstrap complete, verify pizzini-admin can
-# actually do the routine operator workflow: drop a file in /tmp,
-# `sudo install` it with the path-restricted entry from
-# 91-pizzini-relay-update. Without this check, a future hardening
-# tweak to bootstrap.sh could land a box in a state where the only
-# way to update the relay binary is the provider's web console —
-# which is the operational footgun we keep hitting.
-#
-# Test shape mirrors `scripts/deploy/redeploy-relay.sh`'s deploy
-# path exactly: same sudoers command, same paths, same `runuser`
-# context. If the test fails, the bootstrap aborts and the operator
-# is told exactly what's broken — better than discovering it three
-# weeks later when the next binary update is needed.
-echo
-echo "[bootstrap] self-test: operator can update relay binary…"
-SELFTEST_TMP=/tmp/pizzini-relay-new
-SELFTEST_DEST=/usr/local/bin/pizzini-relay
-SELFTEST_BACKUP=/var/lib/pizzini-relay/.bootstrap-selftest-backup
-# Snapshot the live binary so we can restore even if `install` is
-# somehow destructive on this box's filesystem (e.g. an ENOSPC mid-
-# write). The backup lives in /var/lib/pizzini-relay (the relay's
-# StateDirectory, 0700 pizzini-relay:pizzini-relay) so a compromised
-# pizzini-admin can't substitute it.
-cp -p "$SELFTEST_DEST" "$SELFTEST_BACKUP"
-chown pizzini-relay:pizzini-relay "$SELFTEST_BACKUP"
-chmod 0600 "$SELFTEST_BACKUP"
-# Copy the live binary as the "new" file pizzini-admin would scp.
-# install -p preserves mode; we strip down to 0644 owned by
-# pizzini-admin to simulate a fresh scp landing.
-cp "$SELFTEST_DEST" "$SELFTEST_TMP"
-chown pizzini-admin:pizzini-admin "$SELFTEST_TMP"
-chmod 0644 "$SELFTEST_TMP"
-# Run the sudo install AS pizzini-admin via runuser. We use
-# `runuser -l` so PATH + HOME are correct for the target user;
-# `--` then `sudo …` is what pizzini-admin would actually type.
-# Capture rc separately so we can clean up regardless.
-selftest_rc=0
-runuser -l pizzini-admin -c 'sudo /usr/bin/install -m 0755 -o root -g root /tmp/pizzini-relay-new /usr/local/bin/pizzini-relay' \
-    || selftest_rc=$?
-# Restart via the same sudoers path the operator uses.
-runuser -l pizzini-admin -c 'sudo /bin/systemctl restart pizzini-relay' \
-    || selftest_rc=$?
-# Verify listener came back up.
-sleep 2
-if ! ss -tln | grep -qF '127.0.0.1:7777'; then
-    selftest_rc=1
-fi
-# Cleanup the staging file; restore the backup ONLY if the test
-# wrote something different (a no-op install should leave the
-# binary identical to the backup anyway, but we're paranoid).
-rm -f "$SELFTEST_TMP"
-if [[ "$(sha256sum "$SELFTEST_DEST" | awk '{print $1}')" != \
-      "$(sha256sum "$SELFTEST_BACKUP" | awk '{print $1}')" ]]; then
-    install -m 0755 -o root -g root "$SELFTEST_BACKUP" "$SELFTEST_DEST"
-    systemctl restart pizzini-relay.service
-fi
-rm -f "$SELFTEST_BACKUP"
-
-if (( selftest_rc != 0 )); then
-    echo "[bootstrap] SELF-TEST FAILED — operator cannot deploy binary updates." >&2
-    echo "[bootstrap] One of the following is wrong:" >&2
-    echo "[bootstrap]   * /etc/sudoers.d/91-pizzini-relay-update is missing or malformed" >&2
-    echo "[bootstrap]   * /etc/sudoers.d/90-pizzini-admin doesn't allow systemctl restart" >&2
-    echo "[bootstrap]   * pizzini-admin can't reach /tmp/ or /usr/local/bin/" >&2
-    echo "[bootstrap] Fix and re-run bootstrap.sh. The relay binary has been restored." >&2
-    exit 1
-fi
-echo "[bootstrap] self-test: PASSED — operator can run \`sudo install … && sudo systemctl restart pizzini-relay\`."
-
-# ---- 15c. sshd hardening (LAST — only after the self-test passed) ----
+# ---- 15c. sshd hardening (LAST: only after every earlier step succeeded) ----
 #
 # Deliberately moved to the very end. Two prior incidents (USA box,
 # May 2026) ended with the operator locked out because sshd was
-# hardened mid-bootstrap and a subsequent step failed before the
-# operator-path self-test got to run. Doing the hardening LAST
-# means:
+# hardened mid-bootstrap and a subsequent step failed. Doing the
+# hardening LAST means:
 #
 #   * Every prior step (sudoers seeded, authorized_keys parses
-#     clean, pizzini-admin can sudo, services started, self-test
-#     passed) has been verified before we disable root SSH.
+#     clean, pizzini-admin can sudo, services started) has been
+#     verified before we disable root SSH.
 #   * If anything failed earlier, `exit 1` fires while root SSH
 #     is still permitted — operator fixes whatever broke and
 #     re-runs without needing the provider's web console.
@@ -523,8 +434,9 @@ echo
 echo "SSH access:"
 echo "  ssh pizzini-admin@$(hostname --ip-address 2>/dev/null | awk '{print $1}')"
 echo "  (root login disabled by the sshd hardening; pizzini-admin"
-echo "   has NOPASSWD sudo and the same authorized_keys you used"
-echo "   to run this bootstrap.)"
+echo "   has the same authorized_keys you used to run this bootstrap and"
+echo "   may only restart/inspect pizzini-relay and tor through sudo;"
+echo "   releases are installed by root, see update-single-host.sh.)"
 echo
 echo ".onion address:"
 echo "  $(cat /var/lib/tor/pizzini/hostname)"
@@ -542,6 +454,6 @@ echo
 echo "Service status:"
 systemctl is-active pizzini-relay.service tor.service nftables.service fail2ban.service
 echo
-echo "TODO (follow-up hardening, not done in this pass):"
+echo "Follow-up hardening (not done in this pass):"
 echo "  - full-disk LUKS encryption with dropbear-initramfs remote unlock."
 echo "================================================================"

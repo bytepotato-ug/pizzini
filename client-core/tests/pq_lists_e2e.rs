@@ -447,7 +447,10 @@ async fn c3_a_linked_device_registers_its_q_dev_and_starts_a_session_with_the_pr
     // A2 registers its Q_dev with device 1 on its first envelopes to it; device 1 signs the list and the attestation again.
     eventually(90, "B holds an attestation that names a Q_dev for device 2", || attested(&b, &a) == vec![(1, true), (2, true)]).await;
     eventually(90, "A2 holds the same attestation of its own account", || attested(&a2, &a) == vec![(1, true), (2, true)]).await;
-    // From now on a PreKey message from device 2 needs the Q_dev proof; A2 sends one and B accepts the session.
+    // From now on a PreKey message from device 2 needs the Q_dev proof; A2 sends one and B accepts the session. A2 asks B
+    // for the bundle on its own once it is linked (a proof of work of about a second, longer on a loaded machine), so the
+    // session is only there when that exchange is through.
+    eventually(60, "A2 holds a session with B", || a2.m.contact(&b.id).is_some_and(|c| c.session_established)).await;
     a2.m.send_text(&b.id, "hello from the second device").await.expect("send from A2");
     b.ev
         .wait(60, "B: text from device 2", |e| match e {

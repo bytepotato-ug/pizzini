@@ -29,7 +29,7 @@ enum AttachmentSandbox {
 
     /// Subdirectory of Application Support that holds every attachment
     /// folder. Created on demand; never written to directly.
-    private static let rootName = "attachments"
+    private nonisolated static let rootName = "attachments"
     /// Per-message subdirectory holding inbound chunks + assembled file.
     private static let inboundName = "incoming"
     /// Per-message subdirectory holding outbound staged bytes.
@@ -42,7 +42,7 @@ enum AttachmentSandbox {
     /// on every call — a refactor that ever creates the directory
     /// out-of-band can't silently re-enable backup or downgrade the
     /// protection class.
-    static func root() throws -> URL {
+    nonisolated static func root() throws -> URL {
         let fm = FileManager.default
         guard let appSupport = fm.urls(
             for: .applicationSupportDirectory,
@@ -74,7 +74,7 @@ enum AttachmentSandbox {
     /// so this is safe on every call. Belt-and-suspenders against
     /// future code paths that might create a sibling directory without
     /// the attributes.
-    private static func assertSandboxAttributes(_ url: URL) throws {
+    private nonisolated static func assertSandboxAttributes(_ url: URL) throws {
         var v = URLResourceValues()
         v.isExcludedFromBackup = true
         var mutable = url

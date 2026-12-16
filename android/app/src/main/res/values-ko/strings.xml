@@ -285,7 +285,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"먼저 연락처를 페어링하세요. 그룹에는 직접 만나 QR로 페어링한 사람만 초대할 수 있어요."</string>
     <string name="passcode_56c371">"암호"</string>
     <string name="passcode_must_be_at_least_lld_190056">"암호는 %1$d자 이상이어야 해요."</string>
-    <string name="passcode_permanently_locked_c0f41f">"실패 횟수가 너무 많아서 암호가 영구적으로 잠겼어요. 복구하려면 앱을 다시 설치하세요."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"클립보드에서 연락처 붙여넣기"</string>
     <string name="pasted_not_yet_verified_1da517">"붙여넣음, 아직 확인하지 않음"</string>
     <string name="pause_voice_message_bc3690">"음성 메시지 일시 정지"</string>
@@ -580,6 +579,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"이 안전 번호를 확인했어요. 연락처: %1$s, 날짜: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"이 메시지를 삭제했어요"</string>
     <string name="you_re_added_as_admin_443686">"나는 자동으로 관리자가 돼요. 멤버는 그룹당 최대 %1$d명이에요."</string>
+    <string name="you_re_already_paired_with_a13398">"이미 페어링된 연락처: %1$s. 처음에 번들이 도착하지 않았을 수 있어서 Pizzini가 내 번들을 다시 보냈어요."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"이 기기에서 연락처(%1$s)의 QR 코드를 스캔했어요. 안전 번호를 비교하면 완전한 신뢰로 올릴 수 있어요."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"내가 QR로 페어링한 관리자가 나를 이 그룹에 추가했어요. 참여하면 이 기기에서 발신자 키 체인이 만들어지고, 다른 멤버가 내 메시지를 해독할 수 있도록 멤버들에게 전달돼요."</string>
     <string name="your_chats_and_contacts_are_here_221189">"대화와 연락처가 여기에 있어요. 예전 휴대폰을 삭제하는 중이에요."</string>

@@ -66,29 +66,93 @@ pub const CHAIN_VALUE_LEN: usize = 32;
 /// Hard cap on chain length so a malicious recipient can't register
 /// a chain with `length = u32::MAX` and force linear-in-length work
 /// on every validation. Chains longer than this are refused at
-/// registration. 2^20 (~1 M presentations) is well above any
-/// realistic user's lifetime traffic to one peer.
-pub const MAX_CHAIN_LENGTH: u32 = 1 << 20;
+/// registration. The apps only ever mint chains of 16384 tokens (and
+/// rotate at 80 percent of that), so 2^15 leaves twice the longest chain
+/// anyone makes. The same bound applies to a receiver of a seed delivery,
+/// where the first token of a chain costs `length - 1` hashes: at about
+/// 55 ns per BLAKE3 step the worst case is 32767 steps, roughly 1.8 ms,
+/// where the former 2^20 allowed about 58 ms and a client without a bound
+/// minutes.
+pub const MAX_CHAIN_LENGTH: u32 = 1 << 15;
 
 /// F-MEM-07 / F-RP-02: cap on how far a single presentation may advance
 /// the chain index in one `validate` call. The validator walks
 /// `delta = index - last_index` BLAKE3 steps under the global validator
 /// lock; without a cap a presentation claiming `index = length` forces up
-/// to `MAX_CHAIN_LENGTH` (~1M) hashes — and on a `BadChainValue` the cursor
+/// to `MAX_CHAIN_LENGTH` (32768) hashes, and on a `BadChainValue` the cursor
 /// is NOT advanced, so a wrong-value flood re-pays the full walk on every
 /// frame, head-of-line-blocking all peers. Legitimate senders advance one
 /// step at a time; 64 leaves generous slack for lost-ACK / dropped-frame
 /// catch-up while bounding per-frame work to a small constant. A larger
-/// jump is rejected as out-of-range before any hashing.
+/// jump is walked only against the catch-up budget below, or refused.
 pub const MAX_VALIDATE_STEPS: u32 = 64;
+
+/// A chain whose counter at this relay stands far behind its sender's (the
+/// relay lost its state or came back from an older backup, or a chain was
+/// registered again after a long run) must not stay dead: the sender is
+/// honest, only the relay forgot. A presentation that jumps more than
+/// `MAX_VALIDATE_STEPS` is therefore walked anyway, up to `MAX_CHAIN_LENGTH`
+/// steps, but only against a budget: each chain holds `CATCHUP_CHAIN_BURST`
+/// such walks and earns one back every `CATCHUP_CHAIN_REFILL_SECS`, and the
+/// whole relay holds `CATCHUP_GLOBAL_BURST` and earns `CATCHUP_GLOBAL_PER_SEC`
+/// back each second. The walk runs under the store's lock, so the global
+/// bucket is also the bound on how long all other senders can be held up:
+/// 8 walks of at most about 2 ms a second are under 2 percent of a core, and
+/// a burst of 16 holds the lock for a few tens of milliseconds at most,
+/// however many identities take part. Both buckets live in memory only; a
+/// restart hands out fresh ones, which is what a relay that has just lost its
+/// state needs.
+pub const CATCHUP_CHAIN_BURST: u64 = 2;
+pub const CATCHUP_CHAIN_REFILL_SECS: u64 = 1800;
+pub const CATCHUP_GLOBAL_BURST: u64 = 16;
+pub const CATCHUP_GLOBAL_PER_SEC: u64 = 8;
+
+/// A token bucket in whole units of credit, so that refills are exact: no
+/// floating point, no drift over a long run. Time is Unix seconds given by the
+/// caller; a clock that steps back refills nothing.
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    credit: u64,
+    /// When `credit` was last brought up to date; `None` until the first use,
+    /// so that a bucket made at load time needs no clock.
+    last: Option<u64>,
+}
+
+impl Bucket {
+    fn full(cap: u64) -> Self {
+        Bucket { credit: cap, last: None }
+    }
+
+    fn refill(&mut self, now: u64, cap: u64, per_sec: u64) {
+        if let Some(last) = self.last {
+            let earned = now.saturating_sub(last).saturating_mul(per_sec);
+            self.credit = self.credit.saturating_add(earned).min(cap);
+        }
+        self.last = Some(self.last.map_or(now, |l| l.max(now)));
+    }
+}
 
 /// Chains one owner (identity and device) may hold while its identity is new
 /// to the relay. An identity costs nothing to make, so the number a new one may
 /// hold is small. Over it, the owner's own least valuable chain is dropped.
 pub const NEW_CHAINS_PER_OWNER: usize = 64;
 /// The same for an identity that the relay has known for days (see
-/// `standing`): far above the contacts and rotations of one person.
-pub const ESTABLISHED_CHAINS_PER_OWNER: usize = 512;
+/// `standing`). A person registers one chain per contact and per device of
+/// that contact (up to five), and the chain of a rotation lives on for a
+/// week beside its successor, so a few hundred contacts come to well over a
+/// thousand chains. Past the bound the owner's own least valuable chain gives
+/// way, it is never refused.
+pub const ESTABLISHED_CHAINS_PER_OWNER: usize = 2048;
+/// How long a chain that its owner has retired stays valid. The delivery of
+/// the successor chain can wait in a sender's offline queue for as long as
+/// the relay keeps a queued frame, seven days, and until it arrives the
+/// sender still presents tokens of the old chain.
+pub const CHAIN_RETIRE_GRACE: u64 = 7 * 24 * 60 * 60;
+/// `mode` of a chain deregistration: remove the chain now.
+pub const DEREGISTER_REMOVE: u8 = 0;
+/// `mode` of a chain deregistration: let the chain run out after the grace
+/// period.
+pub const DEREGISTER_RETIRE: u8 = 1;
 /// Total number of chains the relay holds. A full register does not refuse a
 /// registration: it gives up chains of the owners that hold the most (new
 /// identities first), so a crowd of made-up identities can only crowd out each
@@ -139,6 +203,14 @@ struct StoredEntry {
     last_value_hex: String,
     registered_unix: u64,
     last_used_unix: u64,
+    /// Chain step version (see `chain_step`). Absent in files written before
+    /// the field existed: version 0.
+    #[serde(default)]
+    step_version: u8,
+    /// From this time on (Unix seconds) the chain no longer exists for
+    /// senders. Absent in files written before the field existed: no end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retire_at_unix: Option<u64>,
 }
 
 /// On-disk document version. Without the field (0) the snapshot and journal
@@ -156,21 +228,35 @@ struct StoreDoc {
 }
 
 /// One appended mutation (PZ-H2): the full authoritative `StoredEntry`
-/// for a composite key, or a tombstone for a chain given up to make room (it
-/// must not need a compaction of the whole snapshot, or one identity could
-/// force a rewrite per registration). GC removals do NOT append a tombstone:
-/// `gc_expired` compacts instead.
+/// for a composite key, or a tombstone (no entry) for a chain that was
+/// removed, given up to make room or deregistered (it must not need a
+/// compaction of the whole snapshot, or one identity could force a rewrite
+/// per registration). GC removals do NOT append a tombstone: `gc_expired`
+/// compacts instead.
 /// Replay is monotonic (see `apply_monotonic`), so a stale record left
 /// behind by a crash between snapshot-write and journal-truncate can
 /// never regress a cursor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JournalRecord {
     key: String,
-    entry: StoredEntry,
-    /// The chain was given up to make room. Absent in older journals: an
-    /// upsert.
+    /// `None` is a tombstone: replay deletes the key. Records written before
+    /// tombstones carried no such case and always have an entry.
     #[serde(default)]
+    entry: Option<StoredEntry>,
+    /// Read only: an earlier form of the tombstone kept the entry and set
+    /// this flag. Never written any more.
+    #[serde(default, skip_serializing)]
     removed: bool,
+}
+
+impl JournalRecord {
+    fn upsert(key: String, state: &ChainState) -> Self {
+        JournalRecord { key, entry: Some(stored_entry_of(state)), removed: false }
+    }
+
+    fn tombstone(key: String) -> Self {
+        JournalRecord { key, entry: None, removed: false }
+    }
 }
 
 /// Outcome of a validation attempt. `Accepted` means state was
@@ -185,6 +271,10 @@ pub enum ValidateOutcome {
     /// Hash chain didn't verify — the presented value is not on the
     /// recipient's chain.
     BadChainValue,
+    /// The token is further ahead than the plain walk allows and the budget
+    /// for catching up (see `CATCHUP_CHAIN_BURST`) is used up, for this chain
+    /// or for the whole relay. Nothing was computed and nothing changed.
+    Throttled,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -193,6 +283,28 @@ pub struct ChainRegistration {
     pub chain_id: [u8; CHAIN_ID_LEN],
     pub root: [u8; CHAIN_VALUE_LEN],
     pub length: u32,
+    /// Chain step version, `STEP_VERSION_LEGACY` or `STEP_VERSION_TAGGED`.
+    pub step_version: u8,
+}
+
+/// Chain step version 0: `BLAKE3(x)`, the only step before versions existed.
+pub const STEP_VERSION_LEGACY: u8 = 0;
+/// Chain step version 1: `BLAKE3(CHAIN_STEP_TAG_V1 || x)`.
+pub const STEP_VERSION_TAGGED: u8 = 1;
+/// Domain tag of step version 1 (21 ASCII bytes). It keeps the values of a
+/// delivery-token chain apart from every other BLAKE3 use over 32 bytes.
+pub const CHAIN_STEP_TAG_V1: &[u8; 21] = b"pizzini.chain-step.v1";
+
+/// One step of a delivery-token chain. Unknown versions are not reachable:
+/// registration only stores 0 and 1.
+pub fn chain_step(version: u8, x: &[u8; CHAIN_VALUE_LEN]) -> [u8; CHAIN_VALUE_LEN] {
+    if version == STEP_VERSION_LEGACY {
+        return *blake3::hash(x).as_bytes();
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(CHAIN_STEP_TAG_V1);
+    h.update(x);
+    *h.finalize().as_bytes()
 }
 
 pub struct ChainValidatorStore {
@@ -217,6 +329,12 @@ pub struct ChainValidatorStore {
     /// the tickets handed out, so the wait for the disk happens outside the
     /// lock around this store.
     journal: Arc<Journal>,
+    /// Whether chains of step version 0 are still registered and validated.
+    /// Set once at start from the operator's switch; off drops them at the
+    /// next GC pass.
+    legacy_step: bool,
+    /// What is left of the relay-wide budget for catching up counters.
+    catchup: Bucket,
 }
 
 /// Records are queued under the store's lock and made durable afterwards, by
@@ -356,6 +474,19 @@ struct ChainState {
     last_value: [u8; CHAIN_VALUE_LEN],
     registered_unix: u64,
     last_used_unix: u64,
+    step_version: u8,
+    /// See `StoredEntry::retire_at_unix`.
+    retire_at_unix: Option<u64>,
+    /// What is left of this chain's budget for catching up its counter. Not
+    /// persisted.
+    catchup: Bucket,
+}
+
+impl ChainState {
+    /// Whether the chain has ended for senders at `now`.
+    fn retired(&self, now: u64) -> bool {
+        self.retire_at_unix.is_some_and(|t| t <= now)
+    }
 }
 
 impl std::fmt::Debug for ChainValidatorStore {
@@ -421,6 +552,8 @@ impl ChainValidatorStore {
             evicted: 0,
             journal_len: replayed,
             journal: Journal::new(journal_path.clone()),
+            legacy_step: true,
+            catchup: Bucket::full(CATCHUP_GLOBAL_BURST),
         };
         store.rebuild_index();
         // Make the journal file exist with a durable directory entry, so
@@ -437,6 +570,18 @@ impl ChainValidatorStore {
 
     pub fn len(&self) -> usize {
         self.map.len()
+    }
+
+    /// Switch the legacy (version 0) chain step off or on. Called once at
+    /// start, before the first connection.
+    pub fn set_legacy_step(&mut self, on: bool) {
+        self.legacy_step = on;
+    }
+
+    /// Entries per chain step version, `(v0, v1)`.
+    pub fn count_by_version(&self) -> (usize, usize) {
+        let v0 = self.map.values().filter(|s| s.step_version == STEP_VERSION_LEGACY).count();
+        (v0, self.map.len() - v0)
     }
 
     /// Whether `owner` (a route key) has registered a chain that is still held.
@@ -474,7 +619,7 @@ impl ChainValidatorStore {
     /// `register_for`; this is the pre-version-4 call shape kept for tests.
     #[cfg(test)]
     pub fn register(&mut self, reg: ChainRegistration) -> io::Result<RegisterOutcome> {
-        self.register_for(reg, devices::PRIMARY_DEVICE, Tier::Established)
+        self.register_for(reg, devices::PRIMARY_DEVICE, Tier::Established, encrypted_file::unix_now())
     }
 
     /// Tests: make every journal append from now on take `ms` longer.
@@ -499,14 +644,16 @@ impl ChainValidatorStore {
     /// up chains of the owners that hold the most, new identities first (see
     /// `make_room`). So whoever registers many chains can only lose their own,
     /// and the registration of an honest owner lands even while others try to
-    /// fill the register.
+    /// fill the register. `now` is the time in Unix seconds, a parameter so
+    /// that tests do not wait.
     pub fn register_for(
         &mut self,
         reg: ChainRegistration,
         device: u8,
         tier: Tier,
+        now: u64,
     ) -> io::Result<RegisterOutcome> {
-        let (outcome, ticket) = self.register_for_queued(reg, device, tier)?;
+        let (outcome, ticket) = self.register_for_queued(reg, device, tier, now)?;
         if let Some(ticket) = ticket {
             ticket.wait()?;
         }
@@ -521,28 +668,44 @@ impl ChainValidatorStore {
         reg: ChainRegistration,
         device: u8,
         tier: Tier,
+        now: u64,
     ) -> io::Result<(RegisterOutcome, Option<JournalTicket>)> {
         if !devices::is_valid_device(device) {
             return Ok((RegisterOutcome::BadDevice, None));
         }
         let owner = devices::store_key(&reg.peer_id, device);
+        if reg.step_version > STEP_VERSION_TAGGED || (reg.step_version == STEP_VERSION_LEGACY && !self.legacy_step) {
+            return Ok((RegisterOutcome::BadVersion, None));
+        }
         if reg.length == 0 || reg.length > MAX_CHAIN_LENGTH {
             return Ok((RegisterOutcome::BadLength, None));
         }
-        let now = encrypted_file::unix_now();
         let key = (owner.clone(), reg.chain_id);
-        if let Some(existing) = self.map.get(&key) {
-            if existing.root == reg.root && existing.length == reg.length {
-                return Ok((RegisterOutcome::AlreadyRegistered, None));
+        let mut records = Vec::new();
+        match self.map.get(&key) {
+            // A chain that has run out of its grace period no longer exists
+            // for senders: the registration starts it afresh (or replaces it,
+            // whatever its root was) instead of reviving or colliding with it.
+            Some(existing) if existing.retired(now) => {
+                if !self.journal.has_room() {
+                    return Err(io::Error::other("journal queue full"));
+                }
+                self.remove_chain(&owner, &reg.chain_id);
+                records.push(JournalRecord::tombstone(composite_key(&owner, &reg.chain_id)));
             }
-            return Ok((RegisterOutcome::Conflict, None));
+            Some(existing) => {
+                if existing.root == reg.root && existing.length == reg.length && existing.step_version == reg.step_version {
+                    return Ok((RegisterOutcome::AlreadyRegistered, None));
+                }
+                return Ok((RegisterOutcome::Conflict, None));
+            }
+            None => {}
         }
         if !self.journal.has_room() {
             return Err(io::Error::other("journal queue full"));
         }
         self.note_owner(&owner, tier);
         let bound = if tier.is_new() { self.limits.new_per_owner } else { self.limits.established_per_owner };
-        let mut records = Vec::new();
         while self.owners.get(&owner).map_or(0, |o| o.chains.len()) >= bound.max(1) {
             if !self.evict_least_valuable(&owner, &mut records) {
                 break;
@@ -559,16 +722,73 @@ impl ChainValidatorStore {
             last_value: reg.root,
             registered_unix: now,
             last_used_unix: now,
+            step_version: reg.step_version,
+            retire_at_unix: None,
+            catchup: Bucket::full(CATCHUP_CHAIN_BURST * CATCHUP_CHAIN_REFILL_SECS),
         };
         let state = self.insert_chain(&owner, reg.chain_id, state, tier.is_new());
-        records.push(JournalRecord {
-            key: composite_key(&owner, &reg.chain_id),
-            entry: stored_entry_of(&state),
-            removed: false,
-        });
+        records.push(JournalRecord::upsert(composite_key(&owner, &reg.chain_id), &state));
         // The tombstones and the new chain go down in one write and one fsync.
         let ticket = self.append_records(&records)?;
         Ok((RegisterOutcome::Registered, Some(ticket)))
+    }
+
+    /// The owner of a chain asks to end it. `mode` 0 removes the entry at
+    /// once, `mode` 1 lets it run out: it stays valid until `now` plus
+    /// `CHAIN_RETIRE_GRACE`, or until the end it already has if that is
+    /// sooner. Only a chain registered by this `(peer_id, device)` is touched;
+    /// an unknown chain, one of another owner and any other `mode` do nothing
+    /// and say nothing different, so the call is no way to find out what
+    /// others hold. Calling it again changes nothing. True if the register
+    /// changed.
+    pub fn deregister_for(
+        &mut self,
+        peer_id: &[u8],
+        device: u8,
+        chain_id: &[u8; CHAIN_ID_LEN],
+        mode: u8,
+        now: u64,
+    ) -> io::Result<bool> {
+        let (changed, ticket) = self.deregister_for_queued(peer_id, device, chain_id, mode, now)?;
+        if let Some(ticket) = ticket {
+            ticket.wait()?;
+        }
+        Ok(changed)
+    }
+
+    /// `deregister_for` without the wait for the disk: the ticket must be
+    /// waited on after the caller has dropped its lock on the store.
+    pub fn deregister_for_queued(
+        &mut self,
+        peer_id: &[u8],
+        device: u8,
+        chain_id: &[u8; CHAIN_ID_LEN],
+        mode: u8,
+        now: u64,
+    ) -> io::Result<(bool, Option<JournalTicket>)> {
+        if !devices::is_valid_device(device) || mode > DEREGISTER_RETIRE {
+            return Ok((false, None));
+        }
+        let owner = devices::store_key(peer_id, device);
+        let key = (owner.clone(), *chain_id);
+        let Some(state) = self.map.get(&key) else { return Ok((false, None)) };
+        let end = now.saturating_add(CHAIN_RETIRE_GRACE);
+        if mode == DEREGISTER_RETIRE && state.retire_at_unix.is_some_and(|t| t <= end) {
+            return Ok((false, None));
+        }
+        if !self.journal.has_room() {
+            return Err(io::Error::other("journal queue full"));
+        }
+        let record = if mode == DEREGISTER_REMOVE {
+            self.remove_chain(&owner, chain_id);
+            JournalRecord::tombstone(composite_key(&owner, chain_id))
+        } else {
+            let Some(state) = self.map.get_mut(&key) else { return Ok((false, None)) };
+            state.retire_at_unix = Some(end);
+            JournalRecord::upsert(composite_key(&owner, chain_id), state)
+        };
+        let ticket = self.append_records(std::slice::from_ref(&record))?;
+        Ok((true, Some(ticket)))
     }
 
     /// Put `state` in the map and in the index of its owner. Returns the state
@@ -601,25 +821,35 @@ impl ChainValidatorStore {
     }
 
     /// Drop the chain of `owner` that is worth least, and add a tombstone for
-    /// it to `records`. Chains no token was ever presented for go first, oldest
-    /// registration first (a chain in use is one a contact really holds), then
-    /// the chain that has been idle longest. False if the owner has none.
+    /// it to `records`. A chain its owner has retired goes first, the one that
+    /// ends soonest before the others (it is already given up, or running out
+    /// beside its successor). Then chains no token was ever presented for,
+    /// oldest registration first (a chain in use is one a contact really
+    /// holds), then the chain that has been idle longest. The owner's own
+    /// chains are looked at, never the whole register. False if the owner has
+    /// none.
     fn evict_least_valuable(&mut self, owner: &[u8], records: &mut Vec<JournalRecord>) -> bool {
         let Some(info) = self.owners.get(owner) else { return false };
         let worst = info
             .chains
             .iter()
             .filter_map(|c| self.map.get(&(owner.to_vec(), *c)).map(|st| (*c, st)))
-            .min_by_key(|(_, st)| (st.last_index > 0, if st.last_index > 0 { st.last_used_unix } else { 0 }, st.seq))
+            .min_by_key(|(_, st)| {
+                (
+                    st.retire_at_unix.is_none(),
+                    st.retire_at_unix.unwrap_or(0),
+                    st.last_index > 0,
+                    if st.last_index > 0 { st.last_used_unix } else { 0 },
+                    st.seq,
+                )
+            })
             .map(|(c, _)| c);
         let Some(chain_id) = worst else { return false };
-        let Some(state) = self.remove_chain(owner, &chain_id) else { return false };
+        if self.remove_chain(owner, &chain_id).is_none() {
+            return false;
+        }
         self.evicted += 1;
-        records.push(JournalRecord {
-            key: composite_key(owner, &chain_id),
-            entry: stored_entry_of(&state),
-            removed: true,
-        });
+        records.push(JournalRecord::tombstone(composite_key(owner, &chain_id)));
         true
     }
 
@@ -719,44 +949,68 @@ impl ChainValidatorStore {
         index: u32,
         value: &[u8; CHAIN_VALUE_LEN],
     ) -> io::Result<(ValidateOutcome, Option<JournalTicket>)> {
+        self.validate_at_queued(peer_id, device, chain_id, index, value, encrypted_file::unix_now())
+    }
+
+    /// `validate_for_queued` with the time given, so that tests do not wait.
+    fn validate_at_queued(
+        &mut self,
+        peer_id: &[u8],
+        device: u8,
+        chain_id: &[u8; CHAIN_ID_LEN],
+        index: u32,
+        value: &[u8; CHAIN_VALUE_LEN],
+        now: u64,
+    ) -> io::Result<(ValidateOutcome, Option<JournalTicket>)> {
         let owner = devices::store_key(peer_id, device);
         let key = (owner.clone(), *chain_id);
         if !self.journal.has_room() {
             return Err(io::Error::other("journal queue full"));
         }
+        let legacy_step = self.legacy_step;
         let Some(state) = self.map.get_mut(&key) else {
             return Ok((ValidateOutcome::UnknownChain, None));
         };
+        // With the legacy step switched off a version 0 chain no longer
+        // exists for the senders, even before the GC pass drops it.
+        if state.step_version == STEP_VERSION_LEGACY && !legacy_step {
+            return Ok((ValidateOutcome::UnknownChain, None));
+        }
+        // A retired chain whose grace period is over is gone for the senders
+        // at once, before the next GC pass drops it.
+        if state.retired(now) {
+            return Ok((ValidateOutcome::UnknownChain, None));
+        }
         if index == 0 || index <= state.last_index || index > state.length {
             return Ok((ValidateOutcome::OutOfRange, None));
         }
         let delta = index - state.last_index;
-        // F-MEM-07 / F-RP-02: bound the forward walk to a small constant so a
-        // single presentation cannot force a multi-hundred-thousand BLAKE3
-        // loop under the global lock. Reject an oversized jump before hashing.
+        // F-MEM-07 / F-RP-02: bound the forward walk so a single presentation
+        // cannot force a long BLAKE3 loop under the global lock. A small jump
+        // (lost ACKs, dropped frames) is always walked. A larger one is a
+        // counter that fell behind, which the sender cannot fix: it is walked
+        // only against the catch-up budget, never past `MAX_CHAIN_LENGTH`
+        // (an entry stored by an older relay may be longer), and an oversized
+        // jump is refused before any hashing. A refused walk costs the budget
+        // of neither bucket; a walk that was allowed costs both, whatever its
+        // outcome, so a wrong value cannot be repeated for free.
         if delta > MAX_VALIDATE_STEPS {
-            return Ok((ValidateOutcome::OutOfRange, None));
+            if delta > MAX_CHAIN_LENGTH {
+                return Ok((ValidateOutcome::OutOfRange, None));
+            }
+            let chain_cost = CATCHUP_CHAIN_REFILL_SECS;
+            let chain_cap = CATCHUP_CHAIN_BURST * CATCHUP_CHAIN_REFILL_SECS;
+            state.catchup.refill(now, chain_cap, 1);
+            self.catchup.refill(now, CATCHUP_GLOBAL_BURST, CATCHUP_GLOBAL_PER_SEC);
+            if state.catchup.credit < chain_cost || self.catchup.credit < 1 {
+                return Ok((ValidateOutcome::Throttled, None));
+            }
+            state.catchup.credit -= chain_cost;
+            self.catchup.credit -= 1;
         }
         let mut current = *value;
         for _ in 0..delta {
-            // AUDIT-DECISION-NEEDED: the chain step is a bare
-            // `BLAKE3(value)` with no domain-separation tag and no
-            // `chain_id` binding, so chain isolation rests on seed
-            // entropy rather than on the hash construction. The
-            // audited remediation is a wire-format change to
-            // `BLAKE3(b"pizzini.chain-token.v2" || chain_id ||
-            // value)` — but it MUST match the iOS prover
-            // (`HashChainToken.applyHash`) bit-for-bit, and there is
-            // currently NO chain-version field anywhere in the wire
-            // token (`parse_v2_token`), the registration
-            // (`ChainRegistration`), or the stored state
-            // (`StoredEntry`) to gate old vs. new chains on. Changing
-            // the step unconditionally would invalidate every
-            // already-registered chain on both sides. This needs a
-            // versioning hook designed in first — do not change the
-            // hash step here without that.
-            let out = blake3::hash(&current);
-            current.copy_from_slice(out.as_bytes());
+            current = chain_step(state.step_version, &current);
         }
         // Constant-time compare on the 32-byte chain value. Without
         // this a relay implementation under timing observation could
@@ -771,7 +1025,7 @@ impl ChainValidatorStore {
         }
         state.last_index = index;
         state.last_value = *value;
-        state.last_used_unix = encrypted_file::unix_now();
+        state.last_used_unix = now;
         // Clone the advanced state so the `&mut self.map` borrow held by
         // `state` ends before `append_journal` reborrows `&mut self`.
         let advanced = state.clone();
@@ -795,11 +1049,14 @@ impl ChainValidatorStore {
         // register chains they never use, an honest one uses its chains or
         // has become established by then.
         let owners = &self.owners;
+        let legacy_step = self.legacy_step;
         let expired: Vec<_> = self
             .map
             .iter()
             .filter(|((owner, _), st)| {
-                st.last_used_unix <= cutoff
+                (st.step_version == STEP_VERSION_LEGACY && !legacy_step)
+                    || st.retired(now)
+                    || st.last_used_unix <= cutoff
                     || (st.last_index == 0
                         && st.registered_unix <= new_cutoff
                         && owners.get(owner).is_some_and(|o| o.is_new))
@@ -830,11 +1087,7 @@ impl ChainValidatorStore {
         chain_id: &[u8; CHAIN_ID_LEN],
         state: &ChainState,
     ) -> io::Result<JournalTicket> {
-        let rec = JournalRecord {
-            key: composite_key(owner, chain_id),
-            entry: stored_entry_of(state),
-            removed: false,
-        };
+        let rec = JournalRecord::upsert(composite_key(owner, chain_id), state);
         self.append_records(std::slice::from_ref(&rec))
     }
 
@@ -948,6 +1201,8 @@ pub enum RegisterOutcome {
     BadLength,
     /// Device id outside `1..=5`.
     BadDevice,
+    /// Step version unknown, or 0 while the legacy step is switched off.
+    BadVersion,
 }
 
 /// Composite hex key `{peer_hex}:{chain_hex}` used in the JSON snapshot
@@ -969,6 +1224,8 @@ fn stored_entry_of(state: &ChainState) -> StoredEntry {
         last_value_hex: encrypted_file::hex_encode(&state.last_value),
         registered_unix: state.registered_unix,
         last_used_unix: state.last_used_unix,
+        step_version: state.step_version,
+        retire_at_unix: state.retire_at_unix,
     }
 }
 
@@ -976,10 +1233,7 @@ fn stored_entry_of(state: &ChainState) -> StoredEntry {
 /// Returns `None` on any malformed field so the caller skips that entry
 /// rather than failing the whole load. Shared by snapshot purge + journal
 /// replay so both decode identically.
-fn decode_entry(
-    composite: &str,
-    entry: &StoredEntry,
-) -> Option<((Vec<u8>, [u8; CHAIN_ID_LEN]), ChainState)> {
+fn decode_key(composite: &str) -> Option<(Vec<u8>, [u8; CHAIN_ID_LEN])> {
     // `<peer hex>:<device>:<chain hex>` (version 2) or the older
     // `<peer hex>:<chain hex>` (device 1).
     let (owner_str, chain_hex) = composite.rsplit_once(':')?;
@@ -988,13 +1242,24 @@ fn decode_entry(
     if chain_id_vec.len() != CHAIN_ID_LEN {
         return None;
     }
+    let mut chain_id = [0u8; CHAIN_ID_LEN];
+    chain_id.copy_from_slice(&chain_id_vec);
+    Some((peer, chain_id))
+}
+
+fn decode_entry(
+    composite: &str,
+    entry: &StoredEntry,
+) -> Option<((Vec<u8>, [u8; CHAIN_ID_LEN]), ChainState)> {
+    let (peer, chain_id) = decode_key(composite)?;
     let root_vec = encrypted_file::hex_decode(&entry.root_hex)?;
     let last_val_vec = encrypted_file::hex_decode(&entry.last_value_hex)?;
     if root_vec.len() != CHAIN_VALUE_LEN || last_val_vec.len() != CHAIN_VALUE_LEN {
         return None;
     }
-    let mut chain_id = [0u8; CHAIN_ID_LEN];
-    chain_id.copy_from_slice(&chain_id_vec);
+    if entry.step_version > STEP_VERSION_TAGGED {
+        return None;
+    }
     let mut root = [0u8; CHAIN_VALUE_LEN];
     root.copy_from_slice(&root_vec);
     let mut last_value = [0u8; CHAIN_VALUE_LEN];
@@ -1009,6 +1274,9 @@ fn decode_entry(
             last_value,
             registered_unix: entry.registered_unix,
             last_used_unix: entry.last_used_unix,
+            step_version: entry.step_version,
+            retire_at_unix: entry.retire_at_unix,
+            catchup: Bucket::full(CATCHUP_CHAIN_BURST * CATCHUP_CHAIN_REFILL_SECS),
         },
     ))
 }
@@ -1071,18 +1339,22 @@ fn replay_journal(
         if rec.key.matches(':').count() == 1 {
             saw_legacy = true;
         }
-        if rec.removed {
-            // Given up to make room. Applied whatever its age: the entry
-            // must not come back from the snapshot.
-            if let Some((k, _)) = decode_entry(&rec.key, &rec.entry) {
-                map.remove(&k);
+        let entry = match rec.entry {
+            Some(entry) if !rec.removed => entry,
+            _ => {
+                // A tombstone. Applied whatever its age and without a
+                // monotonic check: the entry must not come back from the
+                // snapshot or from a record earlier in the journal.
+                if let Some(k) = decode_key(&rec.key) {
+                    map.remove(&k);
+                }
+                continue;
             }
+        };
+        if entry.last_used_unix <= cutoff {
             continue;
         }
-        if rec.entry.last_used_unix <= cutoff {
-            continue;
-        }
-        if let Some((k, state)) = decode_entry(&rec.key, &rec.entry) {
+        if let Some((k, state)) = decode_entry(&rec.key, &entry) {
             apply_monotonic(map, k, state);
         }
     }
@@ -1150,6 +1422,7 @@ mod tests {
             chain_id: [0xBB; 16],
             root,
             length: 16,
+            step_version: 0,
         };
         assert_eq!(store.register(reg).unwrap(), RegisterOutcome::Registered);
         // Present token at index 1: value = position 15.
@@ -1180,6 +1453,7 @@ mod tests {
             chain_id: [0; 16],
             root: [0; 32],
             length: 0,
+            step_version: 0,
         };
         assert_eq!(store.register(reg).unwrap(), RegisterOutcome::BadLength);
     }
@@ -1193,8 +1467,111 @@ mod tests {
             chain_id: [0; 16],
             root: [0; 32],
             length: MAX_CHAIN_LENGTH + 1,
+            step_version: 0,
         };
         assert_eq!(store.register(reg).unwrap(), RegisterOutcome::BadLength);
+    }
+
+    #[test]
+    fn chain_length_bound_is_32768_exactly() {
+        assert_eq!(MAX_CHAIN_LENGTH, 32_768);
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let reg = |chain: u8, length: u32| ChainRegistration {
+            peer_id: [0x21; 33],
+            chain_id: [chain; 16],
+            root: [0x42; 32],
+            length,
+            step_version: 0,
+        };
+        assert_eq!(store.register(reg(1, 32_768)).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register(reg(2, 32_769)).unwrap(), RegisterOutcome::BadLength);
+        // The former bound and the widest value a frame can carry.
+        assert_eq!(store.register(reg(3, 1 << 20)).unwrap(), RegisterOutcome::BadLength);
+        assert_eq!(store.register(reg(4, u32::MAX)).unwrap(), RegisterOutcome::BadLength);
+        assert_eq!(store.register(reg(5, 0)).unwrap(), RegisterOutcome::BadLength);
+        assert_eq!(store.len(), 1);
+    }
+
+    /// The shared chain vectors (length 4, seed 0x02 * 32): the registered root
+    /// and the tokens 1 to 3 as the apps derive them.
+    #[test]
+    fn shared_chain_vectors_validate() {
+        let h = |s: &str| -> [u8; 32] {
+            encrypted_file::hex_decode(s).unwrap().try_into().unwrap()
+        };
+        let root = h("0466487c25991152c269ddf42e22607eacc2f13b79b546fac3b7e67b229a94f4");
+        let tokens = [
+            h("6ee97c59e9a9342b85bcde6de38e28afdd5f92ef11bba56754974801041edda8"),
+            h("eef5f19936101f46ad1a9f4284c370b4e0989119354dc8349a11e4e8f05f9e73"),
+            h("e4d60b4531b114100aab5f9907d1718c613e603482a15bee8ccda17e5c9bb3ea"),
+        ];
+        let (derived_root, positions) = fresh_chain([0x02; 32], 4);
+        assert_eq!(derived_root, root);
+        assert_eq!(positions[4 - 4], [0x02; 32]);
+
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let reg = ChainRegistration { peer_id: [0x31; 33], chain_id: [0x01; 16], root, length: 4, step_version: 0 };
+        assert_eq!(store.register(reg).unwrap(), RegisterOutcome::Registered);
+        for (i, token) in tokens.iter().enumerate() {
+            assert_eq!(
+                store
+                    .validate_for(&reg.peer_id, 1, &reg.chain_id, i as u32 + 1, token)
+                    .unwrap(),
+                ValidateOutcome::Accepted,
+            );
+        }
+        // Token 4 is the seed itself.
+        assert_eq!(
+            store.validate_for(&reg.peer_id, 1, &reg.chain_id, 4, &[0x02; 32]).unwrap(),
+            ValidateOutcome::Accepted,
+        );
+    }
+
+    /// An entry stored before the bound was lowered (length above 32768) must
+    /// still load and keep validating: the bound applies to registration only.
+    #[test]
+    fn stored_chain_above_the_bound_still_loads_and_validates() {
+        let tmp = TempDir::new().unwrap();
+        let seed = [0x6D; 32];
+        let long = 40_000u32;
+        let (root, positions) = fresh_chain(seed, long);
+        let reg = ChainRegistration { peer_id: [0x51; 33], chain_id: [0x52; 16], root, length: long, step_version: 0 };
+        {
+            let mut store = make_store(tmp.path());
+            assert_eq!(store.register(reg).unwrap(), RegisterOutcome::BadLength);
+            // Plant the entry as an older relay would have stored it.
+            let owner = devices::store_key(&reg.peer_id, 1);
+            let state = ChainState {
+                seq: 0,
+                root,
+                length: long,
+                last_index: 0,
+                last_value: root,
+                registered_unix: encrypted_file::unix_now(),
+                last_used_unix: encrypted_file::unix_now(),
+                step_version: 0,
+                retire_at_unix: None,
+                catchup: Bucket::full(CATCHUP_CHAIN_BURST * CATCHUP_CHAIN_REFILL_SECS),
+            };
+            store.map.insert((owner, reg.chain_id), state);
+            store.compact().unwrap();
+        }
+        let mut store = make_store(tmp.path());
+        assert_eq!(store.len(), 1);
+        let t1 = token_at(&positions, long, 1);
+        assert_eq!(
+            store.validate_for(&reg.peer_id, 1, &reg.chain_id, 1, &t1).unwrap(),
+            ValidateOutcome::Accepted,
+        );
+        // Reloading again after the advance keeps the cursor.
+        drop(store);
+        let mut store = make_store(tmp.path());
+        assert_eq!(
+            store.validate_for(&reg.peer_id, 1, &reg.chain_id, 1, &t1).unwrap(),
+            ValidateOutcome::OutOfRange,
+        );
     }
 
     #[test]
@@ -1207,6 +1584,7 @@ mod tests {
             chain_id: [0x44; 16],
             root,
             length: 8,
+            step_version: 0,
         };
         assert_eq!(store.register(reg).unwrap(), RegisterOutcome::Registered);
         assert_eq!(
@@ -1229,6 +1607,7 @@ mod tests {
                 chain_id,
                 root: root_a,
                 length: 8,
+                step_version: 0,
             })
             .unwrap();
         assert_eq!(
@@ -1238,6 +1617,7 @@ mod tests {
                     chain_id,
                     root: root_b,
                     length: 8,
+                    step_version: 0,
                 })
                 .unwrap(),
             RegisterOutcome::Conflict,
@@ -1266,6 +1646,7 @@ mod tests {
             chain_id: [0xBB; 16],
             root,
             length: 8,
+            step_version: 0,
         };
         store.register(reg).unwrap();
         assert_eq!(
@@ -1289,6 +1670,7 @@ mod tests {
             chain_id: [0xEE; 16],
             root,
             length: 32,
+            step_version: 0,
         };
         store.register(reg).unwrap();
         let t2 = token_at(&positions, 32, 2);
@@ -1305,35 +1687,40 @@ mod tests {
 
     #[test]
     fn validate_caps_forward_walk_steps() {
-        // F-MEM-07 / F-RP-02: a single presentation may advance the index by
-        // at most MAX_VALIDATE_STEPS. A larger jump is rejected as OutOfRange
-        // BEFORE any BLAKE3 walk; a jump exactly at the cap still validates.
+        // F-MEM-07 / F-RP-02: a jump of up to MAX_VALIDATE_STEPS is walked
+        // freely; a larger one only against the catch-up budget (see
+        // `catchup_tests`), so a single presentation cannot force a long walk
+        // again and again.
         let tmp = TempDir::new().unwrap();
         let mut store = make_store(tmp.path());
-        let length = 200u32; // > MAX_VALIDATE_STEPS, < MAX_CHAIN_LENGTH
+        let length = 400u32; // > MAX_VALIDATE_STEPS, < MAX_CHAIN_LENGTH
         let (root, positions) = fresh_chain([0x5A; 32], length);
         let reg = ChainRegistration {
             peer_id: [0x10; 33],
             chain_id: [0x20; 16],
             root,
             length,
+            step_version: 0,
         };
         store.register(reg).unwrap();
 
-        // Jump of MAX_VALIDATE_STEPS + 1 from a fresh chain (last_index = 0)
-        // is rejected without walking; state stays at last_index = 0.
-        let over = MAX_VALIDATE_STEPS + 1;
+        // A jump of exactly MAX_VALIDATE_STEPS is within the plain bound, and
+        // as many as one likes in a row (each is a new walk of 64 hashes at
+        // most) never touch the catch-up budget.
+        for k in 1..=5u32 {
+            let at = k * MAX_VALIDATE_STEPS;
+            let t = token_at(&positions, length, at);
+            assert_eq!(
+                store.validate(&reg.peer_id, &reg.chain_id, at, &t).unwrap(),
+                ValidateOutcome::Accepted,
+                "jump {k}",
+            );
+        }
+        // One step more than the plain bound is a catch-up.
+        let over = 5 * MAX_VALIDATE_STEPS + MAX_VALIDATE_STEPS + 1;
         let t_over = token_at(&positions, length, over);
         assert_eq!(
             store.validate(&reg.peer_id, &reg.chain_id, over, &t_over).unwrap(),
-            ValidateOutcome::OutOfRange,
-        );
-
-        // A jump of exactly MAX_VALIDATE_STEPS is within budget and validates.
-        let at_cap = MAX_VALIDATE_STEPS;
-        let t_cap = token_at(&positions, length, at_cap);
-        assert_eq!(
-            store.validate(&reg.peer_id, &reg.chain_id, at_cap, &t_cap).unwrap(),
             ValidateOutcome::Accepted,
         );
     }
@@ -1348,6 +1735,7 @@ mod tests {
             chain_id: [0x56; 16],
             root,
             length: 4,
+            step_version: 0,
         };
         store.register(reg).unwrap();
         assert_eq!(
@@ -1367,6 +1755,7 @@ mod tests {
             chain_id: [0x99; 16],
             root,
             length: 16,
+            step_version: 0,
         };
         {
             let mut store = make_store(tmp.path());
@@ -1392,7 +1781,7 @@ mod tests {
     }
 
     fn reg_of(chain: u8, root: [u8; 32]) -> ChainRegistration {
-        ChainRegistration { peer_id: [0x88; 33], chain_id: [chain; 16], root, length: 16 }
+        ChainRegistration { peer_id: [0x88; 33], chain_id: [chain; 16], root, length: 16, step_version: 0 }
     }
 
     /// Queued changes are in memory at once and on disk after one wait: the
@@ -1408,7 +1797,7 @@ mod tests {
             for n in 1..=5u8 {
                 let (root, positions) = fresh_chain([n; 32], 16);
                 let reg = reg_of(n, root);
-                let (out, t) = store.register_for_queued(reg, 1, Tier::Established).unwrap();
+                let (out, t) = store.register_for_queued(reg, 1, Tier::Established, encrypted_file::unix_now()).unwrap();
                 assert_eq!(out, RegisterOutcome::Registered);
                 tickets.push(t.unwrap());
                 let t1 = token_at(&positions, 16, 1);
@@ -1448,7 +1837,7 @@ mod tests {
         let good_path;
         {
             let mut store = make_store(tmp.path());
-            let (_, t) = store.register_for_queued(reg, 1, Tier::Established).unwrap();
+            let (_, t) = store.register_for_queued(reg, 1, Tier::Established, encrypted_file::unix_now()).unwrap();
             t.unwrap().wait().unwrap();
             let (_, t) = store.validate_for_queued(&reg.peer_id, 1, &reg.chain_id, 1, &token_at(&positions, 16, 1)).unwrap();
             let ticket = t.unwrap();
@@ -1507,6 +1896,7 @@ mod tests {
             chain_id: [0x2C; 16],
             root,
             length,
+            step_version: 0,
         };
         {
             let mut store = make_store(tmp.path());
@@ -1565,6 +1955,7 @@ mod tests {
             chain_id: [0xDD; 16],
             root,
             length,
+            step_version: 0,
         };
         assert_eq!(store.register(reg).unwrap(), RegisterOutcome::Registered);
         // Walk all `length` tokens — every one must Accept.
@@ -1595,6 +1986,7 @@ mod tests {
             chain_id: [0xAA; 16],
             root: root_b,
             length,
+            step_version: 0,
         };
         assert_eq!(store.register(reg_b).unwrap(), RegisterOutcome::Registered);
         let t1_b = token_at(&positions_b, length, 1);
@@ -1671,8 +2063,8 @@ mod tests {
                 );
             }
             // Chain Y was only in the journal: registered, idempotent re-register.
-            let ry = ChainRegistration { peer_id: peer, chain_id: [0xB2; 16], root: py[16], length: 16 };
-            assert_eq!(store.register_for(ry, 1, Tier::Established).unwrap(), RegisterOutcome::AlreadyRegistered);
+            let ry = ChainRegistration { peer_id: peer, chain_id: [0xB2; 16], root: py[16], length: 16, step_version: 0 };
+            assert_eq!(store.register_for(ry, 1, Tier::Established, encrypted_file::unix_now()).unwrap(), RegisterOutcome::AlreadyRegistered);
             // Both original files were kept once, untouched.
             assert_eq!(fs::read(dir.path().join("chain_validators.bin.pre-v4")).unwrap(), snap);
             assert_eq!(fs::read(dir.path().join("chain_validators.journal.pre-v4")).unwrap(), journal);
@@ -1685,19 +2077,19 @@ mod tests {
         let mut store = make_store(tmp.path());
         let peer = [0x77u8; 33];
         let (root, positions) = fresh_chain([0x44; 32], 16);
-        let reg = ChainRegistration { peer_id: peer, chain_id: [0xC0; 16], root, length: 16 };
+        let reg = ChainRegistration { peer_id: peer, chain_id: [0xC0; 16], root, length: 16, step_version: 0 };
         // The same chain id can exist for two devices, independently.
-        assert_eq!(store.register_for(reg, 1, Tier::Established).unwrap(), RegisterOutcome::Registered);
-        assert_eq!(store.register_for(reg, 2, Tier::Established).unwrap(), RegisterOutcome::Registered);
-        assert_eq!(store.register_for(reg, 2, Tier::Established).unwrap(), RegisterOutcome::AlreadyRegistered);
+        assert_eq!(store.register_for(reg, 1, Tier::Established, encrypted_file::unix_now()).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(reg, 2, Tier::Established, encrypted_file::unix_now()).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(reg, 2, Tier::Established, encrypted_file::unix_now()).unwrap(), RegisterOutcome::AlreadyRegistered);
         let t1 = token_at(&positions, 16, 1);
         assert_eq!(store.validate_for(&peer, 1, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::Accepted);
         // Device 2's cursor did not move with device 1's.
         assert_eq!(store.validate_for(&peer, 2, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::Accepted);
         assert_eq!(store.validate_for(&peer, 3, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::UnknownChain);
         // Device ids outside 1..=5 cannot register.
-        assert_eq!(store.register_for(reg, 0, Tier::Established).unwrap(), RegisterOutcome::BadDevice);
-        assert_eq!(store.register_for(reg, 6, Tier::Established).unwrap(), RegisterOutcome::BadDevice);
+        assert_eq!(store.register_for(reg, 0, Tier::Established, encrypted_file::unix_now()).unwrap(), RegisterOutcome::BadDevice);
+        assert_eq!(store.register_for(reg, 6, Tier::Established, encrypted_file::unix_now()).unwrap(), RegisterOutcome::BadDevice);
         // Everything survives a reload (snapshot + journal).
         drop(store);
         let mut store = make_store(tmp.path());
@@ -1721,11 +2113,11 @@ mod tests {
 
     fn chain_reg(owner: u8, chain: u8) -> ChainRegistration {
         let (root, _) = fresh_chain([chain; 32], 8);
-        ChainRegistration { peer_id: owner_id(owner), chain_id: [chain; 16], root, length: 8 }
+        ChainRegistration { peer_id: owner_id(owner), chain_id: [chain; 16], root, length: 8, step_version: 0 }
     }
 
     fn put(store: &mut ChainValidatorStore, owner: u8, chain: u8, tier: Tier) {
-        let out = store.register_for(chain_reg(owner, chain), 1, tier).unwrap();
+        let out = store.register_for(chain_reg(owner, chain), 1, tier, encrypted_file::unix_now()).unwrap();
         assert_eq!(out, RegisterOutcome::Registered, "owner {owner} chain {chain}");
     }
 
@@ -1853,7 +2245,7 @@ mod tests {
         }
         assert!(store.len() <= 20);
         let honest = chain_reg(200, 7);
-        assert_eq!(store.register_for(honest, 1, Tier::New).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(honest, 1, Tier::New, encrypted_file::unix_now()).unwrap(), RegisterOutcome::Registered);
         let (_, positions) = fresh_chain([7; 32], 8);
         let t = token_at(&positions, 8, 1);
         assert_eq!(
@@ -1953,19 +2345,747 @@ mod tests {
         for i in 0..1_000u32 {
             let mut peer = [0u8; 33];
             peer[..4].copy_from_slice(&i.to_be_bytes());
-            let reg = ChainRegistration { peer_id: peer, chain_id: [1; 16], root, length: 8 };
-            store.register_for(reg, 1, Tier::New).unwrap();
+            let reg = ChainRegistration { peer_id: peer, chain_id: [1; 16], root, length: 8, step_version: 0 };
+            store.register_for(reg, 1, Tier::New, encrypted_file::unix_now()).unwrap();
         }
         assert_eq!(store.len(), 1_000);
         let started = std::time::Instant::now();
         for i in 0..40u32 {
             let mut peer = [0xEE; 33];
             peer[..4].copy_from_slice(&i.to_be_bytes());
-            let reg = ChainRegistration { peer_id: peer, chain_id: [2; 16], root, length: 8 };
-            assert_eq!(store.register_for(reg, 1, Tier::New).unwrap(), RegisterOutcome::Registered);
+            let reg = ChainRegistration { peer_id: peer, chain_id: [2; 16], root, length: 8, step_version: 0 };
+            assert_eq!(store.register_for(reg, 1, Tier::New, encrypted_file::unix_now()).unwrap(), RegisterOutcome::Registered);
         }
         assert!(started.elapsed() < Duration::from_secs(20), "took {:?}", started.elapsed());
         assert!(store.len() <= 1_000);
         check_index(&store);
+    }
+
+    // ---- a full owner gives way, deregistration, tombstones ----
+
+    const NOW: u64 = 1_800_000_000;
+
+    /// A registration of `chain` (two bytes make the id) for owner `owner`,
+    /// all on the chain of one seed.
+    fn reg_n(owner: u8, chain: u16) -> ChainRegistration {
+        let (root, _) = fresh_chain([1; 32], 8);
+        let mut chain_id = [0u8; 16];
+        chain_id[..2].copy_from_slice(&chain.to_be_bytes());
+        ChainRegistration { peer_id: owner_id(owner), chain_id, root, length: 8, step_version: 0 }
+    }
+
+    fn cid(chain: u16) -> [u8; 16] {
+        reg_n(0, chain).chain_id
+    }
+
+    fn has(store: &ChainValidatorStore, owner: u8, chain: u16) -> bool {
+        store.map.contains_key(&(devices::store_key(&owner_id(owner), 1), cid(chain)))
+    }
+
+    fn put_at(store: &mut ChainValidatorStore, owner: u8, chain: u16, now: u64) {
+        let (out, ticket) = store.register_for_queued(reg_n(owner, chain), 1, Tier::Established, now).unwrap();
+        assert_eq!(out, RegisterOutcome::Registered, "owner {owner} chain {chain}");
+        ticket.unwrap().wait().unwrap();
+    }
+
+    fn small_bound(dir: &Path, bound: usize) -> ChainValidatorStore {
+        let limits = Limits { max_total: 1_000, new_per_owner: bound, established_per_owner: bound };
+        ChainValidatorStore::load_or_create_with(dir, Duration::from_secs(86_400 * 365 * 100), limits).unwrap()
+    }
+
+    fn token(chain_positions: &[[u8; 32]], idx: u32) -> [u8; 32] {
+        token_at(chain_positions, 8, idx)
+    }
+
+    #[test]
+    fn an_established_owner_holds_2048_chains_and_gives_way_instead_of_being_refused() {
+        assert_eq!(ESTABLISHED_CHAINS_PER_OWNER, 2048);
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let mut last = None;
+        for n in 0..2100u16 {
+            let (out, ticket) = store.register_for_queued(reg_n(1, n), 1, Tier::Established, NOW).unwrap();
+            assert_eq!(out, RegisterOutcome::Registered, "chain {n} is never refused");
+            last = ticket;
+        }
+        last.unwrap().wait().unwrap();
+        let owner = devices::store_key(&owner_id(1), 1);
+        assert_eq!(store.owners[&owner].chains.len(), 2048);
+        assert_eq!(store.len(), 2048);
+        assert_eq!(store.evicted(), 52);
+        // The longest unused went, the newest are there.
+        assert!(!has(&store, 1, 0) && !has(&store, 1, 51));
+        assert!(has(&store, 1, 52) && has(&store, 1, 2099));
+        check_index(&store);
+    }
+
+    #[test]
+    fn a_new_identity_keeps_its_smaller_bound_beside_the_larger_one() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        for n in 0..100u16 {
+            store.register_for_queued(reg_n(1, n), 1, Tier::New, NOW).unwrap();
+        }
+        assert_eq!(store.owners[&devices::store_key(&owner_id(1), 1)].chains.len(), NEW_CHAINS_PER_OWNER);
+        assert!(has(&store, 1, 99) && !has(&store, 1, 0));
+    }
+
+    #[test]
+    fn a_chain_in_use_is_kept_while_a_full_owner_gives_way() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = small_bound(tmp.path(), 4);
+        let (_, positions) = fresh_chain([1; 32], 8);
+        for n in 0..4u16 {
+            put_at(&mut store, 1, n, NOW);
+        }
+        let t = token(&positions, 1);
+        assert_eq!(store.validate(&owner_id(1), &cid(0), 1, &t).unwrap(), ValidateOutcome::Accepted);
+        put_at(&mut store, 1, 4, NOW);
+        assert!(has(&store, 1, 0), "the chain a contact uses stays");
+        assert!(!has(&store, 1, 1), "the oldest unused one goes");
+        check_index(&store);
+    }
+
+    #[test]
+    fn retired_chains_give_way_first_the_soonest_ending_before_the_others() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = small_bound(tmp.path(), 5);
+        for n in 0..5u16 {
+            put_at(&mut store, 1, n, NOW);
+        }
+        // Chain 3 ends later than chain 2, though it was retired first.
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(3), DEREGISTER_RETIRE, NOW + 100).unwrap());
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(2), DEREGISTER_RETIRE, NOW).unwrap());
+        put_at(&mut store, 1, 5, NOW);
+        assert!(!has(&store, 1, 2), "the soonest to end goes first");
+        assert!(has(&store, 1, 0) && has(&store, 1, 3));
+        put_at(&mut store, 1, 6, NOW);
+        assert!(!has(&store, 1, 3), "then the next retired one, before any live chain");
+        assert!(has(&store, 1, 0) && has(&store, 1, 1) && has(&store, 1, 4));
+        put_at(&mut store, 1, 7, NOW);
+        assert!(!has(&store, 1, 0), "only then the oldest unused of the live ones");
+        check_index(&store);
+    }
+
+    #[test]
+    fn an_eviction_and_the_new_chain_go_down_in_one_journal_write() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = small_bound(tmp.path(), 2);
+        put_at(&mut store, 1, 0, NOW);
+        put_at(&mut store, 1, 1, NOW);
+        let before = store.journal_len;
+        put_at(&mut store, 1, 2, NOW);
+        assert_eq!(store.journal_len, before + 2, "a tombstone and the upsert");
+        assert_eq!(store.journal.queue.lock().unwrap().last_seq, 3, "three writes in all, none for the tombstone alone");
+    }
+
+    #[test]
+    fn deregister_mode_zero_removes_at_once_and_is_idempotent() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let (_, positions) = fresh_chain([1; 32], 8);
+        put_at(&mut store, 1, 7, NOW);
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(7), DEREGISTER_REMOVE, NOW).unwrap());
+        assert!(!has(&store, 1, 7));
+        assert!(!store.has_owner(&devices::store_key(&owner_id(1), 1)));
+        let t = token(&positions, 1);
+        assert_eq!(store.validate(&owner_id(1), &cid(7), 1, &t).unwrap(), ValidateOutcome::UnknownChain);
+        assert!(!store.deregister_for(&owner_id(1), 1, &cid(7), DEREGISTER_REMOVE, NOW).unwrap(), "again: nothing to do");
+        check_index(&store);
+    }
+
+    #[test]
+    fn deregister_touches_only_chains_of_its_own_owner_and_device() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        put_at(&mut store, 1, 7, NOW);
+        // Another identity, another device of the same identity, a chain
+        // nobody has, and a mode that does not exist.
+        assert!(!store.deregister_for(&owner_id(2), 1, &cid(7), DEREGISTER_REMOVE, NOW).unwrap());
+        assert!(!store.deregister_for(&owner_id(1), 2, &cid(7), DEREGISTER_REMOVE, NOW).unwrap());
+        assert!(!store.deregister_for(&owner_id(1), 0, &cid(7), DEREGISTER_REMOVE, NOW).unwrap());
+        assert!(!store.deregister_for(&owner_id(1), 1, &cid(8), DEREGISTER_REMOVE, NOW).unwrap());
+        assert!(!store.deregister_for(&owner_id(1), 1, &cid(7), 2, NOW).unwrap());
+        assert!(!store.deregister_for(&owner_id(1), 1, &cid(7), 255, NOW).unwrap());
+        assert!(has(&store, 1, 7));
+        assert!(store.map.values().all(|st| st.retire_at_unix.is_none()));
+    }
+
+    #[test]
+    fn deregister_mode_one_lets_the_chain_run_out_after_the_grace_period() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let (_, positions) = fresh_chain([1; 32], 8);
+        put_at(&mut store, 1, 7, NOW);
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(7), DEREGISTER_RETIRE, NOW).unwrap());
+        assert_eq!(CHAIN_RETIRE_GRACE, 604_800);
+        let end = NOW + CHAIN_RETIRE_GRACE;
+        // Repeating it later does not extend the end, and says nothing changed.
+        assert!(!store.deregister_for(&owner_id(1), 1, &cid(7), DEREGISTER_RETIRE, NOW + 1000).unwrap());
+        let key = (devices::store_key(&owner_id(1), 1), cid(7));
+        assert_eq!(store.map[&key].retire_at_unix, Some(end));
+        // Valid to the last second of the grace period, gone from then on.
+        let (out, _) = store.validate_at_queued(&owner_id(1), 1, &cid(7), 1, &token(&positions, 1), end - 1).unwrap();
+        assert_eq!(out, ValidateOutcome::Accepted);
+        let (out, _) = store.validate_at_queued(&owner_id(1), 1, &cid(7), 2, &token(&positions, 2), end).unwrap();
+        assert_eq!(out, ValidateOutcome::UnknownChain);
+    }
+
+    #[test]
+    fn a_retired_chain_that_has_run_out_is_dropped_by_the_gc() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        let now = encrypted_file::unix_now();
+        put_at(&mut store, 1, 7, now);
+        put_at(&mut store, 1, 8, now);
+        // Retired so long ago that the grace period is over.
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(7), DEREGISTER_RETIRE, now - CHAIN_RETIRE_GRACE - 10).unwrap());
+        assert_eq!(store.gc_expired(Duration::from_secs(90 * 86_400)).unwrap(), 1);
+        assert!(!has(&store, 1, 7) && has(&store, 1, 8));
+        check_index(&store);
+    }
+
+    #[test]
+    fn a_registration_replaces_a_chain_that_has_run_out() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        put_at(&mut store, 1, 7, NOW);
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(7), DEREGISTER_RETIRE, NOW).unwrap());
+        let later = NOW + CHAIN_RETIRE_GRACE + 1;
+        // Same id, another root: no conflict with a chain that no longer exists.
+        let mut again = reg_n(1, 7);
+        again.root = [9; 32];
+        assert_eq!(store.register_for(again, 1, Tier::Established, later).unwrap(), RegisterOutcome::Registered);
+        let key = (devices::store_key(&owner_id(1), 1), cid(7));
+        assert_eq!(store.map[&key].root, [9; 32]);
+        assert_eq!(store.map[&key].retire_at_unix, None);
+        // While the grace period runs, the old registration still stands.
+        let mut other = reg_n(1, 8);
+        put_at(&mut store, 1, 8, NOW);
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(8), DEREGISTER_RETIRE, NOW).unwrap());
+        other.root = [8; 32];
+        assert_eq!(store.register_for(other, 1, Tier::Established, NOW + 5).unwrap(), RegisterOutcome::Conflict);
+        check_index(&store);
+    }
+
+    #[test]
+    fn a_deregistration_survives_a_restart_and_a_compaction() {
+        let tmp = TempDir::new().unwrap();
+        {
+            let mut store = make_store(tmp.path());
+            let now = encrypted_file::unix_now();
+            put_at(&mut store, 1, 1, now);
+            put_at(&mut store, 1, 2, now);
+            put_at(&mut store, 1, 3, now);
+            assert!(store.deregister_for(&owner_id(1), 1, &cid(1), DEREGISTER_REMOVE, now).unwrap());
+            assert!(store.deregister_for(&owner_id(1), 1, &cid(2), DEREGISTER_RETIRE, now).unwrap());
+        }
+        // Replayed from the journal alone.
+        let mut store = make_store(tmp.path());
+        assert!(!has(&store, 1, 1), "the tombstone beats the upsert before it");
+        assert!(has(&store, 1, 2) && has(&store, 1, 3));
+        let key = (devices::store_key(&owner_id(1), 1), cid(2));
+        assert!(store.map[&key].retire_at_unix.is_some(), "the end time is kept");
+        // A chain registered again after its tombstone is there.
+        put_at(&mut store, 1, 1, encrypted_file::unix_now());
+        drop(store);
+        let store = make_store(tmp.path());
+        assert!(has(&store, 1, 1));
+        // And the snapshot, after the compaction the load did, keeps all of it.
+        drop(store);
+        let mut store = make_store(tmp.path());
+        assert!(store.deregister_for(&owner_id(1), 1, &cid(3), DEREGISTER_REMOVE, encrypted_file::unix_now()).unwrap());
+        store.compact().unwrap();
+        drop(store);
+        let store = make_store(tmp.path());
+        assert!(!has(&store, 1, 3) && has(&store, 1, 1) && has(&store, 1, 2));
+        check_index(&store);
+    }
+
+    /// Append `json` as one encrypted journal record to the journal in `dir`.
+    fn append_raw_record(dir: &Path, key: &[u8; encrypted_file::KEY_LEN], json: &str) {
+        let ct = encrypted_file::encrypt_with_aad(key, json.as_bytes(), JOURNAL_AAD).unwrap();
+        let mut framed = (ct.len() as u32).to_be_bytes().to_vec();
+        framed.extend_from_slice(&ct);
+        let path = dir.join(JOURNAL_FILE_NAME);
+        let mut old = fs::read(&path).unwrap_or_default();
+        old.extend_from_slice(&framed);
+        fs::write(path, old).unwrap();
+    }
+
+    #[test]
+    fn a_journal_from_before_tombstones_and_end_times_still_reads() {
+        let tmp = TempDir::new().unwrap();
+        let key = make_store(tmp.path()).key;
+        let owner = devices::store_key(&owner_id(1), 1);
+        let (root, _) = fresh_chain([1; 32], 8);
+        let entry = |last_used: u64| {
+            format!(
+                r#"{{"root_hex":"{}","length":8,"last_index":0,"last_value_hex":"{}","registered_unix":{last_used},"last_used_unix":{last_used}}}"#,
+                encrypted_file::hex_encode(&root),
+                encrypted_file::hex_encode(&root),
+            )
+        };
+        let now = encrypted_file::unix_now();
+        let k = |c: u16| composite_key(&owner, &cid(c));
+        // No `removed`, no `retire_at_unix`, no `step_version`: an old upsert.
+        append_raw_record(tmp.path(), &key, &format!(r#"{{"key":"{}","entry":{}}}"#, k(1), entry(now)));
+        append_raw_record(tmp.path(), &key, &format!(r#"{{"key":"{}","entry":{}}}"#, k(2), entry(now)));
+        // The earlier form of a tombstone: the entry with `removed`.
+        append_raw_record(tmp.path(), &key, &format!(r#"{{"key":"{}","entry":{},"removed":true}}"#, k(2), entry(now)));
+        // The present form: no entry at all.
+        append_raw_record(tmp.path(), &key, &format!(r#"{{"key":"{}","entry":{}}}"#, k(3), entry(now)));
+        append_raw_record(tmp.path(), &key, &format!(r#"{{"key":"{}"}}"#, k(3)));
+        let store = make_store(tmp.path());
+        assert!(has(&store, 1, 1), "an old upsert reads as before");
+        assert!(!has(&store, 1, 2), "an old tombstone still deletes");
+        assert!(!has(&store, 1, 3), "a tombstone without entry deletes");
+        let st = &store.map[&(owner, cid(1))];
+        assert_eq!((st.step_version, st.retire_at_unix), (0, None));
+        check_index(&store);
+    }
+
+    #[test]
+    fn a_deregistration_at_the_default_size_is_quick() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        for n in 0..2048u16 {
+            store.register_for_queued(reg_n(1, n), 1, Tier::Established, NOW).unwrap();
+        }
+        let started = std::time::Instant::now();
+        for n in 0..200u16 {
+            store.deregister_for_queued(&owner_id(1), 1, &cid(n), DEREGISTER_REMOVE, NOW).unwrap();
+            store.register_for_queued(reg_n(1, 3000 + n), 1, Tier::Established, NOW).unwrap();
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "took {:?}", started.elapsed());
+        assert_eq!(store.len(), 2048);
+        check_index(&store);
+    }
+}
+
+#[cfg(test)]
+mod step_version_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    const SEED: [u8; 32] = [0x02; 32];
+    const ID: [u8; 16] = [0x01; 16];
+    const PEER: [u8; 33] = [0x41; 33];
+
+    fn hex(b: &[u8]) -> String {
+        encrypted_file::hex_encode(b)
+    }
+
+    /// Positions 0..=length of the chain from `SEED`: `positions[length - i]`
+    /// is the token value for sender index `i`.
+    fn positions(version: u8, length: u32) -> Vec<[u8; 32]> {
+        let mut out = vec![SEED];
+        for _ in 0..length {
+            out.push(chain_step(version, out.last().unwrap()));
+        }
+        out
+    }
+
+    fn reg(version: u8, root: [u8; 32]) -> ChainRegistration {
+        ChainRegistration { peer_id: PEER, chain_id: ID, root, length: 4, step_version: version }
+    }
+
+    fn open(dir: &Path) -> ChainValidatorStore {
+        ChainValidatorStore::load_or_create(dir, Duration::from_secs(86_400)).unwrap()
+    }
+
+    #[test]
+    fn step_vectors_of_both_versions() {
+        assert_eq!(CHAIN_STEP_TAG_V1.len(), 21);
+        let zero = [0u8; 32];
+        assert_eq!(hex(&chain_step(0, &zero)), "2ada83c1819a5372dae1238fc1ded123c8104fdaa15862aaee69428a1820fcda");
+        assert_eq!(hex(&chain_step(1, &zero)), "111a05c8d222b6daaf0136b2824e7b4e63b82583bd1e588788e748b695333574");
+        let p0 = positions(0, 4);
+        let p1 = positions(1, 4);
+        assert_eq!(hex(&p0[4]), "0466487c25991152c269ddf42e22607eacc2f13b79b546fac3b7e67b229a94f4");
+        assert_eq!(hex(&p1[4]), "4f306c76f6e1cd7c6643234b55932b1d1331ab9de6942d553ccfe5a34e06a753");
+        let t0 = ["6ee97c59e9a9342b85bcde6de38e28afdd5f92ef11bba56754974801041edda8", "eef5f19936101f46ad1a9f4284c370b4e0989119354dc8349a11e4e8f05f9e73", "e4d60b4531b114100aab5f9907d1718c613e603482a15bee8ccda17e5c9bb3ea"];
+        let t1 = ["b634d0f27be8d90a8648b7be0278cd66060ffef81919338d1ee708566939f893", "a893980a82ce1ae146efc63e3c985445e4d49262763f281b71f4e6c8c2fad24c", "50c6f77da96dd7975356c862356292db410d4122af0f806a7839822f9d020598"];
+        for i in 1..=3usize {
+            assert_eq!(hex(&p0[4 - i]), t0[i - 1], "version 0 token {i}");
+            assert_eq!(hex(&p1[4 - i]), t1[i - 1], "version 1 token {i}");
+        }
+        assert_eq!(p0[0], SEED);
+        assert_eq!(p1[0], SEED);
+    }
+
+    #[test]
+    fn each_version_validates_only_its_own_step() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p1 = positions(1, 4);
+        assert_eq!(store.register(reg(1, p1[4])).unwrap(), RegisterOutcome::Registered);
+        // The version 0 token of the same seed is not on the version 1 chain.
+        let p0 = positions(0, 4);
+        assert_eq!(store.validate(&PEER, &ID, 1, &p0[3]).unwrap(), ValidateOutcome::BadChainValue);
+        assert_eq!(store.validate(&PEER, &ID, 1, &p1[3]).unwrap(), ValidateOutcome::Accepted);
+        assert_eq!(store.validate(&PEER, &ID, 3, &p1[1]).unwrap(), ValidateOutcome::Accepted);
+
+        // And the other way round: a version 1 token against a version 0 root.
+        let tmp0 = TempDir::new().unwrap();
+        let mut store0 = open(tmp0.path());
+        assert_eq!(store0.register(reg(0, p0[4])).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store0.validate(&PEER, &ID, 1, &p1[3]).unwrap(), ValidateOutcome::BadChainValue);
+        assert_eq!(store0.validate(&PEER, &ID, 1, &p0[3]).unwrap(), ValidateOutcome::Accepted);
+
+        // A version 0 root registered as version 1 is a chain nobody can walk.
+        let tmp_mixed = TempDir::new().unwrap();
+        let mut mixed = open(tmp_mixed.path());
+        assert_eq!(mixed.register(reg(1, p0[4])).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(mixed.validate(&PEER, &ID, 1, &p0[3]).unwrap(), ValidateOutcome::BadChainValue);
+    }
+
+    #[test]
+    fn the_same_chain_id_with_another_version_conflicts() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p0 = positions(0, 4);
+        assert_eq!(store.register(reg(0, p0[4])).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register(reg(0, p0[4])).unwrap(), RegisterOutcome::AlreadyRegistered);
+        assert_eq!(store.register(reg(1, p0[4])).unwrap(), RegisterOutcome::Conflict);
+    }
+
+    #[test]
+    fn unknown_versions_are_not_stored() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        assert_eq!(store.register(reg(2, [9; 32])).unwrap(), RegisterOutcome::BadVersion);
+        assert_eq!(store.register(reg(255, [9; 32])).unwrap(), RegisterOutcome::BadVersion);
+        assert_eq!(store.len(), 0);
+    }
+
+    #[test]
+    fn the_version_survives_a_restart_in_journal_and_snapshot() {
+        let tmp = TempDir::new().unwrap();
+        let p1 = positions(1, 4);
+        {
+            let mut store = open(tmp.path());
+            assert_eq!(store.register(reg(1, p1[4])).unwrap(), RegisterOutcome::Registered);
+            assert_eq!(store.validate(&PEER, &ID, 1, &p1[3]).unwrap(), ValidateOutcome::Accepted);
+        }
+        // Journal only (no compaction yet), then the snapshot written by the
+        // startup compaction: the entry must stay version 1 through both.
+        for round in 0..2 {
+            let mut store = open(tmp.path());
+            assert_eq!(store.count_by_version(), (0, 1), "round {round}");
+            let next = 2 + round as u32;
+            let value = p1[(4 - next) as usize];
+            assert_eq!(store.validate(&PEER, &ID, next, &value).unwrap(), ValidateOutcome::Accepted, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_stored_entry_without_the_field_reads_as_version_zero() {
+        let json = r#"{"root_hex":"00","length":4,"last_index":0,"last_value_hex":"00","registered_unix":1,"last_used_unix":1}"#;
+        let entry: StoredEntry = serde_json::from_str(json).unwrap();
+        assert_eq!(entry.step_version, 0);
+    }
+
+    #[test]
+    fn with_the_legacy_step_off_version_zero_is_gone() {
+        let tmp = TempDir::new().unwrap();
+        let (p0, p1) = (positions(0, 4), positions(1, 4));
+        let id1 = [0x02; 16];
+        {
+            let mut store = open(tmp.path());
+            assert_eq!(store.register(reg(0, p0[4])).unwrap(), RegisterOutcome::Registered);
+            let mut r1 = reg(1, p1[4]);
+            r1.chain_id = id1;
+            assert_eq!(store.register(r1).unwrap(), RegisterOutcome::Registered);
+            assert_eq!(store.count_by_version(), (1, 1));
+        }
+        let mut store = open(tmp.path());
+        store.set_legacy_step(false);
+        // Before the GC pass the entry exists but does not validate.
+        assert_eq!(store.validate(&PEER, &ID, 1, &p0[3]).unwrap(), ValidateOutcome::UnknownChain);
+        assert_eq!(store.validate(&PEER, &id1, 1, &p1[3]).unwrap(), ValidateOutcome::Accepted);
+        // No new version 0 registration, whatever the chain id.
+        let mut again = reg(0, p0[4]);
+        again.chain_id = [0x03; 16];
+        assert_eq!(store.register(again).unwrap(), RegisterOutcome::BadVersion);
+        assert_eq!(store.gc_expired(Duration::from_secs(86_400)).unwrap(), 1);
+        assert_eq!(store.count_by_version(), (0, 1));
+        drop(store);
+        // The removal is durable: the chain does not come back from the files.
+        let store = open(tmp.path());
+        assert_eq!(store.count_by_version(), (0, 1));
+    }
+
+    #[test]
+    fn the_legacy_step_is_on_by_default() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p0 = positions(0, 4);
+        assert_eq!(store.register(reg(0, p0[4])).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.gc_expired(Duration::from_secs(86_400)).unwrap(), 0);
+        assert_eq!(store.count_by_version(), (1, 0));
+    }
+}
+
+/// Catching up counters that stand behind their sender's (the relay lost its
+/// state or came back from an older backup), against two token buckets.
+#[cfg(test)]
+mod catchup_tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    const T0: u64 = 1_800_000_000;
+    const PEER: [u8; 33] = [0x61; 33];
+
+    /// Positions `0..=length` of a chain of the given step version.
+    fn positions(seed: u8, version: u8, length: u32) -> Vec<[u8; 32]> {
+        let mut out = vec![[seed; 32]];
+        for _ in 0..length {
+            out.push(chain_step(version, out.last().unwrap()));
+        }
+        out
+    }
+
+    fn token(positions: &[[u8; 32]], length: u32, i: u32) -> [u8; 32] {
+        positions[(length - i) as usize]
+    }
+
+    fn reg_for(peer: [u8; 33], chain: u8, positions: &[[u8; 32]], version: u8) -> ChainRegistration {
+        let length = positions.len() as u32 - 1;
+        ChainRegistration { peer_id: peer, chain_id: [chain; 16], root: positions[length as usize], length, step_version: version }
+    }
+
+    fn open(dir: &Path) -> ChainValidatorStore {
+        ChainValidatorStore::load_or_create(dir, Duration::from_secs(86_400 * 365 * 100)).unwrap()
+    }
+
+    fn register(store: &mut ChainValidatorStore, reg: ChainRegistration) {
+        let (out, ticket) = store.register_for_queued(reg, 1, Tier::Established, T0).unwrap();
+        assert_eq!(out, RegisterOutcome::Registered);
+        ticket.unwrap().wait().unwrap();
+    }
+
+    /// Present token `i` at `now` and wait for the disk like the relay does.
+    fn present(
+        store: &mut ChainValidatorStore,
+        peer: [u8; 33],
+        chain: u8,
+        positions: &[[u8; 32]],
+        i: u32,
+        now: u64,
+    ) -> ValidateOutcome {
+        let length = positions.len() as u32 - 1;
+        let value = token(positions, length, i);
+        let (out, ticket) = store.validate_at_queued(&peer, 1, &[chain; 16], i, &value, now).unwrap();
+        if let Some(ticket) = ticket {
+            ticket.wait().unwrap();
+        }
+        out
+    }
+
+    fn last_index(store: &ChainValidatorStore, peer: [u8; 33], chain: u8) -> u32 {
+        store.map.get(&(devices::store_key(&peer, 1), [chain; 16])).unwrap().last_index
+    }
+
+    #[test]
+    fn a_counter_that_fell_behind_catches_up_for_both_step_versions() {
+        for version in [STEP_VERSION_LEGACY, STEP_VERSION_TAGGED] {
+            let tmp = TempDir::new().unwrap();
+            let mut store = open(tmp.path());
+            let p = positions(0x11, version, 400);
+            register(&mut store, reg_for(PEER, 1, &p, version));
+            // The sender stands at 200, this relay at 0: the jump is far over
+            // the plain bound.
+            assert_eq!(present(&mut store, PEER, 1, &p, 201, T0), ValidateOutcome::Accepted, "version {version}");
+            assert_eq!(last_index(&store, PEER, 1), 201);
+            // The cursor is where the sender is: a repeat and anything below it
+            // are what they always were.
+            assert_eq!(present(&mut store, PEER, 1, &p, 201, T0), ValidateOutcome::OutOfRange);
+            assert_eq!(present(&mut store, PEER, 1, &p, 100, T0), ValidateOutcome::OutOfRange);
+            assert_eq!(present(&mut store, PEER, 1, &p, 1, T0), ValidateOutcome::OutOfRange);
+            // And the sender goes on one step at a time.
+            assert_eq!(present(&mut store, PEER, 1, &p, 202, T0), ValidateOutcome::Accepted);
+        }
+    }
+
+    #[test]
+    fn a_chain_registered_again_after_a_reset_takes_a_token_far_up_the_chain() {
+        // A relay that lost its state sees the chain again from index 0; the
+        // first token of the sender is far up (the sender stands at 5000 of
+        // 16384). It goes through the chain's own bucket.
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p = positions(0x12, STEP_VERSION_TAGGED, 16_384);
+        register(&mut store, reg_for(PEER, 2, &p, STEP_VERSION_TAGGED));
+        assert_eq!(present(&mut store, PEER, 2, &p, 5000, T0), ValidateOutcome::Accepted);
+        assert_eq!(present(&mut store, PEER, 2, &p, 5001, T0), ValidateOutcome::Accepted);
+        assert_eq!(last_index(&store, PEER, 2), 5001);
+    }
+
+    #[test]
+    fn each_chain_catches_up_twice_and_earns_one_more_every_30_minutes() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p = positions(0x13, STEP_VERSION_TAGGED, 1000);
+        register(&mut store, reg_for(PEER, 3, &p, STEP_VERSION_TAGGED));
+        assert_eq!(present(&mut store, PEER, 3, &p, 100, T0), ValidateOutcome::Accepted);
+        assert_eq!(present(&mut store, PEER, 3, &p, 300, T0), ValidateOutcome::Accepted);
+        // The third one finds the bucket empty: nothing is walked and nothing
+        // moves.
+        assert_eq!(present(&mut store, PEER, 3, &p, 500, T0 + 1), ValidateOutcome::Throttled);
+        assert_eq!(last_index(&store, PEER, 3), 300);
+        // A small step is no catch-up and still goes through at once.
+        assert_eq!(present(&mut store, PEER, 3, &p, 301, T0 + 2), ValidateOutcome::Accepted);
+        // Almost 30 minutes after the first use: still empty. The credit is
+        // exact, to the second.
+        assert_eq!(present(&mut store, PEER, 3, &p, 500, T0 + 1799), ValidateOutcome::Throttled);
+        assert_eq!(present(&mut store, PEER, 3, &p, 500, T0 + 1800), ValidateOutcome::Accepted);
+        assert_eq!(present(&mut store, PEER, 3, &p, 700, T0 + 1800), ValidateOutcome::Throttled);
+        // A long quiet time earns no more than the two of the bucket.
+        assert_eq!(present(&mut store, PEER, 3, &p, 700, T0 + 100_000), ValidateOutcome::Accepted);
+        assert_eq!(present(&mut store, PEER, 3, &p, 900, T0 + 100_000), ValidateOutcome::Accepted);
+        assert_eq!(last_index(&store, PEER, 3), 900);
+    }
+
+    #[test]
+    fn the_whole_relay_catches_up_16_times_at_once_and_8_more_each_second() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p = positions(0x14, STEP_VERSION_TAGGED, 300);
+        // 17 owners, each with its own chain (the same values do no harm: the
+        // key includes the owner).
+        let peers: Vec<[u8; 33]> = (0..17u8).map(|n| [0x70 + n; 33]).collect();
+        for peer in &peers {
+            register(&mut store, reg_for(*peer, 4, &p, STEP_VERSION_TAGGED));
+        }
+        for peer in &peers[..16] {
+            assert_eq!(present(&mut store, *peer, 4, &p, 200, T0), ValidateOutcome::Accepted);
+        }
+        assert_eq!(present(&mut store, peers[16], 4, &p, 200, T0), ValidateOutcome::Throttled);
+        assert_eq!(last_index(&store, peers[16], 4), 0);
+        // The refusal cost the 17th chain nothing of its own: one second
+        // later the relay has earned 8 and this chain still has both of its.
+        assert_eq!(present(&mut store, peers[16], 4, &p, 200, T0 + 1), ValidateOutcome::Accepted);
+        // A chain that was already served has used one of its own, not both.
+        // Eight fit in that second, one went to the 17th, so seven are left
+        // (300 is more than 64 above 200: a catch-up again).
+        for peer in &peers[..7] {
+            assert_eq!(present(&mut store, *peer, 4, &p, 300, T0 + 1), ValidateOutcome::Accepted);
+        }
+        assert_eq!(present(&mut store, peers[7], 4, &p, 300, T0 + 1), ValidateOutcome::Throttled);
+    }
+
+    #[test]
+    fn a_wrong_value_spends_the_budget_and_leaves_the_counter() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p = positions(0x15, STEP_VERSION_LEGACY, 400);
+        register(&mut store, reg_for(PEER, 5, &p, STEP_VERSION_LEGACY));
+        let wrong = [0xEE; 32];
+        for k in 0..2 {
+            let (out, ticket) = store.validate_at_queued(&PEER, 1, &[5; 16], 100, &wrong, T0).unwrap();
+            assert_eq!(out, ValidateOutcome::BadChainValue, "wrong value {k}");
+            assert!(ticket.is_none());
+        }
+        assert_eq!(last_index(&store, PEER, 5), 0);
+        // The right value has no budget left either: repeating a wrong one is
+        // not free.
+        assert_eq!(present(&mut store, PEER, 5, &p, 100, T0), ValidateOutcome::Throttled);
+        // Small steps are untouched by all this.
+        assert_eq!(present(&mut store, PEER, 5, &p, 1, T0), ValidateOutcome::Accepted);
+    }
+
+    #[test]
+    fn counters_never_go_back_whatever_the_budget() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p = positions(0x16, STEP_VERSION_TAGGED, 400);
+        register(&mut store, reg_for(PEER, 6, &p, STEP_VERSION_TAGGED));
+        assert_eq!(present(&mut store, PEER, 6, &p, 300, T0), ValidateOutcome::Accepted);
+        for i in [299u32, 250, 100, 1] {
+            assert_eq!(present(&mut store, PEER, 6, &p, i, T0 + 100_000), ValidateOutcome::OutOfRange, "index {i}");
+        }
+        assert_eq!(last_index(&store, PEER, 6), 300);
+    }
+
+    #[test]
+    fn the_budget_is_in_memory_and_a_restart_hands_out_a_fresh_one() {
+        let tmp = TempDir::new().unwrap();
+        let p = positions(0x17, STEP_VERSION_TAGGED, 1000);
+        {
+            let mut store = open(tmp.path());
+            register(&mut store, reg_for(PEER, 7, &p, STEP_VERSION_TAGGED));
+            assert_eq!(present(&mut store, PEER, 7, &p, 100, T0), ValidateOutcome::Accepted);
+            assert_eq!(present(&mut store, PEER, 7, &p, 300, T0), ValidateOutcome::Accepted);
+            assert_eq!(present(&mut store, PEER, 7, &p, 500, T0), ValidateOutcome::Throttled);
+        }
+        let mut store = open(tmp.path());
+        assert_eq!(last_index(&store, PEER, 7), 300);
+        assert_eq!(present(&mut store, PEER, 7, &p, 500, T0), ValidateOutcome::Accepted);
+    }
+
+    #[test]
+    fn jumps_past_the_limit_or_the_end_stay_refused_and_cost_no_budget() {
+        // An entry an older relay stored with a length over today's limit.
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let length = 40_000u32;
+        let p = positions(0x18, STEP_VERSION_LEGACY, length);
+        let owner = devices::store_key(&PEER, 1);
+        store.map.insert(
+            (owner, [8; 16]),
+            ChainState {
+                seq: 0,
+                root: p[length as usize],
+                length,
+                last_index: 0,
+                last_value: p[length as usize],
+                registered_unix: T0,
+                last_used_unix: T0,
+                step_version: STEP_VERSION_LEGACY,
+                retire_at_unix: None,
+                catchup: Bucket::full(CATCHUP_CHAIN_BURST * CATCHUP_CHAIN_REFILL_SECS),
+            },
+        );
+        for i in [MAX_CHAIN_LENGTH + 1, 33_000, 39_999] {
+            assert_eq!(present(&mut store, PEER, 8, &p, i, T0), ValidateOutcome::OutOfRange, "index {i}");
+        }
+        // Past the end is refused as always.
+        let value = p[0];
+        let (out, _) = store.validate_at_queued(&PEER, 1, &[8; 16], length + 1, &value, T0).unwrap();
+        assert_eq!(out, ValidateOutcome::OutOfRange);
+        // Three refusals did not use the budget: the largest allowed jump
+        // still walks, and so does a second one.
+        assert_eq!(present(&mut store, PEER, 8, &p, MAX_CHAIN_LENGTH, T0), ValidateOutcome::Accepted);
+        assert_eq!(present(&mut store, PEER, 8, &p, MAX_CHAIN_LENGTH + 1_000, T0), ValidateOutcome::Accepted);
+    }
+
+    /// Not a bound on anything: prints how long the lock is held when the
+    /// largest burst the buckets allow (16 catch-ups of the longest chain)
+    /// arrives at once. Run with `-- --nocapture`. The threshold is generous
+    /// because the test runs in an unoptimized build.
+    #[test]
+    fn sixteen_catch_ups_at_once_hold_the_lock_for_a_measured_time() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = open(tmp.path());
+        let p = positions(0x19, STEP_VERSION_TAGGED, MAX_CHAIN_LENGTH);
+        let peers: Vec<[u8; 33]> = (0..16u8).map(|n| [0x90 + n; 33]).collect();
+        for peer in &peers {
+            register(&mut store, reg_for(*peer, 9, &p, STEP_VERSION_TAGGED));
+        }
+        let started = std::time::Instant::now();
+        let mut tickets = Vec::new();
+        for peer in &peers {
+            let value = token(&p, MAX_CHAIN_LENGTH, MAX_CHAIN_LENGTH);
+            let (out, ticket) = store.validate_at_queued(peer, 1, &[9; 16], MAX_CHAIN_LENGTH, &value, T0).unwrap();
+            assert_eq!(out, ValidateOutcome::Accepted);
+            tickets.push(ticket.unwrap());
+        }
+        let held = started.elapsed();
+        for ticket in tickets {
+            ticket.wait().unwrap();
+        }
+        println!("catch-up burst: 16 walks of {} steps took {:?} under the lock", MAX_CHAIN_LENGTH - 1, held);
+        assert!(held < Duration::from_secs(10), "{held:?}");
     }
 }

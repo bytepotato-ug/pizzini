@@ -154,8 +154,10 @@ struct TransferInDoubtView: View {
 struct TransferToNewPhoneView: View {
     @Bindable var store: ChatStore
     @State private var flow = TransferSendFlow()
-    @State private var authenticated = false
     @State private var authError: String?
+    /// Fresh confirmation of the device owner, handed to the flow with the
+    /// scanned code. Every start, the retry included, needs a new one.
+    @State private var presence: PresenceToken?
     @State private var scanning = false
     @State private var scanError: String?
     @Environment(\.dismiss) private var dismiss
@@ -231,8 +233,9 @@ struct TransferToNewPhoneView: View {
                 Text(verbatim: String(localized: "Done. Pizzini on this phone has been erased.", comment: "Final message on the old phone after a device transfer"))
             case .failed(let failure):
                 FailureView(failure: failure, retryTitle: String(localized: "Try again", comment: "Button after a failed device transfer")) {
+                    // A retry confirms again, like the first start.
                     flow.cancel()
-                    scanning = true
+                    Task { await authenticateAndScan() }
                 }
             }
         }
@@ -252,7 +255,11 @@ struct TransferToNewPhoneView: View {
                 onScanned: { text in
                     scanning = false
                     do {
-                        flow.start(scanned: try TransferQRPayload.parse(text))
+                        let payload = try TransferQRPayload.parse(text)
+                        guard let token = presence, flow.start(scanned: payload, token: token) else {
+                            authError = PresenceGate.couldNotConfirm
+                            return
+                        }
                     } catch {
                         scanError = String(localized: "That is not a transfer code from Pizzini. On the new phone choose Transfer from my old phone and scan the code it shows.", comment: "Error on the old phone when the scanned QR code is not a transfer code")
                     }
@@ -305,7 +312,7 @@ struct TransferToNewPhoneView: View {
         authError = nil
         scanError = nil
         do {
-            try await LockManager.shared.authenticate(
+            presence = try await LockManager.shared.confirmPresence(
                 reason: String(localized: "Confirm it is you before Pizzini moves to a new phone", comment: "Reason line in the Face ID or passcode prompt before a device transfer starts"),
             )
             scanning = true

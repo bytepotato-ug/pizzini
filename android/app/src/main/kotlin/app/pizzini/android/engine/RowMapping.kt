@@ -42,10 +42,10 @@ object RowMapping {
             val attachment = meta?.let {
                 AttachmentInfo(
                     filename = it.filename,
-                    mime = it.mime,
+                    mime = MimeRule.safe(it.mime),
                     size = it.size,
                     tier = it.tier,
-                    isImage = isImage(it.filename, it.mime),
+                    isImage = isImage(it.filename, MimeRule.safe(it.mime)),
                     available = ctx.fileAvailable(r.id),
                     warning = when (it.tier) {
                         "codeOnTap" -> FileWarning.EXECUTABLE

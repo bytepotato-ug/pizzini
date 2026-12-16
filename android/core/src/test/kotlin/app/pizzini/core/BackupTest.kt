@@ -332,8 +332,8 @@ class BackupTest {
         val bob = plainPeer(port)
         val alice = storagePeer(port, storage, store)
         runBlocking {
-            bob.messenger.addContactCard(card(alice))
-            alice.messenger.addContactCard(card(bob))
+            bob.messenger.addContactCard(card(alice), false)
+            alice.messenger.addContactCard(card(bob), false)
         }
         alice.events.next("Alice: chain from Bob") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob.id) } }
         bob.events.next("Bob: chain from Alice") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(alice.id) } }
@@ -420,6 +420,8 @@ class BackupTest {
             closed = true
             outbox.add(ByteArray(0))
         }
+
+        override fun remoteLabel(): String? = null
     }
 
     private fun pipePair(): Pair<Pipe, Pipe> {
@@ -457,6 +459,8 @@ class BackupTest {
         override fun startListening(serviceName: String) { log.add("new:listen") }
         override fun stopListening() { log.add("new:stop_listening") }
         override fun availableSpace(): ULong? = null
+        override fun committing(kind: SnapshotKindRecord) {}
+        override fun commitFailed() {}
         override fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray) { log.add("new:committed"); committedHash = snapshotHash }
         override fun eraseThisPhone() { log.add("new:erase") }
         override fun abandonUnconfirmedLink() { log.add("new:abandon") }

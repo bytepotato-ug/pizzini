@@ -52,6 +52,15 @@ interface NewPhoneOps {
     /** CONFIRMED was sent (or the user said the old phone is erased): connect with the imported identity. */
     fun goOnline()
 
+    /**
+     * Right before the import writes anything: for a transfer ([kind] `TRANSFER`) persist the "in doubt, new phone" mark now, so a
+     * process that dies between the import and [committed] still starts offline with the decision screen. A linked device has no mark.
+     */
+    fun committing(kind: SnapshotKindRecord)
+
+    /** The import failed and rolled back: take back what [committing] persisted. */
+    fun commitFailed()
+
     /** The import committed: this install holds the identity now. Persist the flag, reload, stay offline. */
     fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray, resume: ResumeMaterialRecord?)
 
@@ -148,10 +157,14 @@ class NewPhoneFlow(
     var listenFailed: Boolean = false
         private set
 
-    /** The text of the QR code while the phase is `Waiting`. */
-    @Volatile
-    var qrText: String? = null
-        private set
+    private val _qr = MutableStateFlow<String?>(null)
+
+    /**
+     * The text of the QR code while the phase is `Waiting`. The core replaces it after its lifetime (new key, code and service name)
+     * and reports `Waiting` again, which a phase flow does not repeat, so the screen watches this flow instead.
+     */
+    val qr: StateFlow<String?> = _qr.asStateFlow()
+    val qrText: String? get() = _qr.value
 
     private val host = object : NewPhoneHost {
         override fun holdRelays() = hostStep { ops.holdRelays() }
@@ -174,10 +187,14 @@ class NewPhoneFlow(
         }
 
         override fun availableSpace(): ULong? = freeSpace()
+        override fun committing(kind: SnapshotKindRecord) = hostStep { ops.committing(kind) }
+        override fun commitFailed() = hostStep { ops.commitFailed() }
         override fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray) = hostStep { ops.committed(kind, snapshotHash, transfer?.resumeMaterial()) }
         override fun eraseThisPhone() = hostStep { ops.eraseThisPhone() }
         override fun abandonUnconfirmedLink() = hostStep { ops.eraseThisPhone() }
         override fun onPhase(phase: NewPhaseRecord) {
+            // Read the code before the phase is published, so a screen that reacts to the phase never shows the expired one.
+            if (phase == NewPhaseRecord.Waiting) transfer?.let { _qr.value = runCatching { it.qrText() }.getOrNull() ?: _qr.value }
             _phase.value = phase
         }
     }
@@ -186,11 +203,12 @@ class NewPhoneFlow(
     fun start(): Boolean {
         close()
         listenFailed = false
+        _qr.value = null
         val t = PizziniNewPhoneTransfer.withFiles(host, storage, files, spoolDir.absolutePath, timing)
         transfer = t
         return try {
             t.start(kind, devicePublic)
-            qrText = t.qrText()
+            _qr.value = t.qrText()
             true
         } catch (e: Exception) {
             false

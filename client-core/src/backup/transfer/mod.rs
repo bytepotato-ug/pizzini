@@ -6,6 +6,7 @@
 //! | [`frame`] | the transport frames (`BEGIN`, `CHUNK`, `END`, `READY`, `CONFIRMED`, `REJECTED`, `ABORT`) |
 //! | [`qr`] | the QR payload `pizzini-transfer:1:...` (and version 2 for linking) |
 //! | [`channel`] | the secure channel over a [`Transport`], with the six digit check number |
+//! | [`source`] | the label of a peer's address, the key of the per source failure count |
 //! | [`session`] | the byte protocol: [`session::send`] (old phone), [`session::receive`] (new phone), late confirmation |
 //! | [`flows`] | both state machines with the platform behind small traits, the offline rules of PROTOCOL 21.3 |
 //!
@@ -18,6 +19,7 @@ pub mod frame;
 pub mod noise;
 pub mod qr;
 pub mod session;
+pub mod source;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -47,6 +49,11 @@ pub trait Transport: Send + Sync {
     fn receive_exact<'a>(&'a self, count: usize) -> BoxFut<'a, Result<Vec<u8>, TransferError>>;
     /// Close the connection. A pending `receive_exact` fails. Safe to call repeatedly.
     fn close(&self);
+    /// Where the peer comes from, as [`source::source_label`] spells it (IPv4 whole, IPv6 the first 64 bits), `None` when the
+    /// platform cannot tell. The new phone counts failed handshakes per label.
+    fn remote_label(&self) -> Option<String> {
+        None
+    }
 }
 
 /// One end of an in memory byte pipe ([`memory_pair`]).

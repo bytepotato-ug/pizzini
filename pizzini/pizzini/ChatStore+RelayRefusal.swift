@@ -1,13 +1,15 @@
 import Foundation
 import PizziniCryptoCore
 
-/// A relay refused this account's HELLO because it remembers a different post-quantum identity for it (docs/PROTOCOL.md 7.14.5a).
+/// A relay refused this account's HELLO because it remembers a different post-quantum identity for it, or because it requires
+/// one this device does not have yet (docs/PROTOCOL.md 7.14.5a).
 ///
 /// What the user needs: what happened, what it means, when it resolves, and that other relays may still work, in a calm
 /// voice and without a retry loop. The relay forgets the identity by itself after at most seven days without a connection from
 /// it, so the app waits an hour between attempts (a manual "Reconnect now" still tries at once).
 struct PQRefusal: Equatable, Sendable {
-    /// 1 another identity is pinned, 2 a HELLO without one for a pinned account, 3 the relay's table is full.
+    /// 1 another identity is pinned, 2 a HELLO without one for a pinned account, 3 the relay's table is full, 4 the relay
+    /// requires this account's post-quantum identity and this device has none yet (waiting does not help, the retry stays slow).
     let reason: UInt8
     /// Whole days until the relay forgets the pinned identity if it stops connecting; 0 when unknown.
     let days: UInt8
@@ -19,6 +21,9 @@ extension ChatStore {
 
     /// The calm explanation shown in Settings, Relays for a relay that refused this account.
     static func pqRefusalText(_ refusal: PQRefusal) -> String {
+        if refusal.reason == 4 {
+            return String(localized: "This relay needs this account's post-quantum identity. This device does not have it yet.", comment: "Detail text of an expanded relay row in Settings, Relays when the relay refuses a device that has no post-quantum identity for this account yet")
+        }
         if refusal.reason == 3 {
             return String(localized: "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.", comment: "Detail text of an expanded relay row in Settings, Relays when the relay's table of post-quantum identities is full")
         }

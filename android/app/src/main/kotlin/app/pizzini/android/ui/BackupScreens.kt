@@ -47,6 +47,8 @@ import app.pizzini.android.AppGraph
 import app.pizzini.android.R
 import app.pizzini.android.backup.BackupReminder
 import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.lock.Confirmation
+import app.pizzini.android.lock.ConfirmedPresence
 import java.text.DateFormat
 import java.util.Date
 
@@ -65,8 +67,12 @@ fun BackupAndTransferSection(graph: AppGraph, engine: PizziniEngine, onTransfer:
     var error by remember { mutableStateOf<String?>(null) }
     val reason = stringResource(R.string.confirm_it_is_you_before_pizzini_1c2a66)
     val noLock = stringResource(R.string.set_a_screen_lock_on_this_phone_9a3242)
+    // The confirmation is held while the system file picker is open, and is used up by the one backup it allows.
+    var held by remember { mutableStateOf<ConfirmedPresence?>(null) }
     val creator = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) vm.create(context.contentResolver, uri)
+        val presence = held
+        held = null
+        if (uri != null) vm.create(context.contentResolver, uri, presence)
     }
 
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -78,9 +84,12 @@ fun BackupAndTransferSection(graph: AppGraph, engine: PizziniEngine, onTransfer:
                 vm.dismissWork()
                 confirm(reason) { r ->
                     when (r) {
-                        Presence.CONFIRMED -> if (vm.settings.value == null) onSetup() else creator.launch(backupFileName(System.currentTimeMillis()))
-                        Presence.UNAVAILABLE -> error = noLock
-                        Presence.CANCELLED -> {}
+                        is Confirmation.Confirmed -> if (vm.settings.value == null) onSetup() else {
+                            held = r.presence
+                            creator.launch(backupFileName(System.currentTimeMillis()))
+                        }
+                        Confirmation.Unavailable -> error = noLock
+                        Confirmation.Cancelled -> {}
                     }
                 }
             },
@@ -164,13 +173,13 @@ fun RecoveryKeyScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit
     val noLock = stringResource(R.string.set_a_screen_lock_on_this_phone_9a3242)
     val on = settings != null
 
-    fun gated(action: () -> Unit) {
+    fun gated(action: (ConfirmedPresence) -> Unit) {
         error = null
         confirm(reason) { r ->
             when (r) {
-                Presence.CONFIRMED -> action()
-                Presence.UNAVAILABLE -> error = noLock
-                Presence.CANCELLED -> {}
+                is Confirmation.Confirmed -> action(r.presence)
+                Confirmation.Unavailable -> error = noLock
+                Confirmation.Cancelled -> {}
             }
         }
     }
@@ -186,7 +195,7 @@ fun RecoveryKeyScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Unit
                 Text(if (on) stringResource(R.string.make_a_new_recovery_key_5edcc0) else stringResource(R.string.turn_on_encrypted_backups_004aa2))
             }
             if (on) {
-                OutlinedButton(onClick = { gated { vm.disable() } }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { gated { p -> vm.disable(p) } }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.turn_off_backups_8356a5), color = MaterialTheme.colorScheme.error)
                 }
             }

@@ -163,7 +163,7 @@ fn every_swift_vector_replays_byte_for_byte() {
                 assert_eq!(Frame::decode(Direction::ToRelay, 3, &hx(out)).unwrap(), Frame::StatusRequest);
             }
             "register_chain" => {
-                let f = Frame::RegisterChain { chain_id: arr(hx(&i["chain_id"])), root: arr(hx(&i["root"])), length: n(&i["length"]) as u32 };
+                let f = Frame::RegisterChain { chain_id: arr(hx(&i["chain_id"])), root: arr(hx(&i["root"])), length: n(&i["length"]) as u32, version: 0 };
                 let enc = f.encode(4).unwrap();
                 assert_eq!(enc, hx(out), "{name}");
                 assert_eq!(Frame::decode(Direction::ToRelay, 4, &enc).unwrap(), f);
@@ -298,8 +298,8 @@ fn every_swift_vector_replays_byte_for_byte() {
             "delivery_token_namespace" => {
                 assert_eq!(delivery_token_namespace(i["host"].as_str().unwrap(), n(&i["port"]) as u16), hx(out), "{name}")
             }
-            "hashcash_challenge" => {
-                assert_eq!(hashcash_challenge(&hx(&i["to_id"]), n(&i["hour"])).unwrap().to_vec(), hx(out), "{name}")
+            "hashcash_challenge_v2" => {
+                assert_eq!(hashcash_challenge(&hx(&i["to_id"]), &hx(&i["from_id"]), n(&i["hour"])).unwrap().to_vec(), hx(out), "{name}")
             }
             other => panic!("vector {name}: unknown op {other}; extend golden.rs"),
         }
@@ -309,7 +309,7 @@ fn every_swift_vector_replays_byte_for_byte() {
     let ops = [
         "hello_tag", "hello_signing_payload", "hello", "routed", "bundle_request", "from_addressed", "register_push", "deregister_push",
         "status_request", "register_chain", "cover", "framed", "parse_routed", "parse_from_addressed", "parse_bundle_request",
-        "parse_status_response", "fanout_verdict", "onion_canonical", "delivery_token_namespace", "hashcash_challenge",
+        "parse_status_response", "fanout_verdict", "onion_canonical", "delivery_token_namespace", "hashcash_challenge_v2",
     ];
     for op in ops {
         assert!(seen.get(op).copied().unwrap_or(0) > 0, "no vector for op {op}");
@@ -320,15 +320,52 @@ fn every_swift_vector_replays_byte_for_byte() {
 
 #[test]
 fn hashcash_challenge_matches_the_relays_own_unit_test_construction() {
-    // relay/src/main.rs `hashcash_challenge_matches_ios_construction` builds the iOS input by hand:
-    // tag || u16_be(len) || peer_id || u64_be(hour), hashed with BLAKE3. Rebuild it independently here.
-    let peer = vec![0x42u8; 33];
+    // relay/src/main.rs `f301_challenge_bytes_match_client_encoder` builds the input by hand:
+    // tag || u16_be(len(to)) || to || u16_be(len(from)) || from || u64_be(hour), hashed with BLAKE3. Rebuild it independently here.
+    let to = vec![0x42u8; 33];
+    let from = vec![0x43u8; 33];
     let hour = 123_456u64;
-    let mut input = b"pizzini.hashcash.bundle.v1".to_vec();
-    input.extend_from_slice(&(peer.len() as u16).to_be_bytes());
-    input.extend_from_slice(&peer);
+    let mut input = b"pizzini.hashcash.bundle.v2".to_vec();
+    input.extend_from_slice(&(to.len() as u16).to_be_bytes());
+    input.extend_from_slice(&to);
+    input.extend_from_slice(&(from.len() as u16).to_be_bytes());
+    input.extend_from_slice(&from);
     input.extend_from_slice(&hour.to_be_bytes());
-    assert_eq!(hashcash_challenge(&peer, hour).unwrap(), *blake3::hash(&input).as_bytes());
-    // A different hour or peer must change it (domain separation by construction).
-    assert_ne!(hashcash_challenge(&peer, hour + 1).unwrap(), hashcash_challenge(&peer, hour).unwrap());
+    assert_eq!(hashcash_challenge(&to, &from, hour).unwrap(), *blake3::hash(&input).as_bytes());
+    // A different hour, recipient or requester must change it (domain separation by construction).
+    let base = hashcash_challenge(&to, &from, hour).unwrap();
+    assert_ne!(hashcash_challenge(&to, &from, hour + 1).unwrap(), base);
+    assert_ne!(hashcash_challenge(&from, &to, hour).unwrap(), base);
+}
+
+/// The expected values of the design, as fixed strings (computed by hand with a separate BLAKE3, not read from the
+/// vector file): the same inputs and nonces every implementation must reproduce.
+#[test]
+fn hashcash_v2_matches_the_fixed_values_of_the_design() {
+    use pizzini_client_core::hashcash::verify;
+    let id = |first: u8, fill: u8, len: usize| {
+        let mut v = vec![fill; len];
+        v[0] = first;
+        v
+    };
+    let to_a = id(0x05, 0x01, 33);
+    let from_a = id(0x05, 0x02, 33);
+    let cases: [(Vec<u8>, Vec<u8>, u64, &str); 4] = [
+        (to_a.clone(), from_a.clone(), 490_000, "c5617a7bf5bee945686763fe3f8e4ef25fe1a1236ee02f61da9b361c2e32f9e5"),
+        (to_a.clone(), from_a.clone(), 0, "a4540c332a690f1891fd3b868dba18d87112e8d4d2de8c37a87271fd84225497"),
+        (vec![0x05; 33], vec![0x07; 64], u64::MAX, "bff789f08ce4e59b3928c74c73c5d317777ce2905e4acc5558a2c26bee4a701b"),
+        (id(0x05, 0x02, 33), id(0x05, 0x01, 33), 490_000, "3450f20f17f91b4bcb99f065a2c0db49ec60238d185cb5012d8921b086e76842"),
+    ];
+    for (to, from, hour, want) in cases {
+        assert_eq!(hex(&hashcash_challenge(&to, &from, hour).unwrap()), want);
+    }
+    // First valid nonce from 0 for challenge A, and the negative cases.
+    assert!(verify(&to_a, &from_a, 490_000, 81, 8));
+    assert!(!verify(&to_a, &from_a, 490_000, 81, 12));
+    assert!(verify(&to_a, &from_a, 490_000, 2270, 12));
+    assert!(verify(&to_a, &from_a, 490_000, 2270, 16));
+    // A proof of one requester is worthless for another.
+    assert!(!verify(&to_a, &id(0x05, 0x03, 33), 490_000, 2270, 12));
+    // The challenge of the old tag is not accepted for the new one.
+    assert_ne!(hex(&hashcash_challenge(&to_a, &from_a, 490_000).unwrap()), "61643ca7c0f8fa59a04b42d8a41108bdd407397daeadd98bd5a156571971ca26");
 }

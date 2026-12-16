@@ -499,7 +499,7 @@ impl Messenger {
         let op = GroupOp::sign_versioned(&self.signer(), version, id, 0, group::ZERO_PARENT_DIGEST, local, self.now_ms(), group::member_set_root(&[]), kind)
             .ok_or_else(|| MessengerError::Crypto("could not sign the Create".into()))?;
         let bytes = op.encoded().map_err(|e| MessengerError::GroupRefused(e.to_string()))?;
-        let mut g = ChatGroup::create_from_create(&op, &bytes).ok_or_else(|| MessengerError::GroupRefused("structural".into()))?;
+        let mut g = ChatGroup::create_from_create(&op, &bytes, self.now()).ok_or_else(|| MessengerError::GroupRefused("structural".into()))?;
         // The creator accepted by creating (:144-148).
         g.pending_invitation = false;
         let dist: [u8; 16] = rand_bytes();
@@ -591,29 +591,29 @@ impl Messenger {
         Ok(())
     }
 
-    fn guard_member_action(&self, group_id: &[u8], target: &[u8]) -> Result<GroupId, MessengerError> {
+    fn guard_member_action(&self, group_id: &[u8], target: &[u8], action: group::MemberAction) -> Result<GroupId, MessengerError> {
         let id = gid_of(group_id).ok_or(MessengerError::UnknownGroup)?;
         let t = pid(target).ok_or(MessengerError::BadIdentity)?;
         let st = self.st();
         let g = st.groups.iter().find(|g| g.id == id).ok_or(MessengerError::UnknownGroup)?;
-        group::can_act_on_member(g, &self.local_pid(), &t).map_err(|e| MessengerError::GroupRefused(format!("{e:?}")))?;
+        group::can_act_on_member(g, &self.local_pid(), &t, action).map_err(|e| MessengerError::GroupRefused(format!("{e:?}")))?;
         Ok(id)
     }
 
     pub async fn remove_from_group(&self, group_id: &[u8], member: &[u8]) -> Result<(), MessengerError> {
-        let id = self.guard_member_action(group_id, member)?;
+        let id = self.guard_member_action(group_id, member, group::MemberAction::Remove)?;
         let t = pid(member).ok_or(MessengerError::BadIdentity)?;
         self.sign_apply_broadcast(&id, GroupOpKind::RemoveMember { peer_id: t }, "Couldn't remove this member").await
     }
 
     pub async fn promote_to_admin(&self, group_id: &[u8], member: &[u8]) -> Result<(), MessengerError> {
-        let id = self.guard_member_action(group_id, member)?;
+        let id = self.guard_member_action(group_id, member, group::MemberAction::Promote)?;
         let t = pid(member).ok_or(MessengerError::BadIdentity)?;
         self.sign_apply_broadcast(&id, GroupOpKind::PromoteAdmin { peer_id: t }, "Couldn't change this member's role").await
     }
 
     pub async fn demote_from_admin(&self, group_id: &[u8], member: &[u8]) -> Result<(), MessengerError> {
-        let id = self.guard_member_action(group_id, member)?;
+        let id = self.guard_member_action(group_id, member, group::MemberAction::Demote)?;
         let t = pid(member).ok_or(MessengerError::BadIdentity)?;
         self.sign_apply_broadcast(&id, GroupOpKind::DemoteAdmin { peer_id: t }, "Couldn't change this member's role").await
     }
@@ -955,12 +955,20 @@ impl Messenger {
     async fn fan_out_group_payload(&self, id: &GroupId, kind: InnerKind, plaintext: &[u8], row: Option<(String, Option<Vec<u8>>)>) -> Result<GroupSend, MessengerError> {
         let dist = self.group_send_gates(id).await?;
         let local = self.local_pid();
+        // The chain head rides inside the ciphertext. Read right before encrypting with no await in between, after the
+        // gates (a rotation there signs an operation and moves the epoch). The transcript for our own other devices below
+        // is built from `plaintext`, which has no head.
+        let headed = {
+            let st = self.st();
+            let g = st.groups.iter().find(|g| &g.id == id).ok_or(MessengerError::UnknownGroup)?;
+            group::wrap_head(g.current_epoch, &g.last_op_digest, plaintext)
+        };
         let ciphertext = self
             .0
             .store
             .lock()
             .map_err(|_| MessengerError::Lock)?
-            .group_encrypt(dist, plaintext)
+            .group_encrypt(dist, &headed)
             .map_err(|e| {
                 self.append_system(id, "Couldn't encrypt this message. Try sending it again.".into());
                 MessengerError::Crypto(e.to_string())
@@ -1079,7 +1087,7 @@ impl Messenger {
                 let st = self.st();
                 (st.contacts.contains_key(op.operator_identity.as_slice()), st.groups.iter().any(|g| g.id == op.group_id))
             };
-            match group::evaluate_incoming_create(&op, &sender_p, &local, contact, exists) {
+            match group::evaluate_incoming_create(&op, &sender_p, &local, contact, exists, self.now()) {
                 IncomingCreate::Drop(why) => self.diag(format!("groupOp Create dropped: {why:?}")),
                 // A group made on another device of OUR account: joined at once, this device makes a chain of its own and
                 // sends it to the members (`adoptGroupCreatedOnSibling`, :2008).
@@ -1187,7 +1195,7 @@ impl Messenger {
         }
         let verdict = {
             let st = self.st();
-            group::evaluate_incoming_bootstrap(payload, &sender_p, &local, &|p| st.contacts.contains_key(p.as_slice()), &|g| st.groups.iter().any(|x| &x.id == g))
+            group::evaluate_incoming_bootstrap(payload, &sender_p, &local, &|p| st.contacts.contains_key(p.as_slice()), &|g| st.groups.iter().any(|x| &x.id == g), self.now())
         };
         match verdict {
             Err(why) => self.diag(format!("bootstrap dropped: {why:?}")),
@@ -1257,7 +1265,7 @@ impl Messenger {
     }
 
     /// The shared receive ladder of kinds 0x06, 0x11 and 0x0A (`receiveGroupSenderKeyPayload` :2074): the gates, then
-    /// decrypt. `Ok(None)`: dropped, or decrypted but not shown (pending invitation).
+    /// decrypt. `None`: dropped, or not shown because the invitation is pending (then it is dropped before the decryption).
     pub(super) fn receive_group_ciphertext(&self, sender: &[u8], payload: &[u8], label: &str) -> Option<(GroupId, Vec<u8>, Vec<u8>)> {
         let sender_p = pid(sender)?;
         let verdict = group::evaluate_incoming_group_message(payload, &sender_p, &self.st().groups);
@@ -1268,29 +1276,59 @@ impl Messenger {
                 return None;
             }
         };
+        // Nothing is shown before the user joins, so nothing is decrypted either: the decryption would advance the chain and
+        // rewrite the session for every message of a contact who invited us, without a bound. The chain does not have to be
+        // kept in step meanwhile: an honest chain carries at most 255 + 1024 messages (the rotation gate and the longest
+        // file), and the first decryption after the acceptance winds forward by itself, far below the limit of the sender
+        // key implementation. The key distribution is installed on its own path, whatever the invitation says.
+        if !show {
+            return None;
+        }
         let (gid, ciphertext) = group::decode_group_body(payload)?;
         let _ = idx;
         let sender_ref = pizzini_crypto_core::peer_ref(sender, self.st().dev.rx_device);
+        #[cfg(feature = "loopback-transport")]
+        GROUP_DECRYPT_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let plaintext = match self.0.store.lock().ok()?.group_decrypt(&sender_ref, &ciphertext) {
             Ok(p) => p,
             Err(_) => {
-                if show {
-                    self.append_system(&gid, "A message from a member couldn't be decrypted. Their keys may not have arrived yet.".into());
-                }
+                self.append_system(&gid, "A message from a member couldn't be decrypted. Their keys may not have arrived yet.".into());
                 return None;
             }
         };
         let _ = self.persist();
-        if !show {
-            // Decrypted to keep the chain in step; nothing is shown before the user joins (:2135-2146).
-            return None;
-        }
         Some((gid, ciphertext, plaintext))
+    }
+
+    /// Take the chain head off a decrypted group text or action, compare it with our chain and warn when a member keeps
+    /// sending a head that disagrees with it. `None`: no usable head, the message is dropped (the head is mandatory).
+    fn take_group_head(&self, gid: &GroupId, sender: &[u8], pt: Vec<u8>, label: &str) -> Option<Vec<u8>> {
+        let (head, rest) = match group::split_head(&pt) {
+            Ok(v) => v,
+            Err(e) => {
+                self.diag(format!("{label} dropped: no chain head ({e:?})"));
+                return None;
+            }
+        };
+        let sender_p = pid(sender)?;
+        let warn = {
+            let mut st = self.st();
+            let g = st.groups.iter_mut().find(|g| &g.id == gid)?;
+            let verdict = group::head_verdict(g, head.epoch, &head.last_op_digest);
+            let ours = (g.current_epoch, g.last_op_digest);
+            g.head_records.observe(&sender_p, verdict, &head, ours)
+        };
+        if warn {
+            let name = self.member_display_name(gid, &sender_p);
+            self.append_system(gid, format!("Group integrity warning: {name} sees a different version of this group than this device. An admin can resynchronise the group."));
+        }
+        Some(rest.to_vec())
     }
 
     /// `handleGroupChat` (:2037).
     pub(super) fn handle_group_chat(&self, sender: &[u8], payload: &[u8], pairwise_mid: MessageId) {
         let Some((gid, ct, pt)) = self.receive_group_ciphertext(sender, payload, "groupChat") else { return };
+        let Some(pt) = self.take_group_head(&gid, sender, pt, "groupChat") else { return };
         let text = crate::envelope::foundation_utf8(&pt).unwrap_or_else(|| format!("<{} non-utf8 bytes>", pt.len()));
         self.append_received_group_text(&gid, sender, text, &ct, pairwise_mid, None);
     }
@@ -1298,6 +1336,7 @@ impl Messenger {
     /// `handleGroupAction` (:2053).
     pub(super) fn handle_group_action(&self, sender: &[u8], payload: &[u8], pairwise_mid: MessageId) {
         let Some((gid, ct, pt)) = self.receive_group_ciphertext(sender, payload, "groupAction") else { return };
+        let Some(pt) = self.take_group_head(&gid, sender, pt, "groupAction") else { return };
         let (action, sent_at_ms) = match decode_group_plaintext_stamped(&pt) {
             Ok(v) => v,
             Err(e) => {
@@ -1331,8 +1370,18 @@ impl Messenger {
     }
 }
 
+/// How many group messages reached the sender key decryption in this process (test builds only).
+#[cfg(feature = "loopback-transport")]
+static GROUP_DECRYPT_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[cfg(feature = "loopback-transport")]
 impl Messenger {
+    /// Test hook, compiled only with the loopback transport: the number of group messages decrypted so far in this process,
+    /// so a test can show that a message dropped before the decryption never reached it.
+    pub fn group_decrypt_calls_for_test() -> u64 {
+        GROUP_DECRYPT_CALLS.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Test hook, compiled only with the loopback transport (never in a shipped build): one raw inner message (kind byte
     /// first) to a contact, sealed and sent like any other, so an end to end test can play a hostile or a lagging contact.
     pub async fn send_raw_inner_for_test(&self, peer: &[u8], inner: &[u8]) -> Result<(), MessengerError> {

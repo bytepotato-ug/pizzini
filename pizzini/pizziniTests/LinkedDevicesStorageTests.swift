@@ -32,7 +32,7 @@ struct LinkedDevicesStorageTests {
 
         try Migrator.run(on: db)
         #expect(try userVersion(db) == Schema.currentVersion)
-        #expect(Schema.currentVersion == 6)
+        #expect(Schema.currentVersion == 7)
 
         // Nothing was lost, the new columns are NULL (= device 1, no companions).
         let s = try db.prepare("SELECT recipient_device, companions, sealed_ciphertext FROM outbox WHERE message_id = ?;")

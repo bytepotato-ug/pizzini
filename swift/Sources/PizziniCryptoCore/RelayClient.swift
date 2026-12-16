@@ -65,6 +65,10 @@ public protocol RelayClientDelegate: AnyObject, Sendable {
     /// Relay answered our `requestStatus()` with the
     /// running binary's self-attestation snapshot.
     func relayClient(_ client: RelayClient, didReceiveStatus status: RelayStatus)
+    /// The relay told us why it did not accept a chain registration (or a token we hold). `chainID` is the relay-scoped
+    /// id we registered. A diagnostic, not a promise: the relay drops hints when its per-connection budget is spent.
+    /// The default implementation ignores it.
+    func relayClient(_ client: RelayClient, didReceiveChainNotice reason: UInt8, chainID: Data)
     /// A `FRAME_TYPE_CHAIN_SEED_DELIVERY` arrived. The payload is a
     /// sealed-sender envelope — feed straight to
     /// `Session.decryptSealed`. The host MUST verify the inner kind
@@ -89,7 +93,7 @@ public protocol RelayClientDelegate: AnyObject, Sendable {
     func relayClient(_ client: RelayClient, helloV4EndedWithoutAnyFrame: Bool)
     /// The relay refused the HELLO because it remembers a different post-quantum identity for this account (docs/PROTOCOL.md
     /// 7.14.5a). `reason`: 1 another identity is pinned, 2 a HELLO without one for a pinned account, 3 the relay's table is
-    /// full. `daysUntilLapse`: whole days until the relay forgets the pinned identity if it stops connecting (0 unknown).
+    /// full, 4 the relay requires a version 5 HELLO and this device has no post-quantum identity yet. `daysUntilLapse`: whole days until the relay forgets the pinned identity if it stops connecting (0 unknown).
     func relayClient(_ client: RelayClient, pqIdentityRefused reason: UInt8, daysUntilLapse: UInt8)
 }
 
@@ -114,6 +118,7 @@ public extension RelayClientDelegate {
         didReceiveChainSeedFrom fromPeer: Data,
         sealedCiphertext: Data
     ) {}
+    func relayClient(_ client: RelayClient, didReceiveChainNotice reason: UInt8, chainID: Data) {}
 }
 
 public final class RelayClient: @unchecked Sendable {
@@ -314,8 +319,14 @@ public final class RelayClient: @unchecked Sendable {
     /// Relay to client only: the refusal notice of docs/PROTOCOL.md 7.14.5a (`u8 reason`, `u8 days`), sent before the relay
     /// closes a connection whose HELLO its post-quantum pin refused. Match `FRAME_TYPE_REFUSED` in `relay/src/pq_pin_store.rs`.
     private static let frameTypeRefused: UInt8 = 14
-    /// What `state` says after such a refusal (the host shows its own, calmer text from the delegate call).
-    public static let refusedStateText = "This relay remembers a different post-quantum identity for this account."
+    /// What `state` says after such a refusal (the host shows its own, calmer text from the delegate call). Reason 4 means the
+    /// relay requires this account's post-quantum identity and this device has none yet, which is not a pin mismatch.
+    public static func refusedStateText(reason: UInt8) -> String {
+        if reason == 4 {
+            return "This relay needs this account's post-quantum identity. This device does not have it yet."
+        }
+        return "This relay remembers a different post-quantum identity for this account."
+    }
     /// The refusal the current connection ended with, if any: `reason` and whole `days` until the relay's pin lapses.
     public private(set) var pqRefusal: (reason: UInt8, days: UInt8)?
     private static let frameTypeStatusRequest: UInt8 = 8
@@ -352,6 +363,9 @@ public final class RelayClient: @unchecked Sendable {
     /// `check_delivery_token` on the relay side would reject a SEND
     /// here. Wire layout: `to_id(u16) ‖ from_id(u16) ‖ sealed`.
     private static let frameTypeChainSeedDelivery: UInt8 = 13
+    /// DEREGISTER_CHAIN (client to relay) and CHAIN_NOTICE (relay to client); layouts in `RelayWire`.
+    private static let frameTypeDeregisterChain: UInt8 = RelayWire.frameDeregisterChain
+    private static let frameTypeChainNotice: UInt8 = RelayWire.frameChainNotice
     /// Body length of a COVER frame. Sized to roughly match the
     /// smallest padded sealed_ciphertext bucket so a passive
     /// observer can't trivially distinguish covers from short
@@ -620,6 +634,11 @@ public final class RelayClient: @unchecked Sendable {
         pqRefusal = nil
         lastTargetHost = host
         deliveryTokenNamespace = Self.deliveryTokenNamespace(host: host, port: port)
+        // A test run never dials a relay (production onions included); see `TestRunGuard`.
+        if TestRunGuard.blocksNetwork {
+            state = .failed(Self.blockedInTestRunText)
+            return
+        }
         state = .connecting
         socksRetries = 0
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
@@ -648,6 +667,8 @@ public final class RelayClient: @unchecked Sendable {
         // is rejected outright — there is no clearnet/direct-TCP fallback.
         state = .failed("This relay isn't a Tor address.")
     }
+
+    public static let blockedInTestRunText = "Network is disabled in test runs."
 
     public static func deliveryTokenNamespace(host: String, port: UInt16) -> Data {
         var out = Data("pizzini.relay-target.v2".utf8)
@@ -798,6 +819,15 @@ public final class RelayClient: @unchecked Sendable {
     /// pasting an `app.pizzini.*` filter into Console.app sees one
     /// continuous timeline across the two subsystems.
     #if DEBUG
+    /// TEST SEAM, compiled into Debug builds only: hand one received frame payload (type byte first) to the same
+    /// reader a connection feeds, to check which delegate calls a frame causes without a relay.
+    public func receiveFrameForTesting(_ payload: Data) { handleFrame(payload) }
+
+    /// TEST SEAM, compiled into Debug builds only: delay the send-completion callback of every frame by this many
+    /// seconds, to prove that a caller which must wait for the send really waits (a loopback send otherwise completes
+    /// in microseconds, so waiting and not waiting look the same).
+    public var sendCompletionHoldForTesting: TimeInterval = 0
+
     /// TEST SEAM, compiled into Debug builds only: connect to a relay on the
     /// loopback interface over plain TCP, without Tor, to exercise HELLO and
     /// the addressed frames against a locally started relay binary. Any host
@@ -822,7 +852,7 @@ public final class RelayClient: @unchecked Sendable {
             case .ready:
                 self.streamReady(trailing: Data())
             case .failed(let err):
-                self.state = .failed(self.pqRefusal != nil ? Self.refusedStateText : "loopback: \(err)")
+                self.state = .failed(self.pqRefusal.map { Self.refusedStateText(reason: $0.reason) } ?? "loopback: \(err)")
             case .cancelled:
                 self.state = .idle
             default:
@@ -1052,13 +1082,13 @@ public final class RelayClient: @unchecked Sendable {
         targetPort: UInt16
     ) {
         // A reset right after a refusal notice is the refusal, not a Tor fault: no SOCKS retry (the pin only lapses with time).
-        if pqRefusal != nil {
+        if let refusal = pqRefusal {
             if let conn = connection {
                 conn.stateUpdateHandler = nil
                 conn.cancel()
             }
             connection = nil
-            state = .failed(Self.refusedStateText)
+            state = .failed(Self.refusedStateText(reason: refusal.reason))
             return
         }
         // Cancel the dead SOCKS connection so its stateUpdateHandler
@@ -1225,13 +1255,22 @@ public final class RelayClient: @unchecked Sendable {
     /// peer_id, then validates future v2 SENDs to us against the
     /// matching `(chain_id, root)`. Body layout matches the relay's
     /// `parse_register_chain`:
-    ///   `chain_id(16) ‖ root(32) ‖ length(4 BE)`.
+    ///   `chain_id(16) ‖ root(32) ‖ length(4 BE)` plus the step
+    ///   version byte for version 1 chains.
     /// Frame type 12, paralleling `frameTypeRegisterPush`.
-    public func sendRegisterChain(chainID: Data, root: Data, length: UInt32) {
+    public func sendRegisterChain(chainID: Data, root: Data, length: UInt32, version: UInt8 = 0) {
         precondition(chainID.count == 16, "chainID must be 16 bytes")
         precondition(root.count == 32, "root must be 32 bytes")
         guard let connection, state == .connected else { return }
-        writeFrame(RelayWire.registerChain(chainID: chainID, root: root, length: length), on: connection)
+        writeFrame(RelayWire.registerChain(chainID: chainID, root: root, length: length, version: version), on: connection)
+    }
+
+    /// DEREGISTER_CHAIN: withdraw a chain registered with `sendRegisterChain`. `chainID` is the relay-scoped id that
+    /// was registered. No answer; an unknown id is ignored, so the frame can be repeated on every connection.
+    public func sendDeregisterChain(chainID: Data, mode: RelayWire.DeregisterChainMode) {
+        precondition(chainID.count == 16, "chainID must be 16 bytes")
+        guard let connection, state == .connected else { return }
+        writeFrame(RelayWire.deregisterChain(chainID: chainID, mode: mode), on: connection)
     }
 
     /// Ask the relay which build it is running. The relay
@@ -1269,6 +1308,27 @@ public final class RelayClient: @unchecked Sendable {
     /// to send even if we never registered. No-op if not connected
     /// — the relay has no record either way once the socket dropped.
     public func deregisterPush() {
+        _ = sendDeregisterPush(onSent: nil)
+    }
+
+    /// `deregisterPush()` for the emergency wipe: returns once the connection reports the frame as handed to the network
+    /// stack, or after `timeout` seconds, whichever comes first. Without the wait the caller's next step (disconnecting)
+    /// cancels the socket before the frame leaves. `true` means the frame was sent; `false` means nothing was sent (offline,
+    /// no channel session, send error) or the wait ran out. Never throws and never blocks past `timeout`.
+    public func deregisterPushAndWait(timeout: TimeInterval = 1.0) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let once = SendOutcomeGate(continuation)
+            guard sendDeregisterPush(onSent: { once.finish($0) }) else {
+                once.finish(false)
+                return
+            }
+            queue.asyncAfter(deadline: .now() + max(0, timeout)) { once.finish(false) }
+        }
+    }
+
+    /// Clears the cached token and, when connected, writes DEREGISTER_PUSH. Returns whether a frame was handed to the
+    /// writer; `onSent` then reports the outcome of the send.
+    private func sendDeregisterPush(onSent: (@Sendable (Bool) -> Void)?) -> Bool {
         let hadToken = pushToken != nil
         pushToken = nil
         guard state == .connected, let connection else {
@@ -1283,12 +1343,12 @@ public final class RelayClient: @unchecked Sendable {
                     "deregisterPush: cleared cached token on \(self.lastTargetHost.prefix(12), privacy: .public)… (offline — no frame sent)"
                 )
             }
-            return
+            return false
         }
         relayLog.info(
             "deregisterPush → \(self.lastTargetHost.prefix(12), privacy: .public)… (connected — sending DEREGISTER_PUSH)"
         )
-        writeFrame(RelayWire.deregisterPush(), on: connection)
+        return writeFrame(RelayWire.deregisterPush(), on: connection, onSent: onSent)
     }
 
     private func sendRegisterPush(token: Data) {
@@ -1495,7 +1555,8 @@ public final class RelayClient: @unchecked Sendable {
         handshakeBuffer.removeAll()
     }
 
-    private func writeFrame(_ payload: Data, on connection: NWConnection) {
+    @discardableResult
+    private func writeFrame(_ payload: Data, on connection: NWConnection, onSent: (@Sendable (Bool) -> Void)? = nil) -> Bool {
         var wire = RelayWire.framed(payload)
         // Every outgoing frame — real or cover — pushes
         // `lastFrameSentAt` forward so the cover timer skips
@@ -1506,7 +1567,7 @@ public final class RelayClient: @unchecked Sendable {
         sendLock.lock()
         defer { sendLock.unlock() }
         if !channelKeys.isEmpty {
-            guard let session = channelSession, let sealed = session.seal(wire) else { return }
+            guard let session = channelSession, let sealed = session.seal(wire) else { return false }
             wire = sealed
         }
         let frame = wire
@@ -1516,7 +1577,17 @@ public final class RelayClient: @unchecked Sendable {
                 relayLog.error("writeFrame send error on \(host, privacy: .public)…: \(String(describing: error), privacy: .public)")
                 self?.state = .failed("\(error)")
             }
+            guard let onSent else { return }
+            let succeeded = error == nil
+            #if DEBUG
+            if let hold = self?.sendCompletionHoldForTesting, hold > 0 {
+                self?.queue.asyncAfter(deadline: .now() + hold) { onSent(succeeded) }
+                return
+            }
+            #endif
+            onSent(succeeded)
         })
+        return true
     }
 
     // ─── Cover-traffic pacing ─────────────────────────────────
@@ -1631,7 +1702,7 @@ public final class RelayClient: @unchecked Sendable {
             guard let self else { return }
             if let error {
                 // A reset right after a refusal notice is the refusal, not a network fault.
-                self.state = .failed(self.pqRefusal != nil ? Self.refusedStateText : "\(error)")
+                self.state = .failed(self.pqRefusal.map { Self.refusedStateText(reason: $0.reason) } ?? "\(error)")
                 return
             }
             if let data, !data.isEmpty {
@@ -1645,8 +1716,8 @@ public final class RelayClient: @unchecked Sendable {
                     return
                 }
                 // Closed right after a refusal notice: a failure with its own text, so the host retries slowly and explains.
-                if self.pqRefusal != nil {
-                    self.state = .failed(Self.refusedStateText)
+                if let refusal = self.pqRefusal {
+                    self.state = .failed(Self.refusedStateText(reason: refusal.reason))
                     return
                 }
                 relayLog.info("receive isComplete=true — peer sent FIN — setting state=.idle on \(self.lastTargetHost.prefix(12), privacy: .public)… (buffer=\(self.readBuffer.count) bytes pending)")
@@ -1754,6 +1825,12 @@ public final class RelayClient: @unchecked Sendable {
             )
             DispatchQueue.main.async {
                 delegate?.relayClient(client, didReceiveStatus: status)
+            }
+        case Self.frameTypeChainNotice:
+            // Exactly 17 body bytes (`RelayWire.parseChainNotice`); anything else is ignored like an unknown type.
+            guard let notice = RelayWire.parseChainNotice(body: Data(payload.dropFirst())) else { return }
+            DispatchQueue.main.async {
+                delegate?.relayClient(client, didReceiveChainNotice: notice.reason, chainID: notice.chainID)
             }
         default:
             break
@@ -1956,5 +2033,21 @@ private struct Cursor {
         let r = buf
         buf = Data()
         return r
+    }
+}
+
+/// Resumes a continuation exactly once, whichever of "the send finished" and "the wait ran out" happens first.
+private final class SendOutcomeGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+
+    func finish(_ value: Bool) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(returning: value)
     }
 }

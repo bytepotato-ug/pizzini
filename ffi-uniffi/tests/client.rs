@@ -31,7 +31,7 @@ fn stateless_helpers() {
     assert!(fleet.iter().all(|r| r.port == 7777 && canonical_onion(r.host.clone()).as_deref() == Some(r.host.as_str())));
     assert_eq!(canonical_onion("example.com".into()), None);
     assert_eq!(delivery_token_namespace(fleet[0].host.clone(), 7777)[..23], *b"pizzini.relay-target.v2");
-    assert_eq!(hashcash_bundle_challenge(vec![1; 33], 5).unwrap().len(), 32);
+    assert_eq!(hashcash_bundle_challenge(vec![1; 33], vec![2; 33], 5).unwrap().len(), 32);
     assert!(matches!(relay_fanout_verdict(vec![]), SendVerdictRecord::Failed { .. }));
     assert_eq!(relay_fanout_verdict(vec![RelayOutcomeRecord::Timeout, RelayOutcomeRecord::Ack]), SendVerdictRecord::Delivered);
     let t = default_client_timing();

@@ -287,7 +287,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Appairez d’abord quelques contacts : un groupe ne peut inviter que des personnes dont vous avez scanné le QR code en personne."</string>
     <string name="passcode_56c371">"Code"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Le code doit comporter au moins %1$d caractères."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Code verrouillé définitivement après trop de tentatives échouées. Réinstallez l’app pour récupérer l’accès."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Coller un contact depuis le presse-papiers"</string>
     <string name="pasted_not_yet_verified_1da517">"Collé, pas encore vérifié"</string>
     <string name="pause_voice_message_bc3690">"Mettre le message vocal en pause"</string>
@@ -583,6 +582,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Vous avez confirmé ce numéro de sécurité avec %1$s. Date : %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Vous avez supprimé ce message"</string>
     <string name="you_re_added_as_admin_443686">"Vous devenez admin automatiquement. Maximum %1$d membres par groupe."</string>
+    <string name="you_re_already_paired_with_a13398">"L’appairage avec %1$s existe déjà. Pizzini a renvoyé votre bundle au cas où il ne serait pas arrivé la première fois."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Vous avez scanné sur cet appareil le QR code de votre contact %1$s. Comparez le numéro de sécurité pour passer à une confiance totale."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"L’ajout à ce groupe vient d’un admin avec qui vous avez échangé vos QR codes. En rejoignant le groupe, vous créez sur cet appareil une chaîne de clés d’expéditeur et la diffusez aux autres membres pour qu’ils puissent déchiffrer vos messages."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Vos discussions et contacts sont là. L’ancien téléphone est en cours d’effacement."</string>

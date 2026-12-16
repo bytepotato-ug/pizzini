@@ -287,7 +287,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Előbb párosítson néhány névjegyet: csoportba csak olyanokat hívhat meg, akikkel személyesen, QR-kóddal párosított."</string>
     <string name="passcode_56c371">"Jelkód"</string>
     <string name="passcode_must_be_at_least_lld_190056">"A jelkódnak legalább %1$d karakter hosszúnak kell lennie."</string>
-    <string name="passcode_permanently_locked_c0f41f">"A jelkód véglegesen zárolva lett a túl sok sikertelen kísérlet után. A helyreállításhoz telepítse újra az alkalmazást."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Névjegy beillesztése a vágólapról"</string>
     <string name="pasted_not_yet_verified_1da517">"Beillesztve, még nincs ellenőrizve"</string>
     <string name="pause_voice_message_bc3690">"Hangüzenet szüneteltetése"</string>
@@ -583,6 +582,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"A biztonsági számot megerősítette ezzel a névjegyével: %1$s, ekkor: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Ön törölte ezt az üzenetet"</string>
     <string name="you_re_added_as_admin_443686">"Ön automatikusan admin lesz. Legfeljebb %1$d tag lehet egy csoportban."</string>
+    <string name="you_re_already_paired_with_a13398">"Ön már párosítva van ezzel: %1$s. A Pizzini újra elküldte az Ön csomagját arra az esetre, ha elsőre nem érkezett volna meg."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Ön beolvasta a névjegy (%1$s) QR-kódját ezen az eszközön. A teljes bizalomhoz hasonlítsa össze a biztonsági számot."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Egy admin adta hozzá Önt ehhez a csoporthoz, akivel QR-kóddal párosítva van. A csatlakozáskor ezen az eszközön létrejön egy küldőkulcs-lánc, amelyet a rendszer szétküld a többi tagnak, hogy visszafejthessék az Ön üzeneteit."</string>
     <string name="your_chats_and_contacts_are_here_221189">"A csevegései és a kapcsolatai itt vannak. A régi telefon törlése folyamatban."</string>

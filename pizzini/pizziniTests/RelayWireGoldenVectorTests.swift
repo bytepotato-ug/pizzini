@@ -2,6 +2,8 @@ import Foundation
 import PizziniCryptoCore
 import Testing
 
+@testable import pizzini
+
 /// Golden vectors of the relay wire format, recorded from the Swift
 /// implementation (`RelayWire`, `OnionHost`, `relayFanoutVerdict`,
 /// `RelayClient.deliveryTokenNamespace`).
@@ -29,6 +31,15 @@ struct RelayWireGoldenVectorTests {
     private static let long64 = seq(7, 64)
     private static let sealedSmall = Data([0xAA, 0xBB, 0xCC])
     private static let sealedBig = seq(3, 1000)
+    private static func repeated(_ byte: UInt8, _ count: Int) -> Data { Data(repeating: byte, count: count) }
+    private static let hashcashIdA = Data([0x05]) + repeated(0x01, 32)
+    private static let hashcashIdB = Data([0x05]) + repeated(0x02, 32)
+    private static let hashcashCases: [(String, Data, Data, UInt64)] = [
+        ("a", hashcashIdA, hashcashIdB, 490_000),
+        ("b_hour_zero", hashcashIdA, hashcashIdB, 0),
+        ("c_longest_ids_max_hour", repeated(0x05, 33), repeated(0x07, 64), UInt64.max),
+        ("d_swapped", hashcashIdB, hashcashIdA, 490_000),
+    ]
     private static let token52 = Data(repeating: 7, count: 52)
     private static let nonce16 = Data(repeating: 5, count: 16)
     private static let sig64 = Data(repeating: 6, count: 64)
@@ -273,14 +284,12 @@ struct RelayWireGoldenVectorTests {
                          hex(RelayClient.deliveryTokenNamespace(host: host, port: port))))
         }
 
-        // Hashcash challenge (PROTOCOL 8.1). ChatStore.hashcashChallenge is private, so this re-derives it
-        // with the same recipe and the same Blake3 the app uses; the relay's own unit test pins the same bytes.
-        for (n, to, hour) in [("peer33", peer, UInt64(490_000)), ("hour_zero", peer, 0), ("peer64", long64, UInt64.max)] as [(String, Data, UInt64)] {
-            var input = Data("pizzini.hashcash.bundle.v1".utf8)
-            input.append(contentsOf: [UInt8(to.count >> 8), UInt8(to.count & 0xFF)])
-            input.append(to)
-            withUnsafeBytes(of: hour.bigEndian) { input.append(contentsOf: $0) }
-            v.append(vec("hashcash_challenge_\(n)", "hashcash_challenge", ["to_id": hex(to), "hour": String(hour)], hex(Blake3.hash(input))))
+        // Hashcash challenge v2 (PROTOCOL 8.1), taken from the real app function: the proof binds the requester.
+        // A is the baseline, B the hour edge, C the longest ids with the largest hour, D swaps requester and target.
+        for (n, to, from, hour) in hashcashCases {
+            v.append(vec("hashcash_challenge_v2_\(n)", "hashcash_challenge_v2",
+                         ["to_id": hex(to), "from_id": hex(from), "hour": String(hour)],
+                         hex(ChatStore.hashcashChallenge(for: to, from: from, hour: hour))))
         }
         return v
     }
@@ -332,5 +341,46 @@ struct RelayWireGoldenVectorTests {
         let build = Self.build()
         #expect(build.count > 100, "got \(build.count) vectors")
         #expect(Set(build.compactMap { $0["name"] as? String }).count == build.count, "vector names are unique")
+    }
+
+    @Test("hashcash challenge v2 matches fixed expected values and binds the requester")
+    func hashcashChallengeV2() {
+        // Expected values computed independently of this code (own BLAKE3 implementation, cross-checked with the
+        // blake3 crate) and shared with the relay and the Rust core tests, so a drift in either side shows here.
+        let expected = [
+            "c5617a7bf5bee945686763fe3f8e4ef25fe1a1236ee02f61da9b361c2e32f9e5",
+            "a4540c332a690f1891fd3b868dba18d87112e8d4d2de8c37a87271fd84225497",
+            "bff789f08ce4e59b3928c74c73c5d317777ce2905e4acc5558a2c26bee4a701b",
+            "3450f20f17f91b4bcb99f065a2c0db49ec60238d185cb5012d8921b086e76842",
+        ]
+        for ((name, to, from, hour), want) in zip(Self.hashcashCases, expected) {
+            #expect(Self.hex(ChatStore.hashcashChallenge(for: to, from: from, hour: hour)) == want, "\(name)")
+        }
+        // The old challenge for case A (tag v1, no requester) must not be what the app computes any more.
+        #expect(Self.hex(ChatStore.hashcashChallenge(for: Self.hashcashIdA, from: Self.hashcashIdB, hour: 490_000))
+                != "61643ca7c0f8fa59a04b42d8a41108bdd407397daeadd98bd5a156571971ca26")
+        // A proof found for one requester does not carry over to another one (nonces from the shared vectors).
+        let own = ChatStore.hashcashChallenge(for: Self.hashcashIdA, from: Self.hashcashIdB, hour: 490_000)
+        #expect(Hashcash.compute(challenge: own, bits: 8) == 81)
+        #expect(Hashcash.compute(challenge: own, bits: 12) == 2270)
+        let proof = { (challenge: Data, nonce: UInt64) in Self.leadingZeroBits(Blake3.hash(challenge + Self.bigEndian(nonce))) }
+        #expect(proof(own, 2270) >= 12)
+        let other = ChatStore.hashcashChallenge(for: Self.hashcashIdA, from: Data([0x05]) + Self.repeated(0x03, 32), hour: 490_000)
+        #expect(proof(other, 2270) < 12, "the proof for requester B must not pass for requester 03")
+    }
+
+    private static func bigEndian(_ v: UInt64) -> Data {
+        var be = v.bigEndian
+        return withUnsafeBytes(of: &be) { Data($0) }
+    }
+
+    private static func leadingZeroBits(_ d: Data) -> Int {
+        var n = 0
+        for b in d {
+            if b == 0 { n += 8; continue }
+            n += b.leadingZeroBitCount
+            break
+        }
+        return n
     }
 }

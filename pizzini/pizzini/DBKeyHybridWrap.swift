@@ -13,7 +13,9 @@ private let hybridLog = Logger(subsystem: "app.pizzini", category: "dbkey")
 /// every mutation from the Nth one on, which is what a process death
 /// looks like to the rows left behind.
 protocol DBKeyItemStore {
-    func read(account: String) -> Data?
+    /// Three-valued on purpose: a row that cannot be read right now is not a
+    /// row that is not there (see `KeychainLookup`).
+    func lookup(account: String) -> KeychainLookup
     /// `false` = the row was not written.
     func write(_ data: Data, account: String) -> Bool
     /// `true` = confirmed gone (or never there).
@@ -21,7 +23,7 @@ protocol DBKeyItemStore {
 }
 
 struct KeychainItemStore: DBKeyItemStore {
-    func read(account: String) -> Data? { Keychain.read(account: account) }
+    func lookup(account: String) -> KeychainLookup { Keychain.lookup(account: account) }
     func write(_ data: Data, account: String) -> Bool { Keychain.write(data, account: account) }
     func delete(account: String) -> Bool { Keychain.delete(account: account) }
 }
@@ -336,9 +338,23 @@ struct DBKeyWrapManager {
     let p256: () throws -> SecKey
     /// `nil` when the OS has no Secure Enclave ML-KEM: stay on legacy.
     let kemFactory: DBKeyKEMFactory?
+    /// Last reason the hybrid wrap could not be set up; read by `status()`.
+    var failures = HybridFailureLog()
+
+    /// Where the stored key stands, for the settings screen. A hybrid-magic
+    /// row of an unknown version counts as hybrid: it was written by a newer
+    /// build that only writes hybrid rows.
+    func status() -> WrapStatus {
+        guard kemFactory != nil else { return .legacyExpected }
+        switch format() {
+        case .hybridV2, .unknown: return .hybrid
+        case .none, .legacyECIES: return .legacyDespiteOS26(failures.last ?? .notAttempted)
+        }
+    }
 
     func format() -> Format {
-        guard let blob = store.read(account: wrapAccount) else { return .none }
+        // Diagnostics only: an unreadable row reports `.none` here, and nothing is decided from it.
+        guard let blob = store.lookup(account: wrapAccount).data else { return .none }
         return Self.classify(blob)
     }
 
@@ -355,7 +371,12 @@ struct DBKeyWrapManager {
     // MARK: Read / create
 
     func unwrapOrCreateSeed() throws -> Data {
-        if let blob = store.read(account: wrapAccount) {
+        switch store.lookup(account: wrapAccount) {
+        case .unavailable(let status):
+            // The row may exist. Creating a new seed now would orphan the
+            // database it keys, so nothing is created and nothing is written.
+            throw DBKey.DBKeyError.keychainUnavailable(status)
+        case .found(let blob):
             switch Self.classify(blob) {
             case .hybridV2:
                 return try hybridUnwrap(blob)
@@ -367,6 +388,8 @@ struct DBKeyWrapManager {
                 // Written by a newer build. Fail loudly and delete nothing.
                 throw DBKey.DBKeyError.unwrapFailed
             }
+        case .notFound:
+            break
         }
         var bytes = [UInt8](repeating: 0, count: 32)
         defer { bytes.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress, 0, $0.count) } }
@@ -374,9 +397,17 @@ struct DBKeyWrapManager {
             throw DBKey.DBKeyError.wrapFailed
         }
         let seed = Data(bytes)
-        if kemFactory != nil, let blob = try? freshHybridBlob(seed: seed),
-           store.write(blob, account: wrapAccount) {
-            return seed
+        if kemFactory != nil {
+            do {
+                let blob = try freshHybridBlob(seed: seed)
+                if store.write(blob, account: wrapAccount) {
+                    failures.clear()
+                    return seed
+                }
+                failures.record(.storeWrite)
+            } catch {
+                failures.record((error as? HybridStageError)?.failure ?? .selfCheck)
+            }
         }
         let legacy = try legacyWrap(seed)
         guard store.write(legacy, account: wrapAccount) else { throw DBKey.DBKeyError.keychainWriteFailed }
@@ -407,15 +438,21 @@ struct DBKeyWrapManager {
         guard kemFactory != nil else { return false }
         do {
             let blob = try freshHybridBlob(seed: seed)
-            guard store.write(blob, account: wrapAccount) else { return false }
-            if let back = store.read(account: wrapAccount),
+            guard store.write(blob, account: wrapAccount) else {
+                failures.record(.storeWrite)
+                return false
+            }
+            if let back = store.lookup(account: wrapAccount).data,
                let check = try? hybridUnwrap(back), check == seed {
+                failures.clear()
                 return true
             }
             _ = store.write(legacyBlob, account: wrapAccount)
+            failures.record(.selfCheck)
             hybridLog.error("hybrid rewrap read-back failed; legacy wrap restored")
             return false
         } catch {
+            failures.record((error as? HybridStageError)?.failure ?? .selfCheck)
             hybridLog.notice("hybrid rewrap skipped; legacy wrap kept")
             return false
         }
@@ -425,13 +462,26 @@ struct DBKeyWrapManager {
     /// memory. Does NOT touch `wrapAccount`.
     private func freshHybridBlob(seed: Data) throws -> Data {
         guard let factory = kemFactory else { throw DBKey.DBKeyError.enclaveUnavailable(errSecUnimplemented) }
-        let kem = try loadOrCreateKEM(factory)
-        let recipient = DBKeyHybridRecipient(p256: try p256(), kem: kem)
-        let blob = try DBKeyHybridWrap.wrap(seed: seed, recipient: recipient)
-        guard try DBKeyHybridWrap.unwrap(blob, recipient: recipient) == seed else {
-            throw DBKey.DBKeyError.wrapFailed
+        let kem: DBKeyKEM
+        do {
+            kem = try loadOrCreateKEM(factory)
+        } catch DBKey.DBKeyError.keychainUnavailable(let status) {
+            throw HybridStageError(failure: .unavailable(status))
+        } catch DBKey.DBKeyError.keychainWriteFailed {
+            throw HybridStageError(failure: .storeWrite)
+        } catch {
+            throw HybridStageError(failure: .kemKeyCreation(String(describing: type(of: error))))
         }
-        return blob
+        do {
+            let recipient = DBKeyHybridRecipient(p256: try p256(), kem: kem)
+            let blob = try DBKeyHybridWrap.wrap(seed: seed, recipient: recipient)
+            guard try DBKeyHybridWrap.unwrap(blob, recipient: recipient) == seed else {
+                throw DBKey.DBKeyError.wrapFailed
+            }
+            return blob
+        } catch {
+            throw HybridStageError(failure: .selfCheck)
+        }
     }
 
     /// The stored handle is wrapped in a small checked envelope:
@@ -453,15 +503,22 @@ struct DBKeyWrapManager {
         return Data(SHA256.hash(data: handle)) == digest ? handle : nil
     }
 
-    private func loadKEM(_ factory: DBKeyKEMFactory) -> DBKeyKEM? {
-        guard let stored = store.read(account: kemAccount),
-              let handle = Self.openHandle(stored)
-        else { return nil }
+    /// `nil` = no usable handle (absent, damaged, or refused by the factory).
+    /// Throws when the row cannot be read at all: that is not "absent", and
+    /// the caller must not replace the handle on that basis.
+    private func loadKEM(_ factory: DBKeyKEMFactory) throws -> DBKeyKEM? {
+        let stored: Data
+        switch store.lookup(account: kemAccount) {
+        case .found(let d): stored = d
+        case .notFound: return nil
+        case .unavailable(let status): throw DBKey.DBKeyError.keychainUnavailable(status)
+        }
+        guard let handle = Self.openHandle(stored) else { return nil }
         return try? factory.load(persisted: handle)
     }
 
     private func loadOrCreateKEM(_ factory: DBKeyKEMFactory) throws -> DBKeyKEM {
-        if let kem = loadKEM(factory) { return kem }
+        if let kem = try loadKEM(factory) { return kem }
         // Absent or unloadable handle. Only reachable while the wrap row
         // is still legacy (a hybrid row with a lost handle is the same
         // unrecoverable state as a lost Secure Enclave key), so replacing
@@ -476,7 +533,7 @@ struct DBKeyWrapManager {
     // MARK: Hybrid open
 
     private func hybridUnwrap(_ blob: Data) throws -> Data {
-        guard let factory = kemFactory, let kem = loadKEM(factory)
+        guard let factory = kemFactory, let kem = try loadKEM(factory)
         else { throw DBKey.DBKeyError.unwrapFailed }
         do {
             return try DBKeyHybridWrap.unwrap(blob, recipient: DBKeyHybridRecipient(p256: try p256(), kem: kem))

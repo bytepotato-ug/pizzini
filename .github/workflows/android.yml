@@ -37,13 +37,14 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Install Rust toolchain with the Android targets
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-linux-android,x86_64-linux-android
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: NDK and platform
         run: |
@@ -83,13 +84,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain with the Android targets
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-linux-android,x86_64-linux-android
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: NDK
         run: |
@@ -122,13 +124,14 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Install Rust toolchain with the Android targets
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-linux-android,x86_64-linux-android
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: NDK and platform
         run: |

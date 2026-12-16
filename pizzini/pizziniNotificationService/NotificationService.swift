@@ -63,7 +63,7 @@ final class NotificationService: UNNotificationServiceExtension {
         // authoritative value while it's running.
         let epoch = suite?.double(forKey: SharedAppGroup.mainAppActiveEpochKey) ?? 0
         let now = Date().timeIntervalSince1970
-        if epoch > 0, now - epoch < SharedAppGroup.mainAppActiveWindow {
+        if SharedAppGroup.mainAppRecentlyActive(epoch: epoch, now: now) {
             contentHandler(bestAttemptContent)
             return
         }
@@ -132,5 +132,11 @@ enum SharedAppGroup {
     /// and a second bump here would double-count). See main-app
     /// mirror in `pizzini/SharedAppGroup.swift` for the full reasoning.
     static let mainAppActiveEpochKey = "mainAppActiveEpoch"
-    static let mainAppActiveWindow: TimeInterval = 30
+    /// The main app stores the epoch rounded down to a 30 s bucket, so the
+    /// window is one bucket longer than the intended 30 s (see the app mirror).
+    static let mainAppActiveWindow: TimeInterval = 60
+
+    static func mainAppRecentlyActive(epoch: TimeInterval, now: TimeInterval) -> Bool {
+        epoch > 0 && now - epoch < mainAppActiveWindow
+    }
 }

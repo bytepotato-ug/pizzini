@@ -67,11 +67,18 @@
 //! Idempotent on identical (root, length); conflicts refused.
 //!
 //! Hashcash on BUNDLE_REQUEST: the sender computes a u64 nonce such
-//! that `BLAKE3(challenge || nonce_be) starts with ≥ 18 zero bits`,
-//! where `challenge = BLAKE3(recipient_peer_id || floor(unix_time/3600))`.
-//! Cost ~1s on a modern phone; multi-day on a dedicated attacker box
-//! per recipient, per hour. Acceptable for first-contact frequency. The
-//! relay accepts the current and previous hour to absorb clock skew.
+//! that `BLAKE3(challenge || nonce_be)` starts with at least 22 zero bits
+//! (`HASHCASH_BITS`), where
+//! `challenge = BLAKE3("pizzini.hashcash.bundle.v2" || u16_be(len(to_id)) ||
+//! to_id || u16_be(len(from_id)) || from_id || u64_be(floor(unix_time/3600)))`.
+//! The proof is bound to the requesting identity, which must be the identity
+//! of the connection's HELLO, so a proof computed for one identity is useless
+//! to another and every throwaway identity pays for its own. That is a cost
+//! of roughly one second on a phone per identity and hour, not a barrier:
+//! the load-bearing limits are the per-requester and per-recipient-device
+//! hourly caps (`bundle_req_admit`). The relay accepts the current and
+//! previous hour to absorb clock skew. A proof is not single-use; repeating
+//! it is bounded by the per-requester cap.
 //!
 //! Bundle frames keep `from_id` at the wire level — bundle exchange is
 //! first-contact before a session exists; the SEND-level sealed envelope
@@ -126,6 +133,8 @@ mod standing;
 mod unified_push;
 #[cfg(test)]
 mod up_e2e_tests;
+mod wake_buckets;
+mod wake_limit;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -446,6 +455,51 @@ const FRAME_TYPE_REGISTER_CHAIN: u8 = 12;
 /// `MAX_PENDING_TTL` (7 d) since chain seeds carry no sender-chosen
 /// TTL field.
 const FRAME_TYPE_CHAIN_SEED_DELIVERY: u8 = 13;
+/// Slot 14 is not assigned; a frame of that type ends the connection like any
+/// other unknown type.
+///
+/// Delivery-token chain deregistration. Body: `chain_id(16) ‖ mode(u8)`,
+/// exactly 17 bytes. HELLO-authenticated: only the chain registered by this
+/// `(peer_id, device)` is touched. Mode 0 removes the chain at once, mode 1
+/// lets it run out after a grace period (a successor chain may still be on
+/// its way to the senders in an offline queue). An unknown or foreign chain
+/// is a silent no-op, so the frame is no way to find out what others hold.
+/// Idempotent. Any other mode, or any other length, is malformed and dropped
+/// without ending the connection.
+const FRAME_TYPE_DEREGISTER_CHAIN: u8 = 15;
+/// Relay-to-client hint about a chain frame the client sent. Body:
+/// `reason(u8) ‖ chain_id(16)`, 17 bytes, sent only on the connection of the
+/// sender of the frame, and only for a frame whose body was well formed.
+/// Reasons 1 to 4 answer a SEND or ACK whose delivery token was refused (see
+/// `NOTICE_UNKNOWN_CHAIN`). Reasons 17 (chain id already registered with other values), 18 (length 0
+/// or over the limit) and 19 (unknown step version byte, or version 0 while
+/// the legacy step is off) answer a REGISTER_CHAIN. 16 is reserved for a
+/// refusal at the global limit; the register never refuses for lack of room
+/// (it gives up chains instead), so nothing sends it. Hints are paced and
+/// capped per connection (`out_queue::ChainNotices`) and never end the
+/// connection; clients that do not know the type ignore it. A client that
+/// sends this type is in error and loses the connection, as for
+/// STATUS_RESPONSE.
+const FRAME_TYPE_CHAIN_NOTICE: u8 = 16;
+/// Reasons of CHAIN_NOTICE sent by the relay for a SEND or ACK whose delivery
+/// token it refused, so that the sender learns that the recipient's chain is
+/// no use (the relay lost it, it ran out, its counter stands elsewhere) and
+/// can ask for a new one. Only a token of the right length earns one. 1: the
+/// chain is not registered for the recipient (never, removed, given up,
+/// retired, or a legacy chain with the legacy step off). 2: the index is not
+/// above the counter (a replay) or beyond the chain's end, or too far ahead.
+/// 3: the value does not lead to the chain. 4: the counter stands far behind
+/// and the budget for catching it up is used up for now.
+const NOTICE_UNKNOWN_CHAIN: u8 = 1;
+const NOTICE_STALE_TOKEN: u8 = 2;
+const NOTICE_BAD_VALUE: u8 = 3;
+const NOTICE_THROTTLED: u8 = 4;
+/// Reasons of CHAIN_NOTICE sent by the relay for REGISTER_CHAIN.
+const NOTICE_REG_CONFLICT: u8 = 17;
+const NOTICE_REG_BAD_LENGTH: u8 = 18;
+const NOTICE_REG_BAD_VERSION: u8 = 19;
+/// Body of DEREGISTER_CHAIN: `chain_id(16) ‖ mode(u8)`.
+const DEREGISTER_CHAIN_BODY_LEN: usize = chain_validator_store::CHAIN_ID_LEN + 1;
 /// Fixed payload size for COVER frames (post-frame-type body).
 /// Sized to roughly match the smallest padded sealed_ciphertext
 /// bucket (256 bytes) so the wire byte-count of a heartbeat is
@@ -487,6 +541,7 @@ fn max_frame_len(frame_type: u8) -> Option<usize> {
         FRAME_TYPE_HELLO => Some(MAX_HELLO_FRAME_BYTES),
         FRAME_TYPE_BUNDLE_REQUEST | FRAME_TYPE_REGISTER_PUSH => Some(1024),
         FRAME_TYPE_REGISTER_CHAIN => Some(128),
+        FRAME_TYPE_DEREGISTER_CHAIN => Some(1 + DEREGISTER_CHAIN_BODY_LEN),
         FRAME_TYPE_DEREGISTER_PUSH => Some(8),
         FRAME_TYPE_STATUS_REQUEST => Some(64),
         FRAME_TYPE_COVER => Some(1 + COVER_PAYLOAD_LEN),
@@ -594,38 +649,30 @@ fn parse_v2_token(bytes: &[u8]) -> Result<ParsedV2Token, &'static str> {
     }
     Ok(ParsedV2Token { chain_id, index, value })
 }
-/// First-contact PoW difficulty. Verifier rejects anything weaker.
-/// Hashcash difficulty in leading-zero bits. Raised from
-/// 18 → 22 so a desktop-GPU attacker no longer collapses the per-
-/// recipient gate. Math:
-///   - 2^18 ≈ 260 k hashes per proof → ~5 µs/proof on RTX 4090 →
-///     ~190 k/s sustained per-recipient flood
-///   - 2^22 ≈ 4.2 M hashes per proof → ~80 ms/proof on RTX 4090 →
-///     ~12/s — still trivially defeats hashcash for a determined
-///     attacker but adds enough cost that the asymmetry vs. a phone
-///     (~1 s/proof on A14) is no longer free.
+/// Hashcash difficulty in leading-zero bits (first-contact proof of work on
+/// `BUNDLE_REQUEST`). Math:
+///   - 2^22 is about 4.2 M hashes per proof: roughly 1 s on a phone, well
+///     under a second on a desktop core, about 80 ms on a desktop GPU.
+///   - One core therefore sustains about 16 k proofs per hour.
 ///
-/// Per-recipient relay-side rate-limit on BUNDLE_REQUEST is the
-/// proper defense; hashcash is the spam filter. Bumping bits keeps
-/// the spam filter relevant against modern hardware until the relay
-/// gains that rate-limit.
-//
-// AUDIT-DECISION-NEEDED: a single modern CPU core sustains ~16k
-// valid 22-bit proofs/hour, so 22 bits does not by itself bound
-// first-contact bundle-request flooding. The per-(recipient, hour)
-// cap is now durable across restarts (`BundleReqRateStore`), so the
-// open decision is: raise this difficulty (at a real cost to the
-// honest A14-class phone, ~1 s/proof today), or rely solely on the
-// now-durable per-recipient cap as the load-bearing control and
-// leave hashcash as a cheap nuisance filter? Do not change this
-// constant without that decision — and if raised, it must be
-// coordinated with the iOS hashcash compute side bit-for-bit.
+/// The proof is bound to the requester (see `build_hashcash_challenge`), so
+/// it prices one identity, not one recipient. It does not by itself stop a
+/// swarm of throwaway identities: `ceil(64 / 12) = 6` identities with one
+/// proof each exhaust a device's hourly budget, which costs the attacker
+/// about a second of CPU per hour. The load-bearing controls are the hourly
+/// caps in `bundle_req_admit`; hashcash is the per-identity entry price.
+/// Raising the difficulty far enough to deter a swarm would exceed what an
+/// honest phone can compute in a second, so it stays at 22 on purpose. Any
+/// change must be made together with every client that computes the proof.
 const HASHCASH_BITS: u32 = 22;
-/// Domain-separation tag baked into the hashcash challenge digest. F-301:
-/// without a tag + length prefix, two distinct (peer_id, hour) pairs can
-/// theoretically map to the same 32-byte challenge. Bumping this string
-/// invalidates every in-flight precomputed proof — coordinate with iOS.
-const HASHCASH_CHALLENGE_TAG: &[u8] = b"pizzini.hashcash.bundle.v1";
+/// Domain-separation tag of the current hashcash challenge, which binds the
+/// requester as well as the recipient and the hour. Changing it invalidates
+/// every precomputed proof and must match all clients byte for byte.
+const HASHCASH_CHALLENGE_TAG: &[u8] = b"pizzini.hashcash.bundle.v2";
+/// Tag of the previous challenge, which bound only recipient and hour. It is
+/// accepted only while `PIZZINI_RELAY_HASHCASH_ACCEPT_V1` is set, so that
+/// clients that predate the requester binding keep working during a rollout.
+const HASHCASH_CHALLENGE_TAG_V1: &[u8] = b"pizzini.hashcash.bundle.v1";
 /// Chain validators are aged out when their last successful
 /// presentation predates this window. 90 days = a recipient who
 /// hasn't been sent to in 3 months is presumed unpaired / re-paired
@@ -940,22 +987,22 @@ fn chain_seed_admit(
 }
 
 /// Per-(recipient device, hour) cap on `BUNDLE_REQUEST` frames that passed
-/// the per-requester cap below. Hashcash bounds the *cost* of a proof; this
+/// the per-requester cap below. Hashcash prices one requester identity; this
 /// bounds the total load on one device's first-contact channel.
 ///
-/// It used to be 8 and the only limit, so one requester paying 8 proofs
-/// (the proof depends on `to_id` and hour only, not on the requester) could
-/// use up the whole budget and block first contact, session refresh and
-/// linked-device setup of that device for everybody. Now a single requester
-/// can consume at most `BUNDLE_REQ_PER_REQUESTER_PER_HOUR` of it, so
-/// exhausting it takes at least `ceil(64 / 12) = 6` distinct requester
-/// identities, each of which is also limited. 64 is eight times the old
-/// value: a popular device that gains a few dozen new contacts and linked
-/// devices in one hour (each contact device sends one request plus, for a
-/// peer without a session, a "back" request that arrives as a request from
-/// the other side) still fits, while the load a swarm can force on one
-/// device stays small (a request is only forwarded if that device is
-/// online, never queued).
+/// A single requester can consume at most `BUNDLE_REQ_PER_REQUESTER_PER_HOUR`
+/// of it, so exhausting it takes at least `ceil(64 / 12) = 6` distinct
+/// requester identities, each with its own hashcash proof (the proof is bound
+/// to the requester). That residual is accepted and only mitigated: the
+/// attacker needs to know the recipient's id, repeats it every hour, and
+/// affects one device's first contact, session refresh and linked-device
+/// setup, never message content. A request counts whether or not the
+/// recipient is connected, so a prober also gets at most 64 samples per hour
+/// and device. 64 leaves room for a popular device that gains a few dozen
+/// new contacts and linked devices in one hour (each contact device sends one
+/// request plus, for a peer without a session, a "back" request that arrives
+/// as a request from the other side); a request is only forwarded if that
+/// device is online, never queued.
 const BUNDLE_REQ_PER_RECIPIENT_PER_HOUR: u32 = 64;
 /// Per-(requester account, recipient device, hour) cap. The requester
 /// identity is authenticated: the relay drops any request whose `from_id`
@@ -1004,8 +1051,8 @@ fn bundle_req_admit(
     match store.increment(devices::store_key(to_id, to_device), bucket) {
         Some(count) if count > BUNDLE_REQ_PER_RECIPIENT_PER_HOUR => Err(BundleReqRefusal::Recipient),
         // Within the cap, or the table of counts is full of other recipients
-        // and this one is not counted (see `increment`): the hashcash and
-        // the cap of the requester still hold.
+        // and this one is not counted (see `increment`): the hashcash proof
+        // and the cap of the requester still hold.
         _ => Ok(()),
     }
 }
@@ -1205,15 +1252,24 @@ async fn main() -> std::io::Result<()> {
     };
 
     let apns = match ApnsConfig::from_env() {
-        Ok(Some(cfg)) => match ApnsClient::new(cfg) {
-            Ok(c) => {
-                println!("  apns: enabled ({:?})", c.endpoint());
-                Some(Arc::new(c))
-            }
+        Ok(Some(cfg)) => match apns::check_key_file_mode(&cfg.key_path) {
+            // A signing key that other accounts can read or a group member
+            // can replace is a misdeployment: refuse to start, as for a bad
+            // APNs configuration below.
             Err(e) => {
-                eprintln!("  apns: failed to initialise — push disabled: {e}");
-                None
+                eprintln!("[pizzini-relay] FATAL: {e}");
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, e));
             }
+            Ok(()) => match ApnsClient::new(cfg) {
+                Ok(c) => {
+                    println!("  apns: enabled ({:?})", c.endpoint());
+                    Some(Arc::new(c))
+                }
+                Err(e) => {
+                    eprintln!("  apns: failed to initialise, push disabled: {e}");
+                    None
+                }
+            },
         },
         Ok(None) => {
             println!(
@@ -1274,6 +1330,20 @@ async fn main() -> std::io::Result<()> {
     // restart anyway, and a fresh process legitimately starts with no
     // wake-ups outstanding. Shared (`Arc`) with every connection.
     let push_gate = PushGate::new(MAX_INFLIGHT_PUSH);
+    {
+        // The time limits per chain and recipient forget what has been idle
+        // for hours; an hourly sweep keeps the table from holding them until
+        // the next wake-up happens to touch it.
+        let gate = push_gate.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
+            tick.tick().await;
+            loop {
+                tick.tick().await;
+                gate.sweep_buckets(std::time::Instant::now());
+            }
+        });
+    }
     // Persistent offline-message queue. Same shape as the push-token
     // store: built BEFORE the listener accept loop so a corrupt state
     // file surfaces at startup, not silently mid-traffic. Per-peer
@@ -1353,7 +1423,23 @@ async fn main() -> std::io::Result<()> {
         state_dir.display(),
         chain_validator_inst.len(),
     );
+    let mut chain_validator_inst = chain_validator_inst;
+    let legacy_chain_step = parse_legacy_chain_step(std::env::var("PIZZINI_RELAY_LEGACY_CHAIN_STEP").ok().as_deref()).map_err(|e| {
+        eprintln!("[pizzini-relay] FATAL: {e}");
+        e
+    })?;
+    chain_validator_inst.set_legacy_step(legacy_chain_step);
+    println!(
+        "  chain step: version 1 (tagged) accepted; version 0 (legacy) {} (override: PIZZINI_RELAY_LEGACY_CHAIN_STEP=on|off)",
+        if legacy_chain_step { "on" } else { "off" },
+    );
     let chain_validators: ChainValidators = Arc::new(Mutex::new(chain_validator_inst));
+    // Read once; a rollout switch, off unless set.
+    let hashcash_accept_v1 = parse_hashcash_accept_v1(std::env::var("PIZZINI_RELAY_HASHCASH_ACCEPT_V1").ok().as_deref());
+    println!(
+        "  hashcash: requester-bound proofs; previous (recipient and hour only) proofs {} (override: PIZZINI_RELAY_HASHCASH_ACCEPT_V1=1)",
+        if hashcash_accept_v1 { "accepted" } else { "refused" },
+    );
     // Device keys and device lists pinned per peer id (HELLO v4 admission).
     let device_auth_inst = device_auth_store::DeviceAuthStore::load_or_create(&state_dir).map_err(|e| {
         eprintln!(
@@ -1534,6 +1620,7 @@ async fn main() -> std::io::Result<()> {
                         out_pool,
                         conns,
                         admitted,
+                        hashcash_accept_v1,
                         peer_addr,
                     )
                     .await
@@ -1913,6 +2000,7 @@ async fn handle_connection(
     out_pool: Arc<OutPool>,
     conns: Arc<ConnRegistry>,
     admitted: (ConnGuard, Arc<Notify>),
+    hashcash_accept_v1: bool,
     peer_addr: SocketAddr,
 ) -> std::io::Result<()> {
     // The connection is in the registry from the moment it is accepted. When
@@ -2044,6 +2132,7 @@ async fn handle_connection(
         &conns,
         &activity,
         tier,
+        hashcash_accept_v1,
     ) => r,
         _ = kill.notified() => Err(invalid("connection ended: replaced, removed from the device list or closed to make room")),
         w = &mut writer_task => match w {
@@ -2200,6 +2289,7 @@ async fn read_loop(
     conns: &Arc<ConnRegistry>,
     activity: &Activity,
     tier: Tier,
+    hashcash_accept_v1: bool,
 ) -> std::io::Result<()> {
     // How frames are read on this connection: how long it may be silent, how
     // long a frame may take once begun, and where room for large frames comes
@@ -2229,6 +2319,8 @@ async fn read_loop(
         FrameRateLimiter::new(FRAME_RATE_BURST, FRAME_RATE_REFILL_PER_SEC, Instant::now());
     let mut status_limiter = out_queue::StatusLimiter::new(Instant::now());
     let mut register_push_limiter = RegisterPushLimiter::new(Instant::now());
+    // Hints about this connection's own chain frames, paced and capped.
+    let mut notices = out_queue::ChainNotices::new(our_out, Instant::now());
     loop {
         // The idle window restarts with every frame, cover traffic included:
         // an honest client sends cover after 30 s of silence, so a connection
@@ -2287,6 +2379,10 @@ async fn read_loop(
                 // the connection. Keeps the dispatch table
                 // symmetric.
                 return Err(invalid("STATUS_RESPONSE from client is not allowed"));
+            }
+            FRAME_TYPE_CHAIN_NOTICE => {
+                // Relay to client only, like STATUS_RESPONSE.
+                return Err(invalid("CHAIN_NOTICE from client is not allowed"));
             }
             FRAME_TYPE_COVER => {
                 // Drop on the floor. The frame's only
@@ -2362,6 +2458,12 @@ async fn read_loop(
                     Ok(r) => r,
                     Err(e) => {
                         eprintln!("malformed REGISTER_CHAIN: {e}");
+                        // A body of the right shape with a step version byte
+                        // that does not exist is answered; any other malformed
+                        // body is not, there is no chain to name.
+                        if let RegisterChainError::BadVersion(chain_id) = e {
+                            notices.try_notice(NOTICE_REG_BAD_VERSION, &chain_id);
+                        }
                         continue;
                     }
                 };
@@ -2386,18 +2488,64 @@ async fn read_loop(
                         "REGISTER_CHAIN from {}: idempotent re-register, no-op",
                         short_hex(self_id),
                     ),
-                    chain_validator_store::RegisterOutcome::Conflict => dev_peer_elog!(
-                        "REGISTER_CHAIN from {}: chain_id conflict; ignoring",
-                        short_hex(self_id),
-                    ),
-                    chain_validator_store::RegisterOutcome::BadLength => dev_peer_elog!(
-                        "REGISTER_CHAIN from {}: bad length {} (max {})",
-                        short_hex(self_id),
-                        reg.length,
-                        chain_validator_store::MAX_CHAIN_LENGTH,
-                    ),
+                    chain_validator_store::RegisterOutcome::Conflict => {
+                        dev_peer_elog!(
+                            "REGISTER_CHAIN from {}: chain_id conflict; ignoring",
+                            short_hex(self_id),
+                        );
+                        notices.try_notice(NOTICE_REG_CONFLICT, &reg.chain_id);
+                    }
+                    chain_validator_store::RegisterOutcome::BadLength => {
+                        dev_peer_elog!(
+                            "REGISTER_CHAIN from {}: bad length {} (max {})",
+                            short_hex(self_id),
+                            reg.length,
+                            chain_validator_store::MAX_CHAIN_LENGTH,
+                        );
+                        notices.try_notice(NOTICE_REG_BAD_LENGTH, &reg.chain_id);
+                    }
                     chain_validator_store::RegisterOutcome::BadDevice => dev_peer_elog!(
                         "REGISTER_CHAIN from {}: bad device id",
+                        short_hex(self_id),
+                    ),
+                    chain_validator_store::RegisterOutcome::BadVersion => {
+                        dev_peer_elog!(
+                            "REGISTER_CHAIN from {}: chain step version {} not accepted",
+                            short_hex(self_id),
+                            reg.step_version,
+                        );
+                        notices.try_notice(NOTICE_REG_BAD_VERSION, &reg.chain_id);
+                    }
+                }
+            }
+            FRAME_TYPE_DEREGISTER_CHAIN => {
+                // `chain_id(16) ‖ mode(u8)`, exactly. A frame of another
+                // length or with another mode is dropped; the connection
+                // stays, as for the other malformed small frames.
+                let body = &frame[1..];
+                if body.len() != DEREGISTER_CHAIN_BODY_LEN {
+                    eprintln!("malformed DEREGISTER_CHAIN: {} body bytes", body.len());
+                    continue;
+                }
+                let mut chain_id = [0u8; chain_validator_store::CHAIN_ID_LEN];
+                chain_id.copy_from_slice(&body[..chain_validator_store::CHAIN_ID_LEN]);
+                let mode = body[chain_validator_store::CHAIN_ID_LEN];
+                if mode > chain_validator_store::DEREGISTER_RETIRE {
+                    eprintln!("malformed DEREGISTER_CHAIN: unknown mode {mode}");
+                    continue;
+                }
+                match deregister_chain(chain_validators, self_id, self_device, &chain_id, mode).await {
+                    Ok(true) => dev_peer_log!(
+                        "DEREGISTER_CHAIN from {}: chain {} (mode {mode})",
+                        short_hex(self_id),
+                        encrypted_file::hex_encode(&chain_id[..4]),
+                    ),
+                    Ok(false) => dev_peer_log!(
+                        "DEREGISTER_CHAIN from {}: nothing to change",
+                        short_hex(self_id),
+                    ),
+                    Err(e) => dev_peer_elog!(
+                        "DEREGISTER_CHAIN persist failed for {}: {e}",
                         short_hex(self_id),
                     ),
                 }
@@ -2467,15 +2615,22 @@ async fn read_loop(
                 }
                 let chain_id = match check_delivery_token(&parsed, chain_validators).await {
                     Ok(id) => id,
-                    Err(reason) => {
+                    Err(refusal) => {
                         dev_peer_elog!(
-                            "rejecting {} → {}: {reason}",
+                            "rejecting {} → {}: {}",
                             match frame[0] {
                                 FRAME_TYPE_SEND => "SEND",
                                 _ => "ACK",
                             },
                             short_hex(&parsed.to_id),
+                            refusal.text,
                         );
+                        // The sender hears why, so that it can ask for a new
+                        // chain instead of sending into a void. Paced and
+                        // capped per connection like every hint.
+                        if let Some((reason, chain_id)) = refusal.notice {
+                            notices.try_notice(reason, &chain_id);
+                        }
                         continue;
                     }
                 };
@@ -2580,8 +2735,11 @@ async fn read_loop(
                             short_hex(&parsed.to_id),
                             parsed.ttl_seconds,
                         );
-                        maybe_send_push(&to_key, push_tokens, &senders, push_gate)
-                            .await;
+                        if maybe_send_push(&to_key, &chain_id, push_tokens, &senders, push_gate).await
+                            == WakeOutcome::Limited
+                        {
+                            defer_wake(&to_key, chain_id, push_tokens, &senders, push_gate, routes, pending);
+                        }
                     }
                 } else {
                     dedupe_insert(send_dedupes, dedupe_key).await;
@@ -2612,17 +2770,32 @@ async fn read_loop(
                     );
                     continue;
                 }
-                if !verify_hashcash(&parsed.to_id, parsed.hashcash_nonce) {
-                    dev_peer_elog!(
-                        "rejecting bundle request {} → {}: invalid hashcash (need {HASHCASH_BITS} zero bits)",
-                        short_hex(&parsed.from_id),
-                        short_hex(&parsed.to_id),
-                    );
-                    continue;
+                // `parsed.from_id` equals the HELLO identity here (checked
+                // above), which is what binds the proof to the requester.
+                match verify_hashcash(
+                    &parsed.to_id,
+                    &parsed.from_id,
+                    parsed.hashcash_nonce,
+                    hashcash_accept_v1,
+                ) {
+                    Some(HashcashProof::Current) => {}
+                    Some(HashcashProof::Legacy) => {
+                        // No peer in the line: it only tells the operator
+                        // when the transition switch can be removed.
+                        eprintln!("hashcash v1 proof accepted (legacy)");
+                    }
+                    None => {
+                        dev_peer_elog!(
+                            "rejecting bundle request {} → {}: invalid hashcash (need {HASHCASH_BITS} zero bits)",
+                            short_hex(&parsed.from_id),
+                            short_hex(&parsed.to_id),
+                        );
+                        continue;
+                    }
                 }
                 // Per-(recipient, hour) cap on accepted bundle requests.
-                // Hashcash bounds CPU cost per proof; this bounds how
-                // many valid proofs a Sybil swarm can land on one
+                // Hashcash prices one identity; this bounds how many
+                // valid requests a swarm of identities can land on one
                 // target in one hour. Increment-and-check is atomic
                 // under the Mutex; the cap is checked AFTER the
                 // increment so the counter records the attempt either
@@ -3172,25 +3345,44 @@ async fn pump(route_key: Vec<u8>, out: OutHandle, pending: Pending, routes: Rout
     }
 }
 
+/// Why a delivery token was refused: the text for the relay's log and, when
+/// the token was well formed, the hint for the sender (`NOTICE_*` and the
+/// chain id the token named).
+#[derive(Debug)]
+struct TokenRefusal {
+    text: String,
+    notice: Option<(u8, [u8; TOKEN_V2_CHAIN_ID_LEN])>,
+}
+
+impl TokenRefusal {
+    fn plain(text: String) -> Self {
+        TokenRefusal { text, notice: None }
+    }
+
+    fn with_notice(text: String, reason: u8, chain_id: [u8; TOKEN_V2_CHAIN_ID_LEN]) -> Self {
+        TokenRefusal { text, notice: Some((reason, chain_id)) }
+    }
+}
+
 /// Verifies a sealed-frame's delivery token against the recipient's
-/// published verify_key, expiry, and the recently-seen replay set.
+/// registered chain state.
 /// Returns the id of the chain the token belongs to on accept,
-/// `Err(reason)` on any failure; the caller logs the reason and refuses to
-/// forward / queue.
+/// `Err(refusal)` on any failure; the caller logs the text, tells the sender
+/// where there is a hint to give, and refuses to forward / queue.
 async fn check_delivery_token(
     parsed: &ParsedSealed,
     chain_validators: &ChainValidators,
-) -> Result<[u8; TOKEN_V2_CHAIN_ID_LEN], String> {
+) -> Result<[u8; TOKEN_V2_CHAIN_ID_LEN], TokenRefusal> {
     // v2 hash-chained token (52 B): validate against the recipient's
     // registered chain state. v1 (84 B) is gone — no length-based
     // dispatch needed.
     if parsed.token.len() != TOKEN_V2_LEN {
-        return Err(format!(
+        return Err(TokenRefusal::plain(format!(
             "wrong token length: {} (expected {TOKEN_V2_LEN})",
             parsed.token.len()
-        ));
+        )));
     }
-    let v2 = parse_v2_token(&parsed.token).map_err(|e| format!("v2 token malformed: {e}"))?;
+    let v2 = parse_v2_token(&parsed.token).map_err(|e| TokenRefusal::plain(format!("v2 token malformed: {e}")))?;
     // The state change and the queuing of its journal record happen under the
     // lock; the fsync does not. The wait for the disk comes after the lock is
     // released, so concurrent token checks share one fsync instead of queueing
@@ -3200,23 +3392,35 @@ async fn check_delivery_token(
     let (outcome, ticket) = {
         let mut store = chain_validators.lock().await;
         persist::blocking(|| store.validate_for_queued(&parsed.to_id, parsed.to_device, &v2.chain_id, v2.index, &v2.value))
-            .map_err(|e| format!("chain-validator persist failed: {e}"))?
+            .map_err(|e| TokenRefusal::plain(format!("chain-validator persist failed: {e}")))?
     };
     if let Some(ticket) = ticket {
-        persist::blocking(|| ticket.wait()).map_err(|e| format!("chain-validator persist failed: {e}"))?;
+        persist::blocking(|| ticket.wait())
+            .map_err(|e| TokenRefusal::plain(format!("chain-validator persist failed: {e}")))?;
     }
+    let chain_id = v2.chain_id;
     match outcome {
-        chain_validator_store::ValidateOutcome::Accepted => Ok(v2.chain_id),
-        chain_validator_store::ValidateOutcome::UnknownChain => Err(format!(
-            "v2 token references unknown chain for recipient {}",
-            short_hex(&parsed.to_id),
+        chain_validator_store::ValidateOutcome::Accepted => Ok(chain_id),
+        chain_validator_store::ValidateOutcome::UnknownChain => Err(TokenRefusal::with_notice(
+            format!("v2 token references unknown chain for recipient {}", short_hex(&parsed.to_id)),
+            NOTICE_UNKNOWN_CHAIN,
+            chain_id,
         )),
-        chain_validator_store::ValidateOutcome::OutOfRange => {
-            Err("v2 token replay or out-of-range index".into())
-        }
-        chain_validator_store::ValidateOutcome::BadChainValue => {
-            Err("v2 token did not chain to recipient's registered root".into())
-        }
+        chain_validator_store::ValidateOutcome::OutOfRange => Err(TokenRefusal::with_notice(
+            "v2 token replay or out-of-range index".into(),
+            NOTICE_STALE_TOKEN,
+            chain_id,
+        )),
+        chain_validator_store::ValidateOutcome::BadChainValue => Err(TokenRefusal::with_notice(
+            "v2 token did not chain to recipient's registered root".into(),
+            NOTICE_BAD_VALUE,
+            chain_id,
+        )),
+        chain_validator_store::ValidateOutcome::Throttled => Err(TokenRefusal::with_notice(
+            "v2 token needs a catch-up and the budget for one is used up".into(),
+            NOTICE_THROTTLED,
+            chain_id,
+        )),
     }
 }
 
@@ -3338,12 +3542,32 @@ async fn register_chain(
 ) -> std::io::Result<chain_validator_store::RegisterOutcome> {
     let (outcome, ticket) = {
         let mut store = chain_validators.lock().await;
-        persist::blocking(|| store.register_for_queued(reg, device, tier))?
+        persist::blocking(|| store.register_for_queued(reg, device, tier, encrypted_file::unix_now()))?
     };
     if let Some(ticket) = ticket {
         persist::blocking(|| ticket.wait())?;
     }
     Ok(outcome)
+}
+
+/// Remove a chain of this `(peer_id, device)` or let it run out (see
+/// `FRAME_TYPE_DEREGISTER_CHAIN`). Queued under the lock and made durable
+/// after it is released, like a registration. True if the register changed.
+async fn deregister_chain(
+    chain_validators: &ChainValidators,
+    peer_id: &[u8],
+    device: u8,
+    chain_id: &[u8; chain_validator_store::CHAIN_ID_LEN],
+    mode: u8,
+) -> std::io::Result<bool> {
+    let (changed, ticket) = {
+        let mut store = chain_validators.lock().await;
+        persist::blocking(|| store.deregister_for_queued(peer_id, device, chain_id, mode, encrypted_file::unix_now()))?
+    };
+    if let Some(ticket) = ticket {
+        persist::blocking(|| ticket.wait())?;
+    }
+    Ok(changed)
 }
 
 /// One GC pass over the chain register. Compaction writes the snapshot under
@@ -3353,11 +3577,31 @@ async fn register_chain(
 async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
     let mut store = validators.lock().await;
     match persist::blocking(|| store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL)) {
-        Ok(0) => {}
-        Ok(n) => println!("chain-validator GC: pruned {n} → {}", store.len()),
+        Ok(n) => println!("{}", chain_gc_line(n, store.len(), store.count_by_version(), store.evicted())),
         Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
     }
     store.evicted()
+}
+
+/// The line every GC pass prints, also when nothing was pruned: the operator
+/// reads from it how many chains still use the old step (`v0`) before
+/// switching it off, and how many were given up for room since start.
+fn chain_gc_line(pruned: usize, total: usize, by_version: (usize, usize), evicted: u64) -> String {
+    format!(
+        "chain-validator GC: pruned {pruned} → {total} (v0={} v1={}), given up for room since start: {evicted}",
+        by_version.0, by_version.1,
+    )
+}
+
+/// `PIZZINI_RELAY_LEGACY_CHAIN_STEP`: `on` (default) or `off`. An unknown
+/// value is an error rather than a silent default, so a typo cannot leave the
+/// old step enabled while the operator believes it is off.
+fn parse_legacy_chain_step(value: Option<&str>) -> std::io::Result<bool> {
+    match value {
+        None | Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        Some(_) => Err(invalid("PIZZINI_RELAY_LEGACY_CHAIN_STEP must be on or off")),
+    }
 }
 
 /// Periodic GC for the chain-validator store. Chains are
@@ -3403,16 +3647,33 @@ fn spawn_verify_keys_gc(verify_keys: VerifyKeys) {
     });
 }
 
-/// Build the per-recipient/per-hour hashcash challenge. F-301: input is
-/// domain-separated by `HASHCASH_CHALLENGE_TAG` and the peer_id is
-/// length-prefixed so two distinct `(peer_id, hour)` pairs can never
-/// hash to the same 32-byte digest. Same shape on iOS (must match
-/// byte-for-byte).
-fn build_hashcash_challenge(recipient_peer_id: &[u8], hour: u64) -> [u8; 32] {
-    let peer_len = u16::try_from(recipient_peer_id.len())
+/// Build the hashcash challenge bound to recipient, requester and hour.
+/// Input is domain-separated by `HASHCASH_CHALLENGE_TAG` and both ids are
+/// length-prefixed so two distinct `(to_id, from_id, hour)` triples can never
+/// hash to the same 32-byte digest. The same shape is computed by every
+/// client and must match byte for byte (shared test vectors).
+fn build_hashcash_challenge(recipient_peer_id: &[u8], requester_peer_id: &[u8], hour: u64) -> [u8; 32] {
+    let to_len = u16::try_from(recipient_peer_id.len())
+        .expect("peer_id length fits in u16 (parser caps at u16::MAX)");
+    let from_len = u16::try_from(requester_peer_id.len())
         .expect("peer_id length fits in u16 (parser caps at u16::MAX)");
     let mut chal = blake3::Hasher::new();
     chal.update(HASHCASH_CHALLENGE_TAG);
+    chal.update(&to_len.to_be_bytes());
+    chal.update(recipient_peer_id);
+    chal.update(&from_len.to_be_bytes());
+    chal.update(requester_peer_id);
+    chal.update(&hour.to_be_bytes());
+    *chal.finalize().as_bytes()
+}
+
+/// The previous challenge, which bound only recipient and hour. Used only
+/// while the transition switch accepts it.
+fn build_hashcash_challenge_v1(recipient_peer_id: &[u8], hour: u64) -> [u8; 32] {
+    let peer_len = u16::try_from(recipient_peer_id.len())
+        .expect("peer_id length fits in u16 (parser caps at u16::MAX)");
+    let mut chal = blake3::Hasher::new();
+    chal.update(HASHCASH_CHALLENGE_TAG_V1);
     chal.update(&peer_len.to_be_bytes());
     chal.update(recipient_peer_id);
     chal.update(&hour.to_be_bytes());
@@ -3430,19 +3691,68 @@ fn current_hour_bucket() -> u64 {
         .unwrap_or(0)
 }
 
+/// Which challenge a valid hashcash proof was computed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HashcashProof {
+    /// Bound to recipient, requester and hour.
+    Current,
+    /// Bound to recipient and hour only; accepted during a rollout.
+    Legacy,
+}
+
+/// Read the transition switch once at start: `1` or `true` accepts proofs of
+/// the previous challenge. Everything else, including unset, is off.
+fn parse_hashcash_accept_v1(value: Option<&str>) -> bool {
+    matches!(value, Some("1") | Some("true"))
+}
+
 /// Verify hashcash on a BUNDLE_REQUEST. Accepts the current and
 /// previous hour to absorb clock skew across the relay/sender pair.
-fn verify_hashcash(recipient_peer_id: &[u8], nonce: u64) -> bool {
-    let now_hour = current_hour_bucket();
-    let try_bucket = |hour: u64| -> bool {
-        let challenge = build_hashcash_challenge(recipient_peer_id, hour);
+/// `requester_peer_id` must be the identity of the connection. The legacy
+/// challenge is tried only when `accept_v1` is set, and only after the
+/// current one failed.
+fn verify_hashcash(recipient_peer_id: &[u8], requester_peer_id: &[u8], nonce: u64, accept_v1: bool) -> Option<HashcashProof> {
+    verify_hashcash_with(
+        recipient_peer_id,
+        requester_peer_id,
+        nonce,
+        accept_v1,
+        current_hour_bucket(),
+        HASHCASH_BITS,
+    )
+}
+
+/// `verify_hashcash` with the clock and the difficulty as parameters, so
+/// tests can use the shared vectors at low difficulty.
+fn verify_hashcash_with(
+    recipient_peer_id: &[u8],
+    requester_peer_id: &[u8],
+    nonce: u64,
+    accept_v1: bool,
+    now_hour: u64,
+    bits: u32,
+) -> Option<HashcashProof> {
+    let meets = |challenge: [u8; 32]| -> bool {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&challenge);
         hasher.update(&nonce.to_be_bytes());
         let hash = hasher.finalize();
-        leading_zero_bits(hash.as_bytes()) >= HASHCASH_BITS
+        leading_zero_bits(hash.as_bytes()) >= bits
     };
-    try_bucket(now_hour) || (now_hour > 0 && try_bucket(now_hour - 1))
+    let hours = [Some(now_hour), now_hour.checked_sub(1).filter(|_| now_hour > 0)];
+    for hour in hours.into_iter().flatten() {
+        if meets(build_hashcash_challenge(recipient_peer_id, requester_peer_id, hour)) {
+            return Some(HashcashProof::Current);
+        }
+    }
+    if accept_v1 {
+        for hour in hours.into_iter().flatten() {
+            if meets(build_hashcash_challenge_v1(recipient_peer_id, hour)) {
+                return Some(HashcashProof::Legacy);
+            }
+        }
+    }
+    None
 }
 
 fn leading_zero_bits(bytes: &[u8]) -> u32 {
@@ -3480,6 +3790,15 @@ const PUSH_JITTER_MAX: Duration = Duration::from_secs(25);
 /// a single jitter window is already past its design envelope.
 const MAX_INFLIGHT_PUSH: usize = 1024;
 
+/// Recipients that may wait at once for a catch-up wake-up (see
+/// `defer_wake`). A recipient has at most one waiting task, so this also
+/// bounds the tasks.
+const MAX_OWED_WAKEUPS: usize = 4096;
+
+/// The longest a catch-up task waits for the buckets to refill: the refill
+/// time of one unit of the slower bucket.
+const OWED_WAIT_MAX: Duration = Duration::from_secs(120);
+
 /// PZ-M5: concurrency + coalescing gate in front of the offline-push
 /// `tokio::spawn`. Enforces two independent abuse bounds at admission:
 ///
@@ -3513,15 +3832,68 @@ struct PushGate {
     /// probe/insert/remove, never held across an `.await`, and
     /// `PushAdmit::drop` (a sync fn) must be able to clear the entry.
     in_flight: std::sync::Mutex<HashSet<PeerId>>,
+    /// Wake-ups per push target, whoever registered it (a target is a secret
+    /// the relay cannot tie to one owner). Same kind of short, sync-only
+    /// critical section as `in_flight`.
+    target_budget: std::sync::Mutex<wake_limit::WakeLimit>,
+    /// Time limits per (recipient, chain) and per recipient.
+    buckets: std::sync::Mutex<wake_buckets::WakeBuckets>,
+    /// Recipients whose wake-up was held back by an empty bucket and that
+    /// have one catch-up task waiting. One task per recipient, at most
+    /// `MAX_OWED_WAKEUPS` of them.
+    owed: std::sync::Mutex<HashSet<PeerId>>,
 }
 
 impl PushGate {
     fn new(max_inflight: usize) -> Arc<Self> {
+        Self::with_buckets(max_inflight, wake_buckets::WakeBuckets::new())
+    }
+
+    fn with_buckets(max_inflight: usize, buckets: wake_buckets::WakeBuckets) -> Arc<Self> {
         Arc::new(Self {
+            buckets: std::sync::Mutex::new(buckets),
+            owed: std::sync::Mutex::new(HashSet::new()),
             limit: Arc::new(Semaphore::new(max_inflight)),
             new_limit: Arc::new(Semaphore::new((max_inflight / 4).max(1))),
             in_flight: std::sync::Mutex::new(HashSet::new()),
+            target_budget: std::sync::Mutex::new(wake_limit::WakeLimit::new()),
         })
+    }
+
+    /// Counts a wake-up for `target` against its budget at `now` and says
+    /// whether it may go out. Called only after `try_admit` succeeded, so
+    /// wake-ups that were coalesced or dropped never use up budget.
+    fn allow_target(&self, target: &PushTarget, now: std::time::Instant) -> bool {
+        let (kind, value): (u8, Vec<u8>) = match target {
+            PushTarget::Apns(token) => (PUSH_KIND_APNS, token.to_vec()),
+            PushTarget::UnifiedPush(url) => (PUSH_KIND_UNIFIED_PUSH, wake_limit::canonical_up_target(url)),
+        };
+        self.target_budget.lock().unwrap().allow(kind, &value, now)
+    }
+
+    /// Counts a wake-up for `recipient` caused by a token of `chain` against
+    /// both time limits at `now`. Called only after `try_admit` succeeded,
+    /// like `allow_target`, and before it, so that a wake-up the buckets
+    /// refuse never spends budget of the push target.
+    fn take_buckets(&self, recipient: &[u8], chain: &[u8; TOKEN_V2_CHAIN_ID_LEN], now: std::time::Instant) -> wake_buckets::Take {
+        self.buckets.lock().unwrap().take(recipient, chain, now)
+    }
+
+    /// Drops the entries of the time limits that nobody has used for long.
+    fn sweep_buckets(&self, now: std::time::Instant) {
+        self.buckets.lock().unwrap().sweep(now);
+    }
+
+    /// Notes that `recipient` is owed a wake-up and says whether the caller
+    /// should start the catch-up task for it: false if one is waiting
+    /// already or the set is full.
+    fn owe(&self, recipient: &[u8]) -> bool {
+        let mut owed = self.owed.lock().unwrap();
+        owed.len() < MAX_OWED_WAKEUPS && owed.insert(recipient.to_vec())
+    }
+
+    fn settle_owed(&self, recipient: &[u8]) {
+        self.owed.lock().unwrap().remove(recipient);
     }
 
     /// Try to admit a wake-up for `recipient`. Returns a guard if a
@@ -3587,19 +3959,36 @@ impl Drop for PushAdmit {
     }
 }
 
+/// What `maybe_send_push` came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WakeOutcome {
+    /// A wake-up task was started.
+    Started,
+    /// Nothing to do or nothing allowed for a reason that needs no second
+    /// try: no registration, no sender, coalesced, at the ceiling, or over the
+    /// budget of the push target.
+    Skipped,
+    /// The time limit of the chain or of the recipient is used up. The
+    /// message stays queued; the caller may owe the recipient a later wake-up.
+    Limited,
+}
+
 /// Look up the recipient's push registration; if present and the matching
 /// sender is configured, fire a payload-opaque wake-up (APNs "New message", or
 /// the constant UnifiedPush POST). Errors are logged only — push is
-/// best-effort and must never break relay forwarding.
+/// best-effort and must never break relay forwarding. `chain` is the chain of
+/// the token that carried the frame: each chain and each recipient may cause
+/// only so many wake-ups over time (`wake_buckets`).
 async fn maybe_send_push(
     recipient: &[u8],
+    chain: &[u8; TOKEN_V2_CHAIN_ID_LEN],
     push_tokens: &PushTokens,
     senders: &PushSenders,
     push_gate: &Arc<PushGate>,
-) {
+) -> WakeOutcome {
     let (target, tier) = match push_tokens.lock().await.lookup(recipient) {
         Some(t) => t,
-        None => return,
+        None => return WakeOutcome::Skipped,
     };
     // Which sender serves this registration. Checked before admission so a
     // relay without the sender never marks the recipient in flight.
@@ -3607,14 +3996,14 @@ async fn maybe_send_push(
         Apns(Arc<ApnsClient>, Vec<u8>),
         Unified(Arc<UnifiedPushClient>, String),
     }
-    let sender = match target {
+    let sender = match &target {
         PushTarget::Apns(token) => match &senders.apns {
-            Some(c) => Sender::Apns(c.clone(), token),
-            None => return,
+            Some(c) => Sender::Apns(c.clone(), token.clone()),
+            None => return WakeOutcome::Skipped,
         },
         PushTarget::UnifiedPush(url) => match &senders.unified {
-            Some(c) => Sender::Unified(c.clone(), url),
-            None => return,
+            Some(c) => Sender::Unified(c.clone(), url.clone()),
+            None => return WakeOutcome::Skipped,
         },
     };
     // PZ-M5: bound the number of concurrently-spawned wake-up tasks and
@@ -3628,8 +4017,26 @@ async fn maybe_send_push(
             "push: skipped wake-up for {} (coalesced or at in-flight ceiling)",
             short_hex(recipient),
         );
-        return;
+        return WakeOutcome::Skipped;
     };
+    // Time limits per chain and per recipient, after the admission so that
+    // only wake-ups that would really start are counted, and before the
+    // budget of the target: a holder of an exhausted chain must not be able
+    // to use up the budget of the device it is flooding. The log line names
+    // no peer. A skipped wake-up drops `admit` on the way out; its message
+    // stays in the queue.
+    if push_gate.take_buckets(recipient, chain, std::time::Instant::now()) != wake_buckets::Take::Granted {
+        dev_peer_log!("push: skipped wake-up (time limit)");
+        return WakeOutcome::Limited;
+    }
+    // Per target budget, after the admission so that only wake-ups that
+    // would really start are counted. A skipped one drops `admit` on the
+    // way out (the recipient is no longer in flight); its message stays in
+    // the queue and the device gets it on its next connect or wake-up.
+    if !push_gate.allow_target(&target, std::time::Instant::now()) {
+        dev_peer_log!("push: skipped wake-up (target budget)");
+        return WakeOutcome::Skipped;
+    }
     let recipient_dbg = short_hex(recipient);
     // Random [0, jitter_max] offset, drawn before the task is
     // spawned so the lock on `push_tokens` is not held across it.
@@ -3673,6 +4080,57 @@ async fn maybe_send_push(
                 }
             },
         }
+    });
+    WakeOutcome::Started
+}
+
+/// A wake-up that a time limit held back must not leave the last message of a
+/// series unannounced: the buckets refill with time, and the next SEND that
+/// would try again may never come. So the recipient is noted as owed one and
+/// a single task per recipient waits until the buckets have refilled (at most
+/// `OWED_WAIT_MAX`), then tries once more through `maybe_send_push`, and only
+/// if the recipient still has no connection and still has something queued.
+/// That second try goes through the same limits, including the budget of the
+/// push target. If it is held back again nothing further is scheduled, so a
+/// holder of a token cannot keep a chain of retries alive.
+#[allow(clippy::too_many_arguments)]
+fn defer_wake(
+    recipient: &[u8],
+    chain: [u8; TOKEN_V2_CHAIN_ID_LEN],
+    push_tokens: &PushTokens,
+    senders: &PushSenders,
+    push_gate: &Arc<PushGate>,
+    routes: &Routes,
+    pending: &Pending,
+) {
+    if !push_gate.owe(recipient) {
+        return;
+    }
+    let wait = push_gate.buckets.lock().unwrap().wait_for(
+        recipient,
+        &chain,
+        std::time::Instant::now(),
+        OWED_WAIT_MAX,
+    );
+    let (recipient, push_tokens, senders, push_gate, routes, pending) = (
+        recipient.to_vec(),
+        push_tokens.clone(),
+        senders.clone(),
+        push_gate.clone(),
+        routes.clone(),
+        pending.clone(),
+    );
+    tokio::spawn(async move {
+        // A little over the refill time, so that the unit is really there.
+        tokio::time::sleep(wait + Duration::from_millis(50)).await;
+        push_gate.settle_owed(&recipient);
+        if settle_enqueued(&routes, &recipient).await != RouteState::Gone {
+            return;
+        }
+        if !pending.lock().await.has_queue(&recipient) {
+            return;
+        }
+        maybe_send_push(&recipient, &chain, &push_tokens, &senders, &push_gate).await;
     });
 }
 
@@ -4440,20 +4898,36 @@ fn parse_sealed_for(body: &[u8], version: u8) -> std::io::Result<ParsedSealed> {
 /// the HELLO-authenticated `self_id` rather than the frame body —
 /// otherwise a connected peer could register chains for someone else
 /// and override their valid roots.
+///
+/// 52 bytes are a chain of step version 0, byte for byte the old form. A 53rd
+/// byte is the step version and must be 1: the version 0 form has exactly one
+/// encoding, so a 53 byte body ending in 0 is refused like any other unknown
+/// version. Anything longer is malformed.
 fn parse_register_chain(
     body: &[u8],
     self_id: &[u8],
-) -> std::io::Result<chain_validator_store::ChainRegistration> {
+) -> Result<chain_validator_store::ChainRegistration, RegisterChainError> {
     if self_id.len() != 33 {
-        return Err(invalid("HELLO peer_id must be 33 bytes"));
+        return Err(invalid("HELLO peer_id must be 33 bytes").into());
     }
     let mut c = Cursor::new(body);
     let chain_id_bytes = c.take(chain_validator_store::CHAIN_ID_LEN)?;
     let root_bytes = c.take(chain_validator_store::CHAIN_VALUE_LEN)?;
     let length = c.u32()?;
-    if !c.is_empty() {
-        return Err(invalid("trailing bytes after REGISTER_CHAIN"));
-    }
+    let step_version = if c.is_empty() {
+        chain_validator_store::STEP_VERSION_LEGACY
+    } else {
+        let version = c.u8()?;
+        if !c.is_empty() {
+            return Err(invalid("trailing bytes after REGISTER_CHAIN").into());
+        }
+        if version != chain_validator_store::STEP_VERSION_TAGGED {
+            let mut chain_id = [0u8; chain_validator_store::CHAIN_ID_LEN];
+            chain_id.copy_from_slice(chain_id_bytes);
+            return Err(RegisterChainError::BadVersion(chain_id));
+        }
+        version
+    };
     let mut peer_id = [0u8; 33];
     peer_id.copy_from_slice(self_id);
     let mut chain_id = [0u8; chain_validator_store::CHAIN_ID_LEN];
@@ -4465,7 +4939,33 @@ fn parse_register_chain(
         chain_id,
         root,
         length,
+        step_version,
     })
+}
+
+/// Why a REGISTER_CHAIN body was not accepted by the parser.
+#[derive(Debug)]
+enum RegisterChainError {
+    /// Too short, too long, or not a HELLO-bound peer.
+    Malformed(std::io::Error),
+    /// A 53rd byte that is not a known step version; carries the chain id
+    /// the body names, for the hint.
+    BadVersion([u8; chain_validator_store::CHAIN_ID_LEN]),
+}
+
+impl From<std::io::Error> for RegisterChainError {
+    fn from(e: std::io::Error) -> Self {
+        RegisterChainError::Malformed(e)
+    }
+}
+
+impl std::fmt::Display for RegisterChainError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RegisterChainError::Malformed(e) => write!(f, "{e}"),
+            RegisterChainError::BadVersion(_) => write!(f, "unknown chain step version"),
+        }
+    }
 }
 
 /// Parse a REGISTER_PUSH body (docs/PROTOCOL.md 7.10 and 7.10a).
@@ -4824,6 +5324,68 @@ mod tests {
         assert!(calls > 0);
     }
 
+    // ───── REGISTER_CHAIN step version ──────────────────────
+
+    fn register_body(extra: &[u8]) -> Vec<u8> {
+        let mut b = vec![0x01u8; 16];
+        b.extend_from_slice(&[0x04u8; 32]);
+        b.extend_from_slice(&4u32.to_be_bytes());
+        b.extend_from_slice(extra);
+        b
+    }
+
+    #[test]
+    fn register_chain_accepts_52_bytes_as_version_0_and_53_with_a_one_as_version_1() {
+        let id = [7u8; 33];
+        let v0 = parse_register_chain(&register_body(&[]), &id).unwrap();
+        assert_eq!(v0.step_version, 0);
+        assert_eq!(v0.length, 4);
+        let v1 = parse_register_chain(&register_body(&[1]), &id).unwrap();
+        assert_eq!(v1.step_version, 1);
+        assert_eq!((v1.chain_id, v1.root, v1.length), (v0.chain_id, v0.root, v0.length));
+    }
+
+    #[test]
+    fn register_chain_refuses_every_other_version_byte_and_longer_bodies() {
+        let id = [7u8; 33];
+        // 0 has its one encoding, the 52 byte form.
+        for v in [0u8, 2, 3, 0x80, 0xFF] {
+            // The error names the chain, so that the hint can.
+            assert!(
+                matches!(parse_register_chain(&register_body(&[v]), &id), Err(RegisterChainError::BadVersion(c)) if c == [0x01u8; 16]),
+                "byte {v}"
+            );
+        }
+        for extra in [&[1u8, 0][..], &[1, 1], &[0, 0], &[1, 0, 0, 0]] {
+            assert!(matches!(parse_register_chain(&register_body(extra), &id), Err(RegisterChainError::Malformed(_))), "{extra:?}");
+        }
+        // Truncated bodies stay malformed, not a version error.
+        let short = &register_body(&[])[..51];
+        assert!(matches!(parse_register_chain(short, &id), Err(RegisterChainError::Malformed(_))));
+    }
+
+    #[test]
+    fn legacy_chain_step_switch_values() {
+        assert!(parse_legacy_chain_step(None).unwrap());
+        assert!(parse_legacy_chain_step(Some("on")).unwrap());
+        assert!(!parse_legacy_chain_step(Some("off")).unwrap());
+        for bad in ["", "1", "true", "OFF", "On", "no"] {
+            assert!(parse_legacy_chain_step(Some(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn chain_gc_line_reports_versions_and_evictions_also_for_zero_pruned() {
+        assert_eq!(
+            chain_gc_line(0, 12, (0, 12), 3),
+            "chain-validator GC: pruned 0 → 12 (v0=0 v1=12), given up for room since start: 3",
+        );
+        assert_eq!(
+            chain_gc_line(2, 5, (4, 1), 0),
+            "chain-validator GC: pruned 2 → 5 (v0=4 v1=1), given up for room since start: 0",
+        );
+    }
+
     // ───── STATUS_RESPONSE encoding ─────────────────────────
 
     fn make_status(crate_version: &str, git_sha: &str, dirty: u8, hash: [u8; 32]) -> RelayStatus {
@@ -5058,40 +5620,130 @@ mod tests {
         );
     }
 
+    /// Shared vectors for the requester-bound challenge: every client must
+    /// compute exactly these digests.
+    fn vec_id(prefix: u8, fill: u8) -> Vec<u8> {
+        let mut v = vec![prefix];
+        v.extend_from_slice(&[fill; 32]);
+        v
+    }
+
+    fn hex32(bytes: &[u8; 32]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     #[test]
-    fn hashcash_accepts_within_clock_skew_window() {
-        // Compute a proof that targets the CURRENT hour, then verify
-        // through the relay's window.
-        let recipient = b"recipient-peer-id";
-        // Cheap test difficulty so the unit test stays under a second
-        // without relaxing the production HASHCASH_BITS semantics.
-        const TEST_BITS: u32 = 10;
-        let now_hour = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() / 3600)
-            .unwrap_or(0);
-        let mut chal = blake3::Hasher::new();
-        chal.update(recipient);
-        chal.update(&now_hour.to_be_bytes());
-        let challenge = chal.finalize();
-        // Brute-force a nonce against TEST_BITS difficulty.
-        let mut nonce: u64 = 0;
-        loop {
-            let mut h = blake3::Hasher::new();
-            h.update(challenge.as_bytes());
-            h.update(&nonce.to_be_bytes());
-            if leading_zero_bits(h.finalize().as_bytes()) >= TEST_BITS {
-                break;
-            }
-            nonce += 1;
+    fn hashcash_v2_challenge_matches_the_shared_vectors() {
+        let to = vec_id(5, 1);
+        let from = vec_id(5, 2);
+        assert_eq!(
+            hex32(&build_hashcash_challenge(&to, &from, 490_000)),
+            "c5617a7bf5bee945686763fe3f8e4ef25fe1a1236ee02f61da9b361c2e32f9e5"
+        );
+        assert_eq!(
+            hex32(&build_hashcash_challenge(&to, &from, 0)),
+            "a4540c332a690f1891fd3b868dba18d87112e8d4d2de8c37a87271fd84225497"
+        );
+        // Longest accepted ids and the largest hour.
+        assert_eq!(
+            hex32(&build_hashcash_challenge(&[0x05; 33], &[0x07; 64], u64::MAX)),
+            "bff789f08ce4e59b3928c74c73c5d317777ce2905e4acc5558a2c26bee4a701b"
+        );
+        // Swapping requester and recipient gives a different challenge.
+        assert_eq!(
+            hex32(&build_hashcash_challenge(&from, &to, 490_000)),
+            "3450f20f17f91b4bcb99f065a2c0db49ec60238d185cb5012d8921b086e76842"
+        );
+        // The previous challenge for the same recipient and hour, for contrast.
+        assert_eq!(
+            hex32(&build_hashcash_challenge_v1(&to, 490_000)),
+            "61643ca7c0f8fa59a04b42d8a41108bdd407397daeadd98bd5a156571971ca26"
+        );
+    }
+
+    #[test]
+    fn hashcash_v2_proofs_match_the_shared_vectors() {
+        let to = vec_id(5, 1);
+        let from = vec_id(5, 2);
+        let other = vec_id(5, 3);
+        let hour = 490_000;
+        // First valid nonce counted from 0 at 8 and at 12 (and 16) bits.
+        assert_eq!(verify_hashcash_with(&to, &from, 81, false, hour, 8), Some(HashcashProof::Current));
+        assert_eq!(verify_hashcash_with(&to, &from, 81, false, hour, 12), None);
+        assert_eq!(verify_hashcash_with(&to, &from, 2270, false, hour, 12), Some(HashcashProof::Current));
+        assert_eq!(verify_hashcash_with(&to, &from, 2270, false, hour, 16), Some(HashcashProof::Current));
+        // The proof of one identity does not carry over to another one.
+        assert_eq!(verify_hashcash_with(&to, &other, 2270, false, hour, 12), None);
+        assert_eq!(verify_hashcash_with(&to, &other, 2270, true, hour, 12), None);
+        // Nor to another recipient.
+        assert_eq!(verify_hashcash_with(&other, &from, 2270, false, hour, 12), None);
+    }
+
+    #[test]
+    fn hashcash_window_is_current_and_previous_hour() {
+        let to = vec_id(5, 1);
+        let from = vec_id(5, 2);
+        let nonce = 2270; // proof for hour 490_000 at 12 bits
+        for (now, ok) in [(490_000u64, true), (490_001, true), (490_002, false), (489_999, false)] {
+            assert_eq!(
+                verify_hashcash_with(&to, &from, nonce, false, now, 12).is_some(),
+                ok,
+                "relay hour {now}"
+            );
         }
-        // Direct verify with the same difficulty knob — establishes
-        // the helper composes correctly. Production verify_hashcash
-        // hardcodes HASHCASH_BITS so we don't smoke-test that here.
-        let mut h = blake3::Hasher::new();
-        h.update(challenge.as_bytes());
-        h.update(&nonce.to_be_bytes());
-        assert!(leading_zero_bits(h.finalize().as_bytes()) >= TEST_BITS);
+        // Hour zero has no previous hour and must not underflow.
+        assert_eq!(verify_hashcash_with(&to, &from, nonce, false, 0, 12), None);
+    }
+
+    /// Smallest nonce for the previous challenge at a test difficulty.
+    fn mine_v1(to: &[u8], hour: u64, bits: u32) -> u64 {
+        let challenge = build_hashcash_challenge_v1(to, hour);
+        (0u64..)
+            .find(|n| {
+                let mut h = blake3::Hasher::new();
+                h.update(&challenge);
+                h.update(&n.to_be_bytes());
+                leading_zero_bits(h.finalize().as_bytes()) >= bits
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn hashcash_previous_challenge_needs_the_transition_switch() {
+        let to = vec_id(5, 1);
+        let from = vec_id(5, 2);
+        let hour = 490_000;
+        let nonce = mine_v1(&to, hour, 12);
+        // Default: refused, whoever asks.
+        assert_eq!(verify_hashcash_with(&to, &from, nonce, false, hour, 12), None);
+        // Switch on: accepted, and reported as legacy so the caller can log it.
+        assert_eq!(verify_hashcash_with(&to, &from, nonce, true, hour, 12), Some(HashcashProof::Legacy));
+        assert_eq!(
+            verify_hashcash_with(&to, &vec_id(5, 3), nonce, true, hour, 12),
+            Some(HashcashProof::Legacy)
+        );
+        // A proof that satisfies the current challenge is reported as current.
+        assert_eq!(verify_hashcash_with(&to, &from, 2270, true, hour, 12), Some(HashcashProof::Current));
+    }
+
+    #[test]
+    fn hashcash_transition_switch_values() {
+        assert!(!parse_hashcash_accept_v1(None));
+        assert!(!parse_hashcash_accept_v1(Some("")));
+        assert!(!parse_hashcash_accept_v1(Some("0")));
+        assert!(!parse_hashcash_accept_v1(Some("off")));
+        assert!(parse_hashcash_accept_v1(Some("1")));
+        assert!(parse_hashcash_accept_v1(Some("true")));
+    }
+
+    /// With the production difficulty, a proof for one identity that was
+    /// mined at a lower difficulty is refused: the knob is not bypassed.
+    #[test]
+    fn hashcash_production_difficulty_is_22_bits() {
+        assert_eq!(HASHCASH_BITS, 22);
+        let to = vec_id(5, 1);
+        let from = vec_id(5, 2);
+        assert_eq!(verify_hashcash(&to, &from, 2270, true), None);
     }
 
     #[test]
@@ -5193,6 +5845,7 @@ mod tests {
                 chain_id,
                 root,
                 length,
+                step_version: 0,
             })
             .unwrap();
 
@@ -5218,7 +5871,8 @@ mod tests {
         let err = check_delivery_token(&parsed, &chain_validators)
             .await
             .expect_err("replay must fail");
-        assert!(err.contains("replay") || err.contains("out-of-range"));
+        assert!(err.text.contains("replay") || err.text.contains("out-of-range"));
+        assert_eq!(err.notice.map(|n| n.0), Some(NOTICE_STALE_TOKEN));
         // Tampered value at index 2 → bad chain value.
         let mut bad_wire = Vec::with_capacity(TOKEN_V2_LEN);
         bad_wire.extend_from_slice(&chain_id);
@@ -5234,7 +5888,8 @@ mod tests {
         let err = check_delivery_token(&bad_parsed, &chain_validators)
             .await
             .expect_err("tampered value must fail");
-        assert!(err.contains("chain"));
+        assert!(err.text.contains("chain"));
+        assert_eq!(err.notice.map(|n| n.0), Some(NOTICE_BAD_VALUE));
     }
 
     /// Each relay in the fleet owns an independent replay cursor. The
@@ -5295,6 +5950,7 @@ mod tests {
                 chain_id: observer_chain_id,
                 root,
                 length,
+                step_version: 0,
             })
             .unwrap();
         sibling_relay
@@ -5305,6 +5961,7 @@ mod tests {
                 chain_id: sibling_chain_id,
                 root,
                 length,
+                step_version: 0,
             })
             .unwrap();
 
@@ -5326,7 +5983,8 @@ mod tests {
         let err = check_delivery_token(&observer_parsed, &sibling_relay)
             .await
             .expect_err("a sibling relay must not know the observer chain ID");
-        assert!(err.contains("unknown chain"));
+        assert!(err.text.contains("unknown chain"));
+        assert_eq!(err.notice.map(|n| n.0), Some(NOTICE_UNKNOWN_CHAIN));
 
         let mut sibling_token_wire = Vec::with_capacity(TOKEN_V2_LEN);
         sibling_token_wire.extend_from_slice(&sibling_chain_id);
@@ -5369,6 +6027,7 @@ mod tests {
                 chain_id: [0xCD; 16],
                 root: positions[8],
                 length: 8,
+                step_version: 0,
             })
             .unwrap();
         validators.lock().await.set_fsync_delay_ms(delay_ms);
@@ -5422,6 +6081,7 @@ mod tests {
             chain_id: [0x01; 16],
             root: positions[8],
             length: 8,
+            step_version: 0,
         };
         let v = validators.clone();
         tokio::spawn(async move { register_chain(&v, reg, 1, Tier::Established).await }).await.unwrap().unwrap();
@@ -5483,6 +6143,7 @@ mod tests {
                 chain_id: [c; 16],
                 root: positions[8],
                 length: 8,
+                step_version: 0,
             };
             validators.lock().await.register(reg).unwrap();
         }
@@ -5748,20 +6409,21 @@ mod tests {
     // ─── F-301 challenge byte-shape ───────────────────────────────────────
 
     /// F-301: the relay's `build_hashcash_challenge` MUST produce the
-    /// same 32-byte digest that iOS's hashcashChallenge produces. We
-    /// hand-construct the iOS-side computation here and compare. Mirrors
-    /// the byte sequence in pizzini/ChatStore.swift::hashcashChallenge.
+    /// same 32-byte digest that the clients produce. We hand-construct
+    /// the client-side computation here and compare.
     #[test]
-    fn f301_challenge_bytes_match_ios_encoder() {
+    fn f301_challenge_bytes_match_client_encoder() {
         let peer_id: [u8; 33] = [0x05; 33];
+        let from_id: [u8; 33] = [0x06; 33];
         let hour: u64 = 0x1234567890abcdef;
-        let server_chal = build_hashcash_challenge(&peer_id, hour);
-        // iOS-equivalent:
-        // input = HASHCASH_CHALLENGE_TAG || u16_be(33) || peer_id || hour_be
+        let server_chal = build_hashcash_challenge(&peer_id, &from_id, hour);
+        // input = tag || u16_be(len(to)) || to || u16_be(len(from)) || from || hour_be
         let mut ios_input = Vec::new();
-        ios_input.extend_from_slice(b"pizzini.hashcash.bundle.v1");
+        ios_input.extend_from_slice(b"pizzini.hashcash.bundle.v2");
         ios_input.extend_from_slice(&33u16.to_be_bytes());
         ios_input.extend_from_slice(&peer_id);
+        ios_input.extend_from_slice(&33u16.to_be_bytes());
+        ios_input.extend_from_slice(&from_id);
         ios_input.extend_from_slice(&hour.to_be_bytes());
         let ios_chal = blake3::hash(&ios_input);
         assert_eq!(
@@ -5777,10 +6439,12 @@ mod tests {
     fn f301_tag_bitflip_changes_digest() {
         let peer_id: [u8; 33] = [0x05; 33];
         let hour: u64 = 42;
-        let good = build_hashcash_challenge(&peer_id, hour);
+        let good = build_hashcash_challenge(&peer_id, &peer_id, hour);
         // Same shape but flip one byte of the tag.
         let mut bad_input = Vec::new();
-        bad_input.extend_from_slice(b"Pizzini.hashcash.bundle.v1"); // capital P
+        bad_input.extend_from_slice(b"Pizzini.hashcash.bundle.v2"); // capital P
+        bad_input.extend_from_slice(&33u16.to_be_bytes());
+        bad_input.extend_from_slice(&peer_id);
         bad_input.extend_from_slice(&33u16.to_be_bytes());
         bad_input.extend_from_slice(&peer_id);
         bad_input.extend_from_slice(&hour.to_be_bytes());
@@ -7003,6 +7667,7 @@ mod tests {
             (FRAME_TYPE_HELLO, 16_384),
             (FRAME_TYPE_REGISTER_PUSH, 1024),
             (FRAME_TYPE_REGISTER_CHAIN, 128),
+            (FRAME_TYPE_DEREGISTER_CHAIN, 18),
             (FRAME_TYPE_STATUS_REQUEST, 64),
         ] {
             let (mut tx, mut rx) = tokio::io::duplex(64);
@@ -7028,7 +7693,7 @@ mod tests {
         assert_eq!((hello.len(), hello[0]), (16_384, FRAME_TYPE_HELLO));
         let _tx = writer.await.unwrap();
         // A type clients never send, an empty frame, and the outer ceiling.
-        for (len, frame_type) in [(5usize, 99u8), (5, FRAME_TYPE_STATUS_RESPONSE), (5, 14)] {
+        for (len, frame_type) in [(5usize, 99u8), (5, FRAME_TYPE_STATUS_RESPONSE), (5, FRAME_TYPE_CHAIN_NOTICE), (5, 14)] {
             let (mut tx, mut rx) = tokio::io::duplex(64);
             tx.write_all(&header(len, frame_type)).await.unwrap();
             assert!(read_frame(&mut rx, &rules).await.is_err(), "type {frame_type}");

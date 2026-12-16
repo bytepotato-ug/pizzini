@@ -105,6 +105,14 @@ enum ArtiBridge {
     static func stop() async {
         _ = await run { pizzini_tor_stop() }
     }
+
+    /// Stops the client and returns only when it is stopped (the stop runs
+    /// behind everything already queued, on the same queue). The duress
+    /// wipe needs this: the state directory may only be deleted after the
+    /// client released it, and a detached stop returns before that.
+    static func stopAndWait() {
+        queue.sync { _ = pizzini_tor_stop() }
+    }
 }
 
 @MainActor
@@ -156,6 +164,8 @@ public final class TorController: ObservableObject {
     /// returns the SOCKS endpoint to dial. Idempotent; concurrent callers
     /// share one bootstrap.
     public func bootstrap() async throws -> TorSocksEndpoint {
+        // A test run never starts Tor; see `TestRunGuard`.
+        if TestRunGuard.blocksNetwork { throw TorControllerError.blockedInTestRun }
         if isReady, let endpoint {
             return endpoint
         }
@@ -216,6 +226,21 @@ public final class TorController: ObservableObject {
         pendingBootstrap?.cancel()
         pendingBootstrap = nil
         stopInternal()
+    }
+
+    /// Duress wipe: stops Arti, waits until it released its directories and
+    /// deletes them (`arti/state`, `arti/cache`, the socket directory and
+    /// the leftovers of a C tor build). Synchronous. True when everything
+    /// is confirmed gone. The next `bootstrap()` starts from nothing, like
+    /// on a fresh install.
+    public func eraseOnDiskStateForWipe() -> Bool {
+        pendingBootstrap?.cancel()
+        pendingBootstrap = nil
+        isReady = false
+        bootstrapProgress = 0
+        endpoint = nil
+        ArtiBridge.stopAndWait()
+        return Self.removeOnDiskStateOfThisContainer()
     }
 
     /// Kept for the call sites. Arti needs no separate descriptor

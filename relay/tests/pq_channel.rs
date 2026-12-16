@@ -648,3 +648,28 @@ fn pin_table_full_does_not_lock_out_new_accounts() {
     plain.send(&honest.hello_v3());
     assert_eq!(plain.refused().map(|(reason, _)| reason), Some(2));
 }
+
+/// The APNs signing key must not be readable by others or writable by the
+/// group; the relay refuses to start with such a file. A file with the right
+/// mode but unusable content only switches push off.
+#[cfg(unix)]
+#[test]
+fn an_apns_key_file_open_to_others_stops_the_relay_at_startup() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("AuthKey_TEST.p8");
+    std::fs::write(&key, b"not a pem").unwrap();
+    let path = key.to_str().unwrap().to_string();
+    let run = |mode: u32| -> bool {
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(mode)).unwrap();
+        Relay::exits_at_startup(&[
+            ("APNS_AUTH_KEY_PATH", path.as_str()),
+            ("APNS_TEAM_ID", "TEAMID1234"),
+            ("APNS_KEY_ID", "KEYID12345"),
+            ("APNS_ENDPOINT", "sandbox"),
+        ])
+    };
+    assert!(run(0o644), "a key readable by others stops the relay");
+    assert!(run(0o660), "a key writable by the group stops the relay");
+    assert!(!run(0o640), "0640 starts; the unusable PEM only turns push off");
+}

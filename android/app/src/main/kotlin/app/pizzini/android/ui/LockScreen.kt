@@ -68,9 +68,9 @@ fun LockScreen(lock: LockCoordinator) {
     val focus = remember { FocusRequester() }
     val context = LocalContext.current
     val incorrect = stringResource(R.string.incorrect_passcode_fa9b45)
-    val permanent = stringResource(R.string.passcode_permanently_locked_c0f41f)
+    val asksForCredential = KeystoreCompat.of(context.noBackupFilesDir).state().let { it == CompatState.NEEDED || it == CompatState.ASKED || it == CompatState.DB_RELAXED }
     val unavailable = stringResource(
-        if (KeystoreCompat.of(context.noBackupFilesDir).state() != CompatState.NONE) R.string.this_phone_only_releases_pizzini_4f649a
+        if (asksForCredential) R.string.this_phone_only_releases_pizzini_4f649a
         else R.string.pizzini_can_t_unlock_its_719f6d,
     )
     val tooMany = R.string.too_many_failed_attempts_try_009a74
@@ -82,14 +82,24 @@ fun LockScreen(lock: LockCoordinator) {
         error = null
         val typed = entry
         scope.launch {
-            val outcome = lock.submit(typed)
+            // The coordinator reports a failing lock state as Unavailable; this is the last net so no entry can end the app.
+            val outcome = try {
+                lock.submit(typed)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PasscodeOutcome.Unavailable
+            }
             entry = ""
             working = false
             error = when (outcome) {
                 PasscodeOutcome.Wrong -> incorrect
                 is PasscodeOutcome.LockedOut -> context.getString(tooMany, DateFormat.getTimeFormat(context).format(Date(outcome.retryAtMillis)))
-                PasscodeOutcome.PermanentlyLocked -> permanent
-                PasscodeOutcome.Unavailable -> unavailable
+                PasscodeOutcome.Unavailable -> {
+                    // The lock key shares the marker: once its request for the credential unlock was on screen, the user has been asked.
+                    if (asksForCredential) runCatching { KeystoreCompat.of(context.noBackupFilesDir).markAsked() }
+                    unavailable
+                }
                 PasscodeOutcome.Unlocked, PasscodeOutcome.Duress -> null
             }
         }

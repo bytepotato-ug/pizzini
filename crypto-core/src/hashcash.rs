@@ -11,8 +11,8 @@
 //! audited primitive. BLAKE3 is already in our reproducible-build
 //! manifest as a transitive dep.
 //!
-//! Difficulty: 18 leading zero bits ≈ 1 second of CPU on a modern
-//! phone. Verifier cost: a single BLAKE3 hash, sub-microsecond.
+//! Difficulty: 22 leading zero bits (`HASHCASH_DEFAULT_BITS`) ≈ 1 second
+//! of CPU on a modern phone. Verifier cost: a single BLAKE3 hash, sub-microsecond.
 
 /// Default hashcash difficulty in leading-zero bits.
 /// Raised from 18 → 22. Phone-side cost stays under ~1s on the
@@ -31,7 +31,7 @@ pub const HASHCASH_DEFAULT_BITS: u32 = 22;
 ///
 /// `challenge` is whatever input ties the proof to the verifier's
 /// expectation — for our BUNDLE_REQUEST PoW this is
-/// `BLAKE3(recipient_peer_id || floor(unix_time/3600))`.
+/// `BLAKE3(tag || recipient_peer_id || requester_peer_id || hour)`.
 pub fn hashcash_compute(challenge: &[u8], bits: u32) -> u64 {
     let mut nonce: u64 = 0;
     loop {

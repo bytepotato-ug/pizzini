@@ -34,6 +34,12 @@ pub struct StateView {
     /// Linked devices (stage 4): the directory and its bookkeeping. `None` while the account has no linked device and nothing
     /// to remember, so a single device account writes nothing extra.
     pub devices: Option<crate::devices::directory::DeviceStateView>,
+    /// Per contact, the times of the last refresh serves ([`crate::chain_refresh`]), whole on every commit. Contacts that
+    /// were never served are absent.
+    pub chain_refresh_served: Vec<(Vec<u8>, Vec<f64>)>,
+    /// The register of the chains this device issued ([`crate::issued`]), small and whole on every commit. A row that is
+    /// absent here is deleted by the store; a contact that is deleted does not take its rows along (they are revoked, not forgotten).
+    pub issued: Vec<crate::issued::IssuedChain>,
 }
 
 /// A durable store for the messenger state and the libsignal snapshot.

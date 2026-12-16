@@ -205,7 +205,7 @@ impl Harness {
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, args.13, args.14, args.15, args.16, admitted, peer,
+                        args.11, args.12, args.13, args.14, args.15, args.16, admitted, false, peer,
                     )
                     .await;
                 });
@@ -765,4 +765,364 @@ fn register_push_parser_never_panics() {
         let _ = parse_register_push(&body, Some(&up));
         let _ = parse_register_push(&body, None);
     }
+}
+
+// ---------------------------------------------------------------------
+// Budget of wake-ups per push target
+// ---------------------------------------------------------------------
+
+/// A push store with one registration, a gate and a sender whose wake-ups
+/// stay in flight for long (large jitter), so nothing reaches the server and
+/// the coalescing per recipient stays in effect while the test looks.
+async fn gate_fixture(url: &str) -> (PushTokens, PushSenders, Arc<PushGate>, Vec<u8>, PushServer, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PushServer::start(201).await;
+    let push_tokens: PushTokens = Arc::new(Mutex::new(PushTokenStore::load_or_create(dir.path()).unwrap()));
+    let recipient = devices::store_key(&Who::new().id, 1);
+    push_tokens.lock().await.insert_unified_push(recipient.clone(), url.to_string()).unwrap();
+    let senders = PushSenders {
+        apns: None,
+        unified: Some(Arc::new(server.client(vec![]))),
+        jitter_max: Duration::from_secs(3600),
+    };
+    (push_tokens, senders, PushGate::new(MAX_INFLIGHT_PUSH), recipient, server, dir)
+}
+
+const CHAIN_A: [u8; 16] = [0xA1; 16];
+const CHAIN_B: [u8; 16] = [0xB2; 16];
+
+fn target_of(url: &str) -> PushTarget {
+    PushTarget::UnifiedPush(url.to_string())
+}
+
+/// A burst of messages for one device is coalesced into one wake-up; the
+/// coalesced ones must not use up the budget of the target, or the next real
+/// wake-up of the same minute would be skipped.
+#[tokio::test]
+async fn coalesced_messages_do_not_spend_the_target_budget() {
+    let url = "https://ntfy.example.org/budget-burst";
+    let (tokens, senders, gate, recipient, _server, _dir) = gate_fixture(url).await;
+    for _ in 0..25 {
+        maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await;
+    }
+    assert_eq!(gate.in_flight_len(), 1, "one wake-up in flight, the rest coalesced");
+    let now = std::time::Instant::now();
+    // One unit went to the wake-up above; nine are left, the tenth refused.
+    for i in 0..9 {
+        assert!(gate.allow_target(&target_of(url), now), "unit {i} left over");
+    }
+    assert!(!gate.allow_target(&target_of(url), now), "the budget is 10, not more and not less");
+}
+
+/// A wake-up the budget turns away gives its admission back and leaves the
+/// message queued; it does not leave the recipient marked as in flight.
+#[tokio::test]
+async fn a_wakeup_over_the_target_budget_releases_its_admission() {
+    let url = "https://ntfy.example.org/budget-spent";
+    let (tokens, senders, gate, recipient, server, _dir) = gate_fixture(url).await;
+    let now = std::time::Instant::now();
+    for _ in 0..wake_limit::WAKES_PER_WINDOW {
+        assert!(gate.allow_target(&target_of(url), now));
+    }
+    let permits = gate.available_permits();
+    maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await;
+    assert_eq!(gate.in_flight_len(), 0, "the recipient is not left in flight");
+    assert_eq!(gate.available_permits(), permits, "the place in the ceiling is free again");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(server.hits().is_empty());
+}
+
+/// The same target registered under three identities is woken at most ten
+/// times a minute in all, however much offline traffic the three receive.
+#[tokio::test]
+async fn one_target_under_three_identities_gets_at_most_ten_wakeups() {
+    let server = PushServer::start(201).await;
+    let h = Harness::start(Some(server.client(vec![]))).await;
+    let endpoint = server.endpoint(UP_PATH);
+    let mut targets = Vec::new();
+    for tag in [0xC1u8, 0xC2, 0xC3] {
+        let w = Who::new();
+        let chain = Chain::new(tag, 32);
+        let mut c = h.connect(&w).await;
+        c.send(&chain.register_frame()).await;
+        c.send(&register_unified(&endpoint)).await;
+        c.barrier().await;
+        drop(c);
+        targets.push((w, chain));
+    }
+    h.wait_offline().await;
+    let a = Who::new();
+    let mut ca = h.connect(&a).await;
+    for i in 1..=10u32 {
+        for (n, (w, chain)) in targets.iter().enumerate() {
+            let sealed = vec![(i as u8) ^ (n as u8 * 16); 64 + n];
+            ca.send(&send_frame(&w.id, &chain.token(i), &sealed)).await;
+            // Let each wake-up finish before the next message, so the
+            // coalescing per recipient does not hide the budget.
+            ca.barrier().await;
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let n = server.hits().len();
+    assert!(n >= 2, "wake-ups do go out ({n})");
+    assert!(n <= 10, "at most 10 wake-ups for one target in a window, got {n}");
+}
+
+// ---------------------------------------------------------------------
+// Time limits per chain and per recipient, and the catch-up wake-up
+// ---------------------------------------------------------------------
+
+/// Like `gate_fixture`, but the wake-ups go out at once (no jitter), so that
+/// they reach the server and finish, and the gate is the caller's.
+async fn quick_fixture(
+    path: &str,
+    buckets: wake_buckets::WakeBuckets,
+) -> (PushTokens, PushSenders, Arc<PushGate>, Vec<u8>, PushServer, tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PushServer::start(201).await;
+    let url = server.endpoint(path);
+    let push_tokens: PushTokens = Arc::new(Mutex::new(PushTokenStore::load_or_create(dir.path()).unwrap()));
+    let recipient = devices::store_key(&Who::new().id, 1);
+    push_tokens.lock().await.insert_unified_push(recipient.clone(), url.clone()).unwrap();
+    let senders =
+        PushSenders { apns: None, unified: Some(Arc::new(server.client(vec![]))), jitter_max: Duration::ZERO };
+    (push_tokens, senders, PushGate::with_buckets(MAX_INFLIGHT_PUSH, buckets), recipient, server, dir, url)
+}
+
+/// Waits until no wake-up of the gate is in flight, so that the next call is
+/// not coalesced.
+async fn quiet(gate: &Arc<PushGate>) {
+    eventually(|| async { gate.in_flight_len() == 0 }).await;
+}
+
+fn buckets(chain_burst: u64, chain_ms: u64, recipient_burst: u64, recipient_ms: u64) -> wake_buckets::WakeBuckets {
+    wake_buckets::WakeBuckets::with_params(
+        chain_burst,
+        Duration::from_millis(chain_ms),
+        recipient_burst,
+        Duration::from_millis(recipient_ms),
+        1000,
+    )
+}
+
+/// A chain that has used its burst wakes the device no more; another chain
+/// of the same recipient still does.
+#[tokio::test]
+async fn a_chain_over_its_limit_wakes_nothing_while_another_chain_does() {
+    let (tokens, senders, gate, recipient, server, _dir, _url) = quick_fixture("/chain-limit", buckets(2, 600_000, 40, 600_000)).await;
+    for _ in 0..2 {
+        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
+        quiet(&gate).await;
+    }
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    assert_eq!(gate.in_flight_len(), 0, "a refused wake-up does not stay in flight");
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_B, &tokens, &senders, &gate).await, WakeOutcome::Started);
+    quiet(&gate).await;
+    assert_eq!(server.hits().len(), 3);
+}
+
+/// Many chains of one recipient share its bucket.
+#[tokio::test]
+async fn the_recipient_bucket_holds_however_many_chains_there_are() {
+    let (tokens, senders, gate, recipient, server, _dir, _url) = quick_fixture("/recipient-limit", buckets(10, 600_000, 3, 600_000)).await;
+    for n in 0..3u8 {
+        assert_eq!(maybe_send_push(&recipient, &[n; 16], &tokens, &senders, &gate).await, WakeOutcome::Started);
+        quiet(&gate).await;
+    }
+    assert_eq!(maybe_send_push(&recipient, &[9; 16], &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    assert_eq!(server.hits().len(), 3);
+}
+
+/// Coalesced messages use no time limit: only the wake-up that starts counts.
+#[tokio::test]
+async fn coalesced_messages_do_not_spend_the_time_limits() {
+    let url = "https://ntfy.example.org/limit-burst";
+    let (tokens, senders, _g, recipient, _server, _dir) = gate_fixture(url).await;
+    let gate = PushGate::with_buckets(MAX_INFLIGHT_PUSH, buckets(2, 600_000, 40, 600_000));
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
+    for _ in 0..25 {
+        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Skipped);
+    }
+    // One unit used of two: one more wake-up is still possible later.
+    let now = std::time::Instant::now();
+    assert_eq!(gate.take_buckets(&recipient, &CHAIN_A, now), wake_buckets::Take::Granted);
+    assert_eq!(gate.take_buckets(&recipient, &CHAIN_A, now), wake_buckets::Take::ChainEmpty);
+}
+
+/// The stricter of the limit per target and the time limits decides, and a
+/// wake-up refused by the time limits leaves the budget of the target alone.
+#[tokio::test]
+async fn the_stricter_of_target_budget_and_time_limits_decides() {
+    let (tokens, senders, gate, recipient, server, _dir, _url) = quick_fixture("/both-limits", buckets(100, 600_000, 100, 600_000)).await;
+    for i in 0..10 {
+        assert_eq!(
+            maybe_send_push(&recipient, &[i; 16], &tokens, &senders, &gate).await,
+            WakeOutcome::Started,
+            "wake-up {i}"
+        );
+        quiet(&gate).await;
+    }
+    assert_eq!(maybe_send_push(&recipient, &[99; 16], &tokens, &senders, &gate).await, WakeOutcome::Skipped);
+    assert_eq!(server.hits().len(), 10);
+
+    // Target budget wide, chain limit tight: the chain limit stops it and the
+    // refused wake-ups cost the target nothing.
+    let (tokens, senders, gate, recipient, server, _dir, url2) =
+        quick_fixture("/both-limits-2", buckets(1, 600_000, 100, 600_000)).await;
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
+    quiet(&gate).await;
+    for _ in 0..30 {
+        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    }
+    let now = std::time::Instant::now();
+    for i in 0..9 {
+        assert!(gate.allow_target(&target_of(&url2), now), "unit {i} of the target is still there");
+    }
+    assert!(!gate.allow_target(&target_of(&url2), now));
+    assert_eq!(server.hits().len(), 1);
+}
+
+fn queued_frame() -> PendingFrame {
+    PendingFrame::new(vec![7u8; 40], encrypted_file::unix_now() + 3600)
+}
+
+struct Offline {
+    routes: Routes,
+    pending: Pending,
+    _dir: tempfile::TempDir,
+}
+
+/// A routing table without the recipient and a queue that holds a frame for
+/// it (or none).
+fn offline(recipient: &[u8], queued: bool) -> Offline {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store =
+        PendingStore::load_or_create(dir.path(), MAX_PENDING_PER_PEER, MAX_PENDING_TOTAL_FRAMES, MAX_PENDING_TOTAL_BYTES)
+            .unwrap();
+    if queued {
+        store
+            .enqueue(recipient.to_vec(), queued_frame(), pending_store::Origin::Chain([1; 16]), Tier::Established)
+            .unwrap();
+    }
+    Offline { routes: Arc::new(Mutex::new(HashMap::new())), pending: Arc::new(Mutex::new(store)), _dir: dir }
+}
+
+/// Put one message of a series out of reach of the limit and the last
+/// message still gets its wake-up, once, when the limit has refilled.
+#[tokio::test]
+async fn a_held_back_wakeup_is_made_up_for_exactly_once() {
+    let (tokens, senders, gate, recipient, server, _dir, _url) = quick_fixture("/owed", buckets(1, 300, 40, 600_000)).await;
+    let off = offline(&recipient, true);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
+    quiet(&gate).await;
+    assert_eq!(server.hits().len(), 1);
+
+    // Held back by the chain limit: owed one wake-up. Five more messages in
+    // the meantime owe nothing more: one task per recipient.
+    for _ in 0..5 {
+        if maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await == WakeOutcome::Limited {
+            defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &off.routes, &off.pending);
+        }
+    }
+    assert_eq!(server.hits().len(), 1, "nothing goes out before the refill");
+    eventually(|| async { server.hits().len() == 2 }).await;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(server.hits().len(), 2, "made up for once, not repeatedly");
+    assert!(gate.owed.lock().unwrap().is_empty(), "the owed note is cleared");
+}
+
+/// No catch-up when the recipient has connected in the meantime or has
+/// nothing queued any more.
+#[tokio::test]
+async fn the_catch_up_is_skipped_for_a_connected_recipient_or_an_empty_queue() {
+    let (tokens, senders, gate, recipient, server, _dir, _url) = quick_fixture("/owed-skip", buckets(1, 200, 40, 600_000)).await;
+    maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await;
+    quiet(&gate).await;
+    assert_eq!(server.hits().len(), 1);
+
+    // Empty queue.
+    let empty = offline(&recipient, false);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &empty.routes, &empty.pending);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.hits().len(), 1, "nothing queued, nothing to announce");
+
+    // Connected recipient. The limit has refilled meanwhile: use it up again.
+    assert_eq!(gate.take_buckets(&recipient, &CHAIN_A, std::time::Instant::now()), wake_buckets::Take::Granted);
+    let live = offline(&recipient, true);
+    let pool = OutPool::new(out_queue::OutLimits::new(
+        4 * 1024 * 1024,
+        out_queue::OUT_QUEUE_FRAMES,
+        96 * 1024 * 1024,
+        Duration::from_secs(5),
+    ));
+    let (out, _rx) = pool.channel(false, PROTOCOL_VERSION_V4);
+    let route = Route { out, kill: None };
+    live.routes.lock().await.insert(recipient.clone(), route);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &live.routes, &live.pending);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(server.hits().len(), 1, "a connected recipient fetches its queue itself");
+}
+
+/// A catch-up that is held back again does not schedule another one.
+#[tokio::test]
+async fn a_catch_up_held_back_again_starts_no_further_catch_up() {
+    let (tokens, senders, gate, recipient, server, _dir, _url) = quick_fixture("/owed-twice", buckets(1, 300, 40, 600_000)).await;
+    let off = offline(&recipient, true);
+    maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await;
+    quiet(&gate).await;
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &off.routes, &off.pending);
+    // Somebody takes the refilled unit first (a clock ahead of the task).
+    let ahead = std::time::Instant::now() + Duration::from_millis(300);
+    assert_eq!(gate.take_buckets(&recipient, &CHAIN_A, ahead), wake_buckets::Take::Granted);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(server.hits().len(), 1, "the retry was refused");
+    assert!(gate.owed.lock().unwrap().is_empty(), "and left nothing scheduled");
+}
+
+#[tokio::test]
+async fn at_most_4096_recipients_are_owed_a_wakeup() {
+    let gate = PushGate::new(8);
+    for n in 0..MAX_OWED_WAKEUPS as u32 {
+        assert!(gate.owe(&n.to_be_bytes()), "recipient {n}");
+    }
+    assert!(!gate.owe(&u32::MAX.to_be_bytes()), "the set is full");
+    assert!(!gate.owe(&0u32.to_be_bytes()), "and a recipient is owed once");
+    gate.settle_owed(&0u32.to_be_bytes());
+    assert!(gate.owe(&u32::MAX.to_be_bytes()), "room again");
+}
+
+/// Revocation end to end with a registered wake-up target: after the owner
+/// deregisters the chain (mode 0) a token of it neither queues the frame nor
+/// wakes the device, while a second chain still does.
+#[tokio::test]
+async fn a_revoked_chain_neither_queues_nor_wakes_the_device() {
+    let server = PushServer::start(201).await;
+    let h = Harness::start(Some(server.client(vec![]))).await;
+    let b = Who::new();
+    let (revoked, kept) = (Chain::new(0xD1, 32), Chain::new(0xD2, 32));
+    let mut cb = h.connect(&b).await;
+    cb.send(&revoked.register_frame()).await;
+    cb.send(&kept.register_frame()).await;
+    cb.send(&register_unified(&server.endpoint(UP_PATH))).await;
+    let mut dereg = vec![FRAME_TYPE_DEREGISTER_CHAIN];
+    dereg.extend_from_slice(&revoked.id);
+    dereg.push(0);
+    cb.send(&dereg).await;
+    cb.barrier().await;
+    drop(cb);
+    h.wait_offline().await;
+    let a = Who::new();
+    let mut ca = h.connect(&a).await;
+    ca.send(&send_frame(&b.id, &revoked.token(1), b"from the blocked contact")).await;
+    ca.barrier().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(server.hits().is_empty(), "no wake-up for a revoked chain");
+    assert!(!h.pending.lock().await.has_queue(&devices::store_key(&b.id, 1)), "nothing queued");
+    ca.send(&send_frame(&b.id, &kept.token(1), b"from a contact")).await;
+    ca.barrier().await;
+    eventually(|| async { server.hits().len() == 1 }).await;
 }

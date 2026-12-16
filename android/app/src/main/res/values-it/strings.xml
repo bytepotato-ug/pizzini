@@ -288,7 +288,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Abbina prima alcuni contatti: ai gruppi puoi invitare solo persone abbinate di persona con il QR."</string>
     <string name="passcode_56c371">"Codice"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Il codice deve avere almeno %1$d caratteri."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Codice bloccato in modo permanente dopo troppi tentativi falliti. Reinstalla l’app per recuperare."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Incolla contatto dagli appunti"</string>
     <string name="pasted_not_yet_verified_1da517">"Incollato: non ancora verificato"</string>
     <string name="pause_voice_message_bc3690">"Metti in pausa il messaggio vocale"</string>
@@ -584,6 +583,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Hai confermato questo numero di sicurezza con %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Hai eliminato questo messaggio"</string>
     <string name="you_re_added_as_admin_443686">"Diventi admin in automatico. Massimo %1$d membri per gruppo."</string>
+    <string name="you_re_already_paired_with_a13398">"L’abbinamento con %1$s esiste già. Pizzini ha rinviato il tuo bundle, nel caso non fosse arrivato la prima volta."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Hai scansionato il codice QR del contatto %1$s su questo dispositivo. Confronta il numero di sicurezza per passare alla piena fiducia."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Un admin con cui hai fatto l’abbinamento tramite QR ti ha aggiunto a questo gruppo. Entrando generi su questo dispositivo una catena di chiavi del mittente e la invii agli altri membri, così potranno decifrare i tuoi messaggi."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Le tue chat e i tuoi contatti sono qui. Il vecchio telefono viene cancellato."</string>

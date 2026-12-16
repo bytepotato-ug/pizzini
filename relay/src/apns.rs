@@ -255,6 +255,31 @@ struct Claims {
     iat: u64,
 }
 
+/// Refuses a signing key file that the group can write or that anyone
+/// outside the group can read or write (`mode & 0o027 != 0`). The expected
+/// deployment is 0640, owner root, group of the relay account: the relay has
+/// to read the key, so group read is fine, but nobody else may. A file that
+/// cannot be inspected passes here; reading it in `ApnsClient::new` then
+/// reports the problem and push stays off.
+pub fn check_key_file_mode(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(meta) = std::fs::metadata(path) else { return Ok(()) };
+        let mode = meta.permissions().mode() & 0o777;
+        if mode & 0o027 != 0 {
+            return Err(format!(
+                "APNs key {} must not be writable by its group or accessible to others (mode {:o}); chmod 0640 (or 0600)",
+                path.display(),
+                mode
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 impl ApnsClient {
     pub fn new(cfg: ApnsConfig) -> Result<Self, String> {
         let pem = std::fs::read(&cfg.key_path)
@@ -389,6 +414,32 @@ fn hex_encode(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn key_file_mode_check_accepts_only_private_or_group_readable_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("AuthKey_TEST.p8");
+        std::fs::write(&f, b"not a key").unwrap();
+        for (mode, ok) in [
+            (0o600, true),
+            (0o640, true),
+            (0o440, true),
+            (0o400, true),
+            (0o644, false),
+            (0o660, false),
+            (0o602, false),
+            (0o604, false),
+            (0o664, false),
+        ] {
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+            let r = check_key_file_mode(&f);
+            assert_eq!(r.is_ok(), ok, "mode {mode:o}: {r:?}");
+        }
+        // A missing file is not a mode problem: reading it reports that.
+        assert!(check_key_file_mode(&dir.path().join("absent.p8")).is_ok());
+    }
 
     #[test]
     fn auto_mode_tries_production_first_then_sandbox() {

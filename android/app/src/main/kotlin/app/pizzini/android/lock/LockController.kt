@@ -1,6 +1,5 @@
 package app.pizzini.android.lock
 
-import app.pizzini.android.security.KeyUnavailableException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,19 +23,40 @@ sealed interface PasscodeOutcome {
 
     data object Wrong : PasscodeOutcome
 
-    /** Too many recent failures: no verification ran. */
+    /** Too many recent failures: this entry did not count and cannot unlock. */
     data class LockedOut(val retryAtMillis: Long) : PasscodeOutcome
-
-    /** The hard ceiling is passed. Recovery is to reinstall the app; nothing is wiped. */
-    data object PermanentlyLocked : PasscodeOutcome
 
     /** The lock state cannot be read right now (the Keystore refuses while the phone is locked). */
     data object Unavailable : PasscodeOutcome
 }
 
-enum class PasscodeError { EMPTY, TOO_SHORT, SAME_AS_EXISTING, TOO_SIMILAR_TO_REAL, REAL_INCORRECT, NO_REAL_PASSCODE, SAVE_FAILED, DERIVATION_FAILED }
+/** The result of re-typing the app passcode in the settings ([LockController.confirmCurrent]). */
+sealed interface ConfirmOutcome {
+    data object Ok : ConfirmOutcome
 
-class PasscodeException(val error: PasscodeError) : Exception(error.name)
+    data object Wrong : ConfirmOutcome
+
+    /** Too many recent failures: nothing was checked. */
+    data class Blocked(val retryAtMillis: Long) : ConfirmOutcome
+
+    /** The lock state cannot be read or written right now: nothing was checked. */
+    data object Unavailable : ConfirmOutcome
+}
+
+enum class PasscodeError {
+    EMPTY, TOO_SHORT, TOO_WEAK, SAME_AS_EXISTING, TOO_SIMILAR_TO_REAL, REAL_INCORRECT, NO_REAL_PASSCODE, SAVE_FAILED, DERIVATION_FAILED,
+
+    /** Too many recent wrong entries: the current passcode was not checked ([PasscodeException.retryAtMillis] says until when). */
+    LOCKED_OUT,
+
+    /** The lock state cannot be read or written right now: the current passcode was not checked. */
+    UNAVAILABLE,
+
+    /** The device confirmation the change needs is missing, cancelled, used up or too old. */
+    NOT_CONFIRMED,
+}
+
+class PasscodeException(val error: PasscodeError, val retryAtMillis: Long = 0L) : Exception(error.name)
 
 /**
  * The lock: when the app is locked, what unlocks it, and the passcodes. Pure Kotlin (no Android class), so every rule is tested on
@@ -46,8 +66,10 @@ class PasscodeException(val error: PasscodeError) : Exception(error.name)
  *  * When the app leaves the screen the monotonic time is noted ([uptimeMillis] counts through sleep and cannot be moved by changing
  *    the clock). When it comes back, it is locked if the time away reached the auto lock time. **Fail closed**: a return without
  *    a note locks.
- *  * An attempt first asks the lockout policy; a blocked attempt returns at once and runs no password hash. After the check the
- *    new lockout state is written in EVERY case (real, duress and wrong take the same path, one write of a fixed size record).
+ *  * An attempt first asks the lockout policy. The attempt is counted and written BEFORE the check (a process that dies mid-check
+ *    still counted), and written again after it in EVERY case (real, duress and wrong take the same path, two writes of a fixed
+ *    size record). The check runs even while blocked, so the time taken says nothing: a blocked duress passcode still wipes, a
+ *    blocked real passcode only gets the waiting message and is not counted. The wait runs on the monotonic clock.
  *  * While a duress wipe is running (or an unlock is settling) every further entry is answered "wrong".
  *
  * Attempts are serialised by one lock, so guesses cannot run in parallel.
@@ -57,6 +79,7 @@ class LockController(
     private val verifier: PasscodeVerifier,
     private val wallClockMillis: () -> Long,
     private val uptimeMillis: () -> Long,
+    private val bootId: () -> Long = { LockoutState.NONE },
     private val policy: LockoutPolicy = LockoutPolicy.PRODUCTION,
 ) {
     private val mutex = ReentrantLock()
@@ -74,6 +97,16 @@ class LockController(
     @Volatile
     var busy: Boolean = false
         private set
+
+    private var resetReported = false
+    private val _resetNotice = MutableStateFlow(false)
+
+    /** True when the lock was started afresh at this start because its key was lost; the app says so once ([acknowledgeResetNotice]). */
+    val resetNotice: StateFlow<Boolean> = _resetNotice.asStateFlow()
+
+    fun acknowledgeResetNotice() {
+        _resetNotice.value = false
+    }
 
     private var backgroundedAt: Long? = null
     private var configurationChange = false
@@ -135,17 +168,18 @@ class LockController(
     fun submit(entry: String): PasscodeOutcome = mutex.withLock {
         if (busy) return PasscodeOutcome.Wrong
         if (!ensureLoaded()) return PasscodeOutcome.Unavailable
-        val now = wallClockMillis()
-        val prior = state.lockout
-        when (val d = policy.decision(prior.attempts, prior.lastFailedAtMillis, now)) {
-            LockoutDecision.PermanentlyLocked -> return PasscodeOutcome.PermanentlyLocked
-            is LockoutDecision.Blocked -> return PasscodeOutcome.LockedOut(d.retryAtMillis)
-            LockoutDecision.Allow -> Unit
-        }
+        val gate = openGate()
+        if (gate is Gate.Unavailable) return PasscodeOutcome.Unavailable
+        // Runs in every case, blocked or not: same cost, same time, and a duress passcode is never held back by the wait.
         val match = verifier.check(entry, state.real, state.duress)
-        val next = state.copy(lockout = LockoutPolicy.nextState(match, prior, now))
-        store.save(next)
-        state = next
+        if (gate is Gate.Blocked) {
+            if (match != Match.DURESS) return PasscodeOutcome.LockedOut(gate.retryAtMillis)
+            busy = true
+            return PasscodeOutcome.Duress
+        }
+        gate as Gate.Open
+        // Second write, same shape in all three branches. A failure here keeps the counted state on disk, which only errs towards a wait.
+        writeLockout(LockoutPolicy.nextState(match, gate.counted))
         when (match) {
             Match.REAL -> {
                 busy = true
@@ -157,6 +191,60 @@ class LockController(
             }
             Match.NEITHER -> PasscodeOutcome.Wrong
         }
+    }
+
+    /**
+     * Is [entry] the app passcode? For the settings, where the person is already in. It shares the counter with [submit], so the
+     * settings are no second place to guess: same steps, but the duress passcode counts as wrong and wipes nothing, and nothing is
+     * checked while blocked. Slow (two Argon2id runs): call it off the main thread.
+     */
+    fun confirmCurrent(entry: String): ConfirmOutcome = mutex.withLock {
+        if (!ensureLoaded()) return ConfirmOutcome.Unavailable
+        val gate = openGate()
+        if (gate is Gate.Unavailable) return ConfirmOutcome.Unavailable
+        if (gate is Gate.Blocked) return ConfirmOutcome.Blocked(gate.retryAtMillis)
+        gate as Gate.Open
+        val real = state.real
+        val match = if (real == null) Match.NEITHER else verifier.check(entry, real, state.duress)
+        writeLockout(if (match == Match.REAL) LockoutState.EMPTY else gate.counted)
+        if (match == Match.REAL) ConfirmOutcome.Ok else ConfirmOutcome.Wrong
+    }
+
+    private sealed interface Gate {
+        data object Unavailable : Gate
+
+        data class Blocked(val retryAtMillis: Long) : Gate
+
+        /** [counted] is already on disk. */
+        data class Open(val counted: LockoutState) : Gate
+    }
+
+    /** Steps 2 and 3 of an attempt: ask the policy and, when it allows, count the attempt on disk before anything is checked. */
+    private fun openGate(): Gate {
+        val wall = wallClockMillis()
+        val mono = uptimeMillis()
+        val boot = bootId()
+        val prior = state.lockout
+        return when (val d = policy.decision(prior, mono, boot, wall)) {
+            is LockoutDecision.Blocked -> {
+                // A wait that starts again from now is stored, so it also holds across a restart of the app. A failed write only means
+                // the wait is measured again at the next attempt.
+                d.restamped?.let { writeLockout(it) }
+                Gate.Blocked(d.retryAtMillis)
+            }
+            LockoutDecision.Allow -> {
+                val counted = LockoutPolicy.counted(prior, wall, mono, boot)
+                // One more try, then give up without checking: an attempt that cannot be counted must not be free.
+                if (writeLockout(counted) || writeLockout(counted)) Gate.Open(counted) else Gate.Unavailable
+            }
+        }
+    }
+
+    private fun writeLockout(lockout: LockoutState): Boolean {
+        val next = state.copy(lockout = lockout)
+        if (!store.save(next)) return false
+        state = next
+        return true
     }
 
     /** Drop the lock after an [PasscodeOutcome.Unlocked]. */
@@ -180,6 +268,8 @@ class LockController(
 
     private fun eraseAllLocked() {
         store.erase()
+        _resetNotice.value = false
+        resetReported = false
         state = LockState.EMPTY
         loaded = true
         publish()
@@ -187,21 +277,22 @@ class LockController(
 
     // ───── settings ─────
 
-    /** Is [entry] the app passcode? Does not touch the lockout counter (this only runs in an unlocked app). */
-    fun verifyReal(entry: String): Boolean = mutex.withLock {
-        val real = state.real.takeIf { ensureLoaded() } ?: return false
-        verifier.verify(entry, real)
-    }
-
     /**
-     * Set or change the app passcode. When one is set, [current] must be it. The new one must be at least [PasscodeRules.MIN_LENGTH]
-     * long and must not be the duress passcode (that would wipe at every legitimate unlock).
+     * Set or change the app passcode. When one is set, [current] must be it, checked like an entry at the lock screen (it counts
+     * towards the same limit, so the settings are no place to guess it). The first passcode on a phone has no current one to ask
+     * for; it needs a fresh [confirmation] from the device lock instead, so that a phone left open cannot be given a passcode its
+     * owner does not know. The new one must be at least [PasscodeRules.MIN_LENGTH] long, not an easy guess ([PasscodeRules.isWeak]) and
+     * must not be the duress passcode (that would wipe at every legitimate unlock).
      */
-    fun setPasscode(new: String, current: String?) = mutex.withLock {
+    fun setPasscode(new: String, current: String?, confirmation: Confirmation? = null) = mutex.withLock {
         requireLoaded()
-        val real = state.real
-        if (real != null && (current == null || !verifier.verify(current, real))) throw PasscodeException(PasscodeError.REAL_INCORRECT)
-        validateLength(new)
+        // The form is checked before the current passcode is, so a malformed or weak new code costs no attempt of the shared budget.
+        validateNew(new)
+        if (state.real != null) {
+            requireCurrent(current)
+        } else if (!confirmation.permitsSettingChange()) {
+            throw PasscodeException(PasscodeError.NOT_CONFIRMED)
+        }
         val duress = state.duress
         if (duress != null && verifier.verify(new, duress)) throw PasscodeException(PasscodeError.SAME_AS_EXISTING)
         val slot = makeSlot(new)
@@ -210,43 +301,65 @@ class LockController(
 
     /**
      * Set or change the duress passcode. Needs the app passcode ([currentReal]), because only its plaintext can be compared with the
-     * new value by edit distance. A value within one typo of the app passcode is refused.
+     * new value by edit distance. A value within one typo of the app passcode is refused, and so is an easy guess.
      */
     fun setDuressPasscode(new: String, currentReal: String) = mutex.withLock {
         requireLoaded()
-        val real = state.real ?: throw PasscodeException(PasscodeError.NO_REAL_PASSCODE)
-        if (!verifier.verify(currentReal, real)) throw PasscodeException(PasscodeError.REAL_INCORRECT)
-        // The order of the iOS setter: re-authentication, then the typo neighbourhood, then the length.
+        if (state.real == null) throw PasscodeException(PasscodeError.NO_REAL_PASSCODE)
+        validateNew(new)
+        requireCurrent(currentReal)
         if (PasscodeRules.duressTooSimilarToReal(currentReal, new)) throw PasscodeException(PasscodeError.TOO_SIMILAR_TO_REAL)
-        validateLength(new)
         val slot = makeSlot(new)
         commit(state.copy(duress = slot))
     }
 
-    fun removeDuressPasscode() = mutex.withLock {
+    /**
+     * Turn the duress passcode off. Needs the app passcode ([current]): whoever holds the open phone must not be able to disarm the
+     * protection quietly. Without an app passcode there is nothing to ask for.
+     */
+    fun removeDuressPasscode(current: String) = mutex.withLock {
         requireLoaded()
+        if (state.real != null) requireCurrent(current)
         commit(state.copy(duress = null))
     }
 
     /** Turn the app passcode off (the duress passcode with it: it means nothing alone). [current] must be the app passcode. */
     fun removePasscode(current: String) = mutex.withLock {
         requireLoaded()
-        val real = state.real ?: return@withLock
-        if (!verifier.verify(current, real)) throw PasscodeException(PasscodeError.REAL_INCORRECT)
+        if (state.real == null) return@withLock
+        requireCurrent(current)
         commit(state.copy(real = null, duress = null))
         if (!state.gateActive) _locked.value = false
     }
 
-    fun setAutoLock(value: AutoLock) = mutex.withLock {
+    /**
+     * Change how long the app stays unlocked. Making it longer ([AutoLock.loosens]) needs a fresh [confirmation] from the device
+     * lock; making it shorter never does.
+     */
+    fun setAutoLock(value: AutoLock, confirmation: Confirmation? = null) = mutex.withLock {
         requireLoaded()
+        if (state.autoLock.loosens(value) && !confirmation.permitsSettingChange()) throw PasscodeException(PasscodeError.NOT_CONFIRMED)
         commit(state.copy(autoLock = value))
+    }
+
+    // The caller holds the lock. A wrong entry, a block and an unreadable state each end the change before anything is written.
+    private fun requireCurrent(current: String?) {
+        if (current == null) throw PasscodeException(PasscodeError.REAL_INCORRECT)
+        when (val r = confirmCurrent(current)) {
+            ConfirmOutcome.Ok -> Unit
+            ConfirmOutcome.Wrong -> throw PasscodeException(PasscodeError.REAL_INCORRECT)
+            is ConfirmOutcome.Blocked -> throw PasscodeException(PasscodeError.LOCKED_OUT, r.retryAtMillis)
+            ConfirmOutcome.Unavailable -> throw PasscodeException(PasscodeError.UNAVAILABLE)
+        }
     }
 
     // ───── internals ─────
 
-    private fun validateLength(passcode: String) {
+    /** The rules for a code that is being chosen (not for one that is typed to unlock): not empty, long enough, not an easy guess. */
+    private fun validateNew(passcode: String) {
         if (passcode.isEmpty()) throw PasscodeException(PasscodeError.EMPTY)
         if (PasscodeRules.length(passcode) < PasscodeRules.MIN_LENGTH) throw PasscodeException(PasscodeError.TOO_SHORT)
+        if (PasscodeRules.isWeak(passcode)) throw PasscodeException(PasscodeError.TOO_WEAK)
     }
 
     private fun makeSlot(passcode: String): ByteArray = try {
@@ -272,12 +385,19 @@ class LockController(
             loaded = true
             publish()
             true
-        } catch (e: KeyUnavailableException) {
+        } catch (e: Exception) {
+            // Not only KeyUnavailableException: a provider or file error of any kind leaves the app locked, never open and never dead.
+            // Errors (out of memory and the like) are not caught on purpose.
             false
         }
     }
 
     private fun publish() {
+        // Once per reset: a dismissed notice must not come back with the next save.
+        if (store.wasReset && !resetReported) {
+            resetReported = true
+            _resetNotice.value = true
+        }
         _config.value = LockConfig(state.real != null, state.duress != null, state.autoLock)
     }
 }

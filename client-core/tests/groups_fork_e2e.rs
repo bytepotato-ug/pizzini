@@ -608,3 +608,20 @@ async fn a_group_leg_in_its_jitter_does_not_lose_to_a_text_sent_meanwhile() {
     b.m.confirm_received(r).await.unwrap();
     eventually(30, "B reads the group text", || has(&b, &gid, "group text in its jitter")).await;
 }
+
+/// The messenger refuses before signing: the younger admin B can neither remove nor demote the founder A, and nothing
+/// reaches the group. The refusal names its reason, which the FFI passes on as text.
+#[tokio::test]
+async fn a_younger_admin_is_refused_removing_or_demoting_the_founder_before_signing() {
+    use pizzini_client_core::messenger::MessengerError;
+    let (_r, relays) = one_relay();
+    let (a, b1, _b2, _c, gid) = trio_with_two_admins(&relays).await;
+    let epoch = a.m.group(&gid).unwrap().current_epoch;
+    let r = b1.m.remove_from_group(&gid, &a.id).await;
+    assert!(matches!(&r, Err(MessengerError::GroupRefused(why)) if why == "TargetOutranksYou"), "{r:?}");
+    let r = b1.m.demote_from_admin(&gid, &a.id).await;
+    assert!(matches!(&r, Err(MessengerError::GroupRefused(why)) if why == "TargetOutranksYou"), "{r:?}");
+    assert_eq!(b1.m.group(&gid).unwrap().current_epoch, epoch, "nothing was signed");
+    // The founder may step down, the other way round is fine: A demotes B.
+    a.m.demote_from_admin(&gid, &b1.id).await.expect("the older admin demotes the younger one");
+}

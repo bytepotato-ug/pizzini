@@ -45,6 +45,8 @@ ed25519-dalek = { version = "=3.0.0", default-features = false }
 # Parse a transparency-log line and its base64 signatures; both already in Cargo.lock.
 serde_json = { version = "1", default-features = false, features = ["std"] }
 base64 = { version = "0.22", default-features = false, features = ["std"] }
+# Raw-line hash that chains the transparency log lines; already in Cargo.lock (client-core, relay).
+sha2 = { version = "0.10", default-features = false }
 
 [features]
 default = []

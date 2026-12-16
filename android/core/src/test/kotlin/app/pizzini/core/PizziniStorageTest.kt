@@ -53,7 +53,7 @@ class PizziniStorageTest {
     fun openMigratesAndReopens() {
         val db = File(tempDir(), "pizzini.db")
         PizziniStorage.open(db.absolutePath, key).use { s ->
-            assertEquals(6, s.schemaVersion())
+            assertEquals(7, s.schemaVersion())
             assertTrue(s.integrityOk())
             assertNull(s.loadDeviceStore())
             s.saveDeviceStore(byteArrayOf(1, 2, 3))
@@ -62,7 +62,7 @@ class PizziniStorageTest {
         // The file is encrypted from byte 0 (no SQLite header).
         assertFalse(String(db.readBytes().copyOfRange(0, 15), Charsets.ISO_8859_1).startsWith("SQLite format"))
         PizziniStorage.open(db.absolutePath, key).use { s ->
-            assertEquals(6, s.schemaVersion())
+            assertEquals(7, s.schemaVersion())
             assertArrayEquals(byteArrayOf(1, 2, 3), s.loadDeviceStore())
             assertArrayEquals(byteArrayOf(9), s.metaGet("hello"))
         }
@@ -76,7 +76,7 @@ class PizziniStorageTest {
         assertThrows(PizziniException.StorageWrongKey::class.java) { PizziniStorage.open(db.absolutePath, wrong) }
         assertThrows(PizziniException.InvalidArgument::class.java) { PizziniStorage.open(db.absolutePath, key.copyOf(31)) }
         // The right key still opens it: a refused open changed nothing.
-        PizziniStorage.open(db.absolutePath, key).use { assertEquals(6, it.schemaVersion()) }
+        PizziniStorage.open(db.absolutePath, key).use { assertEquals(7, it.schemaVersion()) }
     }
 
     @Test
@@ -230,8 +230,8 @@ class PizziniStorageTest {
         assertNotNull(storage.loadDeviceStore())
 
         runBlocking {
-            bob.messenger.addContactCard(card(alice))
-            alice.messenger.addContactCard(card(bob))
+            bob.messenger.addContactCard(card(alice), false)
+            alice.messenger.addContactCard(card(bob), false)
         }
         alice.events.next("Alice: chain from Bob") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob.id) } }
         bob.events.next("Bob: chain from Alice") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(alice.id) } }
@@ -276,8 +276,8 @@ class PizziniStorageTest {
         val oldStore = PizziniStore.create()
         val alice = plainPeer(port, oldStore)
         runBlocking {
-            bob.messenger.addContactCard(card(alice))
-            alice.messenger.addContactCard(card(bob))
+            bob.messenger.addContactCard(card(alice), false)
+            alice.messenger.addContactCard(card(bob), false)
         }
         alice.events.next("chain") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob.id) } }
         bob.events.next("chain") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(alice.id) } }

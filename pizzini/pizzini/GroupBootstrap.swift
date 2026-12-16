@@ -300,9 +300,9 @@ struct GroupBootstrap: Sendable, Equatable {
     func intoChatGroup(localIdentityPub: Data) -> ChatGroup? {
         guard members.contains(where: { $0.peerId == localIdentityPub }) else { return nil }
         // A hostile snapshot: a peer listed twice (a Create refuses that too; two rows keep the
-        // member set root from ever matching the honest members again) and epoch UInt64.max
-        // (`apply` refuses every op at the last epoch).
-        guard Set(members.map(\.peerId)).count == members.count, currentEpoch < UInt64.max else { return nil }
+        // member set root from ever matching the honest members again) and an epoch beyond
+        // `groupEpochMax` (a group parked there takes no further op).
+        guard Set(members.map(\.peerId)).count == members.count, currentEpoch <= ChatGroup.groupEpochMax else { return nil }
         let createdAt = Date(timeIntervalSince1970: TimeInterval(timestampMillis) / 1000)
         // We can't reconstruct true `createdAt`, so use the snapshot's
         // own timestamp. UI surfaces this as "Created" — a small white

@@ -82,9 +82,13 @@ struct ClientCoreGoldenVectorTests {
             v.append(vec("chain_state_\(n)", "chain_state", ["length": length, "next_index": next], ["should_rotate": c.shouldRotate, "is_exhausted": c.isExhausted] as Obj))
         }
         // The 88 byte chain codec.
-        let good = HashChainToken.encodeChain(HashChainToken.Chain(chainID: id16, seed: seed32, length: 16_384, root: seq(50, 32), nextIndex: 1))
+        let good = HashChainToken.encodeChain(HashChainToken.Chain(chainID: id16, seed: seed32, length: 16_384, root: HashChainToken.applyHash(seed32, times: 16_384), nextIndex: 1))
         func be32(_ x: UInt32) -> Data { Data([UInt8(x >> 24), UInt8((x >> 16) & 255), UInt8((x >> 8) & 255), UInt8(x & 255)]) }
-        func chainBytes(length: UInt32, next: UInt32) -> Data { id16 + seed32 + seq(50, 32) + be32(length) + be32(next) }
+        // A real root when the length is within the bound, so seed deliveries are judged by length and cursor alone.
+        func chainBytes(length: UInt32, next: UInt32, root: Data? = nil) -> Data {
+            let r = root ?? (length > 0 && length <= UInt32(HashChainToken.maxChainLength) ? HashChainToken.applyHash(seed32, times: Int(length)) : seq(50, 32))
+            return id16 + seed32 + r + be32(length) + be32(next)
+        }
         var wires: [(String, Data)] = [
             ("good", good), ("short_87", good.prefix(87)), ("long_89", good + Data([0])), ("empty", Data()),
             ("length_zero", chainBytes(length: 0, next: 1)), ("next_zero", chainBytes(length: 10, next: 0)),
@@ -94,6 +98,9 @@ struct ClientCoreGoldenVectorTests {
             ("next_len_plus_1_max", chainBytes(length: UInt32.max - 1, next: UInt32.max)),
         ]
         wires.append(("one_length", chainBytes(length: 1, next: 1)))
+        wires.append(("max_length", chainBytes(length: 32_768, next: 1)))
+        wires.append(("over_max_length", chainBytes(length: 32_769, next: 1)))
+        wires.append(("bad_root", chainBytes(length: 10, next: 1, root: seq(50, 32))))
         for (n, w) in wires {
             for (op, fn) in [("chain_decode", HashChainToken.decodeChain), ("seed_delivery_decode", HashChainToken.decodeSeedDelivery)] as [(String, (Data) -> HashChainToken.Chain?)] {
                 v.append(vec("\(op)_\(n)", op, ["wire": hex(w)], fn(w).map { chainJSON($0) }))
@@ -408,7 +415,8 @@ struct ClientCoreGoldenVectorTests {
             add("group_\(b)", k(b, id16 + seq(0, 20))); add("group_\(b)_exact", k(b, id16)); add("group_\(b)_short", k(b, id16.prefix(15))); add("group_\(b)_empty", k(b))
         }
         add("group_op", k(0x08, seq(0, 30))); add("group_op_empty", k(0x08))
-        let chain = HashChainToken.Chain(chainID: id16, seed: seq(100, 32), length: 16_384, root: seq(50, 32), nextIndex: 1)
+        let chain = HashChainToken.Chain(chainID: id16, seed: seq(100, 32), length: 16_384, root: HashChainToken.applyHash(seq(100, 32), times: 16_384), nextIndex: 1)
+        add("chain_seed_bad_root", k(0x0B, HashChainToken.encodeChain(HashChainToken.Chain(chainID: id16, seed: seq(100, 32), length: 16_384, root: seq(50, 32), nextIndex: 1))))
         add("chain_seed", k(0x0B, HashChainToken.encodeChain(chain))); add("chain_seed_next_2", k(0x0B, HashChainToken.encodeChain(HashChainToken.Chain(chainID: id16, seed: seq(100, 32), length: 10, root: seq(50, 32), nextIndex: 2))))
         add("chain_seed_short", k(0x0B, Data(HashChainToken.encodeChain(chain).prefix(87)))); add("chain_seed_empty", k(0x0B))
         add("chain_refresh", k(0x0C)); add("chain_refresh_with_body", k(0x0C, Data([1, 2, 3])))

@@ -3,9 +3,12 @@ import Testing
 
 @Suite("Relay attestation outbound policy")
 struct RelayAttestationPolicyTests {
-    @Test("bundled relay mismatch blocks outbound traffic")
-    func bundledMismatchBlocksOutbound() {
-        #expect(!ChatStore.shouldUseRelayForOutbound(
+    // A program this app does not know (for example a relay newer than the
+    // app's log) only warns: the reported hash is the relay's own word, so
+    // blocking on it would cost reachability without stopping a lying host.
+    @Test("bundled relay mismatch only warns")
+    func bundledMismatchRemainsUsable() {
+        #expect(ChatStore.shouldUseRelayForOutbound(
             isBundledRelay: true,
             verdict: .mismatch,
         ))
@@ -56,5 +59,13 @@ struct RelayAttestationPolicyTests {
             isBundledRelay: true,
             verdict: .verified,
         ))
+    }
+
+    // A program the operator withdrew is blocked on every relay, bundled or
+    // the user's own: the withdrawal is about the program, not the host.
+    @Test("a revoked program is blocked on bundled and custom relays")
+    func revokedBlocksEverywhere() {
+        #expect(!ChatStore.shouldUseRelayForOutbound(isBundledRelay: true, verdict: .revoked))
+        #expect(!ChatStore.shouldUseRelayForOutbound(isBundledRelay: false, verdict: .revoked))
     }
 }

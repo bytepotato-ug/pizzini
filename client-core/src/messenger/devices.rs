@@ -13,8 +13,9 @@ use pizzini_crypto_core::{peer_ref, PqListError, SealReceived};
 use pizzini_device_list::{ListBody, ListEntry};
 
 use super::*;
-use crate::devices::directory::{DeviceDirectory, OwnDevice, StoredList};
+use crate::devices::directory::{DeviceDirectory, OwnDevice, RestoreReport, StoredList};
 use crate::devices::list::{self, CoreAnswer, DecideInput, Decision, Reason};
+use crate::devices::list_offer;
 use crate::devices::rules::{self, backlog_ttl, channel_policy, link_pending, relay_wire, restore_publish, GatedFrame, GatedFrameBuffer};
 use crate::devices::sync::StampTable;
 use crate::envelope::SentTranscript;
@@ -42,6 +43,11 @@ pub(crate) struct DeviceRuntime {
     pub link_pending_since: Option<f64>,
     /// Restored primary: when the restore happened (see `restore_publish`).
     pub primary_restore_wait: Option<f64>,
+    /// Restored primary: the devices of the backup's list (2 to 5) that proved themselves alive since the restore. Only these
+    /// stay on the list the fallback publication signs. Survives a restart inside the wait.
+    pub restore_proven: BTreeSet<u8>,
+    /// What the fallback publication kept and dropped, shown until the user dismisses it.
+    pub restore_report: Option<RestoreReport>,
     pub gated: GatedFrameBuffer,
     pub retry_gated: bool,
     pub relay_wire: HashMap<String, relay_wire::Knowledge>,
@@ -49,6 +55,12 @@ pub(crate) struct DeviceRuntime {
     pub wanted_since: HashMap<(Vec<u8>, u8), f64>,
     /// Counter of our own list we last sent to a contact (device 1 only).
     pub own_list_sent_to: HashMap<Vec<u8>, u32>,
+    /// Main device: until when the current list is offered again after it removed a device (a contact or sibling that was away
+    /// longer than the relay holds a notice would otherwise keep the removed device on its list). Survives a restart.
+    pub own_list_removal_until: Option<f64>,
+    /// When the list was last offered to a contact / to a sibling (memory only: after a restart one more offer is made).
+    pub own_list_offered_at: HashMap<Vec<u8>, f64>,
+    pub sibling_list_offered_at: HashMap<u8, f64>,
     pub removed_self: bool,
     /// The host asked for the own list (`ensure_own_device_list`): from then on the upkeep keeps it. A host that never asks
     /// (a build without linked devices) never gets a list published on its behalf.
@@ -68,6 +80,17 @@ impl DeviceRuntime {
         Self { rx_device: 1, ..Self::default() }
     }
 
+    /// The restore wait is over (a newer own list was adopted, the list is signed, or the fallback published): what the wait
+    /// gathered goes, and so do the watches it started, so a sibling that is merely switched off is not taken for an unanswered
+    /// link 20 minutes later.
+    pub(crate) fn end_restore_wait(&mut self) {
+        if self.primary_restore_wait.take().is_some() {
+            self.link_watch.clear();
+            self.link_watch_retried.clear();
+        }
+        self.restore_proven.clear();
+    }
+
     /// The directory and the bookkeeping that must survive a restart.
     pub(crate) fn view(&self) -> crate::devices::directory::DeviceStateView {
         let mut lists: Vec<(Vec<u8>, u32, Vec<u8>)> = self.dir.lists.iter().map(|(i, l)| (i.clone(), l.body().counter, l.wire.clone())).collect();
@@ -76,6 +99,8 @@ impl DeviceRuntime {
         channels.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
         let mut stamps: Vec<(String, u64)> = self.stamps.entries().map(|(k, v)| (k.clone(), *v)).collect();
         stamps.sort();
+        let mut blocked_unknown: Vec<Vec<u8>> = self.blocked_unknown.iter().cloned().collect();
+        blocked_unknown.sort();
         crate::devices::directory::DeviceStateView {
             lists,
             own_devices: self.dir.own_devices.clone(),
@@ -83,7 +108,11 @@ impl DeviceRuntime {
             backlog: self.dir.backlog_items().to_vec(),
             link_pending_since: self.link_pending_since,
             primary_restore_wait: self.primary_restore_wait,
+            primary_restore_proven: self.restore_proven.iter().copied().collect(),
+            restore_report: self.restore_report.clone(),
+            own_list_removal_until: self.own_list_removal_until,
             stamps,
+            blocked_unknown,
         }
     }
 }
@@ -126,10 +155,17 @@ impl Messenger {
         st.dev.dir.load_backlog(v.backlog);
         st.dev.link_pending_since = v.link_pending_since;
         st.dev.primary_restore_wait = v.primary_restore_wait;
+        st.dev.restore_proven = v.primary_restore_proven.into_iter().filter(|d| (2..=5).contains(d)).collect();
+        st.dev.restore_report = v.restore_report;
+        st.dev.own_list_removal_until = v.own_list_removal_until;
         st.dev.stamps.load(v.stamps);
+        let known: HashSet<&Vec<u8>> = st.contacts.keys().collect();
+        let strangers: HashSet<Vec<u8>> = v.blocked_unknown.into_iter().filter(|i| i.len() == 33 && !known.contains(i)).collect();
+        st.dev.blocked_unknown = strangers;
         drop(st);
         self.rebuild_lists_from_store();
         self.apply_hello_version();
+        self.watch_restore_candidates();
     }
 
     /// The libsignal store keeps every list it accepted; a directory that does not hold one yet takes it from there.
@@ -407,11 +443,18 @@ impl Messenger {
 
     /// The first time a device other than 1 appears, relays dialled with version 3 must be dialled again with version 4 (a
     /// version 3 connection cannot address a second device) (`reconnectIfProtocolChanged`).
-    pub(crate) fn reconnect_if_protocol_changed(&self) {
+    pub(crate) fn reconnect_if_protocol_changed(&self) -> bool {
         if !self.needs_relay_protocol_v4() || !self.0.client.links().iter().any(|l| l.wire_version() == Some(3)) {
-            return;
+            return false;
         }
         self.apply_hello_version();
+        self.rebuild_relay_connections();
+        true
+    }
+
+    /// Dial every relay again. The HELLO of each new connection carries our newest own list, which is how a relay learns that a
+    /// device was removed and stops serving it.
+    fn rebuild_relay_connections(&self) {
         let client = self.0.client.clone();
         tokio::spawn(async move {
             client.disconnect();
@@ -519,30 +562,28 @@ impl Messenger {
         }
         let now = self.now();
         let Ok(chain) = token::mint_chain(self.0.cfg.chain_length) else { return false };
-        let mut ids = HashMap::new();
-        for l in self.0.client.links() {
-            if let Ok(id) = token::relay_scoped_chain_id(&chain.chain_id, &l.delivery_token_namespace()) {
-                ids.insert(l.descriptor().host.clone(), id);
-            }
-        }
-        let reg = self.0.client.fanout_register_chain(&ids, chain.root, chain.length).await;
-        if reg.verdict != SendVerdict::Delivered {
-            self.diag("device chain registration reached no relay, seed not shipped");
+        if !self.begin_issue(&chain, peer, device).await {
             return false;
         }
         let mut inner = vec![InnerKind::ChainSeedDelivery.byte()];
         inner.extend_from_slice(&token::encode_chain(&chain));
         let sealed = match self.with_store(|s| s.seal_send(&peer_ref(peer, device), &rand_bytes(), &inner)) {
             Some(Ok(s)) => s,
-            _ => return false,
+            _ => {
+                self.abandon_issue(&chain.chain_id).await;
+                return false;
+            }
         };
         if !self.persist() {
+            self.abandon_issue(&chain.chain_id).await;
             return false;
         }
         let r = self.0.client.fanout_chain_seed(peer, device, &sealed).await;
         if r.verdict != SendVerdict::Delivered {
+            self.abandon_issue(&chain.chain_id).await;
             return false;
         }
+        self.finish_issue(&chain.chain_id, peer, device).await;
         self.st().dev.dir.mutate_channel(peer, device, |c| c.last_chain_served_at = Some(now));
         self.changed();
         true
@@ -751,7 +792,7 @@ impl Messenger {
                 rows.retain(|r| after_ids.contains(&r.id));
                 for e in &stored.body().entries {
                     if !rows.iter().any(|r| r.id == e.id) {
-                        rows.push(OwnDevice { id: e.id, name: default_device_name(e.id), added_at: e.added_at as f64, is_local: e.id == local });
+                        rows.push(OwnDevice { id: e.id, name: default_device_name(e.id), added_at: crate::clock_clamp::foreign_secs_to_secs(e.added_at, self.now()), is_local: e.id == local });
                     }
                 }
                 for r in rows.iter_mut() {
@@ -760,7 +801,7 @@ impl Messenger {
                 rows.sort_by_key(|r| r.id);
                 st.dev.dir.own_devices = rows;
                 if local == 1 {
-                    st.dev.primary_restore_wait = None;
+                    st.dev.end_restore_wait();
                 }
             }
         }
@@ -771,12 +812,16 @@ impl Messenger {
                 let _ = self.with_store(|s| s.raise_assigned_watermark(*max));
             }
         }
+        let mut revoked = Vec::new();
         for d in &tr.removed {
             let _ = self.with_store(|s| s.forget_peer(&peer_ref(owner, *d)));
             let mut st = self.st();
             st.dev.dir.drop_channel(owner, *d);
             st.dev.dir.clear_backlog(owner, *d);
             st.dev.bundle_requested_at.remove(&(owner.to_vec(), *d));
+            drop(st);
+            revoked.extend(self.issued_revoke_device(owner, *d));
+            let mut st = self.st();
             // The device's sender key chain in every group goes with it (13.9).
             if let Some(p) = groups::pid(owner) {
                 for g in st.groups.iter_mut().filter(|g| g.device_distribution_ids.get(&p).is_some_and(|m| m.contains_key(d))) {
@@ -785,6 +830,7 @@ impl Messenger {
             }
         }
         let _ = self.persist();
+        self.withdraw_revoked(revoked);
         for d in &tr.added {
             self.st().dev.wanted_since.remove(&(owner.to_vec(), *d));
         }
@@ -854,7 +900,7 @@ impl Messenger {
         }
         let listed = self.st().dev.dir.lists.contains_key(&self.0.own) && self.with_store(|s| s.own_device_key_listed()).unwrap_or(false);
         if listed {
-            self.st().dev.primary_restore_wait = None;
+            self.st().dev.end_restore_wait();
             // A device registered its post-quantum key, or the attestation was never made: sign the list again and attest it.
             if self.with_store(|s| s.own_pq_attestation_stale()).unwrap_or(false) && self.publish_own_device_list(None, &BTreeSet::new(), None).await {
                 self.diag("own device list published again with its post-quantum attestation");
@@ -873,9 +919,71 @@ impl Messenger {
             self.diag("restored primary waits for the newest own device list from its devices");
             return;
         }
-        if self.publish_own_device_list(None, &BTreeSet::new(), None).await {
-            self.st().dev.primary_restore_wait = None;
+        // The list of a backup can be older than a removal: it may still name a device the user took out afterwards, and a list
+        // signed from it would bring that device back with a counter above everything the contacts hold. After a restore only
+        // device 1 and the devices that proved themselves alive during the wait go into the list.
+        self.rebuild_lists_from_store();
+        let (backup_ids, proven) = {
+            let st = self.st();
+            (st.dev.dir.devices_of(&self.0.own), st.dev.restore_proven.clone())
+        };
+        let restoring = waiting.is_some();
+        let removing: BTreeSet<u8> = if restoring {
+            let keep = restore_publish::entries_to_keep(&backup_ids, &proven);
+            backup_ids.iter().copied().filter(|d| !keep.contains(d)).collect()
+        } else {
+            BTreeSet::new()
+        };
+        // The report is stored before the publication starts, so an app that stops in the middle of it still shows the notice
+        // after the restart (the wait is still set then, and the next run recomputes the same report).
+        let named_others = backup_ids.iter().any(|d| *d != 1);
+        let had_report = self.st().dev.restore_report.clone();
+        if restoring && named_others {
+            let kept: Vec<u8> = backup_ids.iter().copied().filter(|d| *d != 1 && !removing.contains(d)).collect();
+            self.st().dev.restore_report = Some(RestoreReport { kept, dropped: removing.iter().copied().collect() });
+            let _ = self.persist();
+        }
+        if !self.publish_own_device_list(None, &removing, None).await {
+            self.st().dev.restore_report = had_report;
+            let _ = self.persist();
+        } else {
+            self.st().dev.end_restore_wait();
+            let _ = self.persist();
+            self.changed();
             self.diag("own device list published");
+        }
+    }
+
+    /// What the fallback publication after the last restore did (`None` when none ran, or after the user dismissed it).
+    pub fn restore_report(&self) -> Option<RestoreReport> {
+        self.st().dev.restore_report.clone()
+    }
+
+    /// The user has read the restore notice.
+    pub fn dismiss_restore_report(&self) {
+        if self.st().dev.restore_report.take().is_some() {
+            let _ = self.persist();
+            self.changed();
+        }
+    }
+
+    /// Restored primary inside the wait: every device the backup's list names, and that has not shown a sign of life yet, is
+    /// watched like a device that was just linked (the list and the channel set-up are repeated every minute), so a sibling
+    /// that is merely idle gets the chance to prove itself before the fallback publication drops it.
+    fn watch_restore_candidates(&self) {
+        if self.local_device() != 1 {
+            return;
+        }
+        self.rebuild_lists_from_store();
+        let todo: Vec<u8> = {
+            let st = self.st();
+            if st.dev.primary_restore_wait.is_none() {
+                return;
+            }
+            st.dev.dir.devices_of(&self.0.own).into_iter().filter(|d| *d != 1 && !st.dev.restore_proven.contains(d)).collect()
+        };
+        for d in todo {
+            self.watch_linked_device(d);
         }
     }
 
@@ -956,7 +1064,7 @@ impl Messenger {
             }
             let mut rows = std::mem::take(&mut st.dev.dir.own_devices);
             if rows.is_empty() {
-                rows.push(OwnDevice { id: 1, name: "This device".into(), added_at: entries.first().map_or(now, |e| e.added_at) as f64, is_local: true });
+                rows.push(OwnDevice { id: 1, name: "This device".into(), added_at: crate::clock_clamp::foreign_secs_to_secs(entries.first().map_or(now, |e| e.added_at), now as f64), is_local: true });
             }
             let keep = stored.ids();
             rows.retain(|r| keep.contains(&r.id));
@@ -986,7 +1094,9 @@ impl Messenger {
                 self.send_to_device(&own, d, &pq_plain, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
             }
         }
+        let mut revoked = Vec::new();
         for d in removing.iter().copied().filter(|d| *d != 1) {
+            revoked.extend(self.issued_revoke_device(&own, d));
             // The notice above is encrypted by now. Drop what we hold for the removed device: its session, its channel row,
             // its backlog. Its id is never reused.
             let _ = self.with_store(|s| s.forget_peer(&peer_ref(&own, d)));
@@ -1003,10 +1113,19 @@ impl Messenger {
                 self.append_system(&c.identity, "Your linked devices changed.".into());
             }
         }
+        if !removing.is_empty() {
+            self.st().dev.own_list_removal_until = Some(now as f64 + list_offer::REMOVAL_WINDOW_SECS);
+        }
         let _ = self.persist();
         self.changed();
+        self.withdraw_revoked(revoked);
         self.apply_hello_version();
-        self.reconnect_if_protocol_changed();
+        let redialled = self.reconnect_if_protocol_changed();
+        if !removing.is_empty() && !redialled {
+            // The list is stored by now, so the new connections announce it: the relays cut the removed device off at once
+            // instead of whenever a connection happens to be rebuilt.
+            self.rebuild_relay_connections();
+        }
         let added: Vec<u8> = adding.iter().map(|(i, _, _)| *i).collect();
         let removed: Vec<u8> = removing.iter().copied().collect();
         self.emit(MessengerEvent::DeviceListChanged { owner: own, added, removed }).await;
@@ -1039,7 +1158,12 @@ impl Messenger {
             return;
         }
         let Some(counter) = StoredList::from_wire(wire).map(|l| l.body().counter) else { return };
-        self.st().dev.own_list_sent_to.insert(contact.to_vec(), counter);
+        let now = self.now();
+        {
+            let mut st = self.st();
+            st.dev.own_list_sent_to.insert(contact.to_vec(), counter);
+            st.dev.own_list_offered_at.insert(contact.to_vec(), now);
+        }
         let mut inner = vec![InnerKind::DeviceList.byte()];
         inner.extend_from_slice(wire);
         for d in self.devices_of(contact) {
@@ -1058,6 +1182,21 @@ impl Messenger {
             (l.wire.clone(), l.body().counter)
         };
         if self.st().dev.own_list_sent_to.get(contact) == Some(&counter) {
+            // Already sent once. While the list that removed a device is young, send it again now and then: the first copy may
+            // have expired at the relay before the contact came back.
+            let now = self.now();
+            let due = {
+                let st = self.st();
+                list_offer::repeat_due(st.dev.own_list_removal_until, st.dev.own_list_offered_at.get(contact).copied(), now)
+            };
+            if !due {
+                return;
+            }
+            self.diag(format!("own device list offered again to {}", short(contact)));
+            // The attestation is sent once per counter too: let it go out again with the list.
+            let _ = self.with_store(|s| s.forget_pq_list_object_sent(contact));
+            self.send_device_list_to_contact(&wire, contact).await;
+            self.offer_pq_list_to(contact).await;
             return;
         }
         self.send_device_list_to_contact(&wire, contact).await;
@@ -1198,15 +1337,59 @@ impl Messenger {
 
     /// An envelope from device `device` of our own account proved that device alive (a proof by its listed key). On a linked
     /// device that confirms the link when it is device 1 and our key is listed (`confirmLinkedIfPending`).
-    pub(crate) fn note_sibling_alive(&self, device: u8) {
+    pub(crate) async fn note_sibling_alive(&self, device: u8) {
         let now = self.now();
-        let mut st = self.st();
-        st.dev.sibling_last_heard.insert(device, now);
-        let confirm = device == 1 && st.dev.link_pending_since.is_some();
-        drop(st);
+        let local = self.local_device();
+        let (confirm, newly_proven) = {
+            let mut st = self.st();
+            st.dev.sibling_last_heard.insert(device, now);
+            // A restored primary counts a sibling of the backup's list as proven from its first sign of life on.
+            let proves = local == 1
+                && device != 1
+                && st.dev.primary_restore_wait.is_some()
+                && st.dev.dir.devices_of(&self.0.own).contains(&device)
+                && st.dev.restore_proven.insert(device);
+            (device == 1 && st.dev.link_pending_since.is_some(), proves)
+        };
+        if newly_proven {
+            let _ = self.persist();
+        }
         if confirm && self.with_store(|s| s.own_device_key_listed()).unwrap_or(false) {
             self.st().dev.link_pending_since = None;
             self.diag("link confirmed by device 1");
+        }
+        self.offer_own_list_to_sibling(device).await;
+    }
+
+    /// After a removal the main device gives a sibling that shows up the current list again, at most once per 6 hours and device
+    /// and only while the window of `publish_own_device_list` is open: a sibling that was away longer than the relay holds a
+    /// notice would otherwise keep the removed device. A device that is not on the list gets nothing.
+    async fn offer_own_list_to_sibling(&self, device: u8) {
+        if self.local_device() != 1 || device == 1 {
+            return;
+        }
+        let now = self.now();
+        let own = self.0.own.clone();
+        let wire = {
+            let st = self.st();
+            if !list_offer::repeat_due(st.dev.own_list_removal_until, st.dev.sibling_list_offered_at.get(&device).copied(), now) {
+                return;
+            }
+            let Some(l) = st.dev.dir.lists.get(&own) else { return };
+            if !l.ids().contains(&device) {
+                return;
+            }
+            l.wire.clone()
+        };
+        self.st().dev.sibling_list_offered_at.insert(device, now);
+        self.diag(format!("own device list offered again to device {device}"));
+        let mut plain = vec![InnerKind::DeviceList.byte()];
+        plain.extend_from_slice(&wire);
+        self.send_to_device(&own, device, &plain, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
+        if let Some(object) = self.with_store(|s| s.own_pq_attestation()).flatten() {
+            let mut pq_plain = vec![InnerKind::PqDeviceList.byte()];
+            pq_plain.extend_from_slice(&object);
+            self.send_to_device(&own, device, &pq_plain, rand_bytes(), backlog_ttl::LIST_PUBLISH, true).await;
         }
     }
 
@@ -1222,7 +1405,10 @@ impl Messenger {
 
     /// Restored primary: wait for the newest own list before publishing (`Storage.setPrimaryRestoreWait`).
     pub fn set_primary_restore_wait(&self, since: Option<f64>) {
-        self.st().dev.primary_restore_wait = since;
+        let mut st = self.st();
+        st.dev.primary_restore_wait = since;
+        // Whatever an earlier wait gathered says nothing about this backup.
+        st.dev.restore_proven.clear();
     }
 
     /// What the host does right after an import (a restore, a transfer, a provisioning), as the rules say.
@@ -1231,6 +1417,9 @@ impl Messenger {
         let now = self.now();
         if a.wait_for_own_list {
             self.set_primary_restore_wait(Some(now));
+        }
+        if a.wait_for_own_list {
+            self.watch_restore_candidates();
         }
         if a.link_pending {
             self.begin_link_pending();

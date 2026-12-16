@@ -64,7 +64,9 @@ fn seeds() -> Vec<Vec<u8>> {
     out.push(Frame::StatusRequest.encode(4).unwrap());
     out.push(Frame::DeregisterPush.encode(4).unwrap());
     out.push(Frame::Cover { body: vec![0xAB; 256] }.encode(4).unwrap());
-    out.push(Frame::RegisterChain { chain_id: [1; 16], root: [2; 32], length: 16384 }.encode(4).unwrap());
+    out.push(Frame::RegisterChain { chain_id: [1; 16], root: [2; 32], length: 16384, version: 0 }.encode(4).unwrap());
+    out.push(Frame::DeregisterChain { chain_id: [3; 16], mode: 1 }.encode(4).unwrap());
+    out.push(Frame::ChainNotice { reason: 17, chain_id: [4; 16] }.encode(4).unwrap());
     out.push(
         Frame::StatusResponse(StatusResponse {
             protocol_version: 4,
@@ -110,6 +112,9 @@ fn check(payload: &[u8]) {
                     }
                     (Incoming::Status(s), Frame::StatusResponse(r)) => {
                         assert_eq!((s.protocol_version, s.git_dirty, s.binary_sha256), (r.protocol_version, r.git_dirty, r.binary_sha256))
+                    }
+                    (Incoming::ChainNotice { reason, chain_id }, Frame::ChainNotice { reason: r, chain_id: c }) => {
+                        assert_eq!((reason, chain_id), (r, c))
                     }
                     (a, b) => panic!("lenient and strict parse disagree: {a:?} vs {b:?}"),
                 }

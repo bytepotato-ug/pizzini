@@ -77,6 +77,8 @@ public enum TorControllerError: Error, LocalizedError, Sendable {
     /// Embedded Arti: bootstrap reported a fatal error (not just a slow
     /// network). Nothing is dialed; the app stays disconnected.
     case artiBootstrapFailed
+    /// A Debug test run refused to start Tor (see `TestRunGuard`).
+    case blockedInTestRun
 }
 
 /// What `TorController.purgeStaleControlFiles(in:)` removed before
@@ -281,6 +283,52 @@ extension TorController {
             cookieRemoved: cookieExists,
             portRemoved: portExists,
         )
+    }
+
+    /// Every place either transport keeps state on disk: the C tor data
+    /// directory (guard selection, cached consensus, control cookie), its
+    /// legacy location under Caches, the Arti state and cache directories,
+    /// and the directory of Arti's SOCKS socket. Both transports are listed
+    /// whichever one is built, so a build switch cannot strand old state.
+    nonisolated public static func onDiskStateLocations(applicationSupport: URL, caches: URL, temporaryDirectory: String) -> [URL] {
+        var urls = [
+            applicationSupport.appendingPathComponent("tor", isDirectory: true),
+            applicationSupport.appendingPathComponent("arti", isDirectory: true),
+            caches.appendingPathComponent("tor", isDirectory: true),
+        ]
+        if let socket = ArtiSocketPath.choose(temporaryDirectory: temporaryDirectory) {
+            urls.append(URL(fileURLWithPath: socket).deletingLastPathComponent())
+        }
+        return urls
+    }
+
+    /// Removes `onDiskStateLocations` recursively. A missing location is
+    /// not an error. True only when every location is confirmed gone.
+    nonisolated public static func removeOnDiskState(applicationSupport: URL, caches: URL, temporaryDirectory: String) -> Bool {
+        let fm = FileManager.default
+        var clean = true
+        for url in onDiskStateLocations(applicationSupport: applicationSupport, caches: caches, temporaryDirectory: temporaryDirectory) {
+            do {
+                try fm.removeItem(at: url)
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+                // Already gone.
+            } catch {
+                clean = false
+            }
+            if fm.fileExists(atPath: url.path) { clean = false }
+        }
+        return clean
+    }
+
+    /// `removeOnDiskState` for this process's container. Only the stop of
+    /// the running client differs between the transports, see the
+    /// `eraseOnDiskStateForWipe()` of each.
+    nonisolated static func removeOnDiskStateOfThisContainer() -> Bool {
+        let fm = FileManager.default
+        guard let appSupport = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false),
+              let caches = try? fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        else { return false }
+        return removeOnDiskState(applicationSupport: appSupport, caches: caches, temporaryDirectory: NSTemporaryDirectory())
     }
 
     /// Drop a trailing `.onion` suffix if present (case-insensitive)

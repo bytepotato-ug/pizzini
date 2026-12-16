@@ -206,6 +206,8 @@ class LinkAndStreamTest {
             closed = true
             outbox.add(ByteArray(0))
         }
+
+        override fun remoteLabel(): String? = null
     }
 
     private fun pipePair(): Pair<Pipe, Pipe> {
@@ -231,6 +233,8 @@ class LinkAndStreamTest {
         override fun startListening(serviceName: String) { log.add("listen") }
         override fun stopListening() { log.add("stop_listening") }
         override fun availableSpace(): ULong? = null
+        override fun committing(kind: SnapshotKindRecord) {}
+        override fun commitFailed() {}
         override fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray) { log.add("committed:$kind") }
         override fun eraseThisPhone() { log.add("erase") }
         override fun abandonUnconfirmedLink() { log.add("abandon") }
@@ -253,8 +257,8 @@ class LinkAndStreamTest {
         runBlocking {
             main.messenger.ensureOwnDeviceList()
             bob.messenger.ensureOwnDeviceList()
-            bob.messenger.addContactCard(card(main))
-            main.messenger.addContactCard(card(bob))
+            bob.messenger.addContactCard(card(main), false)
+            main.messenger.addContactCard(card(bob), false)
         }
         main.events.next("main: chain from Bob") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob.id) } }
         bob.events.next("Bob: chain from main") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(main.id) } }

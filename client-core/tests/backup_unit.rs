@@ -320,3 +320,55 @@ fn a_restored_backup_is_not_a_rollback() {
     assert_eq!(st.verdict, RollbackVerdict::InSync, "a restore is not a rollback");
     assert!(!st.notice_pending && !st.task_pending);
 }
+
+fn put_issued(store: &Store, id: u8, root: u8) {
+    store
+        .with_db(|db| {
+            db.conn()
+                .execute(
+                    "INSERT INTO issued_chains (base_chain_id, owner_identity, owner_device, root, length, step_version, state, issued_at, changed_at)
+                     VALUES (?1, ?2, 1, ?3, 16384, 1, 0, 1, 1)",
+                    rusqlite::params![[id; 16].as_slice(), [5u8; 33].as_slice(), [root; 32].as_slice()],
+                )
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn issued_ids(store: &Store) -> Vec<Vec<u8>> {
+    store
+        .with_db(|db| {
+            let mut s = db.conn().prepare("SELECT base_chain_id FROM issued_chains ORDER BY base_chain_id").unwrap();
+            Ok(s.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap().map(|x| x.unwrap()).collect())
+        })
+        .unwrap()
+}
+
+/// The register of issued chains never travels: not in a backup, not in a transfer, not to a linked device, and a restored
+/// install does not take over the register of the one it replaces. A restored register would announce chains that were
+/// replaced or revoked since the backup was made.
+#[test]
+fn the_register_of_issued_chains_is_left_out_of_every_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = source_store(dir.path());
+    let root = attachment_root(dir.path(), 400);
+    // Distinctive bytes, so the stream can be searched for them.
+    put_issued(&store, 0xa1, 0xc3);
+    for kind in [SnapshotKind::Backup, SnapshotKind::Transfer] {
+        let chunks = export_chunks(&store, &root, kind, None);
+        let all: Vec<u8> = chunks.concat();
+        assert!(!all.windows(16).any(|w| w == [0xa1u8; 16]), "{kind:?}: the chain id is in the stream");
+        assert!(!all.windows(32).any(|w| w == [0xc3u8; 32]), "{kind:?}: the root is in the stream");
+        // The receiving install holds a row of its own: the import neither adds to it nor removes it.
+        let target_dir = tempfile::tempdir().unwrap();
+        let target = open_store(target_dir.path(), "dst", 0x22);
+        put_issued(&target, 0xd4, 0xf6);
+        import(&target, chunks, target_dir.path(), true).unwrap();
+        assert_eq!(issued_ids(&target), vec![vec![0xd4u8; 16]], "{kind:?}: the register of the receiving install is untouched");
+    }
+    let chunks = export_chunks(&store, &root, SnapshotKind::LinkedDevice, Some(&LinkLike));
+    let all: Vec<u8> = chunks.concat();
+    assert!(!all.windows(16).any(|w| w == [0xa1u8; 16]) && !all.windows(32).any(|w| w == [0xc3u8; 32]), "linked device stream");
+    assert_eq!(issued_ids(&store), vec![vec![0xa1u8; 16]], "the export leaves the source alone");
+}

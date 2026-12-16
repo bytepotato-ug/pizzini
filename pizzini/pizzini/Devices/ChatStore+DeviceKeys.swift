@@ -239,9 +239,9 @@ extension ChatStore {
             }
         }
         if devices.lists[own] != nil, session.ownDeviceKeyListed() {
-            Storage.setPrimaryRestoreWait(nil)
+            endRestoreWait()
             // A linked device registered its post-quantum key, or the attestation was never made: sign the list again and attest it.
-            if session.ownPQAttestationStale, publishOwnDeviceList() {
+            if session.ownPQAttestationStale, publishOwnDeviceList().listWasSent {
                 diagLog("devices", "own device list published again with its post-quantum attestation")
             }
             return
@@ -253,12 +253,16 @@ extension ChatStore {
         // Restored from a backup that knew linked devices: wait for the newest own list from them
         // instead of overwriting it with the backup's old copy (see `RestorePublishRules`).
         let knewLinked = (2...UInt8(DeviceList.maxDevices)).contains { session.deviceIDEverAssigned($0) }
-        guard RestorePublishRules.publishNow(waitingSince: Storage.primaryRestoreWaitSince(), backupKnewLinkedDevices: knewLinked, now: Date()) else {
+        let waitSince = Storage.primaryRestoreWaitSince()
+        guard RestorePublishRules.publishNow(waitingSince: waitSince, backupKnewLinkedDevices: knewLinked, now: Date()) else {
             diagLog("devices", "restored primary waits for the newest own device list from its devices")
             return
         }
-        if publishOwnDeviceList() {
-            Storage.setPrimaryRestoreWait(nil)
+        // No newer list came. The backup's copy may still name a device that was removed after the backup was made, so a
+        // restored primary republishes only the devices that proved themselves during the wait; the others are removed
+        // (and told so) and have to be linked again. `publishOwnDeviceList` applies that while the wait is set and ends it;
+        // a first publication or a transfer is not filtered.
+        if publishOwnDeviceList().listWasSent {
             diagLog("devices", "own device list published")
         }
     }
@@ -327,6 +331,8 @@ extension ChatStore {
             && Date().timeIntervalSince(row.addedAt) < LinkPendingRules.primaryPatience {
             linkWatch[row.id] = row.addedAt
         }
+        // A restore that is still waiting: the devices of the backup that have not proven themselves are watched again.
+        watchRestoreCandidates()
         _ = own
     }
 
@@ -344,6 +350,7 @@ extension ChatStore {
                 self.checkLinkPending()
                 self.checkLinkWatch()
                 self.ensureOwnDeviceList()
+                self.retryUnsavedOwnDeviceList()
                 self.flushAllDeviceBacklogs()
                 self.settleGroupRequests()
                 _ = self.gatedFrames.takeAll(now: Date()).map { self.gatedFrames.hold($0, now: Date()) }

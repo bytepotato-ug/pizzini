@@ -1,7 +1,9 @@
 name: Purge Cloudflare cache
 
-# Empties the Cloudflare edge cache of pizzini.app after a website deploy. Manual only. The token is the organisation
-# secret CLOUDFLARE_CACHE_PURGE (it exists only here, not on the operator's Macs). The zone id is not a secret.
+# Empties the Cloudflare edge cache of pizzini.app after a website deploy. Manual only. The token is the environment
+# secret CLOUDFLARE_CACHE_PURGE of the environment web-purge (it exists only there, not on the operator's Macs). The
+# environment accepts deployments from main only, so a run started from another branch gets no secret and the job
+# stops before any step runs. The zone id is not a secret.
 on:
   workflow_dispatch:
 
@@ -12,13 +14,15 @@ jobs:
   purge:
     name: Purge pizzini.app
     runs-on: ubuntu-latest
+    environment: web-purge
     timeout-minutes: 5
     steps:
       - name: Purge everything in the zone
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_CACHE_PURGE }}
         run: |
-          if [ -z "$CF_TOKEN" ]; then echo "::warning::CLOUDFLARE_CACHE_PURGE is not available, nothing purged"; exit 0; fi
+          # Manual runs are the only trigger, so a missing token is always a failed purge, never a quiet success.
+          if [ -z "$CF_TOKEN" ]; then echo "::error::CLOUDFLARE_CACHE_PURGE is not available, nothing purged"; exit 1; fi
           out="$(curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/935d5dac97008f8506b052cb832d7706/purge_cache" \
             -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"purge_everything":true}')"
           echo "$out" | grep -q '"success":true' || { echo "::error::purge failed"; echo "$out" | head -c 300; exit 1; }

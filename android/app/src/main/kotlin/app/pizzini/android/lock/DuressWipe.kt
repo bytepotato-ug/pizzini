@@ -71,19 +71,48 @@ class DuressWipe(private val steps: WipeSteps, private val keyRetries: Int = 2) 
 }
 
 /**
+ * The slowest duress wipe seen in this process, kept in memory only: a stored value would itself be a trace of a wipe. Once a wipe
+ * has overrun the fixed part of the ceiling, every later entry is padded past it, so the overrun cannot be told apart a second time.
+ */
+class WipeFloor {
+    @Volatile
+    private var slowestMillis = -1L
+
+    /** Record how long a wipe took. Only ever raises the floor. */
+    @Synchronized
+    fun observe(wipeMillis: Long) {
+        if (wipeMillis > slowestMillis) slowestMillis = wipeMillis
+    }
+
+    /** The slowest wipe seen plus [MARGIN_MILLIS], or 0 when none has run in this process. */
+    fun millis(): Long = slowestMillis.let { if (it < 0) 0L else it + MARGIN_MILLIS }
+
+    companion object {
+        /** Headroom so that a wipe a little slower than the slowest one seen still fits under the ceiling. */
+        const val MARGIN_MILLIS = 500L
+
+        /** The one floor of the running app. */
+        val PROCESS = WipeFloor()
+    }
+}
+
+/**
  * The lock screen's brain: one entry, then what follows it. [LockController] decides; this runs the slow parts off the main thread
  * and keeps the timing.
  *
  * **Fixed latency.** From the moment an entry is submitted to the moment the lock drops, an app passcode and a duress passcode take
- * the same time ([LATENCY_CEILING_MILLIS], `unlockLatencyCeiling` on iOS). The duress wipe takes visibly longer than an unlock, and
- * a coercer with a stopwatch would read the difference as "that was the duress passcode". So the real unlock waits out the same
- * ceiling. The ceiling must stay above the worst wipe on the slowest supported phone; a wipe that overruns it pays no padding.
+ * the same time ([ceilingMillis]). The duress wipe takes visibly longer than an unlock, and a coercer with a stopwatch would read
+ * the difference as "that was the duress passcode". So the real unlock waits out the same ceiling. The ceiling grows with the
+ * measured cost of the check (a slow phone has a slow wipe too) and with the slowest wipe seen so far ([WipeFloor]), so a wipe that
+ * is slower than the fixed part cannot be told apart more than once per process. The first such wipe stays visible: that remainder
+ * cannot be closed without knowing the wipe time in advance.
  */
 class LockCoordinator(
     val controller: LockController,
     private val wipe: suspend () -> Boolean,
     private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     private val context: CoroutineContext = Dispatchers.Default,
+    private val wipeFloor: WipeFloor = WipeFloor.PROCESS,
 ) {
     /**
      * Submit an entry. [PasscodeOutcome.Unlocked] and [PasscodeOutcome.Duress] return after the lock has dropped (and, for duress, after
@@ -92,14 +121,27 @@ class LockCoordinator(
     suspend fun submit(entry: String): PasscodeOutcome = withContext(context + NonCancellable) {
         // Not cancellable: a screen rotation while the wipe runs must not stop it halfway, nor leave the lock stuck in "settling".
         val start = nowMillis()
-        when (val outcome = controller.submit(entry)) {
+        // Read before this entry's own wipe can raise it: the first overrunning wipe is the one that stays visible, so it must not
+        // be padded by the margin it has just set.
+        val floorMillis = wipeFloor.millis()
+        // A lock state that cannot be read or written by any error is "not available", never a crash of the lock screen.
+        val checked = try {
+            controller.submit(entry)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            PasscodeOutcome.Unavailable
+        }
+        val checkMillis = nowMillis() - start
+        when (val outcome = checked) {
             PasscodeOutcome.Unlocked -> {
-                pad(start)
+                pad(start, checkMillis, floorMillis)
                 controller.unlock()
                 outcome
             }
             PasscodeOutcome.Duress -> {
                 // Wipe BEFORE the lock drops, so what appears under it is the state after the wipe, never a frame of the old chats.
+                val wipeStart = nowMillis()
                 try {
                     wipe()
                 } catch (e: CancellationException) {
@@ -107,7 +149,8 @@ class LockCoordinator(
                 } catch (e: Exception) {
                     // Nothing to show. The keys were the first step; finishDuress erases the passcodes either way.
                 }
-                pad(start)
+                wipeFloor.observe(nowMillis() - wipeStart)
+                pad(start, checkMillis, floorMillis)
                 controller.finishDuress()
                 outcome
             }
@@ -115,12 +158,23 @@ class LockCoordinator(
         }
     }
 
-    private suspend fun pad(start: Long) {
-        val remaining = LATENCY_CEILING_MILLIS - (nowMillis() - start)
+    private suspend fun pad(start: Long, checkMillis: Long, floorMillis: Long) {
+        val remaining = ceilingMillis(checkMillis, floorMillis) - (nowMillis() - start)
         if (remaining > 0) delay(remaining)
     }
 
     companion object {
+        /** The least time an entry takes, whatever else is measured. */
         const val LATENCY_CEILING_MILLIS = 3_000L
+
+        /**
+         * How many times the check a wipe may take. The wipe holds about two checks of key derivation plus file work and key
+         * generation, so three leaves the rest roughly the same again. Derived, not measured on a device.
+         */
+        const val CHECK_FACTOR = 3L
+
+        /** The same formula as on iOS: `max(3 s, 3 * check, wipe floor)`. */
+        fun ceilingMillis(checkMillis: Long, wipeFloorMillis: Long): Long =
+            maxOf(LATENCY_CEILING_MILLIS, CHECK_FACTOR * checkMillis, wipeFloorMillis)
     }
 }

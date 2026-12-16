@@ -6,7 +6,11 @@ import PizziniTor
 /// Live Tor check, off by default (needs the network and the production
 /// relays). Run with
 ///
-///     TEST_RUNNER_PIZZINI_LIVE_TOR=1 xcodebuild test ... -only-testing:pizziniTests/TorLiveTests
+///     TEST_RUNNER_PIZZINI_LIVE_TOR=1 TEST_RUNNER_PIZZINI_TEST_ALLOW_NETWORK=1 \
+///         xcodebuild test ... -only-testing:pizziniTests/TorLiveTests
+///
+/// The second variable lifts the test run guard, which otherwise refuses to
+/// start Tor or connect a relay client inside a test run.
 ///
 /// It bootstraps the app's real Tor transport (Arti by default, C tor in a
 /// PIZZINI_C_TOR build), waits for 100 percent, connects one RelayClient
