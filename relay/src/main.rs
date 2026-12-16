@@ -104,6 +104,7 @@
 //! REGISTER_PUSH'd, we fire a payload-opaque "New message" push so iOS
 //! brings the app forward. On reconnect, the queue drains.
 
+mod accept_policy;
 mod apns;
 mod bundle_req_rate_store;
 mod chain_validator_store;
@@ -273,6 +274,10 @@ const DEFAULT_BIND: &str = "127.0.0.1:7777";
 /// log fds, state files). Tune via `PIZZINI_RELAY_MAX_CONNS`; increasing it
 /// requires bumping `LimitNOFILE` in the unit file in lockstep.
 const DEFAULT_MAX_CONNECTIONS: usize = 4096;
+/// A health probe that has not sent its request after this long is dropped.
+const HEALTH_READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// Health probes served at once; the next one is closed unanswered.
+const HEALTH_MAX_CONCURRENT: usize = 64;
 /// Time budget for a connection to complete the whole HELLO phase: the channel
 /// handshake, the HELLO frame, its proofs and its admission. One limit for all
 /// of it, enforced where the connection is handled, so a connection cannot
@@ -1422,10 +1427,16 @@ async fn main() -> std::io::Result<()> {
     // signal-side branch breaks the loop, the function returns, and
     // tokio's runtime drop waits for in-flight tasks to finish.
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    // Registered once: a signal that arrives while the loop pauses after a
+    // failed accept is still seen on the next turn.
+    let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    // A failed accept never ends the relay: it would drop every live
+    // connection for a fault of the host (see accept_policy.rs).
+    let mut accept_backoff = accept_policy::AcceptBackoff::new();
     loop {
         tokio::select! {
             biased;
-            _ = tokio::signal::ctrl_c() => {
+            _ = sigint.recv() => {
                 println!("[pizzini-relay] SIGINT received; draining and shutting down");
                 break;
             }
@@ -1434,7 +1445,37 @@ async fn main() -> std::io::Result<()> {
                 break;
             }
             accept = listener.accept() => {
-                let (stream, peer_addr) = accept?;
+                let (stream, peer_addr) = match accept {
+                    Ok(ok) => {
+                        accept_backoff.on_success();
+                        ok
+                    }
+                    Err(e) => {
+                        let action = accept_backoff.on_error(&e, Instant::now());
+                        if action.log {
+                            eprintln!(
+                                "[pizzini-relay] accept failed: {e} ({} failures so far)",
+                                accept_policy::accept_errors()
+                            );
+                        }
+                        if !action.pause.is_zero() {
+                            // The signals stay live during the pause.
+                            tokio::select! {
+                                biased;
+                                _ = sigint.recv() => {
+                                    println!("[pizzini-relay] SIGINT received; draining and shutting down");
+                                    break;
+                                }
+                                _ = sigterm.recv() => {
+                                    println!("[pizzini-relay] SIGTERM received; draining and shutting down");
+                                    break;
+                                }
+                                _ = tokio::time::sleep(action.pause) => {}
+                            }
+                        }
+                        continue;
+                    }
+                };
                 let routes = routes.clone();
                 let push_tokens = push_tokens.clone();
                 let pending = pending.clone();
@@ -1509,13 +1550,41 @@ async fn main() -> std::io::Result<()> {
 async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = TcpListener::bind(bind).await?;
+    // A probe is one short request. Bounding how many are served at once and
+    // how long each may take keeps a client that connects and says nothing
+    // from piling up tasks and descriptors.
+    let slots = Arc::new(Semaphore::new(HEALTH_MAX_CONCURRENT));
+    let mut backoff = accept_policy::AcceptBackoff::new();
     loop {
-        let (mut stream, _) = listener.accept().await?;
+        let (mut stream, _) = match listener.accept().await {
+            Ok(ok) => {
+                backoff.on_success();
+                ok
+            }
+            Err(e) => {
+                let action = backoff.on_error(&e, Instant::now());
+                if action.log {
+                    eprintln!(
+                        "[pizzini-relay] health accept failed: {e} ({} failures so far)",
+                        accept_policy::accept_errors()
+                    );
+                }
+                if !action.pause.is_zero() {
+                    tokio::time::sleep(action.pause).await;
+                }
+                continue;
+            }
+        };
+        let Ok(permit) = slots.clone().try_acquire_owned() else {
+            // Busy: close at once rather than queue.
+            continue;
+        };
         tokio::spawn(async move {
+            let _permit = permit;
             let mut buf = [0u8; 1024];
-            let n = match stream.read(&mut buf).await {
-                Ok(n) => n,
-                Err(_) => return,
+            let n = match tokio::time::timeout(HEALTH_READ_TIMEOUT, stream.read(&mut buf)).await {
+                Ok(Ok(n)) => n,
+                _ => return,
             };
             let req = String::from_utf8_lossy(&buf[..n]);
             let is_healthz = req
@@ -1535,8 +1604,11 @@ async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
                 body.len(),
                 body,
             );
-            let _ = stream.write_all(resp.as_bytes()).await;
-            let _ = stream.shutdown().await;
+            let _ = tokio::time::timeout(HEALTH_READ_TIMEOUT, async {
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            })
+            .await;
         });
     }
 }

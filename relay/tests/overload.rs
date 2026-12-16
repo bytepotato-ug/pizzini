@@ -41,10 +41,25 @@ impl Relay {
     /// test can take it first: wait for this child's own "listening on" line
     /// and retry on a fresh port if the child exits before.
     fn start(env: &[(&str, &str)]) -> Relay {
+        Relay::start_with_fd_limit(env, None)
+    }
+
+    /// Like `start`, with the descriptor limit of the relay process lowered
+    /// to `fd_limit` (through the shell, which then replaces itself with the
+    /// relay), to make the host run out of descriptors.
+    fn start_with_fd_limit(env: &[(&str, &str)], fd_limit: Option<u32>) -> Relay {
         let state_dir = tempfile::tempdir().unwrap();
         for _ in 0..5 {
             let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"));
+            let bin = env!("CARGO_BIN_EXE_pizzini-relay");
+            let mut cmd = match fd_limit {
+                None => Command::new(bin),
+                Some(n) => {
+                    let mut c = Command::new("sh");
+                    c.args(["-c", "ulimit -n \"$0\" && exec \"$1\"", &n.to_string(), bin]);
+                    c
+                }
+            };
             cmd.env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{port}"))
                 .env("PIZZINI_RELAY_HEALTH_BIND", "off")
                 .env("PIZZINI_RELAY_STATE_DIR", state_dir.path())
@@ -874,4 +889,70 @@ fn seeds_are_only_queued_for_recipients_the_relay_knows() {
         }
     }
     assert_eq!(other, 0, "nothing was kept for the stranger");
+}
+
+/// The host runs out of descriptors: `accept()` fails until connections are
+/// closed. The relay must stay up, keep the connections it has, and take new
+/// ones once there is room again.
+#[test]
+fn survives_fd_exhaustion() {
+    // Low enough that a hundred connections cannot all be held, high enough
+    // for the relay to start (stdio, listener, state files, runtime).
+    let mut relay = Relay::start_with_fd_limit(&[], Some(48));
+    let veteran = Identity::new();
+    let mut kept = online(&relay, &veteran.hello_v3());
+    // The test process has its own, larger limit, so these connect; the
+    // relay's side of those it can no longer accept stays in the kernel queue.
+    let flood: Vec<TcpStream> = (0..120).filter_map(|_| TcpStream::connect(("127.0.0.1", relay.port)).ok()).collect();
+    assert!(flood.len() > 100);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(relay.child.as_mut().unwrap().try_wait().unwrap().is_none(), "the relay is still running");
+    drop(flood);
+    // Room again: a new client is served, and the earlier connection never
+    // noticed.
+    let mut fresh = None;
+    for _ in 0..20 {
+        let s = relay.connect();
+        let mut c = Client { s };
+        c.send(&Identity::new().hello_v3());
+        c.send(&[T_STATUS_REQUEST]);
+        if c.read_frame(3_000).is_some_and(|f| f[0] == T_STATUS_RESPONSE) {
+            fresh = Some(c);
+            break;
+        }
+    }
+    assert!(fresh.is_some(), "new connections are accepted after the shortage");
+    assert!(relay.child.as_mut().unwrap().try_wait().unwrap().is_none());
+    kept.barrier();
+}
+
+/// The health endpoint answers a probe, drops one that says nothing, and
+/// keeps answering afterwards.
+#[test]
+fn health_endpoint_drops_silent_probes() {
+    let health_port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let health = format!("127.0.0.1:{health_port}");
+    let relay = Relay::start(&[("PIZZINI_RELAY_HEALTH_BIND", health.as_str())]);
+    // Wait for the endpoint, which binds just after the main listener.
+    let mut silent = None;
+    for _ in 0..50 {
+        match TcpStream::connect(("127.0.0.1", health_port)) {
+            Ok(s) => {
+                silent = Some(s);
+                break;
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    let mut silent = silent.expect("health endpoint");
+    let started = Instant::now();
+    assert!(raw_ended(&mut silent, 10), "a probe that sends nothing is closed");
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_secs(4) && waited < Duration::from_secs(9), "{waited:?}");
+    let mut probe = TcpStream::connect(("127.0.0.1", health_port)).unwrap();
+    probe.write_all(b"GET /healthz HTTP/1.1\r\n\r\n").unwrap();
+    let mut reply = String::new();
+    probe.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    drop(relay);
 }
