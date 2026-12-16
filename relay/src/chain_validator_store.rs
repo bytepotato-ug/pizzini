@@ -25,7 +25,9 @@ use serde::{Deserialize, Serialize};
 // to a single algorithm (the same one used by hashcash, group-op
 // digests, and the iOS challenge derivation). The Swift side's
 // `HashChainToken.applyHash` must use the same primitive bit-for-bit.
-use std::collections::HashMap;
+use crate::standing::Tier;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -79,18 +81,52 @@ pub const MAX_CHAIN_LENGTH: u32 = 1 << 20;
 /// jump is rejected as out-of-range before any hashing.
 pub const MAX_VALIDATE_STEPS: u32 = 64;
 
-/// F-RP-01: per-peer cap on distinct registered chains. A peer_id is a
-/// free-to-mint HELLO identity, so without this one identity could
-/// register unbounded `(peer, chain)` entries (REGISTER_CHAIN has no rate
-/// limit) and grow the persistent store + its O(n) re-encrypt cost without
-/// bound. 32 distinct chains per peer is far above any realistic per-contact
-/// rotation rate.
-pub const MAX_CHAINS_PER_PEER: usize = 32;
-/// F-RP-01: global cap on total distinct `(peer, chain)` entries — the
-/// backstop against a Sybil flood that rotates peer_id for every chain to
-/// defeat the per-peer cap. New registrations past this are refused; the
-/// idle-TTL GC reclaims space.
+/// Chains one owner (identity and device) may hold while its identity is new
+/// to the relay. An identity costs nothing to make, so the number a new one may
+/// hold is small. Over it, the owner's own least valuable chain is dropped.
+pub const NEW_CHAINS_PER_OWNER: usize = 64;
+/// The same for an identity that the relay has known for days (see
+/// `standing`): far above the contacts and rotations of one person.
+pub const ESTABLISHED_CHAINS_PER_OWNER: usize = 512;
+/// Total number of chains the relay holds. A full register does not refuse a
+/// registration: it gives up chains of the owners that hold the most (new
+/// identities first), so a crowd of made-up identities can only crowd out each
+/// other and the honest owner's registration always lands.
 pub const MAX_TOTAL_CHAINS: usize = 100_000;
+/// A chain nobody has presented a token for is dropped after this long when
+/// its owner is still new. Every other chain keeps the idle time the caller
+/// passes to `gc_expired`.
+const NEW_UNUSED_MAX_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+
+/// The bounds of the register. The production values are the constants above;
+/// tests and the `PIZZINI_RELAY_CHAIN_MAX_TOTAL` override make them small.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub max_total: usize,
+    pub new_per_owner: usize,
+    pub established_per_owner: usize,
+}
+
+impl Limits {
+    pub const DEFAULT: Limits = Limits {
+        max_total: MAX_TOTAL_CHAINS,
+        new_per_owner: NEW_CHAINS_PER_OWNER,
+        established_per_owner: ESTABLISHED_CHAINS_PER_OWNER,
+    };
+
+    /// The defaults, with the total lowered by the environment (never raised).
+    pub fn from_env() -> Limits {
+        let total = crate::out_queue::env_at_most("PIZZINI_RELAY_CHAIN_MAX_TOTAL", MAX_TOTAL_CHAINS as u64);
+        Limits { max_total: total as usize, ..Limits::DEFAULT }
+    }
+
+    /// How many chains one eviction round drops once the register is full.
+    /// Dropping a batch keeps the cost of finding the largest owners off the
+    /// path of every registration.
+    fn batch(&self) -> usize {
+        (self.max_total / 100).max(1)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredEntry {
@@ -119,8 +155,10 @@ struct StoreDoc {
 }
 
 /// One appended mutation (PZ-H2): the full authoritative `StoredEntry`
-/// for a composite key. GC removals do NOT append a tombstone —
-/// `gc_expired` compacts instead — so every journal record is an upsert.
+/// for a composite key, or a tombstone for a chain given up to make room (it
+/// must not need a compaction of the whole snapshot, or one identity could
+/// force a rewrite per registration). GC removals do NOT append a tombstone:
+/// `gc_expired` compacts instead.
 /// Replay is monotonic (see `apply_monotonic`), so a stale record left
 /// behind by a crash between snapshot-write and journal-truncate can
 /// never regress a cursor.
@@ -128,6 +166,10 @@ struct StoreDoc {
 struct JournalRecord {
     key: String,
     entry: StoredEntry,
+    /// The chain was given up to make room. Absent in older journals: an
+    /// upsert.
+    #[serde(default)]
+    removed: bool,
 }
 
 /// Outcome of a validation attempt. `Accepted` means state was
@@ -158,13 +200,33 @@ pub struct ChainValidatorStore {
     key: [u8; encrypted_file::KEY_LEN],
     /// `(peer_id, chain_id) → state`.
     map: HashMap<(Vec<u8>, [u8; CHAIN_ID_LEN]), ChainState>,
+    /// The chains of each owner, so that the count and the least valuable
+    /// chain of one owner are found without a walk over the whole register.
+    owners: HashMap<Vec<u8>, OwnerInfo>,
+    limits: Limits,
+    /// Order of registration, for "oldest first". Not persisted: rebuilt at
+    /// load from the registration times.
+    next_seq: u64,
+    /// Chains given up to make room since start (a count, for the operator).
+    evicted: u64,
     /// Records appended to the journal since the last compaction; drives
     /// the `JOURNAL_COMPACT_THRESHOLD` compaction trigger.
     journal_len: u64,
 }
 
+#[derive(Debug)]
+struct OwnerInfo {
+    chains: Vec<[u8; CHAIN_ID_LEN]>,
+    /// The standing of the owner's identity at its last sighting.
+    is_new: bool,
+    /// Sequence number of the owner's oldest registration.
+    first_seq: u64,
+}
+
 #[derive(Debug, Clone)]
 struct ChainState {
+    /// Registration order within this process.
+    seq: u64,
     root: [u8; CHAIN_VALUE_LEN],
     length: u32,
     last_index: u32,
@@ -186,6 +248,10 @@ impl std::fmt::Debug for ChainValidatorStore {
 #[allow(dead_code)] // `len` / `gc_expired` wired into main.rs in the next commit.
 impl ChainValidatorStore {
     pub fn load_or_create(state_dir: &Path, max_age: Duration) -> io::Result<Self> {
+        Self::load_or_create_with(state_dir, max_age, Limits::DEFAULT)
+    }
+
+    pub fn load_or_create_with(state_dir: &Path, max_age: Duration, limits: Limits) -> io::Result<Self> {
         fs::create_dir_all(state_dir)?;
         encrypted_file::restrict_permissions(state_dir, 0o700);
         let path = state_dir.join(FILE_NAME);
@@ -226,8 +292,13 @@ impl ChainValidatorStore {
             journal_path,
             key,
             map,
+            owners: HashMap::new(),
+            limits,
+            next_seq: 0,
+            evicted: 0,
             journal_len: replayed,
         };
+        store.rebuild_index();
         // Make the journal file exist with a durable directory entry, so
         // every subsequent append needs only a file fsync (not a parent-dir
         // fsync) on the hot path.
@@ -246,7 +317,29 @@ impl ChainValidatorStore {
 
     /// Whether `owner` (a route key) has registered a chain that is still held.
     pub fn has_owner(&self, owner: &[u8]) -> bool {
-        self.map.keys().any(|(p, _)| p.as_slice() == owner)
+        self.owners.contains_key(owner)
+    }
+
+    /// Chains given up to make room since the process started.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
+
+    /// Record the standing of `owner`'s identity. Called at every HELLO, so
+    /// that an identity that has become established takes its chains along.
+    pub fn note_owner(&mut self, owner: &[u8], tier: Tier) {
+        if let Some(info) = self.owners.get_mut(owner) {
+            info.is_new = tier.is_new();
+        }
+    }
+
+    /// Set the standing of every owner from `tier_of`, which is given the key
+    /// of the owner. For after the store was loaded: the files do not keep it,
+    /// so every owner is established until the identity book is asked.
+    pub fn retag(&mut self, tier_of: impl Fn(&[u8]) -> Tier) {
+        for (owner, info) in self.owners.iter_mut() {
+            info.is_new = tier_of(owner).is_new();
+        }
     }
 
     /// Register a fresh chain. Idempotent on `(peer_id, chain_id)`:
@@ -257,15 +350,22 @@ impl ChainValidatorStore {
     /// `register_for`; this is the pre-version-4 call shape kept for tests.
     #[cfg(test)]
     pub fn register(&mut self, reg: ChainRegistration) -> io::Result<RegisterOutcome> {
-        self.register_for(reg, devices::PRIMARY_DEVICE)
+        self.register_for(reg, devices::PRIMARY_DEVICE, Tier::Established)
     }
 
-    /// Register a chain for `(reg.peer_id, device)`. The caps below
-    /// (`MAX_CHAINS_PER_PEER`, `MAX_TOTAL_CHAINS`) count per `(peer, device)`.
+    /// Register a chain for `(reg.peer_id, device)`.
+    ///
+    /// A registration is never refused for lack of room. An owner over its own
+    /// bound gives up its own least valuable chain, and a full register gives
+    /// up chains of the owners that hold the most, new identities first (see
+    /// `make_room`). So whoever registers many chains can only lose their own,
+    /// and the registration of an honest owner lands even while others try to
+    /// fill the register.
     pub fn register_for(
         &mut self,
         reg: ChainRegistration,
         device: u8,
+        tier: Tier,
     ) -> io::Result<RegisterOutcome> {
         if !devices::is_valid_device(device) {
             return Ok(RegisterOutcome::BadDevice);
@@ -282,22 +382,19 @@ impl ChainValidatorStore {
             }
             return Ok(RegisterOutcome::Conflict);
         }
-        // F-RP-01: bound store growth before inserting a NEW key. Existing
-        // keys took the idempotent/conflict path above and are unaffected, so
-        // legitimate re-registration always succeeds even at the cap.
-        if self.map.len() >= MAX_TOTAL_CHAINS {
-            return Ok(RegisterOutcome::RejectedCap);
+        self.note_owner(&owner, tier);
+        let bound = if tier.is_new() { self.limits.new_per_owner } else { self.limits.established_per_owner };
+        let mut records = Vec::new();
+        while self.owners.get(&owner).map_or(0, |o| o.chains.len()) >= bound.max(1) {
+            if !self.evict_least_valuable(&owner, &mut records) {
+                break;
+            }
         }
-        let per_peer = self
-            .map
-            .keys()
-            .filter(|(p, _)| *p == owner)
-            .take(MAX_CHAINS_PER_PEER)
-            .count();
-        if per_peer >= MAX_CHAINS_PER_PEER {
-            return Ok(RegisterOutcome::RejectedCap);
+        if self.map.len() >= self.limits.max_total {
+            self.make_room(&mut records);
         }
         let state = ChainState {
+            seq: 0,
             root: reg.root,
             length: reg.length,
             last_index: 0,
@@ -305,9 +402,115 @@ impl ChainValidatorStore {
             registered_unix: now,
             last_used_unix: now,
         };
-        self.map.insert(key, state.clone());
-        self.append_journal(&owner, &reg.chain_id, &state)?;
+        let state = self.insert_chain(&owner, reg.chain_id, state, tier.is_new());
+        records.push(JournalRecord {
+            key: composite_key(&owner, &reg.chain_id),
+            entry: stored_entry_of(&state),
+            removed: false,
+        });
+        // The tombstones and the new chain go down in one write and one fsync.
+        self.append_records(&records)?;
         Ok(RegisterOutcome::Registered)
+    }
+
+    /// Put `state` in the map and in the index of its owner. Returns the state
+    /// with its sequence number set.
+    fn insert_chain(&mut self, owner: &[u8], chain_id: [u8; CHAIN_ID_LEN], mut state: ChainState, is_new: bool) -> ChainState {
+        state.seq = self.next_seq;
+        self.next_seq += 1;
+        let info = self.owners.entry(owner.to_vec()).or_insert_with(|| OwnerInfo {
+            chains: Vec::new(),
+            is_new,
+            first_seq: state.seq,
+        });
+        info.chains.push(chain_id);
+        self.map.insert((owner.to_vec(), chain_id), state.clone());
+        state
+    }
+
+    /// Take a chain out of the map and the index of its owner.
+    fn remove_chain(&mut self, owner: &[u8], chain_id: &[u8; CHAIN_ID_LEN]) -> Option<ChainState> {
+        let state = self.map.remove(&(owner.to_vec(), *chain_id))?;
+        if let Some(info) = self.owners.get_mut(owner) {
+            if let Some(pos) = info.chains.iter().position(|c| c == chain_id) {
+                info.chains.swap_remove(pos);
+            }
+            if info.chains.is_empty() {
+                self.owners.remove(owner);
+            }
+        }
+        Some(state)
+    }
+
+    /// Drop the chain of `owner` that is worth least, and add a tombstone for
+    /// it to `records`. Chains no token was ever presented for go first, oldest
+    /// registration first (a chain in use is one a contact really holds), then
+    /// the chain that has been idle longest. False if the owner has none.
+    fn evict_least_valuable(&mut self, owner: &[u8], records: &mut Vec<JournalRecord>) -> bool {
+        let Some(info) = self.owners.get(owner) else { return false };
+        let worst = info
+            .chains
+            .iter()
+            .filter_map(|c| self.map.get(&(owner.to_vec(), *c)).map(|st| (*c, st)))
+            .min_by_key(|(_, st)| (st.last_index > 0, if st.last_index > 0 { st.last_used_unix } else { 0 }, st.seq))
+            .map(|(c, _)| c);
+        let Some(chain_id) = worst else { return false };
+        let Some(state) = self.remove_chain(owner, &chain_id) else { return false };
+        self.evicted += 1;
+        records.push(JournalRecord {
+            key: composite_key(owner, &chain_id),
+            entry: stored_entry_of(&state),
+            removed: true,
+        });
+        true
+    }
+
+    /// The register is full: give up one batch of chains. The owner with the
+    /// most chains gives one up, then the next, and so on (the water level
+    /// falls evenly), the owners with a new identity before every established
+    /// one, an owner whose oldest chain is older before a younger on a tie. A
+    /// crowd of new identities therefore pays with its own chains first, and
+    /// an owner with few chains is the last to lose one.
+    fn make_room(&mut self, records: &mut Vec<JournalRecord>) {
+        let mut heap: BinaryHeap<(bool, usize, Reverse<u64>, Vec<u8>)> = self
+            .owners
+            .iter()
+            .map(|(o, i)| (i.is_new, i.chains.len(), Reverse(i.first_seq), o.clone()))
+            .collect();
+        let batch = self.limits.batch();
+        let mut given_up = 0;
+        while given_up < batch || self.map.len() >= self.limits.max_total {
+            let Some((is_new, _, Reverse(first), owner)) = heap.pop() else { break };
+            if !self.evict_least_valuable(&owner, records) {
+                continue;
+            }
+            given_up += 1;
+            if let Some(info) = self.owners.get(&owner) {
+                heap.push((is_new, info.chains.len(), Reverse(first), owner));
+            }
+        }
+    }
+
+    /// Rebuild the owner index and the registration order from the map (after
+    /// a load). Every owner counts as established until `retag`.
+    fn rebuild_index(&mut self) {
+        let mut keys: Vec<_> = self.map.iter().map(|(k, st)| (st.registered_unix, k.1, k.0.clone())).collect();
+        keys.sort();
+        self.owners.clear();
+        self.next_seq = 0;
+        for (_, chain_id, owner) in keys {
+            let seq = self.next_seq;
+            self.next_seq += 1;
+            if let Some(st) = self.map.get_mut(&(owner.clone(), chain_id)) {
+                st.seq = seq;
+            }
+            let info = self.owners.entry(owner).or_insert_with(|| OwnerInfo {
+                chains: Vec::new(),
+                is_new: false,
+                first_seq: seq,
+            });
+            info.chains.push(chain_id);
+        }
     }
 
     /// Validate a presentation. On `Accepted`, the state is advanced
@@ -406,9 +609,26 @@ impl ChainValidatorStore {
     pub fn gc_expired(&mut self, max_age: Duration) -> io::Result<usize> {
         let now = encrypted_file::unix_now();
         let cutoff = now.saturating_sub(max_age.as_secs());
-        let before = self.map.len();
-        self.map.retain(|_, state| state.last_used_unix > cutoff);
-        let removed = before - self.map.len();
+        let new_cutoff = now.saturating_sub(max_age.min(NEW_UNUSED_MAX_AGE).as_secs());
+        // An unused chain of a new identity goes early: made-up identities
+        // register chains they never use, an honest one uses its chains or
+        // has become established by then.
+        let owners = &self.owners;
+        let expired: Vec<_> = self
+            .map
+            .iter()
+            .filter(|((owner, _), st)| {
+                st.last_used_unix <= cutoff
+                    || (st.last_index == 0
+                        && st.registered_unix <= new_cutoff
+                        && owners.get(owner).is_some_and(|o| o.is_new))
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        let removed = expired.len();
+        for (owner, chain_id) in expired {
+            self.remove_chain(&owner, &chain_id);
+        }
         if removed > 0 {
             // Compaction rewrites the snapshot without the removed entries
             // and truncates the journal, so the removals are durable and the
@@ -432,16 +652,25 @@ impl ChainValidatorStore {
         let rec = JournalRecord {
             key: composite_key(owner, chain_id),
             entry: stored_entry_of(state),
+            removed: false,
         };
-        let plaintext = serde_json::to_vec(&rec).map_err(io::Error::other)?;
-        let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, JOURNAL_AAD)?;
-        let len: u32 = ciphertext
-            .len()
-            .try_into()
-            .map_err(|_| io::Error::other("journal record too large"))?;
-        let mut framed = Vec::with_capacity(4 + ciphertext.len());
-        framed.extend_from_slice(&len.to_be_bytes());
-        framed.extend_from_slice(&ciphertext);
+        self.append_records(std::slice::from_ref(&rec))
+    }
+
+    /// Append records in one write and one fsync (the registration of a chain
+    /// that gives up others must not cost one fsync per tombstone).
+    fn append_records(&mut self, records: &[JournalRecord]) -> io::Result<()> {
+        let mut framed = Vec::new();
+        for rec in records {
+            let plaintext = serde_json::to_vec(rec).map_err(io::Error::other)?;
+            let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, JOURNAL_AAD)?;
+            let len: u32 = ciphertext
+                .len()
+                .try_into()
+                .map_err(|_| io::Error::other("journal record too large"))?;
+            framed.extend_from_slice(&len.to_be_bytes());
+            framed.extend_from_slice(&ciphertext);
+        }
         {
             use std::io::Write;
             let mut f = fs::OpenOptions::new()
@@ -454,7 +683,7 @@ impl ChainValidatorStore {
             // exists), so no parent-dir fsync is needed on the hot path.
             f.sync_all()?;
         }
-        self.journal_len += 1;
+        self.journal_len += records.len() as u64;
         if self.journal_len >= JOURNAL_COMPACT_THRESHOLD {
             self.compact()?;
         }
@@ -536,10 +765,6 @@ pub enum RegisterOutcome {
     Conflict,
     /// `length == 0` or `length > MAX_CHAIN_LENGTH`.
     BadLength,
-    /// F-RP-01: refused because the per-peer (`MAX_CHAINS_PER_PEER`) or
-    /// global (`MAX_TOTAL_CHAINS`) chain cap is already reached. Bounds
-    /// flooding of the persistent store by a free HELLO identity / Sybil.
-    RejectedCap,
     /// Device id outside `1..=5`.
     BadDevice,
 }
@@ -596,6 +821,7 @@ fn decode_entry(
     Some((
         (peer, chain_id),
         ChainState {
+            seq: 0,
             root,
             length: entry.length,
             last_index: entry.last_index,
@@ -663,6 +889,14 @@ fn replay_journal(
         applied += 1;
         if rec.key.matches(':').count() == 1 {
             saw_legacy = true;
+        }
+        if rec.removed {
+            // Given up to make room. Applied whatever its age: the entry
+            // must not come back from the snapshot.
+            if let Some((k, _)) = decode_entry(&rec.key, &rec.entry) {
+                map.remove(&k);
+            }
+            continue;
         }
         if rec.entry.last_used_unix <= cutoff {
             continue;
@@ -780,36 +1014,6 @@ mod tests {
             length: MAX_CHAIN_LENGTH + 1,
         };
         assert_eq!(store.register(reg).unwrap(), RegisterOutcome::BadLength);
-    }
-
-    #[test]
-    fn register_enforces_per_peer_cap() {
-        // F-RP-01: a single peer_id may register at most MAX_CHAINS_PER_PEER
-        // distinct chains; the next is RejectedCap, but a different peer is
-        // still fine and idempotent re-registration of an existing key works.
-        let tmp = TempDir::new().unwrap();
-        let mut store = make_store(tmp.path());
-        let (root, _) = fresh_chain([0x01; 32], 8);
-        let peer = [0xAB; 33];
-        for i in 0..MAX_CHAINS_PER_PEER {
-            let mut chain_id = [0u8; 16];
-            chain_id[..8].copy_from_slice(&(i as u64).to_be_bytes());
-            let reg = ChainRegistration { peer_id: peer, chain_id, root, length: 8 };
-            assert_eq!(store.register(reg).unwrap(), RegisterOutcome::Registered, "i={i}");
-        }
-        // The (cap+1)th distinct chain for the same peer is refused.
-        let mut over = [0u8; 16];
-        over[..8].copy_from_slice(&(MAX_CHAINS_PER_PEER as u64).to_be_bytes());
-        let reg_over = ChainRegistration { peer_id: peer, chain_id: over, root, length: 8 };
-        assert_eq!(store.register(reg_over).unwrap(), RegisterOutcome::RejectedCap);
-        // Re-registering an EXISTING key for the capped peer still succeeds.
-        let mut existing = [0u8; 16];
-        existing[..8].copy_from_slice(&0u64.to_be_bytes());
-        let reg_existing = ChainRegistration { peer_id: peer, chain_id: existing, root, length: 8 };
-        assert_eq!(store.register(reg_existing).unwrap(), RegisterOutcome::AlreadyRegistered);
-        // A different peer is unaffected by another peer's cap.
-        let reg_other = ChainRegistration { peer_id: [0xCD; 33], chain_id: [0xFF; 16], root, length: 8 };
-        assert_eq!(store.register(reg_other).unwrap(), RegisterOutcome::Registered);
     }
 
     #[test]
@@ -1188,7 +1392,7 @@ mod tests {
             }
             // Chain Y was only in the journal: registered, idempotent re-register.
             let ry = ChainRegistration { peer_id: peer, chain_id: [0xB2; 16], root: py[16], length: 16 };
-            assert_eq!(store.register_for(ry, 1).unwrap(), RegisterOutcome::AlreadyRegistered);
+            assert_eq!(store.register_for(ry, 1, Tier::Established).unwrap(), RegisterOutcome::AlreadyRegistered);
             // Both original files were kept once, untouched.
             assert_eq!(fs::read(dir.path().join("chain_validators.bin.pre-v4")).unwrap(), snap);
             assert_eq!(fs::read(dir.path().join("chain_validators.journal.pre-v4")).unwrap(), journal);
@@ -1196,36 +1400,24 @@ mod tests {
     }
 
     #[test]
-    fn chains_are_per_device_and_caps_count_per_device() {
+    fn chains_are_per_device() {
         let tmp = TempDir::new().unwrap();
         let mut store = make_store(tmp.path());
         let peer = [0x77u8; 33];
         let (root, positions) = fresh_chain([0x44; 32], 16);
         let reg = ChainRegistration { peer_id: peer, chain_id: [0xC0; 16], root, length: 16 };
         // The same chain id can exist for two devices, independently.
-        assert_eq!(store.register_for(reg, 1).unwrap(), RegisterOutcome::Registered);
-        assert_eq!(store.register_for(reg, 2).unwrap(), RegisterOutcome::Registered);
-        assert_eq!(store.register_for(reg, 2).unwrap(), RegisterOutcome::AlreadyRegistered);
+        assert_eq!(store.register_for(reg, 1, Tier::Established).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(reg, 2, Tier::Established).unwrap(), RegisterOutcome::Registered);
+        assert_eq!(store.register_for(reg, 2, Tier::Established).unwrap(), RegisterOutcome::AlreadyRegistered);
         let t1 = token_at(&positions, 16, 1);
         assert_eq!(store.validate_for(&peer, 1, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::Accepted);
         // Device 2's cursor did not move with device 1's.
         assert_eq!(store.validate_for(&peer, 2, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::Accepted);
         assert_eq!(store.validate_for(&peer, 3, &[0xC0; 16], 1, &t1).unwrap(), ValidateOutcome::UnknownChain);
         // Device ids outside 1..=5 cannot register.
-        assert_eq!(store.register_for(reg, 0).unwrap(), RegisterOutcome::BadDevice);
-        assert_eq!(store.register_for(reg, 6).unwrap(), RegisterOutcome::BadDevice);
-        // The per-peer chain cap applies per (peer, device).
-        for i in 0..MAX_CHAINS_PER_PEER as u8 {
-            let mut r = reg;
-            r.chain_id = [i.wrapping_add(1); 16];
-            r.chain_id[15] = 0xEE;
-            store.register_for(r, 4).unwrap();
-        }
-        let mut over = reg;
-        over.chain_id = [0xFE; 16];
-        assert_eq!(store.register_for(over, 4).unwrap(), RegisterOutcome::RejectedCap);
-        assert_eq!(store.register_for(over, 5).unwrap(), RegisterOutcome::Registered, "other devices have their own budget");
-
+        assert_eq!(store.register_for(reg, 0, Tier::Established).unwrap(), RegisterOutcome::BadDevice);
+        assert_eq!(store.register_for(reg, 6, Tier::Established).unwrap(), RegisterOutcome::BadDevice);
         // Everything survives a reload (snapshot + journal).
         drop(store);
         let mut store = make_store(tmp.path());
@@ -1233,5 +1425,267 @@ mod tests {
         let t2 = token_at(&positions, 16, 2);
         assert_eq!(store.validate_for(&peer, 2, &[0xC0; 16], 2, &t2).unwrap(), ValidateOutcome::Accepted);
         assert!(!tmp.path().join("chain_validators.bin.pre-v4").exists(), "fresh v2 state is not legacy");
+    }
+
+    // ----- Bounds: an owner can only give up its own chains -----
+
+    const TEST_LIMITS: Limits = Limits { max_total: 20, new_per_owner: 3, established_per_owner: 6 };
+
+    fn limited(dir: &Path) -> ChainValidatorStore {
+        ChainValidatorStore::load_or_create_with(dir, Duration::from_secs(86_400), TEST_LIMITS).unwrap()
+    }
+
+    fn owner_id(n: u8) -> [u8; 33] {
+        [n; 33]
+    }
+
+    fn chain_reg(owner: u8, chain: u8) -> ChainRegistration {
+        let (root, _) = fresh_chain([chain; 32], 8);
+        ChainRegistration { peer_id: owner_id(owner), chain_id: [chain; 16], root, length: 8 }
+    }
+
+    fn put(store: &mut ChainValidatorStore, owner: u8, chain: u8, tier: Tier) {
+        let out = store.register_for(chain_reg(owner, chain), 1, tier).unwrap();
+        assert_eq!(out, RegisterOutcome::Registered, "owner {owner} chain {chain}");
+    }
+
+    fn held(store: &ChainValidatorStore, owner: u8) -> Vec<u8> {
+        let o = devices::store_key(&owner_id(owner), 1);
+        let mut v: Vec<u8> = store
+            .map
+            .keys()
+            .filter(|(p, _)| *p == o)
+            .map(|(_, c)| c[0])
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// The index of owners agrees with the map.
+    fn check_index(store: &ChainValidatorStore) {
+        let in_index: usize = store.owners.values().map(|o| o.chains.len()).sum();
+        assert_eq!(in_index, store.map.len());
+        for (owner, info) in &store.owners {
+            assert!(!info.chains.is_empty());
+            for c in &info.chains {
+                assert!(store.map.contains_key(&(owner.clone(), *c)));
+            }
+        }
+    }
+
+    #[test]
+    fn an_owner_over_its_bound_gives_up_its_own_oldest_unused_chain() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = limited(tmp.path());
+        for k in 1..=5 {
+            put(&mut store, 1, k, Tier::New);
+        }
+        assert_eq!(held(&store, 1), [3, 4, 5]);
+        check_index(&store);
+    }
+
+    #[test]
+    fn a_chain_in_use_outlives_unused_ones() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = limited(tmp.path());
+        let (_, positions) = fresh_chain([1; 32], 8);
+        for k in 1..=3 {
+            put(&mut store, 1, k, Tier::New);
+        }
+        let t = token_at(&positions, 8, 1);
+        assert_eq!(
+            store.validate(&owner_id(1), &[1; 16], 1, &t).unwrap(),
+            ValidateOutcome::Accepted
+        );
+        put(&mut store, 1, 4, Tier::New);
+        assert_eq!(held(&store, 1), [1, 3, 4]);
+        put(&mut store, 1, 5, Tier::New);
+        assert_eq!(held(&store, 1), [1, 4, 5]);
+    }
+
+    #[test]
+    fn a_full_register_takes_chains_from_the_owners_that_hold_most() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = limited(tmp.path());
+        // Six owners with three chains each, then an honest one with one.
+        for o in 1..=6u8 {
+            for k in 0..3u8 {
+                put(&mut store, o, k, Tier::New);
+            }
+        }
+        put(&mut store, 10, 0, Tier::New);
+        assert_eq!(store.len(), 19);
+        for e in 0..3u8 {
+            put(&mut store, 20 + e, 0, Tier::New);
+        }
+        assert_eq!(store.len(), 20);
+        let counts: Vec<usize> = (1..=6u8).map(|o| held(&store, o).len()).collect();
+        assert_eq!(counts, [2, 2, 3, 3, 3, 3], "the oldest owners give up first on a tie");
+        assert_eq!(held(&store, 10).len(), 1);
+        for e in 0..3u8 {
+            assert_eq!(held(&store, 20 + e).len(), 1, "each registration landed");
+        }
+        assert_eq!(store.evicted(), 2);
+        check_index(&store);
+    }
+
+    #[test]
+    fn new_identities_give_up_chains_before_established_ones() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = limited(tmp.path());
+        for k in 0..6u8 {
+            put(&mut store, 1, k, Tier::Established);
+        }
+        for k in 0..2u8 {
+            put(&mut store, 2, k, Tier::Established);
+        }
+        for o in 11..=14u8 {
+            for k in 0..3u8 {
+                put(&mut store, o, k, Tier::New);
+            }
+        }
+        assert_eq!(store.len(), 20);
+        put(&mut store, 30, 0, Tier::Established);
+        assert_eq!(held(&store, 1).len(), 6);
+        assert_eq!(held(&store, 2).len(), 2);
+        assert_eq!(held(&store, 11).len(), 2, "a new owner paid, the oldest of them");
+        assert_eq!(held(&store, 30).len(), 1);
+        // One new owner registering six in a row ends with its bound.
+        for k in 0..6u8 {
+            put(&mut store, 40, 100 + k, Tier::New);
+        }
+        assert_eq!(held(&store, 40).len(), 3);
+        assert_eq!(held(&store, 1).len(), 6);
+        assert!(store.len() <= 20);
+        check_index(&store);
+    }
+
+    #[test]
+    fn made_up_identities_cannot_keep_an_honest_registration_out() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = limited(tmp.path());
+        // A flood of one-time identities with three chains each fills the register
+        // many times over.
+        for o in 0..60u8 {
+            for k in 0..3u8 {
+                put(&mut store, o, k, Tier::New);
+            }
+        }
+        assert!(store.len() <= 20);
+        let honest = chain_reg(200, 7);
+        assert_eq!(store.register_for(honest, 1, Tier::New).unwrap(), RegisterOutcome::Registered);
+        let (_, positions) = fresh_chain([7; 32], 8);
+        let t = token_at(&positions, 8, 1);
+        assert_eq!(
+            store.validate(&owner_id(200), &[7; 16], 1, &t).unwrap(),
+            ValidateOutcome::Accepted,
+            "the honest chain is the one that counts"
+        );
+        check_index(&store);
+    }
+
+    #[test]
+    fn evictions_survive_a_restart_and_do_not_come_back() {
+        let tmp = TempDir::new().unwrap();
+        {
+            let mut store = limited(tmp.path());
+            for k in 1..=5 {
+                put(&mut store, 1, k, Tier::New);
+            }
+            for o in 2..=8u8 {
+                for k in 0..3u8 {
+                    put(&mut store, o, k, Tier::New);
+                }
+            }
+            assert!(store.evicted() > 2);
+        }
+        let store = limited(tmp.path());
+        // Replayed from the journal alone: chains 1 and 2 of owner 1 stay gone.
+        assert!(!held(&store, 1).contains(&1));
+        assert!(!held(&store, 1).contains(&2));
+        assert!(store.len() <= 20);
+        check_index(&store);
+        // And once more after the compaction that load did.
+        drop(store);
+        let store = limited(tmp.path());
+        assert!(!held(&store, 1).contains(&1));
+        check_index(&store);
+    }
+
+    #[test]
+    fn a_state_file_from_before_standing_loads_as_established() {
+        let tmp = TempDir::new().unwrap();
+        {
+            let mut store = make_store(tmp.path());
+            for k in 0..4u8 {
+                put(&mut store, 1, k, Tier::Established);
+            }
+        }
+        // Reloaded with the small bounds, nothing is lost and the owner counts
+        // as established until the identity book says otherwise.
+        let store = limited(tmp.path());
+        assert_eq!(held(&store, 1).len(), 4);
+        assert!(store.owners.values().all(|o| !o.is_new));
+    }
+
+    #[test]
+    fn unused_chains_of_new_owners_expire_early() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = make_store(tmp.path());
+        put(&mut store, 1, 0, Tier::New);
+        put(&mut store, 2, 0, Tier::Established);
+        let old = encrypted_file::unix_now() - 15 * 24 * 3600;
+        for st in store.map.values_mut() {
+            st.registered_unix = old;
+            st.last_used_unix = old;
+        }
+        let ttl = Duration::from_secs(90 * 24 * 3600);
+        assert_eq!(store.gc_expired(ttl).unwrap(), 1);
+        assert_eq!(held(&store, 1), Vec::<u8>::new());
+        assert_eq!(held(&store, 2).len(), 1, "an established owner keeps its chain");
+        assert!(!store.has_owner(&devices::store_key(&owner_id(1), 1)));
+        check_index(&store);
+    }
+
+    #[test]
+    fn standing_follows_the_identity() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = limited(tmp.path());
+        put(&mut store, 1, 0, Tier::New);
+        let o = devices::store_key(&owner_id(1), 1);
+        assert!(store.owners[&o].is_new);
+        store.note_owner(&o, Tier::Established);
+        assert!(!store.owners[&o].is_new);
+        store.retag(|_| Tier::New);
+        assert!(store.owners[&o].is_new);
+    }
+
+    #[test]
+    fn making_room_at_the_default_size_is_quick() {
+        let tmp = TempDir::new().unwrap();
+        let mut store = ChainValidatorStore::load_or_create_with(
+            tmp.path(),
+            Duration::from_secs(86_400),
+            Limits { max_total: 1_000, ..Limits::DEFAULT },
+        )
+        .unwrap();
+        let (root, _) = fresh_chain([9; 32], 8);
+        for i in 0..1_000u32 {
+            let mut peer = [0u8; 33];
+            peer[..4].copy_from_slice(&i.to_be_bytes());
+            let reg = ChainRegistration { peer_id: peer, chain_id: [1; 16], root, length: 8 };
+            store.register_for(reg, 1, Tier::New).unwrap();
+        }
+        assert_eq!(store.len(), 1_000);
+        let started = std::time::Instant::now();
+        for i in 0..40u32 {
+            let mut peer = [0xEE; 33];
+            peer[..4].copy_from_slice(&i.to_be_bytes());
+            let reg = ChainRegistration { peer_id: peer, chain_id: [2; 16], root, length: 8 };
+            assert_eq!(store.register_for(reg, 1, Tier::New).unwrap(), RegisterOutcome::Registered);
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "took {:?}", started.elapsed());
+        assert!(store.len() <= 1_000);
+        check_index(&store);
     }
 }

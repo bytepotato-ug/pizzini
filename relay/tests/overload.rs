@@ -514,6 +514,49 @@ fn offline_queue_survives_a_flood_of_token_frames() {
     assert_eq!(delivered_on_reconnect(&relay, &honest), 1);
 }
 
+/// Identities cost nothing, so a crowd of them registers more chains than the
+/// register holds. The registration of an honest recipient still lands: the
+/// crowd gives up its own chains. (The register is lowered to 40 chains for
+/// the test, the logic is the same at 100,000.)
+#[test]
+fn a_crowd_of_made_up_identities_cannot_fill_the_chain_register() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_CHAIN_MAX_TOTAL", "40")]);
+    for _ in 0..30 {
+        let who = Identity::new();
+        let mut c = online(&relay, &who.hello_v3());
+        for tag in 1..=4u8 {
+            c.send(&Chain::new(tag, 8).register_frame());
+        }
+        c.barrier();
+    }
+    let (honest, honest_chain) = offline_recipient(&relay, 0xC3, 10);
+    send_one(&relay, &honest, &honest_chain, 1, 1_000);
+    assert_eq!(delivered_on_reconnect(&relay, &honest), 1);
+}
+
+/// One identity over its own bound loses its own oldest chain that was never
+/// used and keeps the newest, so it cannot lock itself out either, and the
+/// chains of the others stay.
+#[test]
+fn an_identity_over_its_bound_gives_up_its_oldest_chain() {
+    let relay = Relay::start(&[]);
+    let (other, other_chain) = offline_recipient(&relay, 0xC4, 10);
+    let who = Identity::new();
+    let mut c = online(&relay, &who.hello_v3());
+    for tag in 1..=70u8 {
+        c.send(&Chain::new(tag, 8).register_frame());
+    }
+    c.barrier();
+    drop(c);
+    std::thread::sleep(Duration::from_millis(300));
+    send_one(&relay, &who, &Chain::new(1, 8), 1, 1_000);
+    assert_eq!(delivered_on_reconnect(&relay, &who), 0, "the oldest chain was given up");
+    send_one(&relay, &who, &Chain::new(70, 8), 1, 1_000);
+    assert_eq!(delivered_on_reconnect(&relay, &who), 1, "the newest chain is known");
+    send_one(&relay, &other, &other_chain, 1, 1_000);
+    assert_eq!(delivered_on_reconnect(&relay, &other), 1);
+}
+
 /// A sender that holds a token of its own can only push out its own frames
 /// from the queue of a recipient it shares with others.
 #[test]

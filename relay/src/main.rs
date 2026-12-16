@@ -1256,9 +1256,10 @@ async fn main() -> std::io::Result<()> {
     let chain_seed_rate: ChainSeedRate = Arc::new(Mutex::new(HashMap::new()));
     // v2 hash-chain delivery-token validators.
     let chain_validator_inst =
-        chain_validator_store::ChainValidatorStore::load_or_create(
+        chain_validator_store::ChainValidatorStore::load_or_create_with(
             &state_dir,
             CHAIN_VALIDATOR_IDLE_TTL,
+            chain_validator_store::Limits::from_env(),
         )
         .map_err(|e| {
             eprintln!(
@@ -1302,6 +1303,11 @@ async fn main() -> std::io::Result<()> {
     {
         let auth = device_auth.lock().await;
         pending
+            .lock()
+            .await
+            .retag(|key| devices::split_store_key(key).map(|(peer, _)| auth.tier(peer)).unwrap_or(Tier::New));
+        // The same for the chain register: the files do not keep the standing.
+        chain_validators
             .lock()
             .await
             .retag(|key| devices::split_store_key(key).map(|(peer, _)| auth.tier(peer)).unwrap_or(Tier::New));
@@ -1793,6 +1799,10 @@ async fn handle_connection(
         Err(conn_registry::Refused::Evicted) => return Err(invalid("closed to make room")),
         Err(conn_registry::Refused::Full) => return Err(invalid("connection pool is full of established identities")),
     };
+    // The standing of the identity is current at every HELLO: its chains in the
+    // register follow it (an identity that became established is no longer
+    // the first to give up chains).
+    chain_validators.lock().await.note_owner(&route_key, tier);
     // A newer list that no longer names a device takes its live route and push
     // token away; a connection it already had does not outlive its removal.
     for gone in removed_devices {
@@ -2164,7 +2174,7 @@ async fn read_loop(
                 let outcome = match chain_validators
                     .lock()
                     .await
-                    .register_for(reg, self_device)
+                    .register_for(reg, self_device, tier)
                 {
                     Ok(o) => o,
                     Err(e) => {
@@ -2199,12 +2209,6 @@ async fn read_loop(
                     chain_validator_store::RegisterOutcome::BadDevice => dev_peer_elog!(
                         "REGISTER_CHAIN from {}: bad device id",
                         short_hex(self_id),
-                    ),
-                    chain_validator_store::RegisterOutcome::RejectedCap => dev_peer_elog!(
-                        "REGISTER_CHAIN from {}: chain cap reached; refused (per-peer {} / global {})",
-                        short_hex(self_id),
-                        chain_validator_store::MAX_CHAINS_PER_PEER,
-                        chain_validator_store::MAX_TOTAL_CHAINS,
                     ),
                 }
             }
@@ -3156,6 +3160,7 @@ fn spawn_push_tokens_gc(push_tokens: PushTokens) {
 fn spawn_chain_validator_gc(validators: ChainValidators) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CHAIN_VALIDATOR_GC_INTERVAL);
+        let mut reported_evicted = 0u64;
         loop {
             tick.tick().await;
             let mut store = validators.lock().await;
@@ -3163,6 +3168,14 @@ fn spawn_chain_validator_gc(validators: ChainValidators) {
                 Ok(0) => {}
                 Ok(n) => println!("chain-validator GC: pruned {n} → {}", store.len()),
                 Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
+            }
+            // Pressure on the register as a count only, never for whom, and
+            // only when it changed.
+            let evicted = store.evicted();
+            drop(store);
+            if evicted != reported_evicted {
+                println!("chain-validator: chains_evicted={evicted} (since start)");
+                reported_evicted = evicted;
             }
         }
     });
