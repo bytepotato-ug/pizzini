@@ -111,6 +111,7 @@ mod channel_keys;
 mod device_auth_store;
 mod devices;
 mod encrypted_file;
+mod out_queue;
 mod pending_store;
 mod pq_pin_store;
 mod pq_verify;
@@ -128,10 +129,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 use tokio::sync::Semaphore;
-use tokio::sync::mpsc;
 
 use crate::apns::{ApnsClient, ApnsConfig};
 use crate::bundle_req_rate_store::BundleReqRateStore;
+use crate::out_queue::{OutHandle, OutPool};
 use crate::pending_store::{PendingFrame, PendingStore};
 use crate::push_token_store::{PushKind, PushTarget, PushTokenStore};
 use crate::unified_push::UnifiedPushClient;
@@ -606,29 +607,21 @@ const CHAIN_VALIDATOR_GC_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// Hard ceiling on accepted token expiry (relative to now). Mirrors
 /// crypto-core's DELIVERY_TOKEN_TTL_SECS plus a 5-minute clock-skew
 type PeerId = Vec<u8>;
-type Outbox = mpsc::UnboundedSender<Vec<u8>>;
-/// A live connection of one `(peer_id, device_id)`: its writer channel and the
-/// protocol version it speaks (frames are rendered for that version on the way
-/// out, see `devices::render_for_version`).
+/// A live connection of one `(peer_id, device_id)`: its bounded outbound queue
+/// (frames are rendered for the connection's protocol version by its writer,
+/// see `devices::render_for_version`).
 struct Route {
-    tx: Outbox,
-    version: u8,
+    out: OutHandle,
     /// Wakes the connection's task so it ends (a newer device list removed the device).
     kill: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Route {
-    /// Hand a canonical (version 4 layout) frame to this connection, rendered
-    /// for its protocol version. On failure the frame is returned unchanged so
-    /// the caller can queue it.
+    /// Hand a canonical (version 4 layout) frame to this connection. On
+    /// failure (no room, congested or gone) the frame is returned unchanged
+    /// so the caller can queue it.
     fn deliver(&self, canonical: Vec<u8>) -> Result<(), Vec<u8>> {
-        let rendered = match devices::render_for_version(&canonical, self.version) {
-            Some(r) => r,
-            // Not an addressed frame shape: cannot happen for the types the
-            // relay forwards; queueing it would loop forever, so drop.
-            None => return Ok(()),
-        };
-        self.tx.send(rendered).map_err(|_| canonical)
+        self.out.try_deliver(canonical)
     }
 }
 
@@ -1033,6 +1026,8 @@ async fn main() -> std::io::Result<()> {
         );
         e
     })?);
+    // The outbound queues of all connections draw on one budget (out_queue.rs).
+    let out_pool = OutPool::new(out_queue::OutLimits::from_env());
     println!(
         "pizzini-relay {} listening on {}",
         env!("CARGO_PKG_VERSION"),
@@ -1057,6 +1052,15 @@ async fn main() -> std::io::Result<()> {
         "  pending queue cap={MAX_PENDING_PER_PEER}/peer, max ttl={}h, sender-chosen per frame",
         MAX_PENDING_TTL.as_secs() / 3600,
     );
+    {
+        let l = out_pool.limits();
+        println!(
+            "  outbound queue per connection={} KiB, all connections={} MiB, write stall={}s",
+            l.conn_bytes / 1024,
+            l.global_bytes / (1024 * 1024),
+            l.write_stall.as_secs(),
+        );
+    }
     println!(
         "  connection cap={max_conns} (override: PIZZINI_RELAY_MAX_CONNS); HELLO timeout={}s, frame idle timeout={}m",
         HELLO_READ_TIMEOUT.as_secs(),
@@ -1357,6 +1361,7 @@ async fn main() -> std::io::Result<()> {
                 let senders = senders.clone();
                 let push_gate_h = push_gate.clone();
                 let status_snapshot = status_snapshot.clone();
+                let out_pool = out_pool.clone();
                 tokio::spawn(async move {
                     // Move the permit into the task so it lives exactly as
                     // long as the connection. The `_` prefix keeps clippy
@@ -1380,6 +1385,7 @@ async fn main() -> std::io::Result<()> {
                         senders,
                         push_gate_h,
                         status_snapshot,
+                        out_pool,
                         peer_addr,
                     )
                     .await
@@ -1535,6 +1541,7 @@ async fn handle_connection(
     senders: PushSenders,
     push_gate: Arc<PushGate>,
     status_snapshot: Arc<RelayStatus>,
+    out_pool: Arc<OutPool>,
     peer_addr: SocketAddr,
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
@@ -1722,33 +1729,30 @@ async fn handle_connection(
     dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified, verify key registered)", short_hex(&peer_id));
 
     let kill = Arc::new(tokio::sync::Notify::new());
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    // Hold a clone so we can identify "is the entry in the map still ours?"
-    // on cleanup via `same_channel`. The map gets the original; the clone
-    // is dropped at the end of `handle_connection`.
-    let our_tx = out_tx.clone();
+    // No standing is tracked yet, so every connection counts as established
+    // for the shared outbound budget; the share reserved for new identities
+    // is wired up together with the standing of an identity.
+    let (our_out, out_rx) = out_pool.channel(false, version);
     {
         let mut map = routes.lock().await;
-        if let Some(prev) = map.insert(route_key.clone(), Route { tx: out_tx, version, kill: Some(kill.clone()) }) {
-            // Older connection for the same (peer, device) — drop it. The old
-            // writer_task's `out_rx.recv()` will return None on the next
-            // poll and the task will exit on its own.
+        if let Some(prev) = map.insert(route_key.clone(), Route { out: our_out.clone(), kill: Some(kill.clone()) }) {
+            // Older connection for the same (peer, device): its route is gone
+            // from the table, so nothing new is queued for it any more.
             drop(prev);
         }
     }
 
-    let writer_task = tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
-            if write_frame(&mut writer, &payload).await.is_err() {
-                break;
-            }
-        }
-        // We exit on either Receiver returning None (all Senders dropped)
-        // or write_frame failing. Either way, leave map cleanup to the
-        // owning `handle_connection` — it knows which entry was ours.
-    });
+    // The writer ends when a write fails or one frame takes longer than the
+    // stall limit (a peer that does not read): the connection ends with it.
+    let mut writer_task = tokio::spawn(async move { out_rx.run(&mut writer).await });
 
-    drain_pending(&route_key, &pending, &routes).await;
+    // The first hand-over of the offline queue happens before anything else is
+    // read, so the client sees its queued frames first. From here on the pump
+    // is the only one that drains this connection's offline queue, which keeps
+    // the frames in order.
+    drain_pending(&route_key, &pending, &our_out).await;
+    let pump_stop = Arc::new(tokio::sync::Notify::new());
+    let mut pump_task = tokio::spawn(pump(route_key.clone(), our_out.clone(), pending.clone(), routes.clone(), pump_stop.clone()));
 
     let read_result = tokio::select! {
         r = read_loop(
@@ -1765,10 +1769,16 @@ async fn handle_connection(
         &peer_id,
         device,
         version,
-        &our_tx,
+        &our_out,
         &status_snapshot,
     ) => r,
         _ = kill.notified() => Err(invalid("device removed from the account's device list")),
+        w = &mut writer_task => match w {
+            Ok(Ok(())) => Err(invalid("writer ended")),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(invalid("writer task failed")),
+        },
+        _ = out_queue::overload_guard(&our_out) => Err(invalid("outbound backlog stayed above half of its limit")),
     };
 
     // Read side closed → this connection is done. Remove our route entry
@@ -1779,7 +1789,7 @@ async fn handle_connection(
         let mut map = routes.lock().await;
         let still_ours = map
             .get(&route_key)
-            .map(|e| e.tx.same_channel(&our_tx))
+            .map(|e| e.out.same(&our_out))
             .unwrap_or(false);
         if still_ours {
             map.remove(&route_key);
@@ -1795,8 +1805,18 @@ async fn handle_connection(
     // `VERIFY_KEY_TTL` (= token TTL = 30d). This bounds memory and
     // post-mortem linkability the same way (entries age out) without
     // breaking delivery to peers in their first 30d of disconnect.
-    drop(our_tx);
+    // The pump is asked to stop, not aborted: one that holds frames taken out
+    // of the offline queue must put the ones the connection did not take back
+    // first. The wait is bounded; the pump only waits for short locks.
+    pump_stop.notify_one();
+    if tokio::time::timeout(Duration::from_secs(10), &mut pump_task).await.is_err() {
+        pump_task.abort();
+    }
     writer_task.abort();
+    // What the writer had not written yet goes back to the front of the
+    // offline queue (it was taken from there or arrived while the connection
+    // was healthy), so ending a slow connection does not cost those frames.
+    requeue_unwritten(&route_key, &pending, &routes, our_out.take_unwritten().await).await;
     dev_peer_log!("[{peer_addr}] disconnected ({peer_hex})");
     read_result
 }
@@ -1863,7 +1883,7 @@ async fn read_loop(
     self_id: &[u8],
     self_device: u8,
     version: u8,
-    our_tx: &mpsc::UnboundedSender<Vec<u8>>,
+    our_out: &OutHandle,
     status_snapshot: &Arc<RelayStatus>,
 ) -> std::io::Result<()> {
     // This connection's own composite key: push tokens, chain registrations
@@ -1880,6 +1900,7 @@ async fn read_loop(
     // locks. Reset per connection (fresh burst on each accepted HELLO).
     let mut frame_rate =
         FrameRateLimiter::new(FRAME_RATE_BURST, FRAME_RATE_REFILL_PER_SEC, Instant::now());
+    let mut status_limiter = out_queue::StatusLimiter::new(Instant::now());
     loop {
         // Idle-timeout window resets per frame. A legitimate client
         // in a quiet conversation can sit silently for up to
@@ -1914,12 +1935,14 @@ async fn read_loop(
                 // and ignored. Response goes through the connection's
                 // own writer task so it travels back on the same
                 // Tor circuit the request arrived on.
-                let payload = status_snapshot.encode_response_for(version);
-                if our_tx.send(payload).is_err() {
-                    // Writer task already shut down — connection is
-                    // closing. Nothing actionable; let the next
-                    // read pick up the EOF.
-                    dev_peer_log!("STATUS_REQUEST: writer task gone, response dropped");
+                // A client asks once per connection; more than a small burst is
+                // dropped without an answer, and so is an answer for a
+                // connection whose queue is full (the peer is not reading).
+                if status_limiter.allow(Instant::now()) {
+                    let payload = status_snapshot.encode_response_for(version);
+                    if !our_out.try_raw(payload) {
+                        dev_peer_log!("STATUS_REQUEST: queue full or writer gone, response dropped");
+                    }
                 }
             }
             FRAME_TYPE_STATUS_RESPONSE => {
@@ -2188,18 +2211,18 @@ async fn read_loop(
                     enqueue_pending(&to_key, frame, parsed.ttl_seconds, pending, PendingClass::Authorized).await;
                     // Close the HELLO-insert vs drain race: the recipient
                     // may have finished its reconnect drain between our
-                    // offline check above and this enqueue. If it's online
-                    // now, re-drain (atomic under the pending lock, so a
-                    // concurrent HELLO drain can't double-forward) instead
-                    // of stranding the frame until the next reconnect;
-                    // otherwise wake it with a push.
-                    let now_online = route_is_live(routes, &to_key).await;
+                    // offline check above and this enqueue, or its queue was
+                    // full. If it's connected, ask its pump to hand the frame
+                    // over (the pump is the only drainer, so the frames stay
+                    // in order) instead of stranding it until the next
+                    // reconnect; a connected recipient needs no push. Only a
+                    // recipient that is gone is woken with a push.
+                    let now_online = settle_enqueued(routes, &to_key).await != RouteState::Gone;
                     if now_online {
                         dev_peer_log!(
-                            "queued type={frame_type} → {} then re-drained (raced reconnect)",
+                            "queued type={frame_type} → {} for its pump (raced reconnect or full queue)",
                             short_hex(&parsed.to_id),
                         );
-                        drain_pending(&to_key, pending, routes).await;
                     } else {
                         dev_peer_log!(
                             "queued type={frame_type} → {}: recipient offline or channel dead (ttl={}s)",
@@ -2483,16 +2506,10 @@ async fn read_loop(
                     .await;
                     // Close the reconnect-drain race (see SEND path): if
                     // the recipient came online between our offline check
-                    // and this enqueue, re-drain so the seed isn't
-                    // stranded until its next reconnect. Liveness, not
-                    // mere map presence — a half-dead route would
-                    // otherwise send us into `drain_pending`, which wipes
-                    // the peer's queue against the same dead channel.
-                    // This path has no push fallback, so a wrong answer
-                    // here is a silent loss with nothing to soften it.
-                    if route_is_live(routes, &to_key).await {
-                        drain_pending(&to_key, pending, routes).await;
-                    }
+                    // and this enqueue, wake its pump so the seed isn't
+                    // stranded until its next reconnect. This path has no
+                    // push fallback.
+                    settle_enqueued(routes, &to_key).await;
                     dev_peer_log!(
                         "queued CHAIN_SEED_DELIVERY {} → {}: recipient offline or channel dead",
                         short_hex(&parsed.from_id),
@@ -2592,32 +2609,39 @@ fn clamp_ttl(ttl_seconds: u32) -> Duration {
 ///
 /// Expired frames are filtered out inside `drain`; this loop only
 /// sees live entries.
-/// True only when `peer_id` has a route whose writer channel is still
-/// live.
+/// How a recipient's connection stands right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RouteState {
+    /// Connected and taking frames.
+    Live,
+    /// Connected, but its outbound queue refused a frame and the offline queue
+    /// has not been handed over yet: new frames go to the offline queue too.
+    Congested,
+    /// No connection, or one whose writer has exited.
+    Gone,
+}
+
+/// After a frame was put into the offline queue of `route_key`: say how the
+/// recipient's connection stands and, if it is connected, wake its pump so it
+/// hands the frame over.
 ///
-/// `routes.contains_key()` is NOT a liveness test. A writer task that
-/// has exited leaves its entry in the map: the task deliberately does
-/// no cleanup, and `handle_connection` removes the entry only after
-/// `read_loop` returns — for a half-open socket that can be a full
-/// `FRAME_READ_TIMEOUT` later. So a stale entry lingers for exactly as
-/// long as the half-dead window we care about.
-///
-/// That matters because the re-drain paths recover a frame *because*
-/// `Outbox::send` failed, i.e. precisely when the channel is closed. A
-/// `contains_key` re-check answers "yes, online" in that case and sends
-/// control into `drain_pending`, which removes the peer's whole queue
-/// from the store before discovering the same dead channel — losing the
-/// recovered frame AND everything else queued for that peer, with no
-/// push wake-up. Testing `is_closed()` keeps the half-dead case on the
-/// queue-and-wake path while still detecting a genuine raced reconnect
-/// (a freshly installed sender reports `is_closed() == false`).
-async fn route_is_live(routes: &Routes, route_key: &[u8]) -> bool {
-    routes
-        .lock()
-        .await
-        .get(route_key)
-        .map(|r| !r.tx.is_closed())
-        .unwrap_or(false)
+/// `routes.contains_key()` is NOT a liveness test. A writer task that has
+/// exited leaves its entry in the map until `handle_connection` removes it,
+/// which for a half-open socket can be a long time later. A closed queue
+/// (`is_closed`) is the test; a connection that has just reconnected reports
+/// an open queue, which is the raced-reconnect case this exists for.
+async fn settle_enqueued(routes: &Routes, route_key: &[u8]) -> RouteState {
+    let map = routes.lock().await;
+    let Some(route) = map.get(route_key) else { return RouteState::Gone };
+    if route.out.is_closed() {
+        return RouteState::Gone;
+    }
+    route.out.wake();
+    if route.out.is_congested() {
+        RouteState::Congested
+    } else {
+        RouteState::Live
+    }
 }
 
 /// Canonical (version 4 layout) form of a frame received from a connection
@@ -2632,8 +2656,23 @@ fn canonical_frame(frame: Vec<u8>, version: u8, sender_device: u8) -> Option<Vec
     }
 }
 
-async fn drain_pending(route_key: &[u8], pending: &Pending, routes: &Routes) {
-    let queue = {
+/// What a hand-over of the offline queue achieved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DrainOutcome {
+    /// Nothing was queued.
+    Empty,
+    /// Everything queued was handed to the connection.
+    Delivered,
+    /// The connection took only part of it; the rest is back at the front of
+    /// the offline queue, in its old order.
+    Blocked,
+}
+
+/// Hand the offline queue of `route_key` to the connection behind `out`, in
+/// order. Frames the connection does not take (queue full, connection gone)
+/// go back to the front of the offline queue instead of being dropped.
+async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> DrainOutcome {
+    let mut queue = {
         let mut store = pending.lock().await;
         match store.drain(route_key) {
             Ok(q) => q,
@@ -2644,32 +2683,127 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, routes: &Routes) {
                 // empty here rather than partially forward; the
                 // recipient will retry on their next HELLO. Cleaner
                 // than risking a half-drained state on disk.
-                return;
+                return DrainOutcome::Empty;
             }
         }
     };
     if queue.is_empty() {
-        return;
+        return DrainOutcome::Empty;
     }
-    let routes_map = routes.lock().await;
-    let Some(target) = routes_map.get(route_key) else { return };
     let mut forwarded = 0usize;
-    for entry in queue {
-        if target.deliver(entry.bytes()).is_err() {
-            // Writer task is gone (race with disconnect). Stop draining
-            // — the recipient effectively isn't connected anymore. Any
-            // remaining entries are dropped because `drain` already
-            // removed the queue from the store AND persisted. The
-            // tradeoff matches the pre-persistence behaviour: partial-
-            // reinsertion adds complexity for a rare race.
+    while let Some(entry) = queue.pop_front() {
+        let bytes = entry.bytes();
+        // A frame that cannot be decoded can never be delivered.
+        if bytes.is_empty() {
+            continue;
+        }
+        if out.force_deliver(bytes).is_err() {
+            queue.push_front(entry);
             break;
         }
         forwarded += 1;
+    }
+    let outcome = if queue.is_empty() { DrainOutcome::Delivered } else { DrainOutcome::Blocked };
+    if outcome == DrainOutcome::Blocked {
+        let mut store = pending.lock().await;
+        match store.restore_front(route_key, queue) {
+            Ok(0) => {}
+            Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} queued frames did not fit back into the offline queue"),
+            Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
+        }
     }
     dev_peer_log!(
         "drained pending for {}: forwarded={forwarded}",
         short_hex(route_key),
     );
+    outcome
+}
+
+/// The offline queue entry for a canonical frame a closed connection did not
+/// write, or `None` for a frame that is not kept offline. SEND and ACK keep
+/// the time to live their sender put into the header, clamped like on arrival;
+/// the original expiry is not kept along the outbound queue, so the frame gets
+/// at most the time it spent there on top. A chain seed carries no such field
+/// and goes back with the full `MAX_PENDING_TTL` and its seed class, exactly
+/// as when it was first queued. Bundle exchange needs both peers online and
+/// is never queued.
+fn unwritten_entry(frame: Vec<u8>, now: u64) -> Option<PendingFrame> {
+    match frame.first().copied() {
+        Some(FRAME_TYPE_SEND | FRAME_TYPE_ACK) => {
+            let ttl_seconds = parse_sealed_v4(&frame[1..]).ok()?.ttl_seconds;
+            Some(PendingFrame::new(frame, now + clamp_ttl(ttl_seconds).as_secs()))
+        }
+        Some(FRAME_TYPE_CHAIN_SEED_DELIVERY) => {
+            let from_id = parse_routed_v4(&frame[1..]).ok()?.from_id;
+            let expires = now + MAX_PENDING_TTL.as_secs();
+            Some(PendingFrame::new(frame, expires).with_seed_sender(&from_id))
+        }
+        _ => None,
+    }
+}
+
+/// Put frames a closed connection did not write back at the front of the
+/// offline queue of `route_key`, in their old order, and wake the pump of a
+/// newer connection of the same device so it hands them over.
+async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes, frames: Vec<Vec<u8>>) {
+    let now = encrypted_file::unix_now();
+    let queue: VecDeque<PendingFrame> = frames.into_iter().filter_map(|f| unwritten_entry(f, now)).collect();
+    if queue.is_empty() {
+        return;
+    }
+    {
+        let mut store = pending.lock().await;
+        match store.restore_front(route_key, queue) {
+            Ok(0) => {}
+            Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} unwritten frames did not fit back into the offline queue"),
+            Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
+        }
+    }
+    if let Some(route) = routes.lock().await.get(route_key) {
+        route.out.wake();
+    }
+}
+
+/// The one task per connection that hands the offline queue over after the
+/// first drain. It runs when woken (a frame was queued for the connection, or
+/// the writer made room) and, while the connection is congested, every
+/// `out_queue::TICK`: with the shared budget used up nothing else would ever
+/// wake it. It ends when `stop` is signalled (always after a pass in progress
+/// has finished, so frames it took out of the offline queue are not lost), or
+/// when a newer connection replaced this one.
+async fn pump(route_key: Vec<u8>, out: OutHandle, pending: Pending, routes: Routes, stop: Arc<tokio::sync::Notify>) {
+    loop {
+        tokio::select! {
+            _ = stop.notified() => return,
+            _ = out.woken() => {}
+            _ = tokio::time::sleep(out_queue::TICK) => {
+                if !out.is_congested() {
+                    continue;
+                }
+            }
+        }
+        if out.is_closed() {
+            return;
+        }
+        let ours = routes.lock().await.get(&route_key).map(|r| r.out.same(&out)).unwrap_or(false);
+        if !ours {
+            return;
+        }
+        let outcome = drain_pending(&route_key, &pending, &out).await;
+        // Frames queued while this ran wake the pump again. Only a connection
+        // that has caught up (nothing left offline, backlog down) takes frames
+        // directly again.
+        if outcome != DrainOutcome::Blocked && !out.over_limit() {
+            // Checked under the offline queue's lock: a frame being queued
+            // right now is seen here. One refused just before it was queued
+            // may still have its mark cleared by this pass; the worst case is
+            // a later frame overtaking it once, never a loss.
+            let store = pending.lock().await;
+            if !store.has_queue(&route_key) {
+                out.clear_congested();
+            }
+        }
+    }
 }
 
 /// Verifies a sealed-frame's delivery token against the recipient's
@@ -5448,53 +5582,75 @@ mod tests {
         assert_eq!(gate.available_permits(), 1);
     }
 
-    // Half-dead-route liveness. The re-drain paths recover a frame
-    // *because* `Outbox::send` failed — i.e. the route entry exists but
-    // its channel is closed. A `contains_key` re-check answers "online"
-    // in exactly that case and hands control to `drain_pending`, which
-    // removes the peer's whole queue from the store before hitting the
-    // same dead channel: the recovered frame and every other queued
-    // frame are lost, and no push wake-up fires. These pin the
-    // distinction between map presence and channel liveness.
+    // Half-dead-route liveness. The frame-queueing paths put a frame into the
+    // offline queue *because* the connection's queue refused it, and then must
+    // tell a recipient that is only busy from one that is gone: the first is
+    // handed the frame by its pump, the second is woken with a push. Presence
+    // in the route table is not that test: a writer that has exited leaves its
+    // entry behind until the read side ends.
+
+    fn test_pool() -> Arc<OutPool> {
+        OutPool::new(out_queue::OutLimits::new(
+            4 * 1024 * 1024,
+            out_queue::OUT_QUEUE_FRAMES,
+            96 * 1024 * 1024,
+            Duration::from_secs(5),
+        ))
+    }
+
+    fn route_for(pool: &Arc<OutPool>, version: u8) -> (Route, out_queue::OutReceiver) {
+        let (out, rx) = pool.channel(false, version);
+        (Route { out, kill: None }, rx)
+    }
 
     #[tokio::test]
-    async fn route_is_live_rejects_a_half_dead_route_that_contains_key_accepts() {
+    async fn settle_enqueued_reports_a_half_dead_route_as_gone() {
         let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
         let peer = b"peer-half-dead".to_vec();
         // Writer task exited: its receiver is dropped, but the entry is
         // still in the map (handle_connection only removes it once
-        // read_loop returns — up to FRAME_READ_TIMEOUT later).
-        let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        // read_loop returns, up to FRAME_READ_TIMEOUT later).
+        let (route, rx) = route_for(&test_pool(), PROTOCOL_VERSION);
         drop(rx);
-        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION, kill: None });
-
-        // The bug this replaced: presence in the map says "online".
+        routes.lock().await.insert(peer.clone(), route);
         assert!(
             routes.lock().await.contains_key(&peer),
-            "precondition: the stale entry lingers, which is why \
-             contains_key was the wrong test",
+            "precondition: the stale entry lingers, which is why contains_key is the wrong test",
         );
-        // Liveness says otherwise, so the caller keeps the frame queued
-        // and sends a push instead of draining into a dead channel.
-        assert!(!route_is_live(&routes, &peer).await);
+        assert_eq!(settle_enqueued(&routes, &peer).await, RouteState::Gone);
     }
 
     #[tokio::test]
-    async fn route_is_live_accepts_a_genuine_raced_reconnect() {
+    async fn settle_enqueued_accepts_a_genuine_raced_reconnect_and_wakes_its_pump() {
         let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
         let peer = b"peer-reconnected".to_vec();
-        // Hold the receiver: this is a freshly installed route from a
-        // reconnect that raced our offline check — the case the
-        // re-drain exists for. It must still drain.
-        let (tx, _rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        routes.lock().await.insert(peer.clone(), Route { tx, version: PROTOCOL_VERSION, kill: None });
-        assert!(route_is_live(&routes, &peer).await);
+        // Hold the receiver: a freshly installed route from a reconnect that
+        // raced our offline check.
+        let (route, _rx) = route_for(&test_pool(), PROTOCOL_VERSION);
+        let out = route.out.clone();
+        routes.lock().await.insert(peer.clone(), route);
+        assert_eq!(settle_enqueued(&routes, &peer).await, RouteState::Live);
+        // The wake is remembered even though the pump was not waiting yet.
+        tokio::time::timeout(Duration::from_secs(1), out.woken()).await.expect("pump woken");
     }
 
     #[tokio::test]
-    async fn route_is_live_rejects_an_absent_peer() {
+    async fn settle_enqueued_rejects_an_absent_peer() {
         let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
-        assert!(!route_is_live(&routes, b"never-connected").await);
+        assert_eq!(settle_enqueued(&routes, b"never-connected").await, RouteState::Gone);
+    }
+
+    #[tokio::test]
+    async fn settle_enqueued_tells_a_busy_recipient_from_a_gone_one() {
+        let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
+        let peer = b"peer-busy".to_vec();
+        let pool = OutPool::new(out_queue::OutLimits::new(100, 8, 1024, Duration::from_secs(5)));
+        let (route, _rx) = route_for(&pool, PROTOCOL_VERSION_V4);
+        assert!(route.deliver(vec![0u8; 100]).is_ok());
+        assert!(route.deliver(vec![0u8; 1]).is_err(), "queue full");
+        routes.lock().await.insert(peer.clone(), route);
+        // Busy: no push (the device is connected), the pump will hand the frame over.
+        assert_eq!(settle_enqueued(&routes, &peer).await, RouteState::Congested);
     }
 
     // PZ-M6: the per-connection inbound frame-rate token bucket.
@@ -5877,17 +6033,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn route_renders_frames_for_the_connection_version() {
+    async fn route_hands_the_frame_back_when_the_connection_is_gone() {
         let v3_send = build_send_v2(&[7u8; 33], 600, &[9u8; 52], b"sealed");
         let canon = devices::v3_to_canonical(&v3_send, 1).unwrap();
-        let (tx3, mut rx3) = mpsc::unbounded_channel();
-        let (tx4, mut rx4) = mpsc::unbounded_channel();
-        let r3 = Route { tx: tx3, version: PROTOCOL_VERSION, kill: None };
-        let r4 = Route { tx: tx4, version: PROTOCOL_VERSION_V4, kill: None };
+        let (r3, rx3) = route_for(&test_pool(), PROTOCOL_VERSION);
         r3.deliver(canon.clone()).unwrap();
-        r4.deliver(canon.clone()).unwrap();
-        assert_eq!(rx3.recv().await.unwrap(), v3_send);
-        assert_eq!(rx4.recv().await.unwrap(), canon);
         // A dead route hands the frame back unchanged for queueing.
         drop(rx3);
         assert_eq!(r3.deliver(canon.clone()).unwrap_err(), canon);
@@ -5897,16 +6047,182 @@ mod tests {
     async fn routes_for_two_devices_of_one_peer_are_independent() {
         let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
         let peer = [0x42u8; 33];
-        let (tx1, _rx1) = mpsc::unbounded_channel::<Vec<u8>>();
-        let (tx2, rx2) = mpsc::unbounded_channel::<Vec<u8>>();
-        routes.lock().await.insert(devices::store_key(&peer, 1), Route { tx: tx1, version: 4, kill: None });
-        routes.lock().await.insert(devices::store_key(&peer, 2), Route { tx: tx2, version: 4, kill: None });
-        assert!(route_is_live(&routes, &devices::store_key(&peer, 1)).await);
-        assert!(route_is_live(&routes, &devices::store_key(&peer, 2)).await);
-        assert!(!route_is_live(&routes, &devices::store_key(&peer, 3)).await);
+        let pool = test_pool();
+        let (r1, _rx1) = route_for(&pool, 4);
+        let (r2, rx2) = route_for(&pool, 4);
+        routes.lock().await.insert(devices::store_key(&peer, 1), r1);
+        routes.lock().await.insert(devices::store_key(&peer, 2), r2);
+        assert_ne!(settle_enqueued(&routes, &devices::store_key(&peer, 1)).await, RouteState::Gone);
+        assert_ne!(settle_enqueued(&routes, &devices::store_key(&peer, 2)).await, RouteState::Gone);
+        assert_eq!(settle_enqueued(&routes, &devices::store_key(&peer, 3)).await, RouteState::Gone);
         drop(rx2);
-        assert!(route_is_live(&routes, &devices::store_key(&peer, 1)).await);
-        assert!(!route_is_live(&routes, &devices::store_key(&peer, 2)).await, "device 2 died, device 1 did not");
+        assert_ne!(settle_enqueued(&routes, &devices::store_key(&peer, 1)).await, RouteState::Gone);
+        assert_eq!(
+            settle_enqueued(&routes, &devices::store_key(&peer, 2)).await,
+            RouteState::Gone,
+            "device 2 died, device 1 did not",
+        );
+    }
+
+    fn pending_in(dir: &std::path::Path) -> Pending {
+        Arc::new(Mutex::new(
+            PendingStore::load_or_create(
+                dir,
+                MAX_PENDING_PER_PEER,
+                MAX_PENDING_DISTINCT_PEERS,
+                MAX_PENDING_TOTAL_FRAMES,
+                MAX_PENDING_TOTAL_BYTES,
+            )
+            .unwrap(),
+        ))
+    }
+
+    async fn read_one(r: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
+        let mut head = [0u8; 4];
+        tokio::time::timeout(Duration::from_secs(5), r.read_exact(&mut head)).await.expect("frame in time").unwrap();
+        let mut body = vec![0u8; u32::from_be_bytes(head) as usize];
+        r.read_exact(&mut body).await.unwrap();
+        body
+    }
+
+    /// A connection that ends with frames still in its outbound queue gives
+    /// them back to the offline queue, ahead of what arrived since, with the
+    /// time to live from the frame header.
+    #[tokio::test]
+    async fn requeue_unwritten_puts_frames_back_in_front_with_their_ttl() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending = pending_in(dir.path());
+        let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
+        let key = b"recipient".to_vec();
+        let mut v3 = vec![2u8];
+        v3.extend_from_slice(&33u16.to_be_bytes());
+        v3.extend_from_slice(&[7u8; 33]);
+        v3.extend_from_slice(&600u32.to_be_bytes());
+        v3.extend_from_slice(&52u16.to_be_bytes());
+        v3.extend_from_slice(&[9u8; 52]);
+        v3.extend_from_slice(b"sealed");
+        let canonical = devices::v3_to_canonical(&v3, 1).unwrap();
+        assert_eq!(canonical[0], FRAME_TYPE_SEND);
+        pending
+            .lock()
+            .await
+            .enqueue(key.clone(), PendingFrame::new(vec![7u8; 10], encrypted_file::unix_now() + 600))
+            .unwrap();
+        // A chain seed in the outbound queue: no TTL field, seed class.
+        let mut seed = vec![FRAME_TYPE_CHAIN_SEED_DELIVERY];
+        for (id, device) in [([5u8; 33], 1u8), ([6u8; 33], 1u8)] {
+            seed.extend_from_slice(&33u16.to_be_bytes());
+            seed.extend_from_slice(&id);
+            seed.push(device);
+        }
+        seed.extend_from_slice(b"seed-body");
+        // Bundle exchange frames are never kept offline.
+        let mut bundle = vec![FRAME_TYPE_BUNDLE_RESPONSE];
+        bundle.extend_from_slice(&seed[1..]);
+        requeue_unwritten(&key, &pending, &routes, vec![canonical.clone(), seed.clone(), bundle, vec![1u8; 20]]).await;
+        let drained = pending.lock().await.drain(&key).unwrap();
+        let order: Vec<Vec<u8>> = drained.iter().map(|f| f.bytes()).collect();
+        assert_eq!(order, vec![canonical, seed, vec![7u8; 10]]);
+        let left = drained[0].expires_at_unix.saturating_sub(encrypted_file::unix_now());
+        assert!((590..=600).contains(&left), "ttl from the header, got {left}");
+        assert!(drained[0].seed_sender_hex.is_none());
+        let seed_left = drained[1].expires_at_unix.saturating_sub(encrypted_file::unix_now());
+        assert!(
+            (MAX_PENDING_TTL.as_secs() - 10..=MAX_PENDING_TTL.as_secs()).contains(&seed_left),
+            "a seed keeps the full time to live, got {seed_left}"
+        );
+        assert_eq!(drained[1].seed_sender_hex, Some(encrypted_file::hex_encode(&[6u8; 33])));
+    }
+
+    /// The pump ends when asked to, without being aborted.
+    #[tokio::test]
+    async fn pump_ends_when_asked_to_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending = pending_in(dir.path());
+        let key = b"recipient".to_vec();
+        let pool = OutPool::new(out_queue::OutLimits::new(1024, 16, 1024, Duration::from_secs(5)));
+        let (out, _rx) = pool.channel(false, PROTOCOL_VERSION_V4);
+        let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
+        routes.lock().await.insert(key.clone(), Route { out: out.clone(), kill: None });
+        let stop = Arc::new(tokio::sync::Notify::new());
+        let task = tokio::spawn(pump(key, out, pending, routes, stop.clone()));
+        stop.notify_one();
+        tokio::time::timeout(Duration::from_secs(5), task).await.expect("pump stopped").unwrap();
+    }
+
+    /// The offline queue is handed over as far as the connection takes it; the
+    /// rest goes back to the front, in order, instead of being dropped.
+    #[tokio::test]
+    async fn drain_pending_returns_what_the_connection_did_not_take() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending = pending_in(dir.path());
+        let key = b"recipient".to_vec();
+        for i in 0..5u8 {
+            let f = PendingFrame::new(vec![i; 100], encrypted_file::unix_now() + 600);
+            pending.lock().await.enqueue(key.clone(), f).unwrap();
+        }
+        let pool = OutPool::new(out_queue::OutLimits::new(250, 16, 1024 * 1024, Duration::from_secs(5)));
+        let (out, rx) = pool.channel(false, PROTOCOL_VERSION_V4);
+        assert_eq!(drain_pending(&key, &pending, &out).await, DrainOutcome::Blocked);
+        assert!(out.is_congested());
+        assert_eq!(pending.lock().await.total_frames(), 3, "frames 2 to 4 are back in the offline queue");
+
+        // The writer drains; the pump hands over the rest without any new
+        // traffic, in the original order.
+        let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
+        routes.lock().await.insert(key.clone(), Route { out: out.clone(), kill: None });
+        let pump_task = tokio::spawn(pump(key.clone(), out.clone(), pending.clone(), routes.clone(), Arc::new(tokio::sync::Notify::new())));
+        let (mut w, mut r) = tokio::io::duplex(1024 * 1024);
+        let writer = tokio::spawn(async move { rx.run(&mut w).await });
+        for i in 0..5u8 {
+            assert_eq!(read_one(&mut r).await, vec![i; 100], "frame {i} in order");
+        }
+        // Nothing left offline and the connection takes frames directly again.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while out.is_congested() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("congestion cleared once the offline queue is empty");
+        assert!(!pending.lock().await.has_queue(&key));
+        pump_task.abort();
+        writer.abort();
+    }
+
+    /// With the shared budget used up and nothing of its own queued, nothing
+    /// ever wakes the pump of a connection except its timer: a frame refused
+    /// for lack of shared budget must still arrive once budget is free.
+    #[tokio::test]
+    async fn pump_retries_without_new_traffic_when_the_shared_budget_frees_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending = pending_in(dir.path());
+        let key = b"recipient".to_vec();
+        let pool = OutPool::new(out_queue::OutLimits::new(1024, 16, 200, Duration::from_secs(5)));
+        // Another connection holds the whole shared budget.
+        let (hog, hog_rx) = pool.channel(false, PROTOCOL_VERSION_V4);
+        assert!(hog.try_deliver(vec![0u8; 200]).is_ok());
+        let (out, rx) = pool.channel(false, PROTOCOL_VERSION_V4);
+        let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
+        routes.lock().await.insert(key.clone(), Route { out: out.clone(), kill: None });
+        let (mut w, mut r) = tokio::io::duplex(1024 * 1024);
+        let writer = tokio::spawn(async move { rx.run(&mut w).await });
+        let pump_task = tokio::spawn(pump(key.clone(), out.clone(), pending.clone(), routes.clone(), Arc::new(tokio::sync::Notify::new())));
+
+        // A frame arrives while the budget is gone: refused, so it is queued offline.
+        let frame = vec![7u8; 100];
+        assert!(routes.lock().await.get(&key).unwrap().deliver(frame.clone()).is_err());
+        let f = PendingFrame::new(frame.clone(), encrypted_file::unix_now() + 600);
+        pending.lock().await.enqueue(key.clone(), f).unwrap();
+        assert_eq!(settle_enqueued(&routes, &key).await, RouteState::Congested);
+        // The pump tries once and is blocked; then the other connection ends
+        // and gives its budget back, with no further frame for this one.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(pending.lock().await.has_queue(&key), "the pump put the frame back");
+        drop(hog_rx);
+        assert_eq!(read_one(&mut r).await, frame);
+        pump_task.abort();
+        writer.abort();
     }
 
     /// One wake-up at a time per recipient device, but two devices of the same

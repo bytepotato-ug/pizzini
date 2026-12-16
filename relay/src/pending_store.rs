@@ -509,6 +509,57 @@ impl PendingStore {
         Ok(live)
     }
 
+    /// Whether `peer_id` has any frame queued.
+    pub fn has_queue(&self, peer_id: &[u8]) -> bool {
+        self.queues.get(peer_id).is_some_and(|q| !q.is_empty())
+    }
+
+    /// Put frames that `drain` handed out but the recipient's connection did
+    /// not take back at the front of its queue, in their old order. Frames
+    /// that arrived since stay behind them. The bounds still hold: what no
+    /// longer fits under the per-peer or the global caps (the newest of the
+    /// restored frames first) is dropped, and the number dropped is returned.
+    pub fn restore_front(&mut self, peer_id: &[u8], frames: VecDeque<PendingFrame>) -> io::Result<usize> {
+        let now = encrypted_file::unix_now();
+        let mut frames: VecDeque<PendingFrame> = frames.into_iter().filter(|f| !f.is_expired(now)).collect();
+        if frames.is_empty() {
+            return Ok(0);
+        }
+        let existing = self.queues.get(peer_id).map(|q| q.len()).unwrap_or(0);
+        let key_bytes = if self.queues.contains_key(peer_id) { 0 } else { peer_id.len() };
+        let mut room_frames = self
+            .max_per_peer
+            .saturating_sub(existing)
+            .min(self.max_total_frames.saturating_sub(self.total_frames()));
+        let mut room_bytes = self.max_total_bytes.saturating_sub(self.total_bytes() + key_bytes);
+        if !self.queues.contains_key(peer_id) && self.queues.len() >= self.max_distinct_peers {
+            room_frames = 0;
+        }
+        let mut keep = VecDeque::new();
+        let mut dropped = 0usize;
+        while let Some(f) = frames.pop_front() {
+            if room_frames > 0 && f.byte_len() <= room_bytes {
+                room_frames -= 1;
+                room_bytes -= f.byte_len();
+                keep.push_back(f);
+            } else {
+                // Order matters: once one frame does not fit, the later ones
+                // are dropped too rather than leaving a gap.
+                dropped += 1 + frames.len();
+                break;
+            }
+        }
+        if keep.is_empty() {
+            return Ok(dropped);
+        }
+        let queue = self.queues.entry(peer_id.to_vec()).or_default();
+        while let Some(f) = keep.pop_back() {
+            queue.push_front(f);
+        }
+        self.dirty = true;
+        Ok(dropped)
+    }
+
     /// Walk every per-peer queue and drop expired frames in place.
     /// Returns the number of frames removed. Run periodically by
     /// the GC task. Persists only if something was actually dropped
@@ -1254,5 +1305,66 @@ mod tests {
         assert!(store.drain(&key(2)).unwrap().is_empty());
         // A fresh v2 file is not "legacy": no backup is produced for it.
         assert!(!dir.path().join("pending.bin.pre-v4").exists());
+    }
+
+    /// Frames a connection did not take go back to the front of the queue in
+    /// their old order, ahead of frames that arrived in the meantime.
+    #[test]
+    fn restore_front_puts_undelivered_frames_back_in_order() {
+        let dir = fresh_state_dir("restore");
+        let mut store = open(&dir, 10);
+        for b in 1..=4u8 {
+            store.enqueue(b"p".to_vec(), frame_with_ttl(b, 600)).unwrap();
+        }
+        let mut drained = store.drain(b"p").unwrap();
+        assert!(!store.has_queue(b"p"));
+        // Frames 1 and 2 were delivered, 3 and 4 were not; 9 arrived meanwhile.
+        drained.pop_front();
+        drained.pop_front();
+        store.enqueue(b"p".to_vec(), frame_with_ttl(9, 600)).unwrap();
+        assert_eq!(store.restore_front(b"p", drained).unwrap(), 0);
+        let order: Vec<u8> = store.drain(b"p").unwrap().iter().map(|f| f.bytes()[0]).collect();
+        assert_eq!(order, vec![3, 4, 9]);
+    }
+
+    /// Putting frames back never exceeds the per-peer cap or the global caps;
+    /// the newest of the restored frames give way.
+    #[test]
+    fn restore_front_keeps_the_caps() {
+        let dir = fresh_state_dir("restore-caps");
+        let mut store = open(&dir, 3);
+        for b in 1..=3u8 {
+            store.enqueue(b"p".to_vec(), frame_with_ttl(b, 600)).unwrap();
+        }
+        let drained = store.drain(b"p").unwrap();
+        for b in 7..=8u8 {
+            store.enqueue(b"p".to_vec(), frame_with_ttl(b, 600)).unwrap();
+        }
+        // Room for one of the three restored frames.
+        assert_eq!(store.restore_front(b"p", drained).unwrap(), 2);
+        let order: Vec<u8> = store.drain(b"p").unwrap().iter().map(|f| f.bytes()[0]).collect();
+        assert_eq!(order, vec![1, 7, 8]);
+
+        // Global frame cap of 2 across all queues.
+        let dir = fresh_state_dir("restore-global");
+        let mut store = PendingStore::load_or_create(&dir, 10, TEST_MAX_PEERS, 2, TEST_MAX_BYTES).unwrap();
+        for b in 1..=2u8 {
+            store.enqueue(b"p".to_vec(), frame_with_ttl(b, 600)).unwrap();
+        }
+        let drained = store.drain(b"p").unwrap();
+        store.enqueue(b"q".to_vec(), frame_with_ttl(5, 600)).unwrap();
+        assert_eq!(store.restore_front(b"p", drained).unwrap(), 1);
+        assert_eq!(store.total_frames(), 2);
+    }
+
+    /// An expired frame is not put back.
+    #[test]
+    fn restore_front_drops_expired_frames_silently() {
+        let dir = fresh_state_dir("restore-expired");
+        let mut store = open(&dir, 10);
+        let mut q = VecDeque::new();
+        q.push_back(PendingFrame::new(vec![1; 64], encrypted_file::unix_now().saturating_sub(5)));
+        assert_eq!(store.restore_front(b"p", q).unwrap(), 0);
+        assert!(!store.has_queue(b"p"));
     }
 }
