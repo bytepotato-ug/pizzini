@@ -17,6 +17,7 @@ const T_SEND: u8 = 2;
 const T_STATUS_REQUEST: u8 = 8;
 const T_STATUS_RESPONSE: u8 = 9;
 const T_REGISTER_CHAIN: u8 = 12;
+const T_COVER: u8 = 10;
 const T_CHAIN_SEED_DELIVERY: u8 = 13;
 
 /// A sealed envelope as large as the biggest padding bucket (262,144 bytes)
@@ -254,6 +255,55 @@ impl Client {
         }
         false
     }
+}
+
+impl Client {
+    /// True if the relay has closed this connection. Reads what is there
+    /// (status responses and the like) until the socket is quiet; a clean end
+    /// or a reset means closed. Only for tests that are not about the relay's
+    /// outbound queue.
+    fn closed(&mut self) -> bool {
+        self.s.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let mut buf = [0u8; 4096];
+        loop {
+            match self.s.read(&mut buf) {
+                Ok(0) => return true,
+                Ok(_) => continue,
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return false,
+                Err(_) => return true,
+            }
+        }
+    }
+
+    /// Wait up to `secs` for the relay to close this connection.
+    fn closed_within(&mut self, secs: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < deadline {
+            if self.closed() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// True if the relay ends this raw connection within `secs` (an end or a
+/// reset), false if it is still open (silence) after that.
+fn raw_ended(s: &mut TcpStream, secs: u64) -> bool {
+    s.set_read_timeout(Some(Duration::from_secs(secs))).unwrap();
+    let mut buf = [0u8; 8];
+    match s.read(&mut buf) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+    }
+}
+
+/// A COVER frame as the clients send it: the type and 256 bytes.
+fn cover() -> Vec<u8> {
+    let mut f = vec![T_COVER];
+    f.extend_from_slice(&[0x11u8; 256]);
+    f
 }
 
 /// Connect, say HELLO and wait until the relay has processed it.
@@ -568,4 +618,181 @@ fn frame_length_limits_hold_per_type() {
     // A type clients never send.
     let mut c = online(&relay, &x.hello_v3());
     assert!(!c.try_send(&[99u8, 1, 2, 3]) || c.ended_within(10));
+}
+
+// ---------------------------------------------------------------------
+// Connection pools
+// ---------------------------------------------------------------------
+
+/// One identity that says HELLO again and again holds one connection, not
+/// all of them: a newer HELLO for the same identity and device ends the older
+/// connection, so the places stay free for everybody else.
+#[test]
+fn one_identity_cannot_hold_many_connections() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_MAX_CONNS", "64")]);
+    let attacker = Identity::new();
+    let mut held: Vec<Client> = Vec::new();
+    for _ in 0..64 {
+        held.push(online(&relay, &attacker.hello_v3()));
+    }
+    let mut ended = 0;
+    for c in held.iter_mut().take(63) {
+        if c.closed_within(5) {
+            ended += 1;
+        }
+    }
+    assert_eq!(ended, 63, "the older connections of the identity are closed");
+    assert!(!held[63].closed(), "the newest one is open");
+    // An honest client is served.
+    let h = Identity::new();
+    online(&relay, &h.hello_v3()).barrier();
+}
+
+/// A crowd of different identities fills the share of new identities; an
+/// honest newcomer still gets in, and exactly one connection of the crowd
+/// pays for it: the one that has been quiet the longest.
+#[test]
+fn honest_client_connects_while_attacker_fills_pool() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_MAX_CONNS", "64")]);
+    // Every v3 identity is new; three quarters of 64 places are for new ones.
+    let mut crowd: Vec<Client> = (0..48).map(|_| online(&relay, &Identity::new().hello_v3())).collect();
+    let honest = Identity::new();
+    let mut hc = online(&relay, &honest.hello_v3());
+    hc.barrier();
+    assert!(crowd[0].closed_within(5), "the oldest quiet one");
+    let closed = crowd.iter_mut().map(|c| c.closed()).filter(|c| *c).count();
+    assert_eq!(closed, 1, "one connection made room");
+}
+
+/// A relay whose pools are full still sees SIGTERM: the accept loop never
+/// waits for a free place.
+#[test]
+fn sigterm_while_pool_full() {
+    let mut relay = Relay::start(&[("PIZZINI_RELAY_MAX_CONNS", "8")]);
+    let _held: Vec<Client> = (0..8).map(|_| online(&relay, &Identity::new().hello_v3())).collect();
+    // One more connection than the pool has places for.
+    let _extra = Client::open(&relay, &Identity::new().hello_v3());
+    std::thread::sleep(Duration::from_millis(300));
+    let pid = relay.child.as_ref().unwrap().id();
+    let status = Command::new("kill").arg("-TERM").arg(pid.to_string()).status().unwrap();
+    assert!(status.success());
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut exited = false;
+    while Instant::now() < deadline {
+        if relay.child.as_mut().unwrap().try_wait().unwrap().is_some() {
+            exited = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(exited, "the relay must end within three seconds of SIGTERM");
+}
+
+/// A connection that says HELLO and then goes silent is closed after the idle
+/// time; one that sends cover traffic as the clients do is not.
+#[test]
+fn a_silent_connection_is_closed_after_the_idle_time() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_IDLE_SECS", "3")]);
+    let mut silent = online(&relay, &Identity::new().hello_v3());
+    let mut alive = online(&relay, &Identity::new().hello_v3());
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(8) {
+        assert!(alive.try_send(&cover()));
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    assert!(silent.closed(), "no frame for longer than the idle time");
+    assert!(!alive.closed(), "cover traffic keeps a connection alive");
+}
+
+/// When the pool has to give up a connection it takes the one that has not
+/// done anything for the longest, and cover traffic is not doing something.
+#[test]
+fn cover_traffic_does_not_protect_a_connection_from_making_room() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_MAX_CONNS", "8")]);
+    // New identities may hold 6 of the 8 places.
+    let mut conns: Vec<Client> = (0..6).map(|_| online(&relay, &Identity::new().hello_v3())).collect();
+    std::thread::sleep(Duration::from_millis(1_200));
+    // The oldest sends cover traffic, the third a frame that is used for something.
+    assert!(conns[0].try_send(&cover()));
+    conns[2].send(&Chain::new(0xF1, 4).register_frame());
+    conns[2].barrier();
+    let _newcomer = online(&relay, &Identity::new().hello_v3());
+    assert!(conns[0].closed_within(3), "cover traffic does not make a connection count");
+    for i in 1..6 {
+        assert!(!conns[i].closed(), "connection {i} stays");
+    }
+}
+
+/// Connections that have not said HELLO are limited too, and the oldest of them
+/// gives way: sockets that stall do not keep an honest client out.
+#[test]
+fn stalled_connections_make_room_for_new_ones() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_MAX_UNBOUND", "4")]);
+    let mut stalled: Vec<TcpStream> = (0..4).map(|_| relay.connect()).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let _fifth = relay.connect();
+    assert!(raw_ended(&mut stalled[0], 10), "the oldest silent connection is closed");
+    assert!(!raw_ended(&mut stalled[1], 1), "the next one is still waiting");
+    online(&relay, &Identity::new().hello_v3()).barrier();
+}
+
+/// The first frame must be a HELLO of at most 16 KiB; anything else ends the
+/// connection from its header, before a body is read.
+#[test]
+fn the_first_frame_is_limited_before_the_hello() {
+    let relay = Relay::start(&[]);
+    for (len, frame_type) in [(16_385u32, 1u8), (100, T_SEND), (200_000, T_SEND), (5, 99)] {
+        let mut s = relay.connect();
+        s.write_all(&len.to_be_bytes()).unwrap();
+        s.write_all(&[frame_type]).unwrap();
+        assert!(raw_ended(&mut s, 10), "first frame {len} bytes of type {frame_type}");
+    }
+}
+
+/// A frame that is begun and not finished ends the connection after the body
+/// time, however patient the idle time is.
+#[test]
+fn a_frame_that_is_never_finished_ends_the_connection() {
+    let relay = Relay::start(&[("PIZZINI_RELAY_BODY_SECS", "2")]);
+    let mut c = online(&relay, &Identity::new().hello_v3());
+    let mut header = 200_000u32.to_be_bytes().to_vec();
+    header.push(T_SEND);
+    header.extend_from_slice(&[0u8; 100]);
+    c.s.write_all(&header).unwrap();
+    assert!(c.closed_within(8), "stalled in the middle of a frame");
+    // The relay did not keep anything for it: a new connection is served at once.
+    online(&relay, &Identity::new().hello_v3()).barrier();
+}
+
+/// A seed for an identity this relay has never heard of is not queued: it
+/// costs the offline pool nothing. A seed for one that registered a chain here
+/// is queued and reaches it.
+#[test]
+fn seeds_are_only_queued_for_recipients_the_relay_knows() {
+    let relay = Relay::start(&[]);
+    let (known, _chain) = offline_recipient(&relay, 0xA7, 10);
+    let stranger = Identity::new();
+    let sender = Identity::new();
+    let mut c = online(&relay, &sender.hello_v3());
+    c.send(&seed_v3(&known.id, &sender.id, 2_000));
+    c.send(&seed_v3(&stranger.id, &sender.id, 2_000));
+    c.barrier();
+
+    let mut kc = Client::open(&relay, &known.hello_v3());
+    let mut got = kc.barrier().iter().filter(|f| f[0] == T_CHAIN_SEED_DELIVERY).count();
+    while let Some(f) = kc.read_frame(700) {
+        if f[0] == T_CHAIN_SEED_DELIVERY {
+            got += 1;
+        }
+    }
+    assert_eq!(got, 1, "the known recipient gets its seed");
+
+    let mut sc = Client::open(&relay, &stranger.hello_v3());
+    let mut other = sc.barrier().iter().filter(|f| f[0] == T_CHAIN_SEED_DELIVERY).count();
+    while let Some(f) = sc.read_frame(700) {
+        if f[0] == T_CHAIN_SEED_DELIVERY {
+            other += 1;
+        }
+    }
+    assert_eq!(other, 0, "nothing was kept for the stranger");
 }

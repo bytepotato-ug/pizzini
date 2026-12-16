@@ -108,6 +108,7 @@ mod apns;
 mod bundle_req_rate_store;
 mod chain_validator_store;
 mod channel_keys;
+mod conn_registry;
 mod device_auth_store;
 mod devices;
 mod encrypted_file;
@@ -116,6 +117,7 @@ mod pending_store;
 mod pq_pin_store;
 mod pq_verify;
 mod push_token_store;
+mod standing;
 mod unified_push;
 #[cfg(test)]
 mod up_e2e_tests;
@@ -132,9 +134,11 @@ use tokio::sync::Semaphore;
 
 use crate::apns::{ApnsClient, ApnsConfig};
 use crate::bundle_req_rate_store::BundleReqRateStore;
+use crate::conn_registry::{Activity, ConnLimits, ConnRegistry};
 use crate::out_queue::{OutHandle, OutPool};
 use crate::pending_store::{PendingFrame, PendingStore};
 use crate::push_token_store::{PushKind, PushTarget, PushTokenStore};
+use crate::standing::Tier;
 use crate::unified_push::UnifiedPushClient;
 
 /// Static self-attestation snapshot computed once at startup. Shared
@@ -258,54 +262,36 @@ const PORT: u16 = 7777;
 /// deploy produces an unreachable relay (loud failure) instead of
 /// an internet-exposed relay (silent compromise).
 const DEFAULT_BIND: &str = "127.0.0.1:7777";
-/// Hard ceiling on simultaneously-accepted connections. Acts as
-/// backpressure on the accept loop: once reached, new TCP SYNs queue
-/// in the kernel accept backlog until an existing connection closes
-/// and frees a permit. Without this cap, a flood of half-open
-/// connections drives unbounded `tokio::spawn` calls and exhausts
-/// file descriptors + memory before any per-frame defence engages.
+/// Size of the pool of bound connections (those whose HELLO has been verified).
+/// A full pool does not make the accept loop wait: it closes a connection to
+/// make room, see `conn_registry`. Without a cap, a flood of connections drives
+/// unbounded `tokio::spawn` calls and exhausts file descriptors and memory
+/// before any per-frame defence engages.
 ///
-/// 4096 lines up with a `LimitNOFILE=16384` systemd setting (3:1
-/// headroom for Tor sockets, log fds, state files). Tune via
-/// `PIZZINI_RELAY_MAX_CONNS` — increasing requires bumping
-/// `LimitNOFILE` in the unit file in lockstep.
+/// 4096 bound connections plus the 1024 that have not finished their HELLO line
+/// up with a `LimitNOFILE=16384` systemd setting (3:1 headroom for Tor sockets,
+/// log fds, state files). Tune via `PIZZINI_RELAY_MAX_CONNS`; increasing it
+/// requires bumping `LimitNOFILE` in the unit file in lockstep.
 const DEFAULT_MAX_CONNECTIONS: usize = 4096;
-/// Time budget for a connection to complete the HELLO handshake.
-/// Slow-loris connections that open a TCP socket and never send the
-/// HELLO bytes get killed inside this window, returning the
-/// concurrent-connection permit. Generous enough for a slow Tor
-/// circuit; aggressive enough that a flood of "open-and-stall"
-/// connections drains the permit pool within ~30s.
+/// Time budget for a connection to complete the whole HELLO phase: the channel
+/// handshake, the HELLO frame, its proofs and its admission. One limit for all
+/// of it, enforced where the connection is handled, so a connection cannot
+/// spend it several times over. Generous enough for a slow Tor circuit.
 const HELLO_READ_TIMEOUT: Duration = Duration::from_secs(30);
-/// Time budget for any single post-HELLO frame to arrive. Resets
-/// per frame, so a quiet but legitimate foreground client whose
-/// counterpart hasn't sent anything in the last 30 minutes is
-/// dropped — iOS clients in this state have almost certainly been
-/// suspended by the OS already (background app → Tor circuit
-/// torn down → TCP RST observed here long before 30 minutes
-/// elapses). Slow-loris attackers who fail to send a full frame
-/// within the window are dropped and their permit freed.
-///
-/// Picking a long timeout intentionally trades fast-detection of
-/// slow attackers for "do not constantly disconnect legitimate
-/// idle clients." With the connection cap above, the worst a
-/// slow-loris campaign can do is hold `MAX_CONNECTIONS` permits
-/// for up to `FRAME_READ_TIMEOUT` each — bounded.
-const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// PZ-M6: per-connection inbound-frame rate limit, expressed as a token
 /// bucket. `FRAME_RATE_BURST` is the capacity (frames a freshly-active
 /// or reconnecting connection may push with no delay); `FRAME_RATE_
 /// REFILL_PER_SEC` is the sustained ceiling once the burst is spent.
 ///
-/// The `FRAME_READ_TIMEOUT` above bounds *slow* senders; nothing bounded
-/// a *fast* one. A single HELLO-authenticated connection could blast
+/// The idle and body limits (`conn_registry`) bound *slow* senders; nothing
+/// bounded a *fast* one. A single HELLO-authenticated connection could blast
 /// frames as fast as the socket allowed, spinning the relay's per-frame
 /// hot path (parse → token check → dedupe → lock) and contending the
 /// shared mutexes — a CPU/lock-amplification DoS that the connection cap
 /// alone does not address (it bounds connection count, not per-connection
 /// throughput). The bucket throttles each connection to a sustained
 /// `FRAME_RATE_REFILL_PER_SEC`, so the COVER comment's "bounded by
-/// MAX_CONCURRENT_CONNECTIONS × frame rate" is now literally true.
+/// the connection cap × frame rate" is now literally true.
 ///
 /// Sizing: a reconnect drains at most `MAX_PENDING_PER_PEER` (100)
 /// queued frames to the client, which then ACKs each — a ≤100-frame
@@ -531,6 +517,8 @@ const MAX_PENDING_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 /// previous fixed 24h cap did, while letting senders explicitly choose
 /// shorter retention via the per-message TTL UI.
 const MAX_PENDING_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// How often the connection counters are looked at.
+const CONN_STATS_INTERVAL: Duration = Duration::from_secs(600);
 /// How often the GC task scans every per-peer queue for expired entries.
 const PENDING_GC_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
@@ -737,9 +725,10 @@ const VERIFY_KEY_GC_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// N-002 guarantee that a peer disconnected for under `VERIFY_KEY_TTL`
 /// keeps its key so inbound SENDs can still be queued. Same fail-closed
 /// shape as the `chain_seed_rate` / `PendingStore` distinct-key caps.
-/// 500k entries ≈ a few tens of MB — generous for honest distinct-peer
-/// load on a single relay, low enough to bound a flood.
-const MAX_VERIFY_KEYS: usize = 500_000;
+/// 100k entries are a few MB: far more than the identities an honest relay
+/// sees (a handful to a few thousand), and the memory an attacker can make
+/// the process hold with fabricated identities stays small.
+const MAX_VERIFY_KEYS: usize = 100_000;
 type ChainValidators = Arc<Mutex<chain_validator_store::ChainValidatorStore>>;
 /// HELLO replay set: (peer_id, nonce) keys. Lookup runs on every
 /// HELLO (not every SEND), so the table stays in-memory and cheap.
@@ -759,8 +748,10 @@ const HELLO_REPLAY_GC_INTERVAL: Duration = Duration::from_secs(15 * 60);
 /// `MAX_HELLO_REPLAYS` HELLOs per `HELLO_REPLAY_WINDOW`, the oldest recorded
 /// nonces lose replay protection for the rest of their window. That only
 /// matters against someone who can capture a HELLO, which travels end to end
-/// inside the onion service, i.e. the relay operator itself.
-const MAX_HELLO_REPLAYS: usize = 200_000;
+/// inside the onion service, i.e. the relay operator itself. 100k entries
+/// within the 120 s window are 833 HELLOs a second, more than Tor delivers to
+/// one relay.
+const MAX_HELLO_REPLAYS: usize = 100_000;
 /// Live replay entries one peer id may hold. A legitimate client reconnects a
 /// few times a minute at most, so 16 per 2 minutes is generous; past it the
 /// peer's own oldest entry is evicted, so one identity can only displace
@@ -1059,6 +1050,10 @@ async fn main() -> std::io::Result<()> {
     })?);
     // The outbound queues of all connections draw on one budget (out_queue.rs).
     let out_pool = OutPool::new(out_queue::OutLimits::from_env());
+    // Connection pools (conn_registry.rs). A full relay makes room for a new
+    // connection by closing an older one, it never makes the accept loop wait:
+    // an accept loop that waits cannot see a signal either.
+    let conns = ConnRegistry::new(ConnLimits::from_env(max_conns));
     println!(
         "pizzini-relay {} listening on {}",
         env!("CARGO_PKG_VERSION"),
@@ -1093,9 +1088,10 @@ async fn main() -> std::io::Result<()> {
         );
     }
     println!(
-        "  connection cap={max_conns} (override: PIZZINI_RELAY_MAX_CONNS); HELLO timeout={}s, frame idle timeout={}m",
+        "  connection cap={max_conns} (override: PIZZINI_RELAY_MAX_CONNS), not yet bound={}; HELLO timeout={}s, frame idle timeout={}s",
+        conns.limits().unbound_max,
         HELLO_READ_TIMEOUT.as_secs(),
-        FRAME_READ_TIMEOUT.as_secs() / 60,
+        conns.limits().idle.as_secs(),
     );
     println!("  protocol v{PROTOCOL_VERSION} and v{PROTOCOL_VERSION_V4} (linked devices, up to {} per peer) — sealed-sender SEND/ACK, drop on TTL", devices::MAX_DEVICES_PER_PEER);
     // The post-quantum channel (docs/PROTOCOL.md 7.14). A key directory that was named but is unusable is fatal: the relay
@@ -1300,6 +1296,16 @@ async fn main() -> std::io::Result<()> {
     let pq_pins: PqPins = Arc::new(Mutex::new(pq_pins_inst));
     spawn_pq_pin_maintenance(pq_pins.clone());
 
+    // The queue file does not keep the standing of a recipient: read it from
+    // the identity book, so that a restart does not turn the queues of new
+    // recipients into established ones.
+    {
+        let auth = device_auth.lock().await;
+        pending
+            .lock()
+            .await
+            .retag(|key| devices::split_store_key(key).map(|(peer, _)| auth.tier(peer)).unwrap_or(Tier::New));
+    }
     spawn_pending_gc(pending.clone());
     spawn_chain_validator_gc(chain_validators.clone());
     spawn_hello_replay_gc(hello_replays.clone());
@@ -1339,14 +1345,7 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    // Concurrent-connection cap. The accept loop blocks on
-    // `acquire_owned()` once `max_conns` connections are live —
-    // surplus TCP SYNs back up in the kernel accept queue (and
-    // eventually get RST'd if the backlog overflows), which is the
-    // correct behaviour: a full relay refuses, it doesn't OOM. The
-    // permit is held inside the spawned task and dropped on task
-    // exit, returning capacity exactly when the connection closes.
-    let conn_limit = Arc::new(Semaphore::new(max_conns));
+    spawn_conn_stats(conns.clone());
 
     // Graceful-shutdown signal. SIGINT (Ctrl-C) and SIGTERM (systemd
     // `systemctl stop`) both end the accept loop and let spawned
@@ -1371,14 +1370,6 @@ async fn main() -> std::io::Result<()> {
             }
             accept = listener.accept() => {
                 let (stream, peer_addr) = accept?;
-                // Block until a permit is available. `acquire_owned()` cannot
-                // fail unless the semaphore is closed, which we never do —
-                // `.expect()` here is a documented-impossible panic.
-                let permit = conn_limit
-                    .clone()
-                    .acquire_owned()
-                    .await
-                    .expect("connection-limit semaphore is never closed");
                 let routes = routes.clone();
                 let push_tokens = push_tokens.clone();
                 let pending = pending.clone();
@@ -1395,12 +1386,8 @@ async fn main() -> std::io::Result<()> {
                 let push_gate_h = push_gate.clone();
                 let status_snapshot = status_snapshot.clone();
                 let out_pool = out_pool.clone();
+                let conns = conns.clone();
                 tokio::spawn(async move {
-                    // Move the permit into the task so it lives exactly as
-                    // long as the connection. The `_` prefix keeps clippy
-                    // from suggesting we drop it explicitly — it must hold
-                    // until the task ends.
-                    let _conn_permit = permit;
                     if let Err(e) = handle_connection(
                         stream,
                         routes,
@@ -1419,6 +1406,7 @@ async fn main() -> std::io::Result<()> {
                         push_gate_h,
                         status_snapshot,
                         out_pool,
+                        conns,
                         peer_addr,
                     )
                     .await
@@ -1528,6 +1516,24 @@ fn spawn_pending_gc(pending: Pending) {
     });
 }
 
+/// Print the connection counters now and then, only when they changed so a
+/// quiet relay stays quiet. Counts only, never attributed to anybody: the
+/// operator sees that a pool is being pushed on, not by whom.
+fn spawn_conn_stats(conns: Arc<ConnRegistry>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(CONN_STATS_INTERVAL);
+        let mut reported = String::new();
+        loop {
+            tick.tick().await;
+            let line = conns.stats.line();
+            if line != reported {
+                println!("stats: {line}");
+                reported = line;
+            }
+        }
+    });
+}
+
 /// PZ-H2: periodic flush task for the three non-replay-critical stores.
 /// Each store's mutations now just set a dirty flag (no per-request
 /// re-encrypt + double-fsync); this loop is what actually moves those
@@ -1569,27 +1575,30 @@ fn spawn_store_flush(
     });
 }
 
+/// What a connection has proven by the end of its HELLO.
+struct Handshaken {
+    reader: Box<dyn tokio::io::AsyncRead + Unpin + Send>,
+    writer: Box<dyn tokio::io::AsyncWrite + Unpin + Send>,
+    hello: ParsedHello,
+    /// Devices a newer list took out of the account.
+    removed_devices: Vec<u8>,
+    tier: Tier,
+}
+
+/// Everything from the first byte up to and including the admission of the
+/// HELLO: the channel handshake, the HELLO itself, its proofs and the checks
+/// against the pinned device lists and post-quantum pins. The caller bounds the
+/// whole of it with one timeout and can end it at any point, so a connection
+/// that stalls anywhere in here holds nothing but its socket.
 #[allow(clippy::too_many_arguments)]
-async fn handle_connection(
+async fn handshake(
     stream: TcpStream,
-    routes: Routes,
-    push_tokens: PushTokens,
-    pending: Pending,
-    verify_keys: VerifyKeys,
-    chain_validators: ChainValidators,
-    hello_replays: HelloReplays,
-    bundle_req_rate: BundleReqRate,
-    chain_seed_rate: ChainSeedRate,
-    send_dedupes: SendDedupes,
-    device_auth: DeviceAuth,
-    pq_pins: PqPins,
-    channel: Arc<ChannelConfig>,
-    senders: PushSenders,
-    push_gate: Arc<PushGate>,
-    status_snapshot: Arc<RelayStatus>,
-    out_pool: Arc<OutPool>,
+    hello_replays: &HelloReplays,
+    device_auth: &DeviceAuth,
+    pq_pins: &PqPins,
+    channel: &Arc<ChannelConfig>,
     peer_addr: SocketAddr,
-) -> std::io::Result<()> {
+) -> std::io::Result<Handshaken> {
     stream.set_nodelay(true)?;
     // The first byte tells the two kinds of client apart (docs/PROTOCOL.md 7.14.2): a legacy stream starts with the high byte
     // of a frame length of at most 1 MiB, which is 0x00; a channel stream starts with `MAGIC`. It is only peeked: the legacy
@@ -1628,16 +1637,21 @@ async fn handle_connection(
             return Err(invalid("unknown first byte"));
         };
 
-    // A connection that doesn't send HELLO within `HELLO_READ_TIMEOUT`
-    // is either a port scanner or a slow-loris occupying a permit
-    // without ever progressing — drop it, free the permit. The
-    // generic frame-idle timeout in `read_loop` is intentionally
-    // longer (30 min) because legitimate idle clients post-HELLO
-    // can sit waiting for an inbound SEND; pre-HELLO has no
-    // legitimate reason to stall.
-    let first = tokio::time::timeout(HELLO_READ_TIMEOUT, read_frame(&mut reader))
-        .await
-        .map_err(|_| invalid("HELLO read timed out"))??;
+    // The whole HELLO phase is bounded by the caller, so there is no timeout of
+    // its own here. A frame that is not a HELLO, or a HELLO longer than the
+    // largest one a client sends, ends the connection before its body is read.
+    let (first, _) = read_frame(
+        &mut reader,
+        &FrameRules {
+            idle: HELLO_READ_TIMEOUT,
+            body: HELLO_READ_TIMEOUT,
+            max_len: MAX_HELLO_FRAME_BYTES,
+            only_type: Some(FRAME_TYPE_HELLO),
+            budget: None,
+            idle_closed: None,
+        },
+    )
+    .await?;
     if first.is_empty() || first[0] != FRAME_TYPE_HELLO {
         return Err(invalid("first frame must be HELLO"));
     }
@@ -1695,7 +1709,7 @@ async fn handle_connection(
     // every device of the account, so a HELLO proves the account and not the
     // device. v4 binds `(peer, device)` to a pinned device key and device list;
     // v3 (no device key) is refused for a peer that already uses device keys.
-    let removed_devices = match admit_hello_devices(&parsed_hello, &device_auth).await {
+    let (removed_devices, tier) = match admit_hello_devices(&parsed_hello, device_auth).await {
         Ok(r) => r,
         Err(why) => {
             eprintln!("[{peer_addr}] HELLO refused by device authentication: {why}");
@@ -1722,11 +1736,63 @@ async fn handle_connection(
             return Err(invalid(&format!("HELLO refused: {}", r.text())));
         }
     }
+    Ok(Handshaken { reader, writer, hello: parsed_hello, removed_devices, tier })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle_connection(
+    stream: TcpStream,
+    routes: Routes,
+    push_tokens: PushTokens,
+    pending: Pending,
+    verify_keys: VerifyKeys,
+    chain_validators: ChainValidators,
+    hello_replays: HelloReplays,
+    bundle_req_rate: BundleReqRate,
+    chain_seed_rate: ChainSeedRate,
+    send_dedupes: SendDedupes,
+    device_auth: DeviceAuth,
+    pq_pins: PqPins,
+    channel: Arc<ChannelConfig>,
+    senders: PushSenders,
+    push_gate: Arc<PushGate>,
+    status_snapshot: Arc<RelayStatus>,
+    out_pool: Arc<OutPool>,
+    conns: Arc<ConnRegistry>,
+    peer_addr: SocketAddr,
+) -> std::io::Result<()> {
+    // The connection is in the registry from the moment it is accepted. When
+    // the pools are full the relay closes the oldest connection that has not
+    // finished its HELLO, or the quietest bound one, by notifying `kill`.
+    let (conn_guard, kill) = conns.admit_unbound();
+    // One time limit for the whole of the HELLO phase, and the same `kill`
+    // that ends a connection later ends it here: without it making room would
+    // not reach a connection that is stalled in the handshake.
+    let hs = tokio::select! {
+        r = tokio::time::timeout(
+            HELLO_READ_TIMEOUT,
+            handshake(stream, &hello_replays, &device_auth, &pq_pins, &channel, peer_addr),
+        ) => r.map_err(|_| invalid("HELLO phase timed out"))??,
+        _ = kill.notified() => return Err(invalid("closed to make room")),
+    };
+    let Handshaken { mut reader, mut writer, hello: parsed_hello, removed_devices, tier } = hs;
     let peer_id = parsed_hello.peer_id;
     let verify_key = parsed_hello.verify_key;
     // The version of the connection is the layout of its addressed frames: a v5 connection addresses like v4.
     let version = parsed_hello.version.min(PROTOCOL_VERSION_V4);
     let device = parsed_hello.device_id;
+    // Every per-recipient table is keyed by this composite, never by the bare
+    // peer id: one connection per `(peer_id, device_id)`.
+    let route_key = devices::store_key(&peer_id, device);
+    // The HELLO is verified: the connection leaves the pool of those that have
+    // not said who they are and takes a place in the bound pool, in which a
+    // connection under the same key is ended and a full pool makes room (or
+    // refuses a new identity that finds it full of established ones).
+    let activity = match conns.bind(&conn_guard, route_key.clone(), tier, kill.clone()) {
+        Ok(a) => a,
+        Err(conn_registry::Refused::Evicted) => return Err(invalid("closed to make room")),
+        Err(conn_registry::Refused::Full) => return Err(invalid("connection pool is full of established identities")),
+    };
     // A newer list that no longer names a device takes its live route and push
     // token away; a connection it already had does not outlive its removal.
     for gone in removed_devices {
@@ -1738,9 +1804,6 @@ async fn handle_connection(
         }
         let _ = push_tokens.lock().await.remove(&k);
     }
-    // Every per-recipient table is keyed by this composite, never by the bare
-    // peer id: one connection per `(peer_id, device_id)`.
-    let route_key = devices::store_key(&peer_id, device);
     let peer_hex = hex(&peer_id);
     // Register / overwrite the recipient's verify key. Token-bearing
     // SENDs/ACKs to this peer get verified against the latest entry,
@@ -1774,17 +1837,18 @@ async fn handle_connection(
     // can run debug builds.
     dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified, verify key registered)", short_hex(&peer_id));
 
-    let kill = Arc::new(tokio::sync::Notify::new());
-    // No standing is tracked yet, so every connection counts as established
-    // for the shared outbound budget; the share reserved for new identities
-    // is wired up together with the standing of an identity.
-    let (our_out, out_rx) = out_pool.channel(false, version);
+    // The standing of the identity at the time of its HELLO decides which share
+    // of the outbound budget the connection counts against.
+    let (our_out, out_rx) = out_pool.channel(tier.is_new(), version);
     {
         let mut map = routes.lock().await;
         if let Some(prev) = map.insert(route_key.clone(), Route { out: our_out.clone(), kill: Some(kill.clone()) }) {
-            // Older connection for the same (peer, device): its route is gone
-            // from the table, so nothing new is queued for it any more.
-            drop(prev);
+            // An older connection for the same (peer, device) is ended, not
+            // just forgotten: it would otherwise go on holding its place in
+            // the pool and keep reading frames for a route that is not its own.
+            if let Some(n) = prev.kill {
+                n.notify_one();
+            }
         }
     }
 
@@ -1817,8 +1881,12 @@ async fn handle_connection(
         version,
         &our_out,
         &status_snapshot,
+        &device_auth,
+        &conns,
+        &activity,
+        tier,
     ) => r,
-        _ = kill.notified() => Err(invalid("device removed from the account's device list")),
+        _ = kill.notified() => Err(invalid("connection ended: replaced, removed from the device list or closed to make room")),
         w = &mut writer_task => match w {
             Ok(Ok(())) => Err(invalid("writer ended")),
             Ok(Err(e)) => Err(e),
@@ -1862,7 +1930,7 @@ async fn handle_connection(
     // What the writer had not written yet goes back to the front of the
     // offline queue (it was taken from there or arrived while the connection
     // was healthy), so ending a slow connection does not cost those frames.
-    requeue_unwritten(&route_key, &pending, &routes, our_out.take_unwritten().await).await;
+    requeue_unwritten(&route_key, &pending, &routes, tier, our_out.take_unwritten().await).await;
     dev_peer_log!("[{peer_addr}] disconnected ({peer_hex})");
     read_result
 }
@@ -1931,7 +1999,23 @@ async fn read_loop(
     version: u8,
     our_out: &OutHandle,
     status_snapshot: &Arc<RelayStatus>,
+    device_auth: &DeviceAuth,
+    conns: &Arc<ConnRegistry>,
+    activity: &Activity,
+    tier: Tier,
 ) -> std::io::Result<()> {
+    // How frames are read on this connection: how long it may be silent, how
+    // long a frame may take once begun, and where room for large frames comes
+    // from (a connection of a new identity draws on a smaller share).
+    let limits = *conns.limits();
+    let rules = FrameRules {
+        idle: limits.idle,
+        body: limits.body,
+        max_len: MAX_FRAME_BYTES as usize,
+        only_type: None,
+        budget: Some((conns.budget(), tier.is_new())),
+        idle_closed: Some(&conns.stats.idle_closed),
+    };
     // This connection's own composite key: push tokens, chain registrations
     // and the dedupe namespace are all per `(peer_id, device_id)`.
     let self_key = devices::store_key(self_id, self_device);
@@ -1948,17 +2032,18 @@ async fn read_loop(
         FrameRateLimiter::new(FRAME_RATE_BURST, FRAME_RATE_REFILL_PER_SEC, Instant::now());
     let mut status_limiter = out_queue::StatusLimiter::new(Instant::now());
     loop {
-        // Idle-timeout window resets per frame. A legitimate client
-        // in a quiet conversation can sit silently for up to
-        // `FRAME_READ_TIMEOUT` between frames; a slow-loris that
-        // sends bytes too slowly to complete a frame in that
-        // window gets dropped, freeing both the file descriptor
-        // and the concurrent-connection permit.
-        let frame = match tokio::time::timeout(FRAME_READ_TIMEOUT, read_frame(reader)).await {
-            Ok(Ok(f)) => f,
-            Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
-            Ok(Err(e)) => return Err(e),
-            Err(_) => return Err(invalid("frame idle timeout")),
+        // The idle window restarts with every frame, cover traffic included:
+        // an honest client sends cover after 30 s of silence, so a connection
+        // that is silent for `limits.idle` is gone or abandoned. Cover traffic
+        // does not make a connection count as active for the pool (see
+        // `Activity`), it only keeps it from timing out. A frame that is begun
+        // but not finished within `limits.body` ends the connection too. The
+        // guard returned with a large frame keeps its share of the read budget
+        // until this iteration is over.
+        let (frame, _read_budget) = match read_frame(reader, &rules).await {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(e) => return Err(e),
         };
         if frame.is_empty() {
             return Err(invalid("empty frame"));
@@ -1971,6 +2056,12 @@ async fn read_loop(
         let wait = frame_rate.throttle(Instant::now());
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
+        }
+        // Cover traffic and status requests prove the connection is alive, not
+        // that anybody is using it; only the other frames protect it when the
+        // pool has to give up a connection.
+        if !matches!(frame[0], FRAME_TYPE_COVER | FRAME_TYPE_STATUS_REQUEST) {
+            activity.real();
         }
         match frame[0] {
             FRAME_TYPE_HELLO => return Err(invalid("duplicate HELLO")),
@@ -2008,7 +2099,7 @@ async fn read_loop(
                 // be a probe of MAX_FRAME_BYTES). The frame_idle
                 // timeout enforcement runs on top of this, so a
                 // misbehaving client that floods covers is bounded
-                // by `MAX_CONCURRENT_CONNECTIONS` × frame rate.
+                // by the connection cap × frame rate.
                 if frame.len() != 1 + COVER_PAYLOAD_LEN {
                     return Err(invalid(&format!(
                         "COVER frame wrong size: expected {} bytes payload, got {}",
@@ -2264,6 +2355,7 @@ async fn read_loop(
                         frame,
                         parsed.ttl_seconds,
                         pending,
+                        device_auth,
                         PendingClass::Authorized(chain_id),
                     )
                     .await;
@@ -2558,6 +2650,20 @@ async fn read_loop(
                 };
                 drop(map);
                 if let Some(frame) = to_queue {
+                    // A seed carries no token, so anybody can address one to any
+                    // identity they make up. It is only worth a place in the
+                    // offline queue for a recipient this relay has heard of: one
+                    // that said HELLO v4 or v5 here, or registered a chain. An
+                    // honest counterpart that wants to be reached on this relay
+                    // has done that, and the seed also goes out through the
+                    // other relays. The table of verify keys is not a mark of
+                    // that: it is never read, and it refuses new identities once
+                    // full, which is what an attacker with many identities makes
+                    // it do.
+                    if !recipient_known(&to_key, device_auth, chain_validators).await {
+                        conns.stats.seeds_dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        continue;
+                    }
                     // Queue with the full MAX_PENDING_TTL — chain
                     // seeds carry no sender-chosen TTL field and are
                     // useful whenever the recipient drains, up to
@@ -2567,6 +2673,7 @@ async fn read_loop(
                         frame,
                         MAX_PENDING_TTL.as_secs() as u32,
                         pending,
+                        device_auth,
                         PendingClass::Seed(&parsed.from_id),
                     )
                     .await;
@@ -2597,6 +2704,17 @@ async fn read_loop(
     }
 }
 
+/// Whether this relay has heard of the recipient behind `key` (a route key):
+/// it said HELLO v4 or v5 here at some point, or registered a chain.
+async fn recipient_known(key: &[u8], device_auth: &DeviceAuth, chain_validators: &ChainValidators) -> bool {
+    if let Some((peer, _)) = devices::split_store_key(key) {
+        if device_auth.lock().await.knows(peer) {
+            return true;
+        }
+    }
+    chain_validators.lock().await.has_owner(key)
+}
+
 /// Which kind of frame a pending enqueue is. The class is the frame's origin
 /// in the offline queue: when a queue or the pool is full, the origin that
 /// holds the most gives way first, so one chain holder or one sending account
@@ -2618,8 +2736,15 @@ async fn enqueue_pending(
     frame: Vec<u8>,
     ttl_seconds: u32,
     pending: &Pending,
+    device_auth: &DeviceAuth,
     class: PendingClass<'_>,
 ) -> bool {
+    // The standing of the recipient decides which share of the pool its queue
+    // counts against. Read before the queue is locked, never both at once.
+    let tier = match devices::split_store_key(recipient) {
+        Some((peer, _)) => device_auth.lock().await.tier(peer),
+        None => Tier::New,
+    };
     // Per-peer cap + arrival-order eviction live in `PendingStore`.
     // The store defers the write to disk to its flush task: a graceful
     // shutdown flushes, a crash loses at most the frames of the last flush
@@ -2632,7 +2757,7 @@ async fn enqueue_pending(
         PendingClass::Seed(sender) => pending_store::Origin::Seed(sender.to_vec()),
     };
     let mut store = pending.lock().await;
-    match store.enqueue(recipient.to_vec(), entry, origin) {
+    match store.enqueue(recipient.to_vec(), entry, origin, tier) {
         Ok(pending_store::EnqueueOutcome::Stored { evicted }) => {
             if evicted > 0 {
                 dev_peer_log!(
@@ -2780,7 +2905,7 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
     let outcome = if queue.is_empty() { DrainOutcome::Delivered } else { DrainOutcome::Blocked };
     if outcome == DrainOutcome::Blocked {
         let mut store = pending.lock().await;
-        match store.restore_front(route_key, queue) {
+        match store.restore_front(route_key, queue, out.tier()) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} queued frames did not fit back into the offline queue"),
             Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
@@ -2825,7 +2950,7 @@ fn unwritten_entry(frame: Vec<u8>, now: u64) -> Option<PendingFrame> {
 /// Put frames a closed connection did not write back at the front of the
 /// offline queue of `route_key`, in their old order, and wake the pump of a
 /// newer connection of the same device so it hands them over.
-async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes, frames: Vec<Vec<u8>>) {
+async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes, tier: Tier, frames: Vec<Vec<u8>>) {
     let now = encrypted_file::unix_now();
     let queue: VecDeque<PendingFrame> = frames.into_iter().filter_map(|f| unwritten_entry(f, now)).collect();
     if queue.is_empty() {
@@ -2833,7 +2958,7 @@ async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes,
     }
     {
         let mut store = pending.lock().await;
-        match store.restore_front(route_key, queue) {
+        match store.restore_front(route_key, queue, tier) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} unwritten frames did not fit back into the offline queue"),
             Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
@@ -2930,11 +3055,15 @@ async fn check_delivery_token(
 /// registered. Periodic in-memory GC matches the documented 30-day
 /// TTL on a 1-hour tick.
 /// Judge a verified HELLO against the pinned device keys and lists. Returns the
-/// device ids a newer list removed.
-async fn admit_hello_devices(h: &ParsedHello, auth: &DeviceAuth) -> Result<Vec<u8>, String> {
+/// device ids a newer list removed and the standing of the identity.
+async fn admit_hello_devices(h: &ParsedHello, auth: &DeviceAuth) -> Result<(Vec<u8>, Tier), String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     if h.version < PROTOCOL_VERSION_V4 {
-        return auth.lock().await.admit_v3(&h.peer_id).map(|_| Vec::new()).map_err(|r| r.text().to_string());
+        // A v3 HELLO does not count as a sighting (it proves no device key), so it
+        // has the standing its identity already earned with v4 or v5, and an
+        // identity the relay has no record of is new.
+        let auth = auth.lock().await;
+        return auth.admit_v3(&h.peer_id).map(|_| (Vec::new(), auth.tier(&h.peer_id))).map_err(|r| r.text().to_string());
     }
     // The list is verified with the code the clients use (identity and list signatures),
     // before the store sees it. A bad list is ignored, it does not refuse the HELLO by itself.
@@ -2949,7 +3078,7 @@ async fn admit_hello_devices(h: &ParsedHello, auth: &DeviceAuth) -> Result<Vec<u
     auth.lock()
         .await
         .admit_v4(&h.peer_id, h.device_id, &h.device_pub, list.as_ref(), now)
-        .map(|a| a.removed_devices)
+        .map(|a| (a.removed_devices, a.tier))
         .map_err(|r| r.text().to_string())
 }
 
@@ -4171,30 +4300,96 @@ fn parse_apns_token(token: Vec<u8>) -> std::io::Result<Vec<u8>> {
     Ok(token)
 }
 
-async fn read_frame(reader: &mut (impl AsyncReadExt + Unpin)) -> std::io::Result<Vec<u8>> {
+/// How one frame is read: how long the relay waits for it and how large it may
+/// be, so that a connection that sends little or slowly holds a socket and
+/// little else.
+struct FrameRules<'a> {
+    /// Time for the first byte of the frame to arrive.
+    idle: Duration,
+    /// Time for the rest of the frame (length, type and body) once its first
+    /// byte is there, including the wait for room in the read budget.
+    body: Duration,
+    /// Longest frame accepted whatever its type (the per-type limits of
+    /// `max_frame_len` apply as well).
+    max_len: usize,
+    /// The only type accepted, if there is one.
+    only_type: Option<u8>,
+    /// Where room for large frames comes from, and whether the connection is of
+    /// an identity that is new. `None`: frames above `conn_registry::LARGE_FRAME`
+    /// are refused.
+    budget: Option<(&'a conn_registry::ReadBudget, bool)>,
+    /// Counts an expired idle time.
+    idle_closed: Option<&'a std::sync::atomic::AtomicU64>,
+}
+
+/// Read one frame. The returned guard keeps the read budget a large frame drew
+/// until the caller is done with the frame.
+async fn read_frame(
+    reader: &mut (impl AsyncReadExt + Unpin),
+    rules: &FrameRules<'_>,
+) -> std::io::Result<(Vec<u8>, Option<conn_registry::BudgetGuard>)> {
     let mut len_buf = [0u8; 4];
-    reader.read_exact(&mut len_buf).await?;
+    match tokio::time::timeout(rules.idle, reader.read_exact(&mut len_buf[..1])).await {
+        Ok(r) => {
+            r?;
+        }
+        Err(_) => {
+            if let Some(c) = rules.idle_closed {
+                c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "frame idle timeout"));
+        }
+    }
+    match tokio::time::timeout(rules.body, read_frame_rest(reader, rules, len_buf)).await {
+        Ok(r) => r,
+        Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "frame body timeout")),
+    }
+}
+
+async fn read_frame_rest(
+    reader: &mut (impl AsyncReadExt + Unpin),
+    rules: &FrameRules<'_>,
+    mut len_buf: [u8; 4],
+) -> std::io::Result<(Vec<u8>, Option<conn_registry::BudgetGuard>)> {
+    reader.read_exact(&mut len_buf[1..]).await?;
     let len = u32::from_be_bytes(len_buf);
     if len > MAX_FRAME_BYTES {
         return Err(invalid(&format!("frame too large: {len} bytes")));
     }
     if len == 0 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
     // The type decides how long the frame may be, so the type is read first
     // and a frame over its limit is refused before any of its body is.
     let mut frame_type = [0u8; 1];
     reader.read_exact(&mut frame_type).await?;
+    if rules.only_type.is_some_and(|t| t != frame_type[0]) {
+        return Err(invalid("first frame must be HELLO"));
+    }
     let Some(max) = max_frame_len(frame_type[0]) else {
         return Err(invalid(&format!("unknown frame type {}", frame_type[0])));
     };
-    if len as usize > max {
+    let len = len as usize;
+    if len > max || len > rules.max_len {
         return Err(invalid(&format!("frame type {} too large: {len} bytes", frame_type[0])));
     }
-    let mut payload = vec![0u8; len as usize];
+    // A large frame is only read when the shared budget has room for it; the
+    // budget stays taken while the caller handles the frame.
+    let held = if len > conn_registry::LARGE_FRAME {
+        let Some((budget, new)) = rules.budget else {
+            return Err(invalid("large frame before HELLO"));
+        };
+        match budget.acquire(len, new).await {
+            Some(g) => Some(g),
+            None => return Err(invalid("no room in the read budget for a large frame")),
+        }
+    } else {
+        None
+    };
+    let mut payload = vec![0u8; len];
     payload[0] = frame_type[0];
     reader.read_exact(&mut payload[1..]).await?;
-    Ok(payload)
+    Ok((payload, held))
 }
 
 async fn write_frame(
@@ -5714,7 +5909,7 @@ mod tests {
         let peer = b"peer-half-dead".to_vec();
         // Writer task exited: its receiver is dropped, but the entry is
         // still in the map (handle_connection only removes it once
-        // read_loop returns, up to FRAME_READ_TIMEOUT later).
+        // read_loop returns, up to the idle limit later).
         let (route, rx) = route_for(&test_pool(), PROTOCOL_VERSION);
         drop(rx);
         routes.lock().await.insert(peer.clone(), route);
@@ -6214,6 +6409,7 @@ mod tests {
                 key.clone(),
                 PendingFrame::new(vec![7u8; 10], encrypted_file::unix_now() + 600),
                 pending_store::Origin::Chain([1; 16]),
+                Tier::Established,
             )
             .unwrap();
         // A chain seed in the outbound queue: no TTL field, seed class.
@@ -6227,7 +6423,7 @@ mod tests {
         // Bundle exchange frames are never kept offline.
         let mut bundle = vec![FRAME_TYPE_BUNDLE_RESPONSE];
         bundle.extend_from_slice(&seed[1..]);
-        requeue_unwritten(&key, &pending, &routes, vec![canonical.clone(), seed.clone(), bundle, vec![1u8; 20]]).await;
+        requeue_unwritten(&key, &pending, &routes, Tier::Established, vec![canonical.clone(), seed.clone(), bundle, vec![1u8; 20]]).await;
         let drained = pending.lock().await.drain(&key).unwrap();
         let order: Vec<Vec<u8>> = drained.iter().map(|f| f.bytes().to_vec()).collect();
         assert_eq!(order, vec![canonical, seed, vec![7u8; 10]]);
@@ -6242,12 +6438,64 @@ mod tests {
         assert_eq!(drained[1].seed_sender_hex, Some(encrypted_file::hex_encode(&[6u8; 33])));
     }
 
+    /// A v3 HELLO has the standing its identity earned with v4 or v5 HELLOs; an
+    /// identity the relay has no record of is new.
+    #[tokio::test]
+    async fn a_hello_takes_the_standing_of_its_identity() {
+        let hello = |peer: &[u8]| ParsedHello {
+            version: PROTOCOL_VERSION,
+            device_id: 1,
+            peer_id: peer.to_vec(),
+            verify_key: vec![7u8; 33],
+            timestamp_secs: 0,
+            nonce: [0u8; HELLO_NONCE_LEN],
+            signature: Vec::new(),
+            device_pub: Vec::new(),
+            list: Vec::new(),
+            device_signature: Vec::new(),
+        };
+        let auth: DeviceAuth = Arc::new(Mutex::new(device_auth_store::DeviceAuthStore::in_memory()));
+        auth.lock().await.insert_established(b"old-hand");
+        assert_eq!(admit_hello_devices(&hello(b"old-hand"), &auth).await.unwrap().1, Tier::Established);
+        assert_eq!(admit_hello_devices(&hello(b"stranger"), &auth).await.unwrap().1, Tier::New);
+    }
+
+    /// A frame queued for a recipient counts against the share of the pool of
+    /// its standing: new recipients have a quarter, established ones the rest.
+    #[tokio::test]
+    async fn offline_frames_count_by_the_standing_of_the_recipient() {
+        let dir = tempfile::tempdir().unwrap();
+        let pending = pending_in(dir.path());
+        let auth: DeviceAuth = Arc::new(Mutex::new(device_auth_store::DeviceAuthStore::in_memory()));
+        auth.lock().await.insert_established(b"old-hand");
+        for peer in [&b"old-hand"[..], &b"stranger"[..]] {
+            let key = devices::store_key(peer, 1);
+            let stored = enqueue_pending(&key, vec![1u8; 50], 600, &pending, &auth, PendingClass::Authorized([9; 16])).await;
+            assert!(stored);
+        }
+        assert_eq!(pending.lock().await.new_queues(), 1, "only the stranger's queue is a new one");
+    }
+
+    /// Rules for reading frames in tests: nothing times out soon, large frames
+    /// may draw on `budget`.
+    fn test_rules(budget: Option<(&conn_registry::ReadBudget, bool)>) -> FrameRules<'_> {
+        FrameRules {
+            idle: Duration::from_secs(30),
+            body: Duration::from_secs(30),
+            max_len: MAX_FRAME_BYTES as usize,
+            only_type: None,
+            budget,
+            idle_closed: None,
+        }
+    }
+
     /// A frame over the limit of its type is refused from its header alone,
     /// before any of its body is read; one at the limit and the types without
     /// a limit behave as before.
     #[tokio::test]
     async fn read_frame_judges_the_length_by_the_type() {
         use tokio::io::AsyncWriteExt;
+        let rules = test_rules(None);
         let header = |len: usize, frame_type: u8| {
             let mut h = (len as u32).to_be_bytes().to_vec();
             h.push(frame_type);
@@ -6266,7 +6514,7 @@ mod tests {
         ] {
             let (mut tx, mut rx) = tokio::io::duplex(64);
             tx.write_all(&header(limit + 1, frame_type)).await.unwrap();
-            let err = tokio::time::timeout(Duration::from_secs(1), read_frame(&mut rx))
+            let err = tokio::time::timeout(Duration::from_secs(1), read_frame(&mut rx, &rules))
                 .await
                 .expect("refused without waiting for the body")
                 .unwrap_err();
@@ -6281,23 +6529,113 @@ mod tests {
             tx.write_all(&vec![0u8; 16_383]).await.unwrap();
             tx
         });
-        let cover = read_frame(&mut rx).await.unwrap();
+        let (cover, _) = read_frame(&mut rx, &rules).await.unwrap();
         assert_eq!((cover.len(), cover[0]), (1 + COVER_PAYLOAD_LEN, FRAME_TYPE_COVER));
-        let hello = read_frame(&mut rx).await.unwrap();
+        let (hello, _) = read_frame(&mut rx, &rules).await.unwrap();
         assert_eq!((hello.len(), hello[0]), (16_384, FRAME_TYPE_HELLO));
         let _tx = writer.await.unwrap();
         // A type clients never send, an empty frame, and the outer ceiling.
         for (len, frame_type) in [(5usize, 99u8), (5, FRAME_TYPE_STATUS_RESPONSE), (5, 14)] {
             let (mut tx, mut rx) = tokio::io::duplex(64);
             tx.write_all(&header(len, frame_type)).await.unwrap();
-            assert!(read_frame(&mut rx).await.is_err(), "type {frame_type}");
+            assert!(read_frame(&mut rx, &rules).await.is_err(), "type {frame_type}");
         }
         let (mut tx, mut rx) = tokio::io::duplex(64);
         tx.write_all(&0u32.to_be_bytes()).await.unwrap();
-        assert!(read_frame(&mut rx).await.unwrap().is_empty());
+        assert!(read_frame(&mut rx, &rules).await.unwrap().0.is_empty());
         let (mut tx, mut rx) = tokio::io::duplex(64);
         tx.write_all(&header(MAX_FRAME_BYTES as usize + 1, FRAME_TYPE_SEND)).await.unwrap();
-        assert!(read_frame(&mut rx).await.is_err());
+        assert!(read_frame(&mut rx, &rules).await.is_err());
+    }
+
+    /// Reading a frame is bounded in time and in size before anything is
+    /// handled: the first frame must be a HELLO of at most 16 KiB, a frame that
+    /// is begun must be finished, and a large one needs room in the read budget.
+    #[tokio::test]
+    async fn read_frame_bounds_time_size_and_budget() {
+        use tokio::io::AsyncWriteExt;
+        let header = |len: usize, frame_type: u8| {
+            let mut h = (len as u32).to_be_bytes().to_vec();
+            h.push(frame_type);
+            h
+        };
+        fn first(idle_closed: Option<&std::sync::atomic::AtomicU64>) -> FrameRules<'_> {
+            FrameRules {
+                idle: Duration::from_secs(30),
+                body: Duration::from_secs(30),
+                max_len: MAX_HELLO_FRAME_BYTES,
+                only_type: Some(FRAME_TYPE_HELLO),
+                budget: None,
+                idle_closed,
+            }
+        }
+        // A first frame of another type is refused from its header alone.
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        tx.write_all(&header(100, FRAME_TYPE_SEND)).await.unwrap();
+        let err = tokio::time::timeout(Duration::from_secs(1), read_frame(&mut rx, &first(None))).await.unwrap().unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        // So is a first frame longer than the longest HELLO, whatever its type's own limit.
+        let (mut tx, mut rx) = tokio::io::duplex(64);
+        tx.write_all(&header(MAX_HELLO_FRAME_BYTES + 1, FRAME_TYPE_HELLO)).await.unwrap();
+        let err = tokio::time::timeout(Duration::from_secs(1), read_frame(&mut rx, &first(None))).await.unwrap().unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+
+        // Silence is counted and ends the read.
+        let counter = std::sync::atomic::AtomicU64::new(0);
+        let (_tx, mut rx) = tokio::io::duplex(64);
+        let rules = FrameRules { idle: Duration::from_millis(50), idle_closed: Some(&counter), ..first(None) };
+        let err = read_frame(&mut rx, &rules).await.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(counter.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        // A frame that is begun and not finished ends the read, however long the idle time is.
+        let (mut tx, mut rx) = tokio::io::duplex(1024);
+        tx.write_all(&header(200_000, FRAME_TYPE_SEND)).await.unwrap();
+        tx.write_all(&[0u8; 100]).await.unwrap();
+        let budget = conn_registry::ReadBudget::new(1 << 20, Duration::from_millis(50));
+        let rules = FrameRules {
+            idle: Duration::from_secs(30),
+            body: Duration::from_millis(200),
+            max_len: MAX_FRAME_BYTES as usize,
+            only_type: None,
+            budget: Some((&budget, false)),
+            idle_closed: None,
+        };
+        let started = Instant::now();
+        let err = read_frame(&mut rx, &rules).await.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        // Its share of the budget was given back.
+        assert!(budget.acquire(1 << 20, false).await.is_some());
+
+        // A large frame is read with a share of the budget that is held until the guard goes,
+        // and refused when the budget has no room for it.
+        let big = vec![7u8; 100_000];
+        let mut one = header(big.len() + 1, FRAME_TYPE_SEND);
+        one.extend_from_slice(&big);
+        let budget = conn_registry::ReadBudget::new(150 * 1024, Duration::from_millis(50));
+        let rules = FrameRules {
+            idle: Duration::from_secs(30),
+            body: Duration::from_secs(30),
+            max_len: MAX_FRAME_BYTES as usize,
+            only_type: None,
+            budget: Some((&budget, false)),
+            idle_closed: None,
+        };
+        let (mut tx, mut rx) = tokio::io::duplex(512 * 1024);
+        tx.write_all(&one).await.unwrap();
+        tx.write_all(&one).await.unwrap();
+        let (frame, held) = read_frame(&mut rx, &rules).await.unwrap();
+        assert_eq!(frame.len(), big.len() + 1);
+        assert!(held.is_some());
+        let err = read_frame(&mut rx, &rules).await.unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "no room while the first frame is being handled");
+        drop(held);
+        // Without a budget (before the HELLO) a large frame is refused outright.
+        let (mut tx, mut rx) = tokio::io::duplex(512 * 1024);
+        tx.write_all(&one).await.unwrap();
+        let rules = FrameRules { budget: None, ..rules };
+        assert!(read_frame(&mut rx, &rules).await.is_err());
     }
 
     /// The pump ends when asked to, without being aborted.
@@ -6325,7 +6663,7 @@ mod tests {
         let key = b"recipient".to_vec();
         for i in 0..5u8 {
             let f = PendingFrame::new(vec![i; 100], encrypted_file::unix_now() + 600);
-            pending.lock().await.enqueue(key.clone(), f, pending_store::Origin::Chain([1; 16])).unwrap();
+            pending.lock().await.enqueue(key.clone(), f, pending_store::Origin::Chain([1; 16]), Tier::Established).unwrap();
         }
         let pool = OutPool::new(out_queue::OutLimits::new(250, 16, 1024 * 1024, Duration::from_secs(5)));
         let (out, rx) = pool.channel(false, PROTOCOL_VERSION_V4);
@@ -6379,7 +6717,7 @@ mod tests {
         let frame = vec![7u8; 100];
         assert!(routes.lock().await.get(&key).unwrap().deliver(frame.clone()).is_err());
         let f = PendingFrame::new(frame.clone(), encrypted_file::unix_now() + 600);
-        pending.lock().await.enqueue(key.clone(), f, pending_store::Origin::Chain([1; 16])).unwrap();
+        pending.lock().await.enqueue(key.clone(), f, pending_store::Origin::Chain([1; 16]), Tier::Established).unwrap();
         assert_eq!(settle_enqueued(&routes, &key).await, RouteState::Congested);
         // The pump tries once and is blocked; then the other connection ends
         // and gives its budget back, with no further frame for this one.

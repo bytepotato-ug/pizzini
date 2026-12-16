@@ -63,6 +63,7 @@
 
 use crate::devices;
 use crate::encrypted_file;
+use crate::standing::Tier;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fs;
@@ -275,6 +276,12 @@ impl Rank {
     /// `ask`, or, for a requester that holds nothing, at least as large as
     /// `ask`. The requester's own queue is not in the ranking while it is
     /// being worked on.
+    /// The queue that holds the most of the dimension, whatever the requester has.
+    fn largest(&self, bytes: bool) -> Option<Vec<u8>> {
+        let (_, _, key) = if bytes { self.by_bytes.last()? } else { self.by_frames.last()? };
+        Some(key.clone())
+    }
+
     fn giver(&self, bytes: bool, held: usize, ask: usize) -> Option<Vec<u8>> {
         let (size, _, key) = if bytes { self.by_bytes.last()? } else { self.by_frames.last()? };
         let gives = if held == 0 { *size >= ask } else { *size > held + ask };
@@ -293,6 +300,10 @@ struct Queue {
     /// Sequence number of the last frame queued; among equally large queues
     /// the youngest gives way first, the one that has been quiet stays.
     last: u64,
+    /// The recipient is an identity that is not yet established (see
+    /// `standing`): the queue counts against the share of the pool reserved
+    /// for those, and gives way before any queue of an established one.
+    is_new: bool,
 }
 
 impl Queue {
@@ -410,8 +421,16 @@ pub struct PendingStore {
     pending_path: PathBuf,
     key: [u8; encrypted_file::KEY_LEN],
     queues: HashMap<Vec<u8>, Queue>,
-    /// All queues, ranked by what they hold.
+    /// The queues of established recipients, ranked by what they hold.
     rank: Rank,
+    /// The queues of recipients that are new, ranked the same way.
+    new_rank: Rank,
+    /// Frames and bytes (with the keys) the queues of new recipients hold, and
+    /// what they may hold together: a quarter of the pool.
+    new_frame_total: usize,
+    new_byte_total: usize,
+    new_pool_frames: usize,
+    new_pool_bytes: usize,
     /// The queues that hold seeds, ranked by the seeds they hold.
     seed_rank: Rank,
     frame_total: usize,
@@ -537,6 +556,11 @@ impl PendingStore {
             key,
             queues: HashMap::new(),
             rank: Rank::default(),
+            new_rank: Rank::default(),
+            new_frame_total: 0,
+            new_byte_total: 0,
+            new_pool_frames: (max_total_frames / 4).max(1),
+            new_pool_bytes: (max_total_bytes / 4).max(1),
             seed_rank: Rank::default(),
             frame_total: 0,
             byte_total: 0,
@@ -581,6 +605,12 @@ impl PendingStore {
         self.queues.len()
     }
 
+    /// How many queues count against the share of new recipients (tests).
+    #[cfg(test)]
+    pub fn new_queues(&self) -> usize {
+        self.new_rank.by_bytes.len()
+    }
+
     /// What the store has given up or refused under pressure so far.
     pub fn stats(&self) -> PendingStats {
         self.stats
@@ -601,7 +631,13 @@ impl PendingStore {
     /// Take a queue out of the map, the indexes and the sums.
     fn detach(&mut self, peer_id: &[u8]) -> Option<Queue> {
         let q = self.queues.remove(peer_id)?;
-        self.rank.remove(peer_id, q.bytes, q.frames.len(), q.last);
+        if q.is_new {
+            self.new_rank.remove(peer_id, q.bytes, q.frames.len(), q.last);
+            self.new_frame_total -= q.frames.len();
+            self.new_byte_total -= q.bytes + peer_id.len();
+        } else {
+            self.rank.remove(peer_id, q.bytes, q.frames.len(), q.last);
+        }
         if q.seed_frames > 0 {
             self.seed_rank.remove(peer_id, q.seed_bytes, q.seed_frames, q.last);
         }
@@ -618,7 +654,13 @@ impl PendingStore {
         if q.frames.is_empty() {
             return;
         }
-        self.rank.add(&peer_id, q.bytes, q.frames.len(), q.last);
+        if q.is_new {
+            self.new_rank.add(&peer_id, q.bytes, q.frames.len(), q.last);
+            self.new_frame_total += q.frames.len();
+            self.new_byte_total += q.bytes + peer_id.len();
+        } else {
+            self.rank.add(&peer_id, q.bytes, q.frames.len(), q.last);
+        }
         if q.seed_frames > 0 {
             self.seed_rank.add(&peer_id, q.seed_bytes, q.seed_frames, q.last);
         }
@@ -645,34 +687,58 @@ impl PendingStore {
     /// of them in a queue, all seeds together at most half of it, a seed
     /// never pushes a token-authorised frame out of its queue, and a seed
     /// frame is at most `SEED_FRAME_BYTES` long.
+    ///
+    /// `tier` is the standing of the recipient. The queues of new recipients
+    /// together hold at most a quarter of the pool, and when the pool is full
+    /// they give up frames before any queue of an established recipient does;
+    /// a new recipient can never displace an established one.
     pub fn enqueue(
         &mut self,
         peer_id: Vec<u8>,
         frame: PendingFrame,
         origin: Origin,
+        tier: Tier,
     ) -> io::Result<EnqueueOutcome> {
         let frame = match origin {
             Origin::Chain(id) => frame.with_chain(&id),
             Origin::Seed(sender) => frame.with_seed_sender(&sender),
         };
-        Ok(self.enqueue_inner(peer_id, frame))
+        Ok(self.enqueue_inner(peer_id, frame, tier))
     }
 
-    fn enqueue_inner(&mut self, peer_id: Vec<u8>, frame: PendingFrame) -> EnqueueOutcome {
+    /// Set the standing of every queue from `tier_of`, which is given the key
+    /// of the queue. For after the store was loaded: the file does not keep it.
+    pub fn retag(&mut self, tier_of: impl Fn(&[u8]) -> Tier) {
+        let keys: Vec<Vec<u8>> = self.queues.keys().cloned().collect();
+        for k in keys {
+            if let Some(mut q) = self.detach(&k) {
+                q.is_new = tier_of(&k).is_new();
+                self.attach(k, q);
+            }
+        }
+    }
+
+    fn enqueue_inner(&mut self, peer_id: Vec<u8>, frame: PendingFrame, tier: Tier) -> EnqueueOutcome {
         let len = frame.byte_len();
         let too_large = len > self.max_queue_bytes
             || len + peer_id.len() > self.max_total_bytes
+            || (tier.is_new() && len + peer_id.len() > self.new_pool_bytes)
             || (frame.is_seed() && (len > self.seed_frame_bytes || len > self.seed_pool_bytes));
         if too_large {
             self.stats.pool_refused += 1;
             return EnqueueOutcome::Refused(Why::TooLarge);
         }
         let mut queue = self.detach(&peer_id).unwrap_or_default();
+        // The standing is read afresh on every enqueue, so a recipient that has
+        // become established takes its queue along with it.
+        let was_new = queue.is_new;
+        queue.is_new = tier.is_new();
         let mut queue_evicted = 0u32;
         let mut pool_evicted = 0u32;
         let result = self
             .room_in_queue(&mut queue, &frame, &mut queue_evicted)
             .and_then(|()| self.room_in_seed_pool(&mut queue, &frame, &mut pool_evicted))
+            .and_then(|()| self.room_in_new_pool(&peer_id, &mut queue, &frame, &mut pool_evicted))
             .and_then(|()| self.room_in_pool(&peer_id, &mut queue, &frame, &mut pool_evicted));
         self.stats.queue_evicted += u64::from(queue_evicted);
         self.stats.pool_evicted += u64::from(pool_evicted);
@@ -692,6 +758,9 @@ impl PendingStore {
                 EnqueueOutcome::Stored { evicted: queue_evicted + pool_evicted }
             }
             Err(why) => {
+                // Nothing was added: the queue keeps the standing it had, since
+                // what it holds may not fit the share of the other one.
+                queue.is_new = was_new;
                 self.attach(peer_id, queue);
                 self.stats.pool_refused += 1;
                 EnqueueOutcome::Refused(why)
@@ -766,7 +835,54 @@ impl PendingStore {
         }
     }
 
+    /// Make room for the frame of a new recipient in the share of the pool
+    /// reserved for new recipients, on the same terms as the pool itself but
+    /// among their queues only.
+    fn room_in_new_pool(
+        &mut self,
+        peer_id: &[u8],
+        queue: &mut Queue,
+        frame: &PendingFrame,
+        evicted: &mut u32,
+    ) -> Result<(), Why> {
+        if !queue.is_new {
+            return Ok(());
+        }
+        let len = frame.byte_len();
+        let mut steps = 0usize;
+        loop {
+            // `queue` is detached: its frames and its key are not in the sums.
+            let frames_over = self.new_frame_total + queue.frames.len() + 1 > self.new_pool_frames;
+            let bytes_over = self.new_byte_total + queue.bytes + peer_id.len() + len > self.new_pool_bytes;
+            if !frames_over && !bytes_over {
+                return Ok(());
+            }
+            steps += 1;
+            if steps > MAX_EVICTIONS_PER_ENQUEUE {
+                return Err(Why::NoRoom);
+            }
+            let giver = if bytes_over {
+                self.new_rank.giver(true, queue.bytes, len)
+            } else {
+                self.new_rank.giver(false, queue.frames.len(), 1)
+            };
+            match giver {
+                Some(other) => self.evict_from(&other, false, evicted),
+                None => {
+                    let seeds_only = frame.is_seed();
+                    let i = queue.victim(Some((frame.origin(), len)), seeds_only).ok_or(Why::NoRoom)?;
+                    queue.remove(i);
+                    *evicted += 1;
+                }
+            }
+        }
+    }
+
     /// Make room for `frame` in the pool as a whole (frame count and bytes).
+    /// A new recipient only ever displaces queues of other new recipients; an
+    /// established one displaces those first, and only then the largest
+    /// queue of another established recipient (if that is larger than its own
+    /// would be).
     fn room_in_pool(
         &mut self,
         peer_id: &[u8],
@@ -788,10 +904,11 @@ impl PendingStore {
             if steps > MAX_EVICTIONS_PER_ENQUEUE {
                 return Err(Why::NoRoom);
             }
-            let giver = if bytes_over {
-                self.rank.giver(true, queue.bytes, len)
+            let (held, ask) = if bytes_over { (queue.bytes, len) } else { (queue.frames.len(), 1) };
+            let giver = if queue.is_new {
+                self.new_rank.giver(bytes_over, held, ask)
             } else {
-                self.rank.giver(false, queue.frames.len(), 1)
+                self.new_rank.largest(bytes_over).or_else(|| self.rank.giver(bytes_over, held, ask))
             };
             match giver {
                 Some(other) => self.evict_from(&other, false, evicted),
@@ -849,7 +966,7 @@ impl PendingStore {
     /// longer fits under the per-peer, queue or pool limits (the newest of
     /// the restored frames first) is dropped, and the number dropped is
     /// returned. Nothing of anybody else's is displaced for it.
-    pub fn restore_front(&mut self, peer_id: &[u8], frames: VecDeque<PendingFrame>) -> io::Result<usize> {
+    pub fn restore_front(&mut self, peer_id: &[u8], frames: VecDeque<PendingFrame>, tier: Tier) -> io::Result<usize> {
         let now = encrypted_file::unix_now();
         let mut frames: VecDeque<PendingFrame> =
             frames.into_iter().filter(|f| !f.is_expired(now) && !f.bytes.is_empty()).collect();
@@ -857,6 +974,8 @@ impl PendingStore {
             return Ok(0);
         }
         let mut queue = self.detach(peer_id).unwrap_or_default();
+        let was_new = queue.is_new;
+        queue.is_new = tier.is_new();
         let mut room_frames = self
             .max_per_peer
             .saturating_sub(queue.frames.len())
@@ -866,6 +985,12 @@ impl PendingStore {
             .max_total_bytes
             .saturating_sub(used)
             .min(self.max_queue_bytes.saturating_sub(queue.bytes));
+        if queue.is_new {
+            // The share of the pool for new recipients holds for what comes back too.
+            room_frames = room_frames.min(self.new_pool_frames.saturating_sub(self.new_frame_total + queue.frames.len()));
+            room_bytes = room_bytes
+                .min(self.new_pool_bytes.saturating_sub(self.new_byte_total + queue.bytes + peer_id.len()));
+        }
         let mut room_seed_frames = self
             .seed_pool_frames
             .saturating_sub(self.seed_frame_total + queue.seed_frames);
@@ -893,6 +1018,7 @@ impl PendingStore {
             }
         }
         if keep.is_empty() {
+            queue.is_new = was_new;
             self.attach(peer_id.to_vec(), queue);
             return Ok(dropped);
         }
@@ -1032,15 +1158,19 @@ mod tests {
     impl PendingStore {
         /// A token-authorised frame of one fixed chain.
         fn put(&mut self, peer: Vec<u8>, frame: PendingFrame) -> io::Result<EnqueueOutcome> {
-            self.enqueue(peer, frame, Origin::Chain([0xC0; 16]))
+            self.enqueue(peer, frame, Origin::Chain([0xC0; 16]), Tier::Established)
         }
 
         fn put_chain(&mut self, peer: &[u8], frame: PendingFrame, chain: u8) -> EnqueueOutcome {
-            self.enqueue(peer.to_vec(), frame, Origin::Chain([chain; 16])).unwrap()
+            self.enqueue(peer.to_vec(), frame, Origin::Chain([chain; 16]), Tier::Established).unwrap()
+        }
+
+        fn put_new(&mut self, peer: &[u8], frame: PendingFrame, chain: u8) -> EnqueueOutcome {
+            self.enqueue(peer.to_vec(), frame, Origin::Chain([chain; 16]), Tier::New).unwrap()
         }
 
         fn put_seed(&mut self, peer: Vec<u8>, frame: PendingFrame, sender: &[u8]) -> io::Result<EnqueueOutcome> {
-            self.enqueue(peer, frame, Origin::Seed(sender.to_vec()))
+            self.enqueue(peer, frame, Origin::Seed(sender.to_vec()), Tier::Established)
         }
     }
 
@@ -1280,8 +1410,18 @@ mod tests {
             assert_eq!(self.key_total, keys);
             assert_eq!(self.seed_frame_total, seed_frames);
             assert_eq!(self.seed_byte_total, seed_bytes);
-            assert_eq!(self.rank.by_bytes.len(), self.queues.len());
-            assert_eq!(self.rank.by_frames.len(), self.queues.len());
+            let fresh = self.queues.values().filter(|q| q.is_new).count();
+            assert_eq!(self.rank.by_bytes.len(), self.queues.len() - fresh);
+            assert_eq!(self.rank.by_frames.len(), self.queues.len() - fresh);
+            assert_eq!(self.new_rank.by_bytes.len(), fresh);
+            assert_eq!(self.new_rank.by_frames.len(), fresh);
+            assert_eq!(self.new_frame_total, self.queues.values().filter(|q| q.is_new).map(|q| q.frames.len()).sum::<usize>());
+            assert_eq!(
+                self.new_byte_total,
+                self.queues.iter().filter(|(_, q)| q.is_new).map(|(k, q)| q.bytes + k.len()).sum::<usize>(),
+            );
+            assert!(self.new_frame_total <= self.new_pool_frames);
+            assert!(self.new_byte_total <= self.new_pool_bytes);
             let seeded = self.queues.values().filter(|q| q.seed_frames > 0).count();
             assert_eq!(self.seed_rank.by_bytes.len(), seeded);
             assert_eq!(self.seed_rank.by_frames.len(), seeded);
@@ -1289,8 +1429,9 @@ mod tests {
                 assert!(!q.frames.is_empty());
                 assert_eq!(q.bytes, q.frames.iter().map(|f| f.byte_len()).sum::<usize>());
                 assert_eq!(q.seed_frames, q.frames.iter().filter(|f| f.is_seed()).count());
-                assert!(self.rank.by_bytes.contains(&(q.bytes, q.last, k.clone())));
-                assert!(self.rank.by_frames.contains(&(q.frames.len(), q.last, k.clone())));
+                let rank = if q.is_new { &self.new_rank } else { &self.rank };
+                assert!(rank.by_bytes.contains(&(q.bytes, q.last, k.clone())));
+                assert!(rank.by_frames.contains(&(q.frames.len(), q.last, k.clone())));
                 assert!(q.frames.len() <= self.max_per_peer);
                 assert!(q.bytes <= self.max_queue_bytes);
             }
@@ -1509,8 +1650,10 @@ mod tests {
             state % n
         };
         let mut drained: Vec<(Vec<u8>, VecDeque<PendingFrame>)> = Vec::new();
-        for _ in 0..4000 {
+        for round in 0..4000u64 {
             let key = vec![20u8, next(12) as u8];
+            // Half of the recipients are new, and they all change standing now and then.
+            let tier = if (u64::from(key[1]) + round / 700) % 2 == 0 { Tier::New } else { Tier::Established };
             match next(10) {
                 0 => {
                     let got = store.drain(&key).unwrap();
@@ -1518,21 +1661,111 @@ mod tests {
                 }
                 1 => {
                     if let Some((k, frames)) = drained.pop() {
-                        store.restore_front(&k, frames).unwrap();
+                        store.restore_front(&k, frames, if k[1] % 2 == 0 { Tier::New } else { Tier::Established }).unwrap();
                     }
                 }
                 2 | 3 => {
                     let sender = [next(5) as u8; 33];
                     let len = 20 + next(2_100) as usize;
-                    let _ = store.put_seed(key, sized(len, next(250) as u8), &sender).unwrap();
+                    let frame = sized(len, next(250) as u8);
+                    let _ = store.enqueue(key, frame, Origin::Seed(sender.to_vec()), tier).unwrap();
                 }
                 _ => {
                     let len = 20 + next(3_000) as usize;
-                    store.put_chain(&key, sized(len, next(250) as u8), next(6) as u8);
+                    let frame = sized(len, next(250) as u8);
+                    let chain = next(6) as u8;
+                    store.enqueue(key, frame, Origin::Chain([chain; 16]), tier).unwrap();
                 }
             }
             store.check_invariants();
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ─── Standing: new recipients have a share, established ones keep theirs ───
+
+    /// New recipients together hold at most a quarter of the pool, however
+    /// many there are and however much they are sent.
+    #[test]
+    fn new_recipients_hold_at_most_a_quarter_of_the_pool() {
+        // 1,000,000 bytes of pool: 250,000 for new recipients.
+        let (mut store, dir) = pool("new-quarter", 100, 100_000, 1_000_000);
+        for round in 0..30u32 {
+            for i in 0..40u8 {
+                assert!(store.put_new(&[3, i], sized(5_000, (round % 200) as u8), i).is_stored());
+                store.check_invariants();
+            }
+        }
+        assert!(store.new_byte_total <= 250_000);
+        assert!(store.new_byte_total > 200_000, "the share is used, not wasted");
+        assert!(store.byte_total + store.key_total <= 250_000, "the rest of the pool is free: {}", store.byte_total);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A flood of new recipients cannot push an established recipient's frames
+    /// out, not even when the whole pool is full.
+    #[test]
+    fn new_recipients_never_displace_an_established_queue() {
+        let (mut store, dir) = pool("new-vs-established", 100, 100_000, 1_000_000);
+        let honest = vec![1u8, 1];
+        for i in 0..3u8 {
+            assert!(store.put_chain(&honest, sized(10_000, i + 1), 0xAA).is_stored());
+        }
+        // Established recipients fill most of the pool.
+        for i in 0..70u8 {
+            assert!(store.put_chain(&[2, i], sized(10_000, 9), i).is_stored());
+        }
+        for round in 0..30u32 {
+            for i in 0..60u8 {
+                let _ = store.put_new(&[3, i], sized(10_000, 7), i);
+                store.check_invariants();
+            }
+            let _ = round;
+        }
+        assert_eq!(store.queues.get(&honest).map(|q| q.frames.len()), Some(3));
+        for i in 0..70u8 {
+            assert_eq!(store.queues.get(&vec![2, i]).map(|q| q.frames.len()), Some(1));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An established recipient that finds the pool full takes the room from
+    /// the new recipients first.
+    #[test]
+    fn an_established_frame_takes_room_from_new_queues_first() {
+        let (mut store, dir) = pool("established-takes", 100, 100_000, 400_000);
+        for i in 0..9u8 {
+            assert!(store.put_new(&[3, i], sized(10_000, 7), i).is_stored());
+        }
+        for i in 0..30u8 {
+            assert!(store.put_chain(&[2, i], sized(10_000, 9), i).is_stored());
+        }
+        store.check_invariants();
+        let new_before = store.new_frame_total;
+        assert!(new_before > 0);
+        for i in 30..38u8 {
+            assert!(store.put_chain(&[2, i], sized(10_000, 9), i).is_stored(), "established {i} is stored");
+            store.check_invariants();
+        }
+        assert!(store.new_frame_total < new_before, "the new queues gave way");
+        for i in 0..38u8 {
+            assert_eq!(store.queues.get(&vec![2, i]).map(|q| q.frames.len()), Some(1));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A queue that was loaded from disk is established until its recipient is
+    /// asked about; `retag` sets the standing of every queue.
+    #[test]
+    fn retag_sets_the_standing_of_loaded_queues() {
+        let (mut store, dir) = pool("retag", 100, 1_000, 10_000_000);
+        for i in 0..4u8 {
+            store.put_chain(&[4, i], sized(100, 1), i);
+        }
+        store.retag(|k| if k[1] % 2 == 0 { Tier::New } else { Tier::Established });
+        store.check_invariants();
+        assert_eq!(store.new_rank.by_bytes.len(), 2);
+        assert_eq!(store.rank.by_bytes.len(), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1805,7 +2038,7 @@ mod tests {
         drained.pop_front();
         drained.pop_front();
         store.put(b"p".to_vec(), frame_with_ttl(9, 600)).unwrap();
-        assert_eq!(store.restore_front(b"p", drained).unwrap(), 0);
+        assert_eq!(store.restore_front(b"p", drained, Tier::Established).unwrap(), 0);
         let order: Vec<u8> = store.drain(b"p").unwrap().iter().map(|f| f.bytes()[0]).collect();
         assert_eq!(order, vec![3, 4, 9]);
     }
@@ -1824,7 +2057,7 @@ mod tests {
             store.put(b"p".to_vec(), frame_with_ttl(b, 600)).unwrap();
         }
         // Room for one of the three restored frames.
-        assert_eq!(store.restore_front(b"p", drained).unwrap(), 2);
+        assert_eq!(store.restore_front(b"p", drained, Tier::Established).unwrap(), 2);
         let order: Vec<u8> = store.drain(b"p").unwrap().iter().map(|f| f.bytes()[0]).collect();
         assert_eq!(order, vec![1, 7, 8]);
 
@@ -1836,7 +2069,7 @@ mod tests {
         }
         let drained = store.drain(b"p").unwrap();
         store.put(b"q".to_vec(), frame_with_ttl(5, 600)).unwrap();
-        assert_eq!(store.restore_front(b"p", drained).unwrap(), 1);
+        assert_eq!(store.restore_front(b"p", drained, Tier::Established).unwrap(), 1);
         assert_eq!(store.total_frames(), 2);
     }
 
@@ -1847,7 +2080,7 @@ mod tests {
         let mut store = open(&dir, 10);
         let mut q = VecDeque::new();
         q.push_back(PendingFrame::new(vec![1; 64], encrypted_file::unix_now().saturating_sub(5)));
-        assert_eq!(store.restore_front(b"p", q).unwrap(), 0);
+        assert_eq!(store.restore_front(b"p", q, Tier::Established).unwrap(), 0);
         assert!(!store.has_queue(b"p"));
     }
 }

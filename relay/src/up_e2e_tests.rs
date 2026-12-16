@@ -172,6 +172,7 @@ impl Harness {
         let status = Arc::new(RelayStatus::capture().unwrap());
 
         let out_pool = OutPool::new(out_queue::OutLimits::from_env());
+        let conns = crate::conn_registry::ConnRegistry::new(crate::conn_registry::ConnLimits::new(4096));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (r, pt) = (routes.clone(), push_tokens.clone());
@@ -196,11 +197,12 @@ impl Harness {
                     push_gate.clone(),
                     status.clone(),
                     out_pool.clone(),
+                    conns.clone(),
                 );
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, args.13, args.14, args.15, peer,
+                        args.11, args.12, args.13, args.14, args.15, args.16, peer,
                     )
                     .await;
                 });

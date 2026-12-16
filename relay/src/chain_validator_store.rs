@@ -244,6 +244,11 @@ impl ChainValidatorStore {
         self.map.len()
     }
 
+    /// Whether `owner` (a route key) has registered a chain that is still held.
+    pub fn has_owner(&self, owner: &[u8]) -> bool {
+        self.map.keys().any(|(p, _)| p.as_slice() == owner)
+    }
+
     /// Register a fresh chain. Idempotent on `(peer_id, chain_id)`:
     /// re-registering the same key with the same root/length is a
     /// no-op; conflicting registrations (same key, different root)

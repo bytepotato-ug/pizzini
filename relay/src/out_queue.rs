@@ -33,6 +33,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, Notify};
 
 use crate::devices;
+use crate::standing::Tier;
 
 /// Bytes one connection may have queued for writing.
 pub const OUT_QUEUE_BYTES: usize = 4 * 1024 * 1024;
@@ -203,6 +204,15 @@ pub struct OutHandle {
 }
 
 impl OutHandle {
+    /// The standing the connection was opened with.
+    pub fn tier(&self) -> Tier {
+        if self.neu {
+            Tier::New
+        } else {
+            Tier::Established
+        }
+    }
+
     /// Queue a canonical frame unless the connection is congested. On refusal
     /// (no room, congested or closed) the frame comes back unchanged so the
     /// caller can put it into the offline queue.

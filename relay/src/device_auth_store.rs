@@ -34,6 +34,7 @@
 //! seconds). A pin lost to a crash in that window is pinned again on the next HELLO.
 
 use crate::encrypted_file;
+use crate::standing::{Seen, Tier};
 use pizzini_device_list::SignedList;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -70,6 +71,8 @@ pub struct PeerAuth {
     /// Pinned device key per device id (index `id - 1`).
     pub keys: [Option<Vec<u8>>; MAX_DEVICES as usize],
     pub last_seen: u64,
+    /// On how many distinct days the relay has seen this identity (see `standing`).
+    pub seen: Seen,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -102,10 +105,12 @@ impl Refusal {
 }
 
 /// Outcome of an admitted HELLO: the devices that the list change took out (the
-/// caller drops their live routes and push tokens).
-#[derive(Debug, Default, PartialEq, Eq)]
+/// caller drops their live routes and push tokens) and the standing of the
+/// identity after this sighting was counted.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Admitted {
     pub removed_devices: Vec<u8>,
+    pub tier: Tier,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -115,6 +120,14 @@ struct DocEntry {
     devices: Vec<(u8, String)>,
     keys: Vec<(u8, String)>,
     last_seen: u64,
+    /// Standing (see `standing`). A record written before these fields existed
+    /// has all three at zero and is read as established.
+    #[serde(default)]
+    first_seen: u64,
+    #[serde(default)]
+    last_day: u32,
+    #[serde(default)]
+    days: u16,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -171,6 +184,26 @@ impl DeviceAuthStore {
 
     pub fn len(&self) -> usize {
         self.peers.len()
+    }
+
+    /// Whether the relay has a record of this identity (it said HELLO v4 or v5
+    /// at some point and was admitted).
+    pub fn knows(&self, peer_id: &[u8]) -> bool {
+        self.peers.contains_key(peer_id)
+    }
+
+    /// Standing of an identity. One the relay has no record of (HELLO v3 never
+    /// makes one) is new.
+    pub fn tier(&self, peer_id: &[u8]) -> Tier {
+        self.peers.get(peer_id).map(|p| p.seen.tier()).unwrap_or(Tier::New)
+    }
+
+    /// A record of an identity that has been seen for long, as if it had been
+    /// admitted on four different days (tests).
+    #[cfg(test)]
+    pub fn insert_established(&mut self, peer_id: &[u8]) {
+        let rec = PeerAuth { seen: Seen::legacy(encrypted_file::unix_now()), last_seen: encrypted_file::unix_now(), ..PeerAuth::default() };
+        self.peers.insert(peer_id.to_vec(), rec);
     }
 
     #[cfg(test)]
@@ -266,12 +299,14 @@ impl DeviceAuthStore {
             }
         }
         rec.last_seen = now;
+        rec.seen.touch(now);
+        let tier = rec.seen.tier();
         let changed = self.peers.get(peer_id) != Some(&rec);
         self.peers.insert(peer_id.to_vec(), rec);
         if changed {
             self.dirty = true;
         }
-        Ok(Admitted { removed_devices: removed })
+        Ok(Admitted { removed_devices: removed, tier })
     }
 
     /// Drop records not seen for `MAX_AGE_SECS`. Returns how many.
@@ -306,7 +341,16 @@ impl DeviceAuthStore {
                 .collect();
             doc.peers.insert(
                 encrypted_file::hex_encode(peer),
-                DocEntry { list_pub, counter, devices, keys, last_seen: a.last_seen },
+                DocEntry {
+                    list_pub,
+                    counter,
+                    devices,
+                    keys,
+                    last_seen: a.last_seen,
+                    first_seen: a.seen.first,
+                    last_day: a.seen.last_day,
+                    days: a.seen.days,
+                },
             );
         }
         let plain = serde_json::to_vec(&doc).map_err(io::Error::other)?;
@@ -335,7 +379,12 @@ impl Drop for DeviceAuthStore {
 }
 
 fn decode_entry(e: DocEntry) -> Option<PeerAuth> {
-    let mut a = PeerAuth { last_seen: e.last_seen, ..PeerAuth::default() };
+    let seen = if e.days == 0 && e.first_seen == 0 {
+        Seen::legacy(e.last_seen)
+    } else {
+        Seen { first: e.first_seen, last_day: e.last_day, days: e.days }
+    };
+    let mut a = PeerAuth { last_seen: e.last_seen, seen, ..PeerAuth::default() };
     if let Some(lp) = e.list_pub {
         let list_pub = encrypted_file::hex_decode(&lp)?;
         if e.devices.is_empty() || e.devices.len() > MAX_DEVICES as usize {
@@ -454,6 +503,56 @@ mod tests {
         let n = st.gc(1_000 + MAX_AGE_SECS + 1);
         assert_eq!(n, MAX_PEERS + 1);
         assert!(st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, 1_000 + MAX_AGE_SECS + 2).is_ok());
+    }
+
+    #[test]
+    fn an_identity_is_established_after_four_days_and_the_standing_is_kept_across_a_restart() {
+        const DAY: u64 = 86_400;
+        let dir = tempfile::tempdir().unwrap();
+        let a = acct();
+        let id = a.id_bytes();
+        let t0 = encrypted_file::unix_now() - 5 * DAY;
+        {
+            let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+            assert_eq!(st.tier(&id), Tier::New, "unknown identities are new");
+            for (i, expect) in [Tier::New, Tier::New, Tier::New, Tier::Established].into_iter().enumerate() {
+                let now = t0 + i as u64 * DAY;
+                let got = st.admit_v4(&id, 1, &a.dev(1), None, now).unwrap().tier;
+                assert_eq!(got, expect, "after {} days", i + 1);
+                // More HELLOs on the same day change nothing.
+                assert_eq!(st.admit_v4(&id, 1, &a.dev(1), None, now + 60).unwrap().tier, expect);
+            }
+            st.flush().unwrap();
+        }
+        let st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.tier(&id), Tier::Established);
+        assert!(st.knows(&id));
+    }
+
+    #[test]
+    fn a_record_written_before_standing_existed_loads_as_established() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = acct();
+        let id = a.id_bytes();
+        {
+            let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+            st.admit_v4(&id, 1, &a.dev(1), None, encrypted_file::unix_now()).unwrap();
+            // Rewrite the file the way an older relay did: without the standing fields.
+            let mut doc = Doc { version: 1, peers: HashMap::new() };
+            for (peer, p) in &st.peers {
+                let keys = p.keys.iter().enumerate().filter_map(|(i, k)| k.as_ref().map(|k| ((i + 1) as u8, encrypted_file::hex_encode(k)))).collect();
+                doc.peers.insert(
+                    encrypted_file::hex_encode(peer),
+                    DocEntry { keys, last_seen: p.last_seen, ..DocEntry::default() },
+                );
+            }
+            let plain = serde_json::to_vec(&doc).unwrap();
+            let cipher = encrypted_file::encrypt_with_aad(&st.key, &plain, AAD).unwrap();
+            encrypted_file::write_atomic(&dir.path().join(FILE_NAME), &cipher).unwrap();
+            st.dirty = false;
+        }
+        let st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert_eq!(st.tier(&id), Tier::Established);
     }
 
     #[test]
