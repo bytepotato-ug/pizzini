@@ -31,6 +31,7 @@ use std::collections::{BinaryHeap, HashMap};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 const FILE_NAME: &str = "chain_validators.bin";
@@ -212,6 +213,128 @@ pub struct ChainValidatorStore {
     /// Records appended to the journal since the last compaction; drives
     /// the `JOURNAL_COMPACT_THRESHOLD` compaction trigger.
     journal_len: u64,
+    /// The journal file with its queue of records not yet on disk. Shared with
+    /// the tickets handed out, so the wait for the disk happens outside the
+    /// lock around this store.
+    journal: Arc<Journal>,
+}
+
+/// Records are queued under the store's lock and made durable afterwards, by
+/// whoever needs them first. That caller writes everything queued so far with
+/// one write and one fsync (group commit), so concurrent token checks share an
+/// fsync and the chain lock is never held for a disk wait.
+struct Journal {
+    queue: std::sync::Mutex<JournalQueue>,
+    file: std::sync::Mutex<JournalFile>,
+    /// Tests: extra time each journal write waits before its fsync, standing
+    /// in for a slow disk.
+    #[cfg(test)]
+    fsync_delay_ms: std::sync::atomic::AtomicU64,
+}
+
+#[derive(Default)]
+struct JournalQueue {
+    /// Framed, encrypted records in the order the state changed.
+    buf: Vec<u8>,
+    /// Number of the last batch queued.
+    last_seq: u64,
+}
+
+struct JournalFile {
+    path: PathBuf,
+    /// Every batch up to this number is on disk (or subsumed by a snapshot).
+    durable_seq: u64,
+}
+
+/// What the queue may hold before new mutations are refused: with a disk that
+/// keeps failing, the records of refused tokens must not pile up without bound.
+const JOURNAL_QUEUE_LIMIT: usize = 4 * 1024 * 1024;
+
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    // A panic elsewhere must not turn every later token check into a panic.
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Journal {
+    fn new(path: PathBuf) -> Arc<Self> {
+        Arc::new(Journal {
+            queue: std::sync::Mutex::new(JournalQueue::default()),
+            file: std::sync::Mutex::new(JournalFile { path, durable_seq: 0 }),
+            #[cfg(test)]
+            fsync_delay_ms: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+
+    fn has_room(&self) -> bool {
+        lock(&self.queue).buf.len() < JOURNAL_QUEUE_LIMIT
+    }
+
+    /// Queue one batch (called under the store's lock, so the order of the
+    /// journal is the order of the state changes). Returns its number.
+    fn enqueue(&self, framed: &[u8]) -> u64 {
+        let mut q = lock(&self.queue);
+        q.buf.extend_from_slice(framed);
+        q.last_seq += 1;
+        q.last_seq
+    }
+
+    /// Return once batch `seq` is on disk. The first caller to find work
+    /// writes all that is queued; callers whose batch it covered find it done.
+    fn wait_durable(&self, seq: u64) -> io::Result<()> {
+        use std::io::Write;
+        let mut file = lock(&self.file);
+        if file.durable_seq >= seq {
+            return Ok(());
+        }
+        let (buf, last) = {
+            let mut q = lock(&self.queue);
+            (std::mem::take(&mut q.buf), q.last_seq)
+        };
+        let result = (|| {
+            let mut f = fs::OpenOptions::new().create(true).append(true).open(&file.path)?;
+            let start = f.metadata()?.len();
+            let written = f.write_all(&buf);
+            #[cfg(test)]
+            std::thread::sleep(Duration::from_millis(self.fsync_delay_ms.load(std::sync::atomic::Ordering::SeqCst)));
+            // sync_all flushes the appended bytes and the file-size metadata.
+            // The directory entry is already durable (ensure_journal_durable_
+            // exists), so no parent-dir fsync is needed on the hot path.
+            let synced = written.and_then(|_| f.sync_all());
+            if synced.is_err() {
+                // Cut off a partial write so a retry cannot leave a torn record
+                // in the middle of the journal.
+                let _ = f.set_len(start);
+            }
+            synced
+        })();
+        match result {
+            Ok(()) => {
+                file.durable_seq = last;
+                Ok(())
+            }
+            Err(e) => {
+                // Keep the records for the next caller: nothing is reported
+                // durable that is not, and a disk that recovers catches up.
+                let mut q = lock(&self.queue);
+                q.buf.splice(0..0, buf);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Proof that a mutation is queued in the journal. `wait` returns once it is
+/// on disk; the caller drops the store's lock first.
+#[must_use = "the change counts as committed only after wait() returns"]
+pub struct JournalTicket {
+    journal: Arc<Journal>,
+    seq: u64,
+}
+
+impl JournalTicket {
+    pub fn wait(self) -> io::Result<()> {
+        self.journal.wait_durable(self.seq)
+    }
 }
 
 #[derive(Debug)]
@@ -289,7 +412,7 @@ impl ChainValidatorStore {
 
         let mut store = ChainValidatorStore {
             path,
-            journal_path,
+            journal_path: journal_path.clone(),
             key,
             map,
             owners: HashMap::new(),
@@ -297,6 +420,7 @@ impl ChainValidatorStore {
             next_seq: 0,
             evicted: 0,
             journal_len: replayed,
+            journal: Journal::new(journal_path.clone()),
         };
         store.rebuild_index();
         // Make the journal file exist with a durable directory entry, so
@@ -353,6 +477,21 @@ impl ChainValidatorStore {
         self.register_for(reg, devices::PRIMARY_DEVICE, Tier::Established)
     }
 
+    /// Tests: make every journal append from now on take `ms` longer.
+    #[cfg(test)]
+    pub fn set_fsync_delay_ms(&mut self, ms: u64) {
+        self.journal.fsync_delay_ms.store(ms, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Tests: make every chain look as if it was last used `secs` ago.
+    #[cfg(test)]
+    pub fn age_all_for_test(&mut self, secs: u64) {
+        for st in self.map.values_mut() {
+            st.last_used_unix = st.last_used_unix.saturating_sub(secs);
+            st.registered_unix = st.registered_unix.saturating_sub(secs);
+        }
+    }
+
     /// Register a chain for `(reg.peer_id, device)`.
     ///
     /// A registration is never refused for lack of room. An owner over its own
@@ -367,20 +506,39 @@ impl ChainValidatorStore {
         device: u8,
         tier: Tier,
     ) -> io::Result<RegisterOutcome> {
+        let (outcome, ticket) = self.register_for_queued(reg, device, tier)?;
+        if let Some(ticket) = ticket {
+            ticket.wait()?;
+        }
+        Ok(outcome)
+    }
+
+    /// `register_for` without the wait for the disk: the record is queued and
+    /// the ticket must be waited on, after the caller has dropped its lock on
+    /// the store, before the registration is reported as done.
+    pub fn register_for_queued(
+        &mut self,
+        reg: ChainRegistration,
+        device: u8,
+        tier: Tier,
+    ) -> io::Result<(RegisterOutcome, Option<JournalTicket>)> {
         if !devices::is_valid_device(device) {
-            return Ok(RegisterOutcome::BadDevice);
+            return Ok((RegisterOutcome::BadDevice, None));
         }
         let owner = devices::store_key(&reg.peer_id, device);
         if reg.length == 0 || reg.length > MAX_CHAIN_LENGTH {
-            return Ok(RegisterOutcome::BadLength);
+            return Ok((RegisterOutcome::BadLength, None));
         }
         let now = encrypted_file::unix_now();
         let key = (owner.clone(), reg.chain_id);
         if let Some(existing) = self.map.get(&key) {
             if existing.root == reg.root && existing.length == reg.length {
-                return Ok(RegisterOutcome::AlreadyRegistered);
+                return Ok((RegisterOutcome::AlreadyRegistered, None));
             }
-            return Ok(RegisterOutcome::Conflict);
+            return Ok((RegisterOutcome::Conflict, None));
+        }
+        if !self.journal.has_room() {
+            return Err(io::Error::other("journal queue full"));
         }
         self.note_owner(&owner, tier);
         let bound = if tier.is_new() { self.limits.new_per_owner } else { self.limits.established_per_owner };
@@ -409,8 +567,8 @@ impl ChainValidatorStore {
             removed: false,
         });
         // The tombstones and the new chain go down in one write and one fsync.
-        self.append_records(&records)?;
-        Ok(RegisterOutcome::Registered)
+        let ticket = self.append_records(&records)?;
+        Ok((RegisterOutcome::Registered, Some(ticket)))
     }
 
     /// Put `state` in the map and in the index of its owner. Returns the state
@@ -541,20 +699,43 @@ impl ChainValidatorStore {
         index: u32,
         value: &[u8; CHAIN_VALUE_LEN],
     ) -> io::Result<ValidateOutcome> {
+        let (outcome, ticket) = self.validate_for_queued(peer_id, device, chain_id, index, value)?;
+        if let Some(ticket) = ticket {
+            ticket.wait()?;
+        }
+        Ok(outcome)
+    }
+
+    /// `validate_for` without the wait for the disk. An accepted token comes
+    /// with a ticket: the caller drops its lock on the store and waits on it
+    /// before treating the token as spent (the replay guarantee: a crash after
+    /// the answer cannot roll the cursor back). Waiting outside the lock lets
+    /// concurrent checks share one fsync.
+    pub fn validate_for_queued(
+        &mut self,
+        peer_id: &[u8],
+        device: u8,
+        chain_id: &[u8; CHAIN_ID_LEN],
+        index: u32,
+        value: &[u8; CHAIN_VALUE_LEN],
+    ) -> io::Result<(ValidateOutcome, Option<JournalTicket>)> {
         let owner = devices::store_key(peer_id, device);
         let key = (owner.clone(), *chain_id);
+        if !self.journal.has_room() {
+            return Err(io::Error::other("journal queue full"));
+        }
         let Some(state) = self.map.get_mut(&key) else {
-            return Ok(ValidateOutcome::UnknownChain);
+            return Ok((ValidateOutcome::UnknownChain, None));
         };
         if index == 0 || index <= state.last_index || index > state.length {
-            return Ok(ValidateOutcome::OutOfRange);
+            return Ok((ValidateOutcome::OutOfRange, None));
         }
         let delta = index - state.last_index;
         // F-MEM-07 / F-RP-02: bound the forward walk to a small constant so a
         // single presentation cannot force a multi-hundred-thousand BLAKE3
         // loop under the global lock. Reject an oversized jump before hashing.
         if delta > MAX_VALIDATE_STEPS {
-            return Ok(ValidateOutcome::OutOfRange);
+            return Ok((ValidateOutcome::OutOfRange, None));
         }
         let mut current = *value;
         for _ in 0..delta {
@@ -586,7 +767,7 @@ impl ChainValidatorStore {
             diff |= current[i] ^ state.last_value[i];
         }
         if diff != 0 {
-            return Ok(ValidateOutcome::BadChainValue);
+            return Ok((ValidateOutcome::BadChainValue, None));
         }
         state.last_index = index;
         state.last_value = *value;
@@ -594,11 +775,11 @@ impl ChainValidatorStore {
         // Clone the advanced state so the `&mut self.map` borrow held by
         // `state` ends before `append_journal` reborrows `&mut self`.
         let advanced = state.clone();
-        // PZ-H2: persist the advance via an O(1) fsync'd journal append.
-        // The append is durable BEFORE we return `Accepted` — that is the
-        // replay guarantee (a crash after the OK can't roll the cursor back).
-        self.append_journal(&owner, chain_id, &advanced)?;
-        Ok(ValidateOutcome::Accepted)
+        // PZ-H2: persist the advance via an O(1) fsync'd journal append. The
+        // record is queued here and made durable by the ticket's wait, BEFORE
+        // the caller treats the token as accepted.
+        let ticket = self.append_journal(&owner, chain_id, &advanced)?;
+        Ok((ValidateOutcome::Accepted, Some(ticket)))
     }
 
     /// Drop entries whose `last_used_unix` is older than `max_age`.
@@ -648,7 +829,7 @@ impl ChainValidatorStore {
         owner: &[u8],
         chain_id: &[u8; CHAIN_ID_LEN],
         state: &ChainState,
-    ) -> io::Result<()> {
+    ) -> io::Result<JournalTicket> {
         let rec = JournalRecord {
             key: composite_key(owner, chain_id),
             entry: stored_entry_of(state),
@@ -657,9 +838,11 @@ impl ChainValidatorStore {
         self.append_records(std::slice::from_ref(&rec))
     }
 
-    /// Append records in one write and one fsync (the registration of a chain
-    /// that gives up others must not cost one fsync per tombstone).
-    fn append_records(&mut self, records: &[JournalRecord]) -> io::Result<()> {
+    /// Queue records as one batch (one write and one fsync once they are made
+    /// durable: the registration of a chain that gives up others must not cost
+    /// one fsync per tombstone). Compacts instead when the journal has grown
+    /// past `JOURNAL_COMPACT_THRESHOLD`; the ticket is then already satisfied.
+    fn append_records(&mut self, records: &[JournalRecord]) -> io::Result<JournalTicket> {
         let mut framed = Vec::new();
         for rec in records {
             let plaintext = serde_json::to_vec(rec).map_err(io::Error::other)?;
@@ -671,33 +854,31 @@ impl ChainValidatorStore {
             framed.extend_from_slice(&len.to_be_bytes());
             framed.extend_from_slice(&ciphertext);
         }
-        {
-            use std::io::Write;
-            let mut f = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.journal_path)?;
-            f.write_all(&framed)?;
-            // sync_all flushes the appended bytes + the file-size metadata.
-            // The directory entry is already durable (ensure_journal_durable_
-            // exists), so no parent-dir fsync is needed on the hot path.
-            f.sync_all()?;
-        }
+        let seq = self.journal.enqueue(&framed);
         self.journal_len += records.len() as u64;
         if self.journal_len >= JOURNAL_COMPACT_THRESHOLD {
             self.compact()?;
         }
-        Ok(())
+        Ok(JournalTicket { journal: self.journal.clone(), seq })
     }
 
     /// Rewrite the snapshot from the in-memory map, then truncate the
     /// journal. Order matters: the snapshot (which subsumes every journal
     /// record) is made durable FIRST, so a crash before truncation just
-    /// leaves stale journal records that monotonic replay ignores.
+    /// leaves stale journal records that monotonic replay ignores. Records
+    /// still queued are subsumed too, so they are dropped and count as durable.
     fn compact(&mut self) -> io::Result<()> {
+        let mut file = lock(&self.journal.file);
+        #[cfg(test)]
+        std::thread::sleep(Duration::from_millis(
+            self.journal.fsync_delay_ms.load(std::sync::atomic::Ordering::SeqCst),
+        ));
         self.write_snapshot()?;
         self.truncate_journal()?;
         self.journal_len = 0;
+        let mut q = lock(&self.journal.queue);
+        q.buf.clear();
+        file.durable_seq = q.last_seq;
         Ok(())
     }
 
@@ -1208,6 +1389,105 @@ mod tests {
             store2.validate(&reg.peer_id, &reg.chain_id, 2, &t2).unwrap(),
             ValidateOutcome::Accepted,
         );
+    }
+
+    fn reg_of(chain: u8, root: [u8; 32]) -> ChainRegistration {
+        ChainRegistration { peer_id: [0x88; 33], chain_id: [chain; 16], root, length: 16 }
+    }
+
+    /// Queued changes are in memory at once and on disk after one wait: the
+    /// ticket of the last one makes the earlier ones durable too (one write,
+    /// one fsync), and a reload sees every cursor.
+    #[test]
+    fn one_wait_makes_a_whole_group_of_queued_changes_durable() {
+        let tmp = TempDir::new().unwrap();
+        let mut chains = Vec::new();
+        let mut tickets = Vec::new();
+        {
+            let mut store = make_store(tmp.path());
+            for n in 1..=5u8 {
+                let (root, positions) = fresh_chain([n; 32], 16);
+                let reg = reg_of(n, root);
+                let (out, t) = store.register_for_queued(reg, 1, Tier::Established).unwrap();
+                assert_eq!(out, RegisterOutcome::Registered);
+                tickets.push(t.unwrap());
+                let t1 = token_at(&positions, 16, 1);
+                let (out, t) = store.validate_for_queued(&reg.peer_id, 1, &reg.chain_id, 1, &t1).unwrap();
+                assert_eq!(out, ValidateOutcome::Accepted);
+                tickets.push(t.unwrap());
+                chains.push((reg, positions));
+            }
+            // The state moved on in memory before anything was waited for.
+            let (_, t) = store
+                .validate_for_queued(&chains[0].0.peer_id, 1, &chains[0].0.chain_id, 1, &token_at(&chains[0].1, 16, 1))
+                .unwrap();
+            assert!(t.is_none(), "a replay is refused and queues nothing");
+            // Waiting for the last ticket covers all earlier ones.
+            tickets.pop().unwrap().wait().unwrap();
+            for t in tickets {
+                t.wait().unwrap();
+            }
+        }
+        let mut again = make_store(tmp.path());
+        for (reg, positions) in &chains {
+            let t1 = token_at(positions, 16, 1);
+            assert_eq!(again.validate(&reg.peer_id, &reg.chain_id, 1, &t1).unwrap(), ValidateOutcome::OutOfRange);
+            let t2 = token_at(positions, 16, 2);
+            assert_eq!(again.validate(&reg.peer_id, &reg.chain_id, 2, &t2).unwrap(), ValidateOutcome::Accepted);
+        }
+    }
+
+    /// A failed write reports an error to its caller, leaves no torn record
+    /// behind and keeps the queued records for the next wait, which writes
+    /// them once the disk works again.
+    #[test]
+    fn a_failed_journal_write_is_reported_and_retried_without_a_torn_record() {
+        let tmp = TempDir::new().unwrap();
+        let (root, positions) = fresh_chain([0x31; 32], 16);
+        let reg = reg_of(0x31, root);
+        let good_path;
+        {
+            let mut store = make_store(tmp.path());
+            let (_, t) = store.register_for_queued(reg, 1, Tier::Established).unwrap();
+            t.unwrap().wait().unwrap();
+            let (_, t) = store.validate_for_queued(&reg.peer_id, 1, &reg.chain_id, 1, &token_at(&positions, 16, 1)).unwrap();
+            let ticket = t.unwrap();
+            good_path = lock(&store.journal.file).path.clone();
+            lock(&store.journal.file).path = tmp.path().join("missing-dir").join("journal");
+            assert!(ticket.wait().is_err(), "the caller of a failed write sees the error");
+            lock(&store.journal.file).path = good_path;
+            // A later change finds the earlier record still queued and writes both.
+            let (_, t) = store.validate_for_queued(&reg.peer_id, 1, &reg.chain_id, 2, &token_at(&positions, 16, 2)).unwrap();
+            t.unwrap().wait().unwrap();
+        }
+        let mut again = make_store(tmp.path());
+        assert_eq!(
+            again.validate(&reg.peer_id, &reg.chain_id, 2, &token_at(&positions, 16, 2)).unwrap(),
+            ValidateOutcome::OutOfRange,
+            "the cursor at index 2 survived the restart",
+        );
+        assert_eq!(
+            again.validate(&reg.peer_id, &reg.chain_id, 3, &token_at(&positions, 16, 3)).unwrap(),
+            ValidateOutcome::Accepted,
+        );
+    }
+
+    /// With a disk that keeps failing, new changes are refused once the queue
+    /// is full instead of piling up records without bound.
+    #[test]
+    fn a_full_journal_queue_refuses_new_changes() {
+        let tmp = TempDir::new().unwrap();
+        let (root, positions) = fresh_chain([0x41; 32], 16);
+        let reg = reg_of(0x41, root);
+        let mut store = make_store(tmp.path());
+        store.register(reg).unwrap();
+        lock(&store.journal.queue).buf.resize(JOURNAL_QUEUE_LIMIT, 0);
+        let refused = store.validate_for_queued(&reg.peer_id, 1, &reg.chain_id, 1, &token_at(&positions, 16, 1));
+        assert!(refused.is_err());
+        // Nothing moved: the same token is still good once the queue drains.
+        lock(&store.journal.queue).buf.clear();
+        let (out, _) = store.validate_for_queued(&reg.peer_id, 1, &reg.chain_id, 1, &token_at(&positions, 16, 1)).unwrap();
+        assert_eq!(out, ValidateOutcome::Accepted);
     }
 
     /// PZ-H2 crash-safety: an advance is durable via the append-only

@@ -34,6 +34,7 @@
 //! seconds). A pin lost to a crash in that window is pinned again on the next HELLO.
 
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
 use crate::standing::{self, Seen, Tier};
 use pizzini_device_list::SignedList;
 use serde::{Deserialize, Serialize};
@@ -135,6 +136,7 @@ pub struct DeviceAuthStore {
     max_peers: usize,
     evicted: u64,
     dirty: bool,
+    order: WriteOrder,
 }
 
 impl std::fmt::Debug for DeviceAuthStore {
@@ -146,7 +148,7 @@ impl std::fmt::Debug for DeviceAuthStore {
 impl DeviceAuthStore {
     #[cfg(test)]
     pub fn in_memory() -> Self {
-        DeviceAuthStore { path: None, key: [0u8; encrypted_file::KEY_LEN], peers: HashMap::new(), max_peers: standing::MAX_PEERS, evicted: 0, dirty: false }
+        DeviceAuthStore { path: None, key: [0u8; encrypted_file::KEY_LEN], peers: HashMap::new(), max_peers: standing::MAX_PEERS, evicted: 0, dirty: false, order: WriteOrder::new() }
     }
 
     /// Lower the limit of the table.
@@ -180,7 +182,7 @@ impl DeviceAuthStore {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        Ok(DeviceAuthStore { path: Some(path), key, peers, max_peers, evicted: 0, dirty: false })
+        Ok(DeviceAuthStore { path: Some(path), key, peers, max_peers, evicted: 0, dirty: false, order: WriteOrder::new() })
     }
 
     pub fn len(&self) -> usize {
@@ -347,8 +349,10 @@ impl DeviceAuthStore {
         n
     }
 
-    fn persist(&self) -> io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
+    /// The job that writes the current state, or none for a store without a
+    /// file. The document is built here, under the caller's lock.
+    fn write_job(&self) -> Option<WriteJob> {
+        let path = self.path.as_ref()?;
         let mut doc = Doc { version: 1, peers: HashMap::new() };
         for (peer, a) in &self.peers {
             let (list_pub, counter, devices) = match &a.list {
@@ -379,11 +383,17 @@ impl DeviceAuthStore {
                 },
             );
         }
-        let plain = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let cipher = encrypted_file::encrypt_with_aad(&self.key, &plain, AAD)?;
-        encrypted_file::write_atomic(path, &cipher)
+        Some(self.order.job(path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other)))
     }
 
+    fn persist(&self) -> io::Result<()> {
+        match self.write_job() {
+            Some(job) => job.run(),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -391,6 +401,20 @@ impl DeviceAuthStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for DeviceAuthStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        self.write_job()
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -666,4 +690,17 @@ mod tests {
         assert_eq!(st.admit_v3(&a.id_bytes()).unwrap_err(), Refusal::V3ForPinnedPeer);
         assert_eq!(st.admit_v4(&a.id_bytes(), 2, &a.dev(3), None, encrypted_file::unix_now()).unwrap_err(), Refusal::WrongDeviceKey);
     }
+
+    /// A slow disk must not hold the store lock while the file is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lock_is_free_while_the_file_is_written() {
+        let dir = std::env::temp_dir().join(format!("pizzini-relay-auth-offlock-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let mut store = DeviceAuthStore::load_or_create(&dir).unwrap();
+        store.order.set_delay_ms(400);
+        store.dirty = true;
+        let store = crate::persist::assert_lock_free_during_flush(store, "device auth").await;
+        assert!(!store.dirty, "a finished write leaves nothing due");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

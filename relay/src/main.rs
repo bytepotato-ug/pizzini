@@ -114,6 +114,7 @@ mod device_auth_store;
 mod devices;
 mod encrypted_file;
 mod out_queue;
+mod persist;
 mod pending_store;
 mod pq_pin_store;
 mod pq_verify;
@@ -1690,24 +1691,9 @@ fn spawn_store_flush(
         tick.tick().await;
         loop {
             tick.tick().await;
-            {
-                let mut store = pending.lock().await;
-                if let Err(e) = store.flush() {
-                    eprintln!("[pizzini-relay] warn: pending flush failed: {e}");
-                }
-            }
-            {
-                let mut store = bundle_req_rate.lock().await;
-                if let Err(e) = store.flush() {
-                    eprintln!("[pizzini-relay] warn: bundle-req-rate flush failed: {e}");
-                }
-            }
-            {
-                let mut store = push_tokens.lock().await;
-                if let Err(e) = store.flush() {
-                    eprintln!("[pizzini-relay] warn: push-tokens flush failed: {e}");
-                }
-            }
+            persist::flush_off_lock(&pending, "pending").await;
+            persist::flush_off_lock(&bundle_req_rate, "bundle-req-rate").await;
+            persist::flush_off_lock(&push_tokens, "push-tokens").await;
         }
     });
 }
@@ -2345,11 +2331,7 @@ async fn read_loop(
                         continue;
                     }
                 };
-                let outcome = match chain_validators
-                    .lock()
-                    .await
-                    .register_for(reg, self_device, tier)
-                {
+                let outcome = match register_chain(&chain_validators, reg, self_device, tier).await {
                     Ok(o) => o,
                     Err(e) => {
                         dev_peer_elog!(
@@ -3175,10 +3157,20 @@ async fn check_delivery_token(
         ));
     }
     let v2 = parse_v2_token(&parsed.token).map_err(|e| format!("v2 token malformed: {e}"))?;
-    let mut store = chain_validators.lock().await;
-    let outcome = store
-        .validate_for(&parsed.to_id, parsed.to_device, &v2.chain_id, v2.index, &v2.value)
-        .map_err(|e| format!("chain-validator persist failed: {e}"))?;
+    // The state change and the queuing of its journal record happen under the
+    // lock; the fsync does not. The wait for the disk comes after the lock is
+    // released, so concurrent token checks share one fsync instead of queueing
+    // behind one each. `persist::blocking` keeps the runtime's other tasks
+    // running while a worker waits (and covers a compaction, which writes the
+    // snapshot under the lock).
+    let (outcome, ticket) = {
+        let mut store = chain_validators.lock().await;
+        persist::blocking(|| store.validate_for_queued(&parsed.to_id, parsed.to_device, &v2.chain_id, v2.index, &v2.value))
+            .map_err(|e| format!("chain-validator persist failed: {e}"))?
+    };
+    if let Some(ticket) = ticket {
+        persist::blocking(|| ticket.wait()).map_err(|e| format!("chain-validator persist failed: {e}"))?;
+    }
     match outcome {
         chain_validator_store::ValidateOutcome::Accepted => Ok(v2.chain_id),
         chain_validator_store::ValidateOutcome::UnknownChain => Err(format!(
@@ -3234,8 +3226,8 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
         let mut last_gc = Instant::now();
         loop {
             tick.tick().await;
-            let mut store = auth.lock().await;
             if last_gc.elapsed() >= Duration::from_secs(60 * 60) {
+                let mut store = auth.lock().await;
                 let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let n = store.gc(now);
                 if n > 0 {
@@ -3248,9 +3240,7 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
                 }
                 last_gc = Instant::now();
             }
-            if let Err(e) = store.flush() {
-                eprintln!("[pizzini-relay] warn: device-auth flush failed: {e}");
-            }
+            persist::flush_off_lock(&auth, "device-auth").await;
         }
     });
 }
@@ -3270,8 +3260,8 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
         let mut last_gc = Instant::now();
         loop {
             tick.tick().await;
-            let mut store = pins.lock().await;
             if last_gc.elapsed() >= Duration::from_secs(60 * 60) {
+                let mut store = pins.lock().await;
                 let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                 let n = store.gc(now);
                 if n > 0 {
@@ -3283,9 +3273,7 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
                 }
                 last_gc = Instant::now();
             }
-            if let Err(e) = store.flush() {
-                eprintln!("[pizzini-relay] warn: pq-pin flush failed: {e}");
-            }
+            persist::flush_off_lock(&pins, "pq-pin").await;
         }
     });
 }
@@ -3314,6 +3302,40 @@ fn spawn_push_tokens_gc(push_tokens: PushTokens) {
     });
 }
 
+/// Record a chain registration. The record is queued under the lock and made
+/// durable after it is released, so the wait for the disk does not hold up the
+/// token checks of other connections.
+async fn register_chain(
+    chain_validators: &ChainValidators,
+    reg: chain_validator_store::ChainRegistration,
+    device: u8,
+    tier: Tier,
+) -> std::io::Result<chain_validator_store::RegisterOutcome> {
+    let (outcome, ticket) = {
+        let mut store = chain_validators.lock().await;
+        persist::blocking(|| store.register_for_queued(reg, device, tier))?
+    };
+    if let Some(ticket) = ticket {
+        persist::blocking(|| ticket.wait())?;
+    }
+    Ok(outcome)
+}
+
+/// One GC pass over the chain register. Compaction writes the snapshot under
+/// the lock, so the work goes through `persist::blocking`. Returns the count
+/// of chains given up for room since start, for the pressure report.
+async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
+    let mut store = validators.lock().await;
+    match persist::blocking(|| store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL)) {
+        Ok(0) => {}
+        Ok(n) => println!("chain-validator GC: pruned {n} → {}", store.len()),
+        Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
+    }
+    // Pressure on the register as a count only, never for whom, and
+    // only when it changed.
+    store.evicted()
+}
+
 /// Periodic GC for the chain-validator store. Chains are
 /// O(contacts), not O(messages), so the GC tick is sparse.
 fn spawn_chain_validator_gc(validators: ChainValidators) {
@@ -3322,16 +3344,7 @@ fn spawn_chain_validator_gc(validators: ChainValidators) {
         let mut reported_evicted = 0u64;
         loop {
             tick.tick().await;
-            let mut store = validators.lock().await;
-            match store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL) {
-                Ok(0) => {}
-                Ok(n) => println!("chain-validator GC: pruned {n} → {}", store.len()),
-                Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
-            }
-            // Pressure on the register as a count only, never for whom, and
-            // only when it changed.
-            let evicted = store.evicted();
-            drop(store);
+            let evicted = chain_validator_gc_once(&validators).await;
             if evicted != reported_evicted {
                 println!("chain-validator: chains_evicted={evicted} (since start)");
                 reported_evicted = evicted;
@@ -5311,6 +5324,202 @@ mod tests {
         check_delivery_token(&sibling_parsed, &sibling_relay)
             .await
             .expect("the sender's genuine sibling-scoped token still validates");
+    }
+
+    /// A chain register on a disk that takes `delay_ms` per write, with one
+    /// registered chain of `positions` (length 8) for `to_id`.
+    async fn slow_register(delay_ms: u64) -> (ChainValidators, Vec<[u8; 32]>, Vec<u8>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "pizzini-relay-slow-chain-{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let validators: ChainValidators =
+            Arc::new(Mutex::new(chain_validator_store::ChainValidatorStore::load_or_create(&dir, CHAIN_VALIDATOR_IDLE_TTL).unwrap()));
+        let mut positions = vec![[0x55u8; 32]];
+        for _ in 0..8 {
+            let next = *blake3::hash(positions.last().unwrap()).as_bytes();
+            positions.push(next);
+        }
+        let to_id = vec![0xAB; 33];
+        validators
+            .lock()
+            .await
+            .register(chain_validator_store::ChainRegistration {
+                peer_id: to_id.as_slice().try_into().unwrap(),
+                chain_id: [0xCD; 16],
+                root: positions[8],
+                length: 8,
+            })
+            .unwrap();
+        validators.lock().await.set_fsync_delay_ms(delay_ms);
+        (validators, positions, to_id, dir)
+    }
+
+    /// Counts how often a 10 ms timer fires on the runtime's only worker.
+    fn spawn_ticker() -> (Arc<std::sync::atomic::AtomicU32>, tokio::task::JoinHandle<()>) {
+        let ticks = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let handle = {
+            let ticks = ticks.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            })
+        };
+        (ticks, handle)
+    }
+
+    /// The journal fsync of a delivery token is done under the chain lock, so a
+    /// slow disk must not also take the runtime's worker away from other tasks.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_slow_journal_does_not_stall_the_runtime_during_a_token_check() {
+        let (validators, positions, to_id, dir) = slow_register(400).await;
+        let (ticks, ticker) = spawn_ticker();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let before = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        let mut token = vec![0xCD; 16];
+        token.extend_from_slice(&1u32.to_be_bytes());
+        token.extend_from_slice(&positions[7]);
+        let parsed = ParsedSealed { to_id, to_device: 1, ttl_seconds: 3600, token, sealed_offset: 0 };
+        let checked = tokio::spawn(async move { check_delivery_token(&parsed, &validators).await });
+        checked.await.unwrap().expect("the token is valid");
+        let during = ticks.load(std::sync::atomic::Ordering::SeqCst) - before;
+        ticker.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(during >= 10, "other tasks ran only {during} times while a token waited for the journal");
+    }
+
+    /// Same for the registration of a chain.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_slow_journal_does_not_stall_the_runtime_during_a_registration() {
+        let (validators, positions, _to_id, dir) = slow_register(400).await;
+        let (ticks, ticker) = spawn_ticker();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let before = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        let reg = chain_validator_store::ChainRegistration {
+            peer_id: [0xEF; 33],
+            chain_id: [0x01; 16],
+            root: positions[8],
+            length: 8,
+        };
+        let v = validators.clone();
+        tokio::spawn(async move { register_chain(&v, reg, 1, Tier::Established).await }).await.unwrap().unwrap();
+        let during = ticks.load(std::sync::atomic::Ordering::SeqCst) - before;
+        ticker.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(during >= 10, "other tasks ran only {during} times while a registration waited for the journal");
+    }
+
+    /// Same for the periodic GC, whose compaction writes the snapshot.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_slow_disk_does_not_stall_the_runtime_during_the_chain_gc() {
+        let (validators, _positions, _to_id, dir) = slow_register(400).await;
+        // Make the chain look idle for longer than the TTL so the pass has work to do.
+        validators.lock().await.age_all_for_test(CHAIN_VALIDATOR_IDLE_TTL.as_secs() + 10);
+        let (ticks, ticker) = spawn_ticker();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let before = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        let v = validators.clone();
+        tokio::spawn(async move { chain_validator_gc_once(&v).await }).await.unwrap();
+        let during = ticks.load(std::sync::atomic::Ordering::SeqCst) - before;
+        ticker.abort();
+        assert_eq!(validators.lock().await.len(), 0, "the idle chain was pruned");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(during >= 10, "other tasks ran only {during} times while the GC waited for the disk");
+    }
+
+    /// The fsync of a token check is not done under the chain lock: while one
+    /// check waits for a slow disk, the lock is free for everyone else.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_chain_lock_is_free_while_a_token_waits_for_the_disk() {
+        let (validators, positions, to_id, dir) = slow_register(400).await;
+        let mut token = vec![0xCD; 16];
+        token.extend_from_slice(&1u32.to_be_bytes());
+        token.extend_from_slice(&positions[7]);
+        let parsed = ParsedSealed { to_id: to_id.clone(), to_device: 1, ttl_seconds: 3600, token, sealed_offset: 0 };
+        let v = validators.clone();
+        let checked = tokio::spawn(async move { check_delivery_token(&parsed, &v).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let started = Instant::now();
+        let known = validators.lock().await.has_owner(&devices::store_key(&to_id, 1));
+        let waited = started.elapsed();
+        assert!(known);
+        assert!(waited < Duration::from_millis(50), "the chain lock was held for {waited:?} during the fsync");
+        checked.await.unwrap().expect("the token is valid");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Token checks on different chains that arrive together share fsyncs:
+    /// eight checks on a disk that takes 100 ms per fsync finish in well under
+    /// the eight times one fsync that a lock held across the fsync would cost.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_token_checks_share_the_journal_fsync() {
+        let (validators, positions, to_id, dir) = slow_register(0).await;
+        // Seven more chains for the same recipient, then the slow disk.
+        for c in 1..8u8 {
+            let reg = chain_validator_store::ChainRegistration {
+                peer_id: to_id.as_slice().try_into().unwrap(),
+                chain_id: [c; 16],
+                root: positions[8],
+                length: 8,
+            };
+            validators.lock().await.register(reg).unwrap();
+        }
+        validators.lock().await.set_fsync_delay_ms(100);
+        let started = Instant::now();
+        let mut tasks = Vec::new();
+        for c in 1..8u8 {
+            let mut token = vec![c; 16];
+            token.extend_from_slice(&1u32.to_be_bytes());
+            token.extend_from_slice(&positions[7]);
+            let parsed = ParsedSealed { to_id: to_id.clone(), to_device: 1, ttl_seconds: 3600, token, sealed_offset: 0 };
+            let v = validators.clone();
+            tasks.push(tokio::spawn(async move { check_delivery_token(&parsed, &v).await }));
+        }
+        for t in tasks {
+            t.await.unwrap().expect("the token is valid");
+        }
+        let took = started.elapsed();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(took < Duration::from_millis(450), "seven checks took {took:?} with 100 ms per fsync");
+    }
+
+    /// Measurement: how long the chain lock is held per token check when one
+    /// fsync takes 20 ms. The wait for the disk happens after the lock is
+    /// released, so the hold time is far below the fsync. Ignored: it measures,
+    /// it does not guard anything.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn chain_lock_hold_time_with_a_20_ms_fsync() {
+        let (validators, positions, to_id, dir) = slow_register(20).await;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let prober = {
+            let validators = validators.clone();
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                let mut worst = Duration::ZERO;
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    let started = Instant::now();
+                    drop(validators.lock().await);
+                    worst = worst.max(started.elapsed());
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                worst
+            })
+        };
+        for i in 1..=6u32 {
+            let mut token = vec![0xCD; 16];
+            token.extend_from_slice(&i.to_be_bytes());
+            token.extend_from_slice(&positions[(8 - i) as usize]);
+            let parsed = ParsedSealed { to_id: to_id.clone(), to_device: 1, ttl_seconds: 3600, token, sealed_offset: 0 };
+            check_delivery_token(&parsed, &validators).await.expect("valid token");
+        }
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let held = prober.await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("worst wait for the chain lock during six token checks with a 20 ms fsync: {held:?}");
     }
 
     // ─── F-203 fix-review attack vectors ──────────────────────────────────

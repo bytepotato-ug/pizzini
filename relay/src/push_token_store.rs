@@ -38,6 +38,7 @@
 
 use crate::devices;
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
 use crate::standing::Tier;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -196,6 +197,7 @@ pub struct PushTokenStore {
     /// remove / GC tick. Crash-loss of an un-flushed token registration
     /// is recoverable — the iOS client re-registers on every reconnect.
     dirty: bool,
+    order: WriteOrder,
 }
 
 // Manual `Debug` rather than `#[derive]` — a derived impl would print
@@ -277,6 +279,7 @@ impl PushTokenStore {
             refused: 0,
             // A migrated file is rewritten in the new format by the next flush.
             dirty: migrated,
+            order: WriteOrder::new(),
         })
     }
 
@@ -464,11 +467,12 @@ impl PushTokenStore {
         self.map.get(peer_id).map(|e| (e.target.clone(), e.tier))
     }
 
-    /// Serialize the in-memory map, encrypt, and atomically replace
-    /// the file. Uses `encrypted_file::write_atomic` so a crash
+    /// The job that writes the current state (the document is built here,
+    /// under the caller's lock; serializing, encrypting and the atomic
+    /// replacement happen where the job runs). Uses `encrypted_file::write_atomic` so a crash
     /// mid-write can never corrupt the canonical file — the rename
     /// is the commit point.
-    fn persist(&self) -> io::Result<()> {
+    fn write_job(&self) -> WriteJob {
         let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
         for (peer_id, Entry { target, refreshed: ts, tier }) in &self.map {
             let Some(key_str) = devices::key_to_string(peer_id) else { continue };
@@ -492,14 +496,17 @@ impl PushTokenStore {
                 }
             }
         }
-        let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
-        encrypted_file::write_atomic(&self.tokens_path, &ciphertext)
+        self.order.job(self.tokens_path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other))
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        self.write_job().run()
     }
 
     /// PZ-H2: write pending mutations to disk if any, then clear dirty.
     /// Called periodically from `main.rs` and on `Drop`. No-op when
     /// clean — an idle relay rewrites nothing.
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -507,6 +514,20 @@ impl PushTokenStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for PushTokenStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        Some(self.write_job())
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -1167,4 +1188,17 @@ mod tests {
         assert_eq!(store.lookup(&key_n(2)).unwrap().1, Tier::Established);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// A slow disk must not hold the store lock while the file is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lock_is_free_while_the_file_is_written() {
+        let dir = fresh_state_dir("offlock");
+        let mut store = PushTokenStore::load_or_create(&dir).unwrap();
+        store.order.set_delay_ms(400);
+        store.dirty = true;
+        let store = crate::persist::assert_lock_free_during_flush(store, "push token").await;
+        assert!(!store.dirty, "a finished write leaves nothing due");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

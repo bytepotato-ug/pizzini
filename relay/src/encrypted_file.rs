@@ -121,6 +121,25 @@ pub fn encrypt_with_aad(
     Ok(out)
 }
 
+/// Like `encrypt_with_aad`, but seals `buf` where it stands. The caller has
+/// put the plaintext after `NONCE_LEN` reserved bytes; on return `buf` holds the
+/// same `[nonce || ciphertext + tag]` envelope. A document of tens of
+/// megabytes is thereby encrypted without a second copy of it.
+pub fn seal_in_place(key: &[u8; KEY_LEN], buf: &mut Vec<u8>, aad: &[u8]) -> io::Result<()> {
+    use chacha20poly1305::aead::AeadInPlace;
+    if buf.len() < NONCE_LEN {
+        return Err(io::Error::other("seal_in_place: nonce space missing"));
+    }
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+    let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let tag = cipher
+        .encrypt_in_place_detached(&nonce, aad, &mut buf[NONCE_LEN..])
+        .map_err(|_| io::Error::other("ChaCha20-Poly1305 encrypt failed"))?;
+    buf[..NONCE_LEN].copy_from_slice(nonce.as_slice());
+    buf.extend_from_slice(&tag);
+    Ok(())
+}
+
 /// Decrypt a `[12-byte nonce || ciphertext + tag]` envelope produced
 /// by `encrypt`. Returns the plaintext or an `io::Error` if the
 /// envelope is truncated, the tag doesn't verify (wrong key /

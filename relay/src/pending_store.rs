@@ -63,12 +63,14 @@
 
 use crate::devices;
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
 use crate::standing::Tier;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const PENDING_FILE_NAME: &str = "pending.bin";
 const KEY_FILE_NAME: &str = "pending.key";
@@ -102,14 +104,13 @@ const MAX_EVICTIONS_PER_ENQUEUE: usize = 4096;
 mod hex_bytes {
     use super::*;
 
-    #[allow(clippy::ptr_arg)]
-    pub fn serialize<S: Serializer>(bytes: &Vec<u8>, s: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(bytes: &Arc<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&encrypted_file::hex_encode(bytes))
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
         let text = String::deserialize(d)?;
-        Ok(encrypted_file::hex_decode(&text).unwrap_or_default())
+        Ok(Arc::new(encrypted_file::hex_decode(&text).unwrap_or_default()))
     }
 }
 
@@ -125,7 +126,8 @@ pub struct PendingFrame {
     /// handed verbatim to the recipient's writer task on reconnect.
     /// Hex-encoded on disk for JSON-safety.
     #[serde(rename = "bytes_hex", with = "hex_bytes")]
-    bytes: Vec<u8>,
+    /// Shared, so a snapshot for the file write copies no frame.
+    bytes: Arc<Vec<u8>>,
     /// Absolute expiry as unix-epoch seconds. The pre-persistence
     /// implementation used `Instant`, which doesn't survive process
     /// bounds; this is wall-clock so a queued frame survives a
@@ -181,7 +183,7 @@ impl PendingFrame {
     /// Callers that have a `Duration` ttl should add it to
     /// `encrypted_file::unix_now()` first.
     pub fn new(bytes: Vec<u8>, expires_at_unix: u64) -> Self {
-        Self { bytes, expires_at_unix, seed_sender_hex: None, chain_hex: None }
+        Self { bytes: Arc::new(bytes), expires_at_unix, seed_sender_hex: None, chain_hex: None }
     }
 
     /// The raw frame bytes.
@@ -193,11 +195,12 @@ impl PendingFrame {
     /// `put_bytes` gives them back (a connection that does not take the frame
     /// returns them).
     pub fn take_bytes(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.bytes)
+        // The only other holder is a snapshot being written; then this copies.
+        Arc::try_unwrap(std::mem::take(&mut self.bytes)).unwrap_or_else(|shared| shared.as_ref().clone())
     }
 
     pub fn put_bytes(&mut self, bytes: Vec<u8>) {
-        self.bytes = bytes;
+        self.bytes = Arc::new(bytes);
     }
 
     pub fn is_expired(&self, now_unix: u64) -> bool {
@@ -243,11 +246,12 @@ struct StoreDoc {
     queues: HashMap<String, VecDeque<PendingFrame>>,
 }
 
-/// The same document, borrowed, so writing it copies no frame.
+/// The same document for writing: the frames share their bytes with the
+/// store, so taking it under the lock copies no frame.
 #[derive(Serialize)]
-struct StoreDocRef<'a> {
+struct StoreDocOut {
     version: u32,
-    queues: HashMap<String, &'a VecDeque<PendingFrame>>,
+    queues: HashMap<String, VecDeque<PendingFrame>>,
 }
 
 /// Queues ordered by how much they hold, once by bytes and once by frames,
@@ -459,6 +463,7 @@ pub struct PendingStore {
     /// offline queue is best-effort by threat-model definition; the
     /// replay-critical store has its own append-only journal.
     dirty: bool,
+    order: WriteOrder,
 }
 
 /// Why a frame was not queued.
@@ -577,6 +582,7 @@ impl PendingStore {
             seed_frame_bytes: SEED_FRAME_BYTES,
             stats: PendingStats::default(),
             dirty: migrated,
+            order: WriteOrder::new(),
         };
         for (peer_id, frames) in loaded {
             let mut q = Queue::from_frames(frames);
@@ -1061,24 +1067,28 @@ impl PendingStore {
         Ok(dropped)
     }
 
-    /// Serialize the in-memory queues, encrypt, atomically replace
-    /// the file. Same shape as `PushTokenStore::persist` — the
-    /// `encrypted_file::write_atomic` call is the commit point.
-    fn persist(&self) -> io::Result<()> {
+    /// The job that writes the current queues. The document is taken here,
+    /// under the caller's lock, and costs a clone of the queue structure only
+    /// (the frame bytes are shared); serializing, encrypting and the atomic
+    /// replacement happen where the job runs, which is not under the lock.
+    fn write_job(&self) -> WriteJob {
         let mut queues = HashMap::new();
         for (peer_id, queue) in &self.queues {
             let Some(key_str) = devices::key_to_string(peer_id) else { continue };
-            queues.insert(key_str, &queue.frames);
+            queues.insert(key_str, queue.frames.clone());
         }
-        let doc = StoreDocRef { version: DOC_VERSION, queues };
-        let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
-        encrypted_file::write_atomic(&self.pending_path, &ciphertext)
+        let doc = StoreDocOut { version: DOC_VERSION, queues };
+        self.order.job(self.pending_path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other))
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        self.write_job().run()
     }
 
     /// PZ-H2: write pending mutations to disk if there are any, then
     /// clear the dirty flag. Called periodically from `main.rs` and on
     /// `Drop`. No-op when clean — an idle relay rewrites nothing.
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -1086,6 +1096,20 @@ impl PendingStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for PendingStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        Some(self.write_job())
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -2082,5 +2106,117 @@ mod tests {
         q.push_back(PendingFrame::new(vec![1; 64], encrypted_file::unix_now().saturating_sub(5)));
         assert_eq!(store.restore_front(b"p", q, Tier::Established).unwrap(), 0);
         assert!(!store.has_queue(b"p"));
+    }
+
+    /// A slow disk must not hold the store lock: while the file is being
+    /// written the store takes new frames and hands out queues at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_store_stays_usable_while_its_file_is_written() {
+        let (mut store, dir) = pool("offlock", 100, 1000, 8 * 1024 * 1024);
+        store.order.set_delay_ms(500);
+        for i in 0..50u8 {
+            store.put(devices::store_key(&[i; 32], 1), sized(1024, i)).unwrap();
+        }
+        store.dirty = true;
+        assert_eq!(store.total_frames(), 50);
+        let store = Arc::new(tokio::sync::Mutex::new(store));
+        let flushing = {
+            let store = store.clone();
+            tokio::spawn(async move { crate::persist::flush_off_lock(&store, "pending").await })
+        };
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let started = std::time::Instant::now();
+        {
+            let mut s = store.lock().await;
+            s.put(devices::store_key(&[200; 32], 1), sized(1024, 200)).unwrap();
+            assert_eq!(s.drain(&devices::store_key(&[0; 32], 1)).unwrap().len(), 1);
+        }
+        assert!(started.elapsed() < Duration::from_millis(100), "the store lock waited for the disk: {:?}", started.elapsed());
+        flushing.await.unwrap();
+        // The file holds the state of the moment the flush started, the changes made
+        // meanwhile are due at the next one.
+        let on_disk = PendingStore::load_or_create(&dir, 100, 1000, 8 * 1024 * 1024).unwrap();
+        assert_eq!(on_disk.total_frames(), 50);
+        assert!(store.lock().await.dirty);
+        drop(on_disk);
+        crate::persist::flush_off_lock(&*store, "pending").await;
+        let on_disk = PendingStore::load_or_create(&dir, 100, 1000, 8 * 1024 * 1024).unwrap();
+        assert_eq!(on_disk.total_frames(), 50, "50 + 1 new - 1 drained");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Handing a frame to a connection while a snapshot of it is waiting to be
+    /// written must neither lose the frame nor change what the snapshot holds.
+    #[test]
+    fn taking_a_frame_leaves_a_pending_snapshot_intact() {
+        let (mut store, dir) = pool("snapshot", 100, 1000, 8 * 1024 * 1024);
+        let key = devices::store_key(&[1; 32], 1);
+        store.put(key.clone(), sized(64, 9)).unwrap();
+        store.dirty = true;
+        let job = store.begin_flush().unwrap();
+        let mut drained = store.drain(&key).unwrap();
+        assert_eq!(drained[0].take_bytes(), vec![9u8; 64]);
+        job.run().unwrap();
+        let reloaded = PendingStore::load_or_create(&dir, 100, 1000, 8 * 1024 * 1024).unwrap();
+        assert_eq!(reloaded.total_frames(), 1, "the snapshot still has the frame");
+        drop(reloaded);
+        drop(store);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Peak memory while the full pool is written (the number the unit's memory
+    /// limit is sized from). Run alone, in a release-like build:
+    /// `cargo test --release -p pizzini-relay --bin pizzini-relay -- --ignored --nocapture full_pool_flush_peak`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "measurement, not a check"]
+    async fn full_pool_flush_peak_memory() {
+        fn rss_kib() -> u64 {
+            let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0)
+        }
+        let (mut store, dir) = pool("fullpool", 100, 16_384, 64 * 1024 * 1024);
+        let mut peer = 0u32;
+        'fill: loop {
+            for _ in 0..100 {
+                let key = devices::store_key(&[(peer % 251) as u8, (peer / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7], 1);
+                let f = PendingFrame::new(vec![(peer % 251) as u8; 4000], encrypted_file::unix_now() + 3600).with_chain(&[(peer % 200) as u8; 16]);
+                match store.enqueue(key, f, Origin::Chain([(peer % 200) as u8; 16]), Tier::Established).unwrap() {
+                    EnqueueOutcome::Stored { evicted: 0 } => {}
+                    _ => break 'fill,
+                }
+            }
+            peer += 1;
+        }
+        store.dirty = true;
+        let held = store.byte_total;
+        let before = rss_kib();
+        let store = Arc::new(tokio::sync::Mutex::new(store));
+        let peak = Arc::new(std::sync::atomic::AtomicU64::new(before));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sampler = {
+            let (peak, stop) = (peak.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    peak.fetch_max(rss_kib(), std::sync::atomic::Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            })
+        };
+        let t = std::time::Instant::now();
+        crate::persist::flush_off_lock(&*store, "pending").await;
+        let took = t.elapsed();
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        sampler.join().unwrap();
+        let file = fs::metadata(dir.join(PENDING_FILE_NAME)).unwrap().len();
+        println!(
+            "pool bytes {} MiB, frames {}, file {} MiB, rss before {} MiB, peak during flush {} MiB, flush took {:?}",
+            held / (1024 * 1024),
+            store.lock().await.total_frames(),
+            file / (1024 * 1024),
+            before / 1024,
+            peak.load(std::sync::atomic::Ordering::SeqCst) / 1024,
+            took
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

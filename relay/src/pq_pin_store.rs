@@ -27,6 +27,7 @@
 //! Persistence: encrypted file like the other stores, flushed with them.
 
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
 use crate::standing::{self, Seen};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -102,6 +103,7 @@ pub struct PqPinStore {
     max_peers: usize,
     evicted: u64,
     dirty: bool,
+    order: WriteOrder,
 }
 
 impl std::fmt::Debug for PqPinStore {
@@ -113,7 +115,7 @@ impl std::fmt::Debug for PqPinStore {
 impl PqPinStore {
     #[cfg(test)]
     pub fn in_memory() -> Self {
-        PqPinStore { path: None, key: [0u8; encrypted_file::KEY_LEN], pins: HashMap::new(), max_peers: standing::MAX_PEERS, evicted: 0, dirty: false }
+        PqPinStore { path: None, key: [0u8; encrypted_file::KEY_LEN], pins: HashMap::new(), max_peers: standing::MAX_PEERS, evicted: 0, dirty: false, order: WriteOrder::new() }
     }
 
     /// Lower the limit of the table.
@@ -150,7 +152,7 @@ impl PqPinStore {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        Ok(PqPinStore { path: Some(path), key, pins, max_peers, evicted: 0, dirty: false })
+        Ok(PqPinStore { path: Some(path), key, pins, max_peers, evicted: 0, dirty: false, order: WriteOrder::new() })
     }
 
     pub fn len(&self) -> usize {
@@ -258,18 +260,26 @@ impl PqPinStore {
         n
     }
 
-    fn persist(&self) -> io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
+    /// The job that writes the current state, or none for a store without a
+    /// file. The document is built here, under the caller's lock.
+    fn write_job(&self) -> Option<WriteJob> {
+        let path = self.path.as_ref()?;
         let mut doc = Doc { version: 1, peers: HashMap::new(), seen: HashMap::new() };
         for (peer, p) in &self.pins {
             doc.peers.insert(encrypted_file::hex_encode(peer), (encrypted_file::hex_encode(&p.fp), p.last_seen));
             doc.seen.insert(encrypted_file::hex_encode(peer), (p.seen.first, p.seen.last_day, p.seen.days));
         }
-        let plain = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let cipher = encrypted_file::encrypt_with_aad(&self.key, &plain, AAD)?;
-        encrypted_file::write_atomic(path, &cipher)
+        Some(self.order.job(path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other)))
     }
 
+    fn persist(&self) -> io::Result<()> {
+        match self.write_job() {
+            Some(job) => job.run(),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -277,6 +287,20 @@ impl PqPinStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for PqPinStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        self.write_job()
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -522,4 +546,17 @@ mod tests {
         assert_eq!(st.len(), 1);
         assert_eq!(st.admit_plain(&peer, now + 1).unwrap_err(), Refusal::PlainHelloForPinnedPeer);
     }
+
+    /// A slow disk must not hold the store lock while the file is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lock_is_free_while_the_file_is_written() {
+        let dir = std::env::temp_dir().join(format!("pizzini-relay-pq-offlock-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let mut store = PqPinStore::load_or_create(&dir).unwrap();
+        store.order.set_delay_ms(400);
+        store.dirty = true;
+        let store = crate::persist::assert_lock_free_during_flush(store, "pq pin").await;
+        assert!(!store.dirty, "a finished write leaves nothing due");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

@@ -36,6 +36,7 @@
 
 use crate::devices;
 use crate::encrypted_file;
+use crate::persist::{Flushable, WriteJob, WriteOrder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -102,6 +103,7 @@ pub struct BundleReqRateStore {
     /// flush task in `main.rs` (and `Drop`) writes the file out — the
     /// hot path no longer re-encrypts + double-fsyncs per request.
     dirty: bool,
+    order: WriteOrder,
 }
 
 // Manual `Debug` to redact the key — same reasoning as the sibling
@@ -148,7 +150,7 @@ impl BundleReqRateStore {
             Err(e) => return Err(e),
         };
 
-        Ok(BundleReqRateStore { path, key, counts, requester_counts: HashMap::new(), counts_refused: 0, dirty: migrated })
+        Ok(BundleReqRateStore { path, key, counts, requester_counts: HashMap::new(), counts_refused: 0, dirty: migrated, order: WriteOrder::new() })
     }
 
     /// Distinct live `(recipient, hour)` buckets. Drives the startup
@@ -229,23 +231,28 @@ impl BundleReqRateStore {
         Ok(removed)
     }
 
-    /// Serialize the in-memory map, encrypt, atomically replace the
-    /// file. The rename inside `write_atomic` is the commit point.
-    fn persist(&self) -> io::Result<()> {
+    /// The job that writes the current state: the document is built here,
+    /// under the caller's lock, and serialized, encrypted and written by
+    /// whoever runs the job. The rename inside `write_atomic` is the commit
+    /// point.
+    fn write_job(&self) -> WriteJob {
         let mut doc = StoreDoc { version: DOC_VERSION, ..StoreDoc::default() };
         for ((recipient, hour), count) in &self.counts {
             let Some(key_str) = devices::key_to_string(recipient) else { continue };
             let composite = format!("{key_str}:{hour}");
             doc.counts.insert(composite, *count);
         }
-        let plaintext = serde_json::to_vec(&doc).map_err(io::Error::other)?;
-        let ciphertext = encrypted_file::encrypt_with_aad(&self.key, &plaintext, AAD)?;
-        encrypted_file::write_atomic(&self.path, &ciphertext)
+        self.order.job(self.path.clone(), self.key, AAD, move |buf| serde_json::to_writer(buf, &doc).map_err(io::Error::other))
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        self.write_job().run()
     }
 
     /// PZ-H2: write pending mutations to disk if any, then clear dirty.
     /// Called periodically from `main.rs` and on `Drop`. No-op when
     /// clean — an idle relay rewrites nothing.
+    #[cfg(test)]
     pub fn flush(&mut self) -> io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -253,6 +260,20 @@ impl BundleReqRateStore {
         self.persist()?;
         self.dirty = false;
         Ok(())
+    }
+}
+
+impl Flushable for BundleReqRateStore {
+    fn begin_flush(&mut self) -> Option<WriteJob> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        Some(self.write_job())
+    }
+
+    fn flush_failed(&mut self) {
+        self.dirty = true;
     }
 }
 
@@ -560,5 +581,18 @@ mod tests {
         store.dirty = false;
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// A slow disk must not hold the store lock while the file is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_lock_is_free_while_the_file_is_written() {
+        let dir = fresh_state_dir("offlock");
+        let mut store = BundleReqRateStore::load_or_create(&dir, 1).unwrap();
+        store.order.set_delay_ms(400);
+        store.dirty = true;
+        let store = crate::persist::assert_lock_free_during_flush(store, "bundle request rate").await;
+        assert!(!store.dirty, "a finished write leaves nothing due");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }
 
