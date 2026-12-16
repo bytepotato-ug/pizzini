@@ -854,16 +854,79 @@ const CHAIN_SEED_DELIVERY_MAX_DISTINCT_TO_IDS: usize = 256;
 /// it.
 type ChainSeedRate = Arc<Mutex<HashMap<(PeerId, PeerId), VecDeque<Instant>>>>;
 /// GC cadence for the chain-seed-delivery rate-limit map.
-const CHAIN_SEED_RATE_GC_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// Global cardinality cap on the `ChainSeedRate` map. The GC only
-/// drops *empty* deques, so a sustained attacker who keeps every
-/// `(from, to)` deque non-empty grows the map without bound. Once
-/// the map holds this many distinct `(from, to)` pairs, a frame that
-/// would introduce a *new* pair is refused — fail closed — until the
-/// GC reclaims room. Sized well above any plausible legitimate
-/// fan-out of concurrent chain-seed deliveries across all
-/// connections.
+const CHAIN_SEED_RATE_GC_INTERVAL: Duration = Duration::from_secs(60);
+/// Cardinality bound on the `ChainSeedRate` map. A frame that introduces a new
+/// `(from, to)` pair at the bound is never refused: expired pairs are dropped
+/// first and, if the map is still full, the pairs whose last accepted frame is
+/// oldest make room (see `chain_seed_admit`). Refusing instead would let anyone
+/// with a few connections and invented recipients lock every honest first
+/// contact out of the relay. Sized well above any plausible legitimate fan-out
+/// of concurrent chain-seed deliveries across all connections.
 const CHAIN_SEED_RATE_MAX_ENTRIES: usize = 16_384;
+
+/// The bound in force: the constant, or a smaller value from
+/// `PIZZINI_RELAY_CHAIN_SEED_RATE_CAP` (tests and tuning only, never larger).
+fn chain_seed_rate_cap() -> usize {
+    static CAP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        out_queue::env_at_most(
+            "PIZZINI_RELAY_CHAIN_SEED_RATE_CAP",
+            CHAIN_SEED_RATE_MAX_ENTRIES as u64,
+        ) as usize
+    })
+}
+
+enum RateOutcome {
+    Ok,
+    PerPairCap,
+}
+
+/// Per-pair sliding-window check and record for CHAIN_SEED_DELIVERY, with the
+/// map held to at most `cap` pairs. The key is always admitted to the table;
+/// only the per-pair budget can refuse a frame. At the bound, expired pairs go
+/// first, then a batch of 1 percent of the bound with the oldest last frame,
+/// so one eviction pass pays for many following new pairs.
+fn chain_seed_admit(
+    map: &mut HashMap<(PeerId, PeerId), VecDeque<Instant>>,
+    key: (PeerId, PeerId),
+    now: Instant,
+    cap: usize,
+    window: Duration,
+) -> RateOutcome {
+    // checked_sub: on a freshly-booted relay (uptime < window) bare
+    // subtraction panics; clamp to `now` so the rate window simply collapses
+    // (fail-open for the first minute after boot) instead of crashing.
+    let cutoff = now.checked_sub(window).unwrap_or(now);
+    if !map.contains_key(&key) && map.len() >= cap {
+        map.retain(|_, d| d.back().is_some_and(|last| *last >= cutoff));
+        if map.len() >= cap {
+            let batch = (cap / 100).max(1);
+            let mut lasts: Vec<Instant> = map
+                .values()
+                .map(|d| d.back().copied().unwrap_or(cutoff))
+                .collect();
+            let k = batch.min(lasts.len()) - 1;
+            let (_, threshold, _) = lasts.select_nth_unstable(k);
+            let threshold = *threshold;
+            // `<=` may drop a few more on a tie; never fewer than `batch`.
+            map.retain(|_, d| d.back().copied().unwrap_or(cutoff) > threshold);
+        }
+    }
+    let entry = map.entry(key).or_default();
+    while let Some(front) = entry.front() {
+        if *front < cutoff {
+            entry.pop_front();
+        } else {
+            break;
+        }
+    }
+    if entry.len() >= CHAIN_SEED_DELIVERY_RATE_CAP {
+        RateOutcome::PerPairCap
+    } else {
+        entry.push_back(now);
+        RateOutcome::Ok
+    }
+}
 
 /// Per-(recipient device, hour) cap on `BUNDLE_REQUEST` frames that passed
 /// the per-requester cap below. Hashcash bounds the *cost* of a proof; this
@@ -2576,44 +2639,20 @@ async fn read_loop(
                 // Per-(from, to) sliding-window rate limit. Pruning
                 // happens inline on every check so the deque stays
                 // bounded by `CHAIN_SEED_DELIVERY_RATE_CAP` even if
-                // the GC tick hasn't fired recently. A global
-                // cardinality cap on the map itself fails the frame
-                // closed if accepting it would introduce a new
-                // `(from, to)` pair past `CHAIN_SEED_RATE_MAX_ENTRIES`
-                // — the GC only reclaims empty deques, so without
-                // this a sustained attacker grows the map unbounded.
-                enum RateOutcome {
-                    Ok,
-                    PerPairCap,
-                    GlobalCardinalityCap,
-                }
+                // the GC tick hasn't fired recently. The map itself is
+                // bounded by `chain_seed_admit`, which makes room for a new
+                // pair instead of refusing it, so a flood of invented pairs
+                // can never lock honest first contacts out.
                 let rate_outcome = {
-                    let now = Instant::now();
-                    // checked_sub: on a freshly-booted relay (uptime <
-                    // window) bare subtraction panics; clamp to `now` so
-                    // the rate window simply collapses (fail-open for the
-                    // first minute after boot) instead of crashing.
-                    let cutoff = now.checked_sub(CHAIN_SEED_DELIVERY_RATE_WINDOW).unwrap_or(now);
                     let mut map = chain_seed_rate.lock().await;
                     let key = (self_key.clone(), to_key.clone());
-                    if !map.contains_key(&key) && map.len() >= CHAIN_SEED_RATE_MAX_ENTRIES {
-                        RateOutcome::GlobalCardinalityCap
-                    } else {
-                        let entry = map.entry(key).or_default();
-                        while let Some(front) = entry.front() {
-                            if *front < cutoff {
-                                entry.pop_front();
-                            } else {
-                                break;
-                            }
-                        }
-                        if entry.len() >= CHAIN_SEED_DELIVERY_RATE_CAP {
-                            RateOutcome::PerPairCap
-                        } else {
-                            entry.push_back(now);
-                            RateOutcome::Ok
-                        }
-                    }
+                    chain_seed_admit(
+                        &mut map,
+                        key,
+                        Instant::now(),
+                        chain_seed_rate_cap(),
+                        CHAIN_SEED_DELIVERY_RATE_WINDOW,
+                    )
                 };
                 match rate_outcome {
                     RateOutcome::Ok => {}
@@ -2624,15 +2663,6 @@ async fn read_loop(
                             short_hex(&parsed.to_id),
                             CHAIN_SEED_DELIVERY_RATE_CAP,
                             CHAIN_SEED_DELIVERY_RATE_WINDOW.as_secs(),
-                        );
-                        continue;
-                    }
-                    RateOutcome::GlobalCardinalityCap => {
-                        dev_peer_elog!(
-                            "rejecting CHAIN_SEED_DELIVERY {} → {}: chain-seed rate map at global cap ({})",
-                            short_hex(&parsed.from_id),
-                            short_hex(&parsed.to_id),
-                            CHAIN_SEED_RATE_MAX_ENTRIES,
                         );
                         continue;
                     }
@@ -5621,30 +5651,23 @@ mod tests {
         let to_a: PeerId = vec![0xBB; 33];
         let to_b: PeerId = vec![0xCC; 33];
 
-        // Helper mirroring the inline increment-and-check in the
-        // CHAIN_SEED_DELIVERY handler.
+        // The same function the CHAIN_SEED_DELIVERY handler calls.
         async fn check_and_record(
             rate: &ChainSeedRate,
             from: &PeerId,
             to: &PeerId,
         ) -> bool {
-            let now = Instant::now();
-            let cutoff = now - CHAIN_SEED_DELIVERY_RATE_WINDOW;
             let mut map = rate.lock().await;
-            let entry = map.entry((from.clone(), to.clone())).or_default();
-            while let Some(front) = entry.front() {
-                if *front < cutoff {
-                    entry.pop_front();
-                } else {
-                    break;
-                }
-            }
-            if entry.len() >= CHAIN_SEED_DELIVERY_RATE_CAP {
-                true
-            } else {
-                entry.push_back(now);
-                false
-            }
+            matches!(
+                chain_seed_admit(
+                    &mut map,
+                    (from.clone(), to.clone()),
+                    Instant::now(),
+                    CHAIN_SEED_RATE_MAX_ENTRIES,
+                    CHAIN_SEED_DELIVERY_RATE_WINDOW,
+                ),
+                RateOutcome::PerPairCap
+            )
         }
 
         // First `CAP` frames against to_a must all pass.
@@ -5681,6 +5704,82 @@ mod tests {
             !check_and_record(&rate, &from, &to_a).await,
             "stale entries must be pruned before the cap check; budget should reopen",
         );
+    }
+
+    fn seed_pair(n: u8) -> (PeerId, PeerId) {
+        (vec![0xAA; 33], vec![n; 33])
+    }
+
+    /// A full table makes room for a new pair by dropping the pair whose last
+    /// frame is oldest; the new pair is always admitted and the map never
+    /// grows past the bound.
+    #[test]
+    fn chain_seed_admit_evicts_oldest_pair_when_full_of_live_entries() {
+        let w = Duration::from_secs(60);
+        let t0 = Instant::now();
+        let mut map = HashMap::new();
+        for (i, secs) in [0u64, 10, 20, 30].into_iter().enumerate() {
+            let out = chain_seed_admit(&mut map, seed_pair(i as u8 + 1), t0 + Duration::from_secs(secs), 4, w);
+            assert!(matches!(out, RateOutcome::Ok));
+        }
+        assert_eq!(map.len(), 4);
+        let out = chain_seed_admit(&mut map, seed_pair(5), t0 + Duration::from_secs(31), 4, w);
+        assert!(matches!(out, RateOutcome::Ok), "a new pair is never refused for lack of room");
+        assert_eq!(map.len(), 4);
+        assert!(!map.contains_key(&seed_pair(1)), "oldest last frame goes first");
+        for n in 2..=5 {
+            assert!(map.contains_key(&seed_pair(n)));
+        }
+    }
+
+    /// At the bound, expired pairs are dropped on the spot instead of waiting
+    /// for the next GC tick, and live ones stay.
+    #[test]
+    fn chain_seed_admit_drops_expired_pairs_before_evicting() {
+        let w = Duration::from_secs(60);
+        let t0 = Instant::now();
+        let mut map = HashMap::new();
+        for (i, secs) in [0u64, 10, 20, 30].into_iter().enumerate() {
+            chain_seed_admit(&mut map, seed_pair(i as u8 + 1), t0 + Duration::from_secs(secs), 4, w);
+        }
+        // At t = 75 the pairs from t = 0 and t = 10 are older than the window.
+        let out = chain_seed_admit(&mut map, seed_pair(5), t0 + Duration::from_secs(75), 4, w);
+        assert!(matches!(out, RateOutcome::Ok));
+        assert_eq!(map.len(), 3);
+        assert!(!map.contains_key(&seed_pair(1)));
+        assert!(!map.contains_key(&seed_pair(2)));
+        for n in [3, 4, 5] {
+            assert!(map.contains_key(&seed_pair(n)));
+        }
+    }
+
+    /// The per-pair budget still applies to a pair that is already in the map.
+    #[test]
+    fn chain_seed_admit_keeps_the_per_pair_budget() {
+        let w = Duration::from_secs(60);
+        let t0 = Instant::now();
+        let mut map = HashMap::new();
+        for _ in 0..CHAIN_SEED_DELIVERY_RATE_CAP {
+            assert!(matches!(chain_seed_admit(&mut map, seed_pair(1), t0, 4, w), RateOutcome::Ok));
+        }
+        assert!(matches!(chain_seed_admit(&mut map, seed_pair(1), t0, 4, w), RateOutcome::PerPairCap));
+    }
+
+    /// A bound of 1000 frees ten pairs per pass (1 percent), so the next new
+    /// pairs do not each pay for a scan.
+    #[test]
+    fn chain_seed_admit_evicts_in_batches() {
+        let w = Duration::from_secs(60);
+        let t0 = Instant::now();
+        let mut map = HashMap::new();
+        for i in 0..1000u32 {
+            let key = (vec![0xAA; 33], i.to_be_bytes().to_vec());
+            chain_seed_admit(&mut map, key, t0 + Duration::from_millis(i as u64), 1000, w);
+        }
+        assert_eq!(map.len(), 1000);
+        let key = (vec![0xAA; 33], 5000u32.to_be_bytes().to_vec());
+        chain_seed_admit(&mut map, key, t0 + Duration::from_secs(5), 1000, w);
+        assert_eq!(map.len(), 991);
     }
 
     // ───── SEND dedupe across client reconnects ────────────────

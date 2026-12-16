@@ -632,6 +632,42 @@ fn seeds_to_made_up_recipients_leave_the_offline_queue_usable() {
     assert_eq!(delivered_on_reconnect(&relay, &honest), 1);
 }
 
+/// Seeds to made-up recipients fill the table that rate-limits seed pairs. A
+/// first contact between honest users must still get through afterwards: the
+/// table makes room instead of turning new pairs away.
+#[test]
+fn a_full_seed_rate_table_does_not_lock_out_honest_first_contact() {
+    // The default bound (16384 pairs) is filled on purpose: 64 connections
+    // with 256 invented recipients each, then one honest pair on top.
+    let relay = Relay::start(&[]);
+    let (known, _chain) = offline_recipient(&relay, 0xA8, 10);
+    let mut attackers = Vec::new();
+    for a in 0..64u8 {
+        let attacker = Identity::new();
+        let mut c = online(&relay, &attacker.hello_v3());
+        for i in 0..256u32 {
+            let mut to = [0x70 + a; 33];
+            to[1..5].copy_from_slice(&i.to_be_bytes());
+            c.send(&seed_v3(&to, &attacker.id, 100));
+        }
+        c.barrier();
+        attackers.push(c);
+    }
+    let sender = Identity::new();
+    let mut c = online(&relay, &sender.hello_v3());
+    c.send(&seed_v3(&known.id, &sender.id, 2_000));
+    c.barrier();
+
+    let mut kc = Client::open(&relay, &known.hello_v3());
+    let mut got = kc.barrier().iter().filter(|f| f[0] == T_CHAIN_SEED_DELIVERY).count();
+    while let Some(f) = kc.read_frame(700) {
+        if f[0] == T_CHAIN_SEED_DELIVERY {
+            got += 1;
+        }
+    }
+    assert_eq!(got, 1, "the honest seed must pass although the table is full");
+}
+
 /// What a frame of each type may weigh: exactly the limit passes, one byte
 /// more ends the connection before the body is read.
 #[test]
