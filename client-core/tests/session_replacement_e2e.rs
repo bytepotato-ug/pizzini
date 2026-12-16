@@ -291,6 +291,9 @@ async fn impersonator_who_asks_for_a_bundle_as_the_victim_is_held_by_the_pair_ke
     // The attacker takes over the victim's route (HELLO as the victim) and asks Bob for a bundle. Bob's 6 hour cooldown
     // from the pairing would hide it, so Bob's clock moves ahead.
     b.clock.fetch_add(7 * 3600, Ordering::SeqCst);
+    // The victim is offline while the attacker holds its route. A relay keeps one connection per identity and device, so a
+    // victim that stayed connected would take the route back at its next reconnect and the two would replace each other.
+    a.client.disconnect();
     let seed = a.store.lock().unwrap().identity_keypair_bytes();
     let mut e = make_peer(&relays, DeviceStore::from_identity(&seed).unwrap());
     e.connected().await;
@@ -310,8 +313,7 @@ async fn impersonator_who_asks_for_a_bundle_as_the_victim_is_held_by_the_pair_ke
     let aid = a.id.clone();
     assert!(b.none_within(300, move |ev| matches!(ev, MessengerEvent::SessionRenewed { peer, .. } if *peer == aid)).await, "the session was not replaced");
     // Bob's next message goes into the old session, not into the attacker's: the attacker (who holds the route now) cannot
-    // read it. (The victim's own route is contested by the attacker here; `pair_key_e2e.rs` checks the old session with the
-    // victim offline.)
+    // read it. (`pair_key_e2e.rs` checks the old session with the victim offline.)
     assert!(b.m.send_text(&a.id, "secret for alice").await.is_ok());
     let bid = b.id.clone();
     assert!(
