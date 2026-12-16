@@ -152,12 +152,19 @@ struct PhotoVideoPicker: UIViewControllerRepresentable {
                 let ext = UTType(utype)?.preferredFilenameExtension ?? "bin"
                 let stem = (suggestedName?.isEmpty == false) ? suggestedName! : "photo"
                 let safeName = FilenameSanitizer.sanitize("\(stem).\(ext)")
-                let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
-                    .appending(path: "pick-\(UUID().uuidString)-\(safeName)", directoryHint: .notDirectory)
+                let tmp: URL
                 do {
-                    try data.write(to: tmp, options: [.atomic])
+                    tmp = try AttachmentStaging.makeURL(prefix: "pick", filename: safeName)
+                } catch {
+                    pzLog("[pizzini] PHPicker staging failed: \(error)")
+                    DispatchQueue.main.async { self.parent.onCancel() }
+                    return
+                }
+                do {
+                    try data.write(to: tmp, options: [.atomic, .completeFileProtection])
                 } catch {
                     pzLog("[pizzini] PHPicker tmp write failed: \(error)")
+                    AttachmentStaging.remove(tmp)
                     DispatchQueue.main.async { self.parent.onCancel() }
                     return
                 }
@@ -219,10 +226,11 @@ struct DocumentPicker: UIViewControllerRepresentable {
             defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
 
             let safeName = FilenameSanitizer.sanitize(url.lastPathComponent)
-            let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
-                .appending(path: "doc-\(UUID().uuidString)-\(safeName)", directoryHint: .notDirectory)
+            let tmp: URL
             do {
+                tmp = try AttachmentStaging.makeURL(prefix: "doc", filename: safeName)
                 try FileManager.default.copyItem(at: url, to: tmp)
+                AttachmentStaging.protect(tmp)
             } catch {
                 pzLog("[pizzini] DocumentPicker copy failed: \(error)")
                 parent.onCancel()
@@ -311,10 +319,11 @@ private struct MacAttachmentPickers: ViewModifier {
         let needsScope = url.startAccessingSecurityScopedResource()
         defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
         let safeName = FilenameSanitizer.sanitize(url.lastPathComponent)
-        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appending(path: "doc-\(UUID().uuidString)-\(safeName)", directoryHint: .notDirectory)
+        let tmp: URL
         do {
+            tmp = try AttachmentStaging.makeURL(prefix: "doc", filename: safeName)
             try FileManager.default.copyItem(at: url, to: tmp)
+            AttachmentStaging.protect(tmp)
         } catch {
             pzLog("[pizzini] attachment copy failed: \(error)")
             return false

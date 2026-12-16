@@ -16,9 +16,9 @@ use rand::TryRngCore as _;
 use serde_json::{json, Map, Value};
 use sha2::{Digest as _, Sha256};
 
-/// Vectors where Rust deliberately differs from Swift, with the reason. Empty: every difference found while writing this
-/// was fixed on the Swift side (a leading byte order mark in a name, epoch `u64::MAX`, a peer listed twice in a bootstrap).
-/// The only vector whose input cannot be built is `create_from_create_short_group_id` (a 15 byte group id does not exist
+/// Vectors where Rust deliberately differs from Swift, with the reason (none at present: every difference found while
+/// writing this was fixed on one side, for example a leading byte order mark in a name or a peer listed twice in a
+/// bootstrap). The only vector whose input cannot be built is `create_from_create_short_group_id` (a 15 byte group id does not exist
 /// in the Rust types); it is answered by the type, see `create_from_create`.
 const KNOWN_DIVERGENCES: &[(&str, &str)] = &[];
 
@@ -251,6 +251,7 @@ fn group_from_state(o: &Value) -> ChatGroup {
         pending_invitation: o["invited"].as_bool().unwrap_or(false),
         recent_op_digests: recent,
         undo: Default::default(),
+        head_records: Default::default(),
         pq: false,
     }
 }
@@ -286,11 +287,11 @@ fn run_walk(input: &Value) -> Value {
         "create" => {
             let bytes = hx(&init["op"]);
             let op = GroupOp::decode(&bytes).unwrap();
-            let mut g = ChatGroup::create_from_create(&op, &bytes).unwrap();
+            let mut g = ChatGroup::create_from_create(&op, &bytes, f64::MAX).unwrap();
             g.pending_invitation = init["invited"].as_bool().unwrap();
             g
         }
-        "bootstrap" => GroupBootstrap::decode(&hx(&init["bytes"])).unwrap().into_chat_group(&peer(&init["local"])).unwrap(),
+        "bootstrap" => GroupBootstrap::decode(&hx(&init["bytes"])).unwrap().into_chat_group(&peer(&init["local"]), f64::MAX).unwrap(),
         _ => group_from_state(&init["state"]),
     };
     let mut outs = Vec::new();
@@ -341,6 +342,27 @@ fn run_walk(input: &Value) -> Value {
             "q_root" => out = json!(hex(&g.member_set_root())),
             "q_active" => out = json!(g.active_count()),
             "q_current_dist" => out = g.current_dist_id(&p(), device()).map(|x| json!(hex(&x))).unwrap_or(Value::Null),
+            "head" => {
+                // A chain head received from `peer` (PROTOCOL 13.6): the verdict is judged before the automaton runs.
+                let head = Head { epoch: u(&s["epoch"]), last_op_digest: arr(hx(&s["digest"])) };
+                let verdict = head_verdict(&g, head.epoch, &head.last_op_digest);
+                let ours = (g.current_epoch, g.last_op_digest);
+                let warn = g.head_records.observe(&p(), verdict, &head, ours);
+                let name = match verdict {
+                    HeadVerdict::Ahead => "ahead",
+                    HeadVerdict::Unverifiable => "unverifiable",
+                    HeadVerdict::Consistent => "consistent",
+                    HeadVerdict::Stale => "stale",
+                    HeadVerdict::Diverged => "diverged",
+                };
+                out = json!({"verdict": name, "warn": warn});
+            }
+            "note_lost" => g.undo.note_lost(arr(hx(&s["digest"]))),
+            "set_own" => {
+                g.current_epoch = u(&s["epoch"]);
+                g.last_op_digest = arr(hx(&s["digest"]));
+                g.record_digest(g.last_op_digest, g.current_epoch);
+            }
             other => panic!("unknown step {other}"),
         }
         let mut rec = json!({"out": out});
@@ -360,6 +382,30 @@ fn encode_result<T>(r: Result<T, GroupError>, f: impl FnOnce(T) -> Value) -> Val
     match r {
         Ok(x) => f(x),
         Err(_) => json!({"error": true}),
+    }
+}
+
+/// The rank of the op described by `{members, operator, kind, digest}` (the shape of the `fork_rank` vectors).
+fn fork_rank_of(input: &Value) -> Option<ForkRank> {
+    let rows: Vec<GroupMember> = input["members"].as_array().unwrap().iter().map(member_from).collect();
+    let op = GroupOp {
+        group_id: [0; 16],
+        epoch: 0,
+        parent_digest: [0; 32],
+        operator_identity: peer(&input["operator"]),
+        timestamp_millis: 0,
+        prior_member_set_root: [0; 32],
+        kind: kind_from(&input["kind"]),
+        signature: [0; 64],
+        version: 2,
+        pq: None,
+    };
+    fork_rank(&rows, &op, &arr(hx(&input["digest"])))
+}
+fn fork_rank_json(r: &Option<ForkRank>) -> Value {
+    match r {
+        None => Value::Null,
+        Some(r) => json!({"tier": r.tier, "joined": r.seniority.0, "flag": r.seniority.1, "peer": hex(&r.seniority.2), "class": r.class, "digest": hex(&r.digest)}),
     }
 }
 
@@ -425,7 +471,7 @@ fn run(op: &str, input: &Value) -> Value {
                 out.insert("valid".into(), json!(d.verify_signature()));
                 out.insert("root_ok".into(), json!(d.verify_member_set_root()));
                 for (i, l) in input["locals"].as_array().unwrap().iter().enumerate() {
-                    out.insert(format!("into_group_{i}"), d.into_chat_group(&peer(l)).map(|g| state_json(&g)).unwrap_or(Value::Null));
+                    out.insert(format!("into_group_{i}"), d.into_chat_group(&peer(l), f64::MAX).map(|g| state_json(&g)).unwrap_or(Value::Null));
                 }
             }
             Value::Object(out)
@@ -443,20 +489,20 @@ fn run(op: &str, input: &Value) -> Value {
                 return Value::Null;
             }
             let o = op_from(&input["op"]);
-            ChatGroup::create_from_create(&o, &hx(&input["signed_bytes"])).map(|g| state_json(&g)).unwrap_or(Value::Null)
+            ChatGroup::create_from_create(&o, &hx(&input["signed_bytes"]), f64::MAX).map(|g| state_json(&g)).unwrap_or(Value::Null)
         }
         "walk" => run_walk(input),
         "receive_bootstrap" => {
             let contacts: BTreeSet<PeerId> = input["contacts"].as_array().unwrap().iter().map(peer).collect();
             let existing: BTreeSet<GroupId> = input["existing"].as_array().unwrap().iter().map(|g| arr(hx(g))).collect();
-            match evaluate_incoming_bootstrap(&hx(&input["payload"]), &peer(&input["sender"]), &peer(&input["local"]), &|p| contacts.contains(p), &|g| existing.contains(g)) {
+            match evaluate_incoming_bootstrap(&hx(&input["payload"]), &peer(&input["sender"]), &peer(&input["local"]), &|p| contacts.contains(p), &|g| existing.contains(g), f64::MAX) {
                 Ok(g) => json!({"result": "Ok", "state": state_json(&g)}),
                 Err(e) => json!({"result": format!("{e:?}")}),
             }
         }
         "receive_create" => {
             let op = GroupOp::decode(&hx(&input["op"])).unwrap();
-            match evaluate_incoming_create(&op, &peer(&input["sender"]), &peer(&input["local"]), input["operator_is_contact"].as_bool().unwrap(), input["exists"].as_bool().unwrap()) {
+            match evaluate_incoming_create(&op, &peer(&input["sender"]), &peer(&input["local"]), input["operator_is_contact"].as_bool().unwrap(), input["exists"].as_bool().unwrap(), f64::MAX) {
                 IncomingCreate::Drop(d) => json!({"result": format!("{d:?}")}),
                 IncomingCreate::AdoptOnSibling(g) => json!({"result": "AdoptOnSibling", "state": state_json(&g)}),
                 IncomingCreate::Invitation(g) => json!({"result": "Invitation", "state": state_json(&g)}),
@@ -487,10 +533,58 @@ fn run(op: &str, input: &Value) -> Value {
                 Err(_) => json!({"result": "DistIdRejected"}),
             }
         }
+        "seniority" => {
+            let rows: Vec<GroupMember> = input["members"].as_array().unwrap().iter().map(member_from).collect();
+            seniority(&rows, &peer(&input["peer"])).map(|(joined, flag, p)| json!({"joined": joined, "flag": flag, "peer": hex(&p)})).unwrap_or(Value::Null)
+        }
+        "authorised_in" => {
+            let rows: Vec<GroupMember> = input["members"].as_array().unwrap().iter().map(member_from).collect();
+            json!(authorised_in(&rows, &peer(&input["operator"]), &kind_from(&input["kind"])))
+        }
+        "fork_rank" => fork_rank_json(&fork_rank_of(input)),
+        "fork_rank_less" => match (fork_rank_of(&input["a"]), fork_rank_of(&input["b"])) {
+            (Some(a), Some(b)) => json!(a < b),
+            _ => panic!("fork_rank_less needs two ranks"),
+        },
+        "head_wrap" => {
+            // A digest that is not 32 bytes cannot be built in Rust; Swift answers nil for it, so does the type.
+            let digest = hx(&input["digest"]);
+            match <Digest>::try_from(digest.as_slice()) {
+                Ok(d) => json!(hex(&wrap_head(u(&input["epoch"]), &d, &hx(&input["plaintext"])))),
+                Err(_) => Value::Null,
+            }
+        }
+        "head_split" => {
+            let bytes = hx(&input["bytes"]);
+            split_head(&bytes).map(|(h, rest)| json!({"epoch": h.epoch, "digest": hex(&h.last_op_digest), "rest": hex(rest)})).unwrap_or(Value::Null)
+        }
         "distribution_id" => distribution_id_from_sender_key_message(&hx(&input["skm"])).map(|d| json!(hex(&d))).unwrap_or(Value::Null),
         "group_body_decode" => decode_group_body(&hx(&input["payload"])).map(|(g, r)| json!({"group_id": hex(&g), "rest": hex(&r)})).unwrap_or(Value::Null),
         "group_body_encode" => json!(hex(&encode_group_body(&arr(hx(&input["group_id"])), &hx(&input["rest"])))),
         other => panic!("unknown op {other}"),
+    }
+}
+
+/// Where two values first differ, as a path (the vectors are large; the whole of them does not help to find the line).
+fn first_difference(a: &Value, b: &Value, path: &str) -> Option<String> {
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            for k in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
+                let p = format!("{path}.{k}");
+                match (x.get(k), y.get(k)) {
+                    (Some(l), Some(r)) => {
+                        if let Some(d) = first_difference(l, r, &p) {
+                            return Some(d);
+                        }
+                    }
+                    (l, r) => return Some(format!("{p}: swift {l:?}, rust {r:?}")),
+                }
+            }
+            None
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => x.iter().zip(y).enumerate().find_map(|(i, (l, r))| first_difference(l, r, &format!("{path}[{i}]"))),
+        _ if a == b => None,
+        _ => Some(format!("{path}: swift {}, rust {}", clip(a), clip(b))),
     }
 }
 
@@ -523,7 +617,7 @@ fn every_group_vector_replays() {
                 seen_known += 1;
                 continue;
             }
-            failures.push(format!("{name}\n   swift: {}\n   rust:  {}", clip(&v["out"]), clip(&got)));
+            failures.push(format!("{name}\n   first difference at {}", first_difference(&v["out"], &got, "").unwrap_or_else(|| "(lengths differ)".into())));
         }
     }
     assert!(failures.is_empty(), "{} of {} vectors differ:\n{}", failures.len(), vectors.len(), failures.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
@@ -540,7 +634,8 @@ fn vector_names_are_unique_and_every_op_is_covered() {
     for op in [
         "constants", "op_encode", "op_encode_big", "op_decode", "op_verify", "op_signed_message", "member_root", "bootstrap_encode", "bootstrap_decode",
         "bootstrap_decode_verify", "bootstrap_signed_message", "create_from_create", "walk", "receive_bootstrap", "receive_create", "collides",
-        "skdm_gate", "group_message_gate", "distribution_id", "group_body_decode", "group_body_encode",
+        "skdm_gate", "group_message_gate", "distribution_id", "group_body_decode", "group_body_encode", "seniority", "authorised_in", "fork_rank",
+        "fork_rank_less", "head_wrap", "head_split",
     ] {
         assert!(ops.contains(op), "no vector for {op}");
     }
@@ -585,7 +680,7 @@ fn a_signer_makes_ops_and_bootstraps_that_verify_and_apply() {
     let kind = create_kind(&a, "team", &[(b, "Bob".into())]);
     let create = GroupOp::sign(&alice, gid, 0, ZERO_PARENT_DIGEST, a, 1_700_000_000_000, member_set_root(&[]), kind).unwrap();
     assert!(create.verify_signature());
-    let mut g = ChatGroup::create_from_create(&create, &create.encoded().unwrap()).unwrap();
+    let mut g = ChatGroup::create_from_create(&create, &create.encoded().unwrap(), f64::MAX).unwrap();
     assert!(g.pending_invitation);
     let rename = GroupOp::sign(&alice, gid, 1, g.last_op_digest, a, 1_700_000_001_000, g.member_set_root(), GroupOpKind::Rename { new_name: "renamed".into() }).unwrap();
     assert_eq!(g.apply(&rename), ApplyOutcome::Applied { epoch: 1 });
@@ -597,9 +692,9 @@ fn a_signer_makes_ops_and_bootstraps_that_verify_and_apply() {
     let boot = GroupBootstrap::sign(&alice, &g, a, 1_700_000_002_000).unwrap();
     assert!(boot.verify_signature() && boot.verify_member_set_root());
     let body = encode_group_body(&gid, &boot.encoded().unwrap());
-    let adopted = evaluate_incoming_bootstrap(&body, &a, &b, &|p| *p == a, &|_| false).unwrap();
+    let adopted = evaluate_incoming_bootstrap(&body, &a, &b, &|p| *p == a, &|_| false, f64::MAX).unwrap();
     assert_eq!((adopted.current_epoch, adopted.last_op_digest, adopted.pending_invitation), (1, g.last_op_digest, true));
-    assert_eq!(evaluate_incoming_bootstrap(&body, &a, &b, &|_| false, &|_| false).unwrap_err(), BootstrapDrop::OperatorNotContact);
+    assert_eq!(evaluate_incoming_bootstrap(&body, &a, &b, &|_| false, &|_| false, f64::MAX).unwrap_err(), BootstrapDrop::OperatorNotContact);
     // The signature binds the domain: an op signature is no bootstrap signature.
     let mut wrong = boot.clone();
     wrong.signature = rename.signature;
@@ -631,7 +726,7 @@ fn the_decisions_of_the_chat_store_that_swift_cannot_run_alone() {
         version: 2,
         pq: None,
     };
-    let mut g = ChatGroup::create_from_create(&op, &[1, 2, 3]).unwrap();
+    let mut g = ChatGroup::create_from_create(&op, &[1, 2, 3], f64::MAX).unwrap();
     g.pending_invitation = false;
     assert_eq!(g.created_at, 5.0);
     // The creator enrols: own chain, member active, recipients are the others.
@@ -647,8 +742,8 @@ fn the_decisions_of_the_chat_store_that_swift_cannot_run_alone() {
     assert_eq!(can_invite(&g, &b, &c, true), Err(ActionRefusal::NotAdmin));
     assert_eq!(can_invite(&g, &a, &d, false), Err(ActionRefusal::NotAContact));
     assert_eq!(can_invite(&g, &a, &b, true), Err(ActionRefusal::AlreadyMember));
-    assert_eq!(can_act_on_member(&g, &a, &b), Ok(()));
-    assert_eq!(can_act_on_member(&g, &a, &c), Err(ActionRefusal::TargetNotInGroup));
+    assert_eq!(can_act_on_member(&g, &a, &b, MemberAction::Remove), Ok(()));
+    assert_eq!(can_act_on_member(&g, &a, &c, MemberAction::Remove), Err(ActionRefusal::TargetNotInGroup));
     assert_eq!(can_rename(&g, &a, "  g  "), Err(ActionRefusal::SameName));
     assert_eq!(can_rename(&g, &a, "  h  "), Ok("h".into()));
     assert_eq!(can_rename(&g, &b, "h"), Err(ActionRefusal::NotAdmin));
@@ -666,7 +761,7 @@ fn the_decisions_of_the_chat_store_that_swift_cannot_run_alone() {
     assert_eq!((g.sent_since_rotation, g.last_rotated_at, g.my_current_distribution_id), (0, 2000.0, Some([9; 16])));
     assert!(g.my_skdm_recipients.is_empty() && g.can_rotate_own_chain(&a) && !g.can_rotate_own_chain(&c));
     // Accept and decline: an invitation only, the local user not removed.
-    let mut inv = ChatGroup::create_from_create(&op, &[1, 2, 3]).unwrap();
+    let mut inv = ChatGroup::create_from_create(&op, &[1, 2, 3], f64::MAX).unwrap();
     assert!(can_accept_invitation(&inv, &b) && !can_accept_invitation(&inv, &c) && can_decline_invitation(&inv));
     assert_eq!(inv.accept_invitation(&c, [1; 16]), None);
     assert_eq!(inv.accept_invitation(&b, [1; 16]), Some(vec![a]));
@@ -699,4 +794,30 @@ fn the_decisions_of_the_chat_store_that_swift_cannot_run_alone() {
     assert_eq!(install_incoming_skdm(&mut gs, 0, &b, 1, [5; 16]), Ok(()));
     assert_eq!(gs[0].members[1].status, MemberStatus::Active);
     assert_eq!(gs[0].current_dist_id(&b, 1), Some([5; 16]));
+}
+
+/// A Create and a bootstrap whose operator chose a timestamp beyond any real clock end at the receiver's clock, for
+/// `created_at` and for `last_rotated_at`, and a past stamp is kept.
+#[test]
+fn hostile_group_timestamps_are_clamped_to_the_local_clock() {
+    let alice = TestSigner::new();
+    let bob = TestSigner::new();
+    let (a, b) = (alice.identity_public(), bob.identity_public());
+    let gid = [9u8; 16];
+    let now = 1_700_000_100.5;
+    for stamp in [u64::MAX, 1u64 << 63, (1u64 << 63) - 1, 4_000_000_000_000_000] {
+        let kind = create_kind(&a, "team", &[(b, "Bob".into())]);
+        let create = GroupOp::sign(&alice, gid, 0, ZERO_PARENT_DIGEST, a, stamp, member_set_root(&[]), kind).unwrap();
+        let g = ChatGroup::create_from_create(&create, &create.encoded().unwrap(), now).unwrap();
+        assert_eq!((g.created_at, g.last_rotated_at), (now, now), "create {stamp}");
+        let boot = GroupBootstrap::sign(&alice, &g, a, stamp).unwrap();
+        let adopted = boot.into_chat_group(&b, now).unwrap();
+        assert_eq!((adopted.created_at, adopted.last_rotated_at), (now, now), "bootstrap {stamp}");
+    }
+    let kind = create_kind(&a, "team", &[(b, "Bob".into())]);
+    let create = GroupOp::sign(&alice, gid, 0, ZERO_PARENT_DIGEST, a, 1_600_000_000_250, member_set_root(&[]), kind).unwrap();
+    let g = ChatGroup::create_from_create(&create, &create.encoded().unwrap(), now).unwrap();
+    assert_eq!((g.created_at, g.last_rotated_at), (1_600_000_000.25, 1_600_000_000.25));
+    let zero = GroupOp::sign(&alice, gid, 0, ZERO_PARENT_DIGEST, a, 0, member_set_root(&[]), create_kind(&a, "team", &[(b, "Bob".into())])).unwrap();
+    assert_eq!(ChatGroup::create_from_create(&zero, &zero.encoded().unwrap(), now).unwrap().created_at, 0.0);
 }

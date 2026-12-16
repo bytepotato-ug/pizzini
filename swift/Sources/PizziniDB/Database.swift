@@ -99,6 +99,11 @@ public final class Database {
             // Pages already in the WAL are zeroed when the WAL is
             // checkpointed into the main file.
             ("secure_delete", "ON"),
+            // Schema objects (views, triggers, CHECK) may only call
+            // innocuous functions, and a corrupt cell size is an error
+            // instead of an out-of-range read.
+            ("trusted_schema", "OFF"),
+            ("cell_size_check", "ON"),
             ("journal_mode", "WAL"),
             ("synchronous", "FULL"),
             ("busy_timeout", "5000"),

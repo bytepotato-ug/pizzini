@@ -1,15 +1,33 @@
 name: relay-build
 
 # Reproducible relay build on a native x86_64 runner (the relays run on
-# x86_64 Linux). Builds the given ref with the pinned inputs in
-# scripts/relay-build-pins.env and publishes the binary's SHA-256 in the
-# job summary and as an artifact, so the operator can sign exactly that
-# digest into transparency-log.ndjson and anyone can compare. Manual only.
+# x86_64 Linux). Builds the given commit twice, in two separate jobs on
+# separate runners, with the pinned inputs of scripts/relay-build-pins.env
+# AS COMMITTED at that commit, and fails if the two SHA-256 digests differ.
+# The job summary and the artifact carry the digest, so the operator can
+# sign exactly that digest into transparency-log.ndjson after rebuilding
+# locally, and anyone can compare. Started by hand, and by ci.yml on every
+# push to main, so a change that breaks reproducibility fails the CI run.
+#
+# The inputs never reach a shell as text: they are passed through env: and
+# used only as quoted variables. The commit must be a full SHA that main
+# contains.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build (full 40-character SHA, must be on main)"
+        required: true
+        type: string
+      binary:
+        description: "Binary to build (pizzini-relay or pizzini-review-contact)"
+        required: false
+        default: "pizzini-relay"
+        type: string
   workflow_dispatch:
     inputs:
       ref:
-        description: "Commit to build (full SHA)"
+        description: "Commit to build (full 40-character SHA, must be on main)"
         required: true
       binary:
         description: "Binary to build (the relay, or the review contact of docs/REVIEW-CONTACT.md)"
@@ -24,55 +42,183 @@ permissions:
   contents: read
 
 concurrency:
-  group: relay-build-${{ github.event.inputs.binary }}-${{ github.event.inputs.ref }}
-  cancel-in-progress: true
+  group: relay-build-${{ inputs.binary }}-${{ inputs.ref }}
+  # A newer dispatch for the same commit must not cancel a running build: the
+  # operator signs a digest only when both builds of one run finished and
+  # agree, so an aborted run would leave a half-finished comparison.
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Reproducible relay build (x86_64)
+  build-a:
+    name: Reproducible relay build A (x86_64)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      size: ${{ steps.digest.outputs.size }}
+      pins_sha256: ${{ steps.digest.outputs.pins_sha256 }}
     steps:
-      # Pinned by full SHA (actions/checkout v4.2.2).
+      - name: Check the inputs
+        env:
+          REF: ${{ inputs.ref }}
+          BINARY: ${{ inputs.binary }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ref must be a full 40-character lowercase SHA"; exit 1; }
+          case "$BINARY" in
+            pizzini-relay|pizzini-review-contact) ;;
+            *) echo "::error::binary is not one of the allowed names"; exit 1 ;;
+          esac
+      # Pinned by full SHA (actions/checkout v4.2.2). Full history, so the
+      # next step can ask whether main contains the commit.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.inputs.ref }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Pins come from the default branch
-        # The pins file may be newer than the ref being built.
+      - name: The commit is on main
+        env:
+          REF: ${{ inputs.ref }}
         run: |
-          git fetch --depth=1 origin "${{ github.event.repository.default_branch }}"
-          git show "FETCH_HEAD:scripts/relay-build-pins.env" > "$RUNNER_TEMP/pins.env"
-          cat "$RUNNER_TEMP/pins.env"
+          set -euo pipefail
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null \
+            || { echo "::error::origin/main is not available"; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$REF" ]] \
+            || { echo "::error::the checkout is not the requested commit"; exit 1; }
+          git merge-base --is-ancestor "$REF" refs/remotes/origin/main \
+            || { echo "::error::the commit is not an ancestor of origin/main"; exit 1; }
       - name: Build
+        env:
+          BINARY: ${{ inputs.binary }}
         run: |
-          set -o pipefail
-          set -a
-          # shellcheck disable=SC1091
-          . "$RUNNER_TEMP/pins.env"
-          set +a
-          export BUILD_BIN="${{ github.event.inputs.binary }}"
-          scripts/build-relay-release.sh | tee "$RUNNER_TEMP/build.log"
+          set -euo pipefail
+          # The pins of the commit being built, read as data, never executed.
+          # shellcheck source=scripts/relay-pins-read.sh
+          source scripts/relay-pins-read.sh
+          relay_pins_read scripts/relay-build-pins.env
+          export RELAY_BASE_IMAGE APT_PINS DEBIAN_SNAPSHOT
+          BUILD_BIN="$BINARY" scripts/build-relay-release.sh | tee "$RUNNER_TEMP/build.log"
       - name: Digest
+        id: digest
+        env:
+          BINARY: ${{ inputs.binary }}
         run: |
-          NAME="${{ github.event.inputs.binary }}"
-          BIN="target/x86_64-unknown-linux-gnu/release/$NAME"
-          test -f "$BIN" || BIN="target/release/$NAME"
+          set -euo pipefail
+          BIN="target/x86_64-unknown-linux-gnu/release/$BINARY"
+          test -f "$BIN"
           SHA="$(sha256sum "$BIN" | cut -d' ' -f1)"
-          SIZE="$(wc -c < "$BIN")"
-          echo "$NAME sha256 $SHA size $SIZE commit ${{ github.event.inputs.ref }}"
+          SIZE="$(wc -c < "$BIN" | tr -d ' ')"
+          PINS_SHA="$(sha256sum scripts/relay-build-pins.env | cut -d' ' -f1)"
           {
-            echo "### Build of $NAME"
-            echo
-            echo "- commit: \`${{ github.event.inputs.ref }}\`"
-            echo "- sha256: \`$SHA\`"
-            echo "- size: $SIZE bytes"
-            echo
-            echo "Log entry: \`$(tail -n 1 "$RUNNER_TEMP/build.log")\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-          mkdir -p out && cp "$BIN" "out/$NAME" && echo "$SHA  $NAME" > "out/$NAME.sha256"
+            echo "sha256=$SHA"
+            echo "size=$SIZE"
+            echo "pins_sha256=$PINS_SHA"
+          } >> "$GITHUB_OUTPUT"
+          echo "$BINARY sha256 $SHA size $SIZE"
+          mkdir -p out && cp "$BIN" "out/$BINARY" && echo "$SHA  $BINARY" > "out/$BINARY.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ github.event.inputs.binary }}-${{ github.event.inputs.ref }}
+          name: ${{ inputs.binary }}-${{ inputs.ref }}
           path: out/
           retention-days: 14
+
+  build-b:
+    name: Reproducible relay build B (x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      size: ${{ steps.digest.outputs.size }}
+      pins_sha256: ${{ steps.digest.outputs.pins_sha256 }}
+    steps:
+      - name: Check the inputs
+        env:
+          REF: ${{ inputs.ref }}
+          BINARY: ${{ inputs.binary }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ref must be a full 40-character lowercase SHA"; exit 1; }
+          case "$BINARY" in
+            pizzini-relay|pizzini-review-contact) ;;
+            *) echo "::error::binary is not one of the allowed names"; exit 1 ;;
+          esac
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit is on main
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null \
+            || { echo "::error::origin/main is not available"; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$REF" ]] \
+            || { echo "::error::the checkout is not the requested commit"; exit 1; }
+          git merge-base --is-ancestor "$REF" refs/remotes/origin/main \
+            || { echo "::error::the commit is not an ancestor of origin/main"; exit 1; }
+      - name: Build
+        env:
+          BINARY: ${{ inputs.binary }}
+        run: |
+          set -euo pipefail
+          # shellcheck source=scripts/relay-pins-read.sh
+          source scripts/relay-pins-read.sh
+          relay_pins_read scripts/relay-build-pins.env
+          export RELAY_BASE_IMAGE APT_PINS DEBIAN_SNAPSHOT
+          BUILD_BIN="$BINARY" scripts/build-relay-release.sh | tee "$RUNNER_TEMP/build.log"
+      - name: Digest
+        id: digest
+        env:
+          BINARY: ${{ inputs.binary }}
+        run: |
+          set -euo pipefail
+          BIN="target/x86_64-unknown-linux-gnu/release/$BINARY"
+          test -f "$BIN"
+          SHA="$(sha256sum "$BIN" | cut -d' ' -f1)"
+          SIZE="$(wc -c < "$BIN" | tr -d ' ')"
+          PINS_SHA="$(sha256sum scripts/relay-build-pins.env | cut -d' ' -f1)"
+          {
+            echo "sha256=$SHA"
+            echo "size=$SIZE"
+            echo "pins_sha256=$PINS_SHA"
+          } >> "$GITHUB_OUTPUT"
+          echo "$BINARY sha256 $SHA size $SIZE"
+
+  compare:
+    name: Both builds are identical
+    needs: [build-a, build-b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Compare and summarize
+        env:
+          REF: ${{ inputs.ref }}
+          BINARY: ${{ inputs.binary }}
+          A_SHA: ${{ needs.build-a.outputs.sha256 }}
+          B_SHA: ${{ needs.build-b.outputs.sha256 }}
+          A_SIZE: ${{ needs.build-a.outputs.size }}
+          B_SIZE: ${{ needs.build-b.outputs.size }}
+          A_PINS: ${{ needs.build-a.outputs.pins_sha256 }}
+          B_PINS: ${{ needs.build-b.outputs.pins_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$A_SHA" =~ ^[0-9a-f]{64}$ && "$B_SHA" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "::error::a build did not report a SHA-256"; exit 1; }
+          if [[ "$A_SHA" != "$B_SHA" || "$A_SIZE" != "$B_SIZE" || "$A_PINS" != "$B_PINS" ]]; then
+            echo "::error::the two builds differ (A $A_SHA, B $B_SHA); do not sign either"
+            exit 1
+          fi
+          echo "$BINARY sha256 $A_SHA size $A_SIZE commit $REF"
+          {
+            echo "### Build of $BINARY (two builds, identical)"
+            echo
+            echo "- binary: \`$BINARY\`"
+            echo "- commit: \`$REF\`"
+            echo "- sha256: \`$A_SHA\`"
+            echo "- size: $A_SIZE bytes"
+            echo "- pins_sha256: \`$A_PINS\`"
+            echo
+            echo "The artifact is the binary of build A. Rebuild locally with scripts/build-relay-release.sh before signing."
+          } >> "$GITHUB_STEP_SUMMARY"

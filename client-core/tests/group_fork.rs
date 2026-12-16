@@ -38,7 +38,7 @@ const GID: GroupId = [7; 16];
 fn base(a: &Id, b: &Id, c: &Id) -> (ChatGroup, Vec<GroupOp>) {
     let (pa, pb, pc) = (a.identity_public(), b.identity_public(), c.identity_public());
     let create = GroupOp::sign(a, GID, 0, ZERO_PARENT_DIGEST, pa, 1_000, member_set_root(&[]), create_kind(&pa, "team", &[(pb, "B".into()), (pc, "C".into())])).unwrap();
-    let mut g = ChatGroup::create_from_create(&create, &create.encoded().unwrap()).unwrap();
+    let mut g = ChatGroup::create_from_create(&create, &create.encoded().unwrap(), f64::MAX).unwrap();
     g.pending_invitation = false;
     let promote = GroupOp::sign(a, GID, 1, g.last_op_digest, pa, 1_001, g.member_set_root(), GroupOpKind::PromoteAdmin { peer_id: pb }).unwrap();
     assert_eq!(g.apply(&promote), ApplyOutcome::Applied { epoch: 1 });
@@ -59,15 +59,14 @@ fn digest(op: &GroupOp) -> Digest {
     op.digest().unwrap()
 }
 
-/// Two renames at epoch 2 with the same parent, the lower digest first.
+/// Two renames at epoch 2 with the same parent, the winner first. `a` founded the group, so his rename wins whatever the
+/// digests say (seniority comes before the digest).
 fn contest(a: &Id, b: &Id, g: &ChatGroup) -> (GroupOp, GroupOp) {
     let x = rename(a, g, 2, g.last_op_digest, g.member_set_root(), "from a", 2_000);
     let y = rename(b, g, 2, g.last_op_digest, g.member_set_root(), "from b", 2_001);
-    if fork_rank(&x.kind, &digest(&x)) < fork_rank(&y.kind, &digest(&y)) {
-        (x, y)
-    } else {
-        (y, x)
-    }
+    let rank = |op: &GroupOp| fork_rank(&g.members, op, &digest(op)).unwrap();
+    assert!(rank(&x) < rank(&y));
+    (x, y)
 }
 
 #[test]
@@ -205,11 +204,11 @@ fn a_parked_reissue_of_a_demoted_admin_is_refused_when_the_winner_arrives() {
     let ids = [Id::new(), Id::new(), Id::new()];
     let (a, b, c) = (&ids[0], &ids[1], &ids[2]);
     let (g0, _) = base(a, b, c);
-    let loser = rename(a, &g0, 2, g0.last_op_digest, g0.member_set_root(), "from a", 2_000);
-    let winner = GroupOp::sign(b, GID, 2, g0.last_op_digest, b.identity_public(), 2_001, g0.member_set_root(), GroupOpKind::DemoteAdmin { peer_id: a.identity_public() }).unwrap();
+    let loser = rename(b, &g0, 2, g0.last_op_digest, g0.member_set_root(), "from b", 2_000);
+    let winner = GroupOp::sign(a, GID, 2, g0.last_op_digest, a.identity_public(), 2_001, g0.member_set_root(), GroupOpKind::DemoteAdmin { peer_id: b.identity_public() }).unwrap();
     let mut at_winner = g0.clone();
     assert_eq!(apply(&mut at_winner, &winner).0, ApplyOutcome::Applied { epoch: 2 });
-    let again = rename(a, &at_winner, 3, digest(&winner), at_winner.member_set_root(), "from a", 3_000);
+    let again = rename(b, &at_winner, 3, digest(&winner), at_winner.member_set_root(), "from b", 3_000);
     let mut holder = g0.clone();
     assert_eq!(apply(&mut holder, &loser).0, ApplyOutcome::Applied { epoch: 2 });
     assert_eq!(apply(&mut holder, &again).0, ApplyOutcome::Queued { epoch: 3 });
@@ -218,7 +217,7 @@ fn a_parked_reissue_of_a_demoted_admin_is_refused_when_the_winner_arrives() {
     assert_eq!(sx.equivocation_epoch, None);
     assert_eq!((holder.current_epoch, holder.last_op_digest), (2, digest(&winner)));
     assert_eq!(holder.display_name, "team");
-    assert_eq!(holder.role_of(&a.identity_public()), Some(GroupRole::Member));
+    assert_eq!(holder.role_of(&b.identity_public()), Some(GroupRole::Member));
     assert!(holder.pending_ops.is_empty());
 }
 
@@ -417,7 +416,12 @@ fn snapshot_body(signer: &Id, g: &ChatGroup) -> Vec<u8> {
 fn a_resync_heals_a_group_that_forked_and_keeps_the_local_chains() {
     let (a, b, c) = (Id::new(), Id::new(), Id::new());
     let (g0, _) = base(&a, &b, &c);
-    let (winner, loser) = contest(&a, &b, &g0);
+    let (winner, _) = contest(&a, &b, &g0);
+    // The snapshot order at one epoch is the digest (13.5), so the loser is signed again until its digest is the higher.
+    let loser = (0..400u64)
+        .map(|i| rename(&b, &g0, 2, g0.last_op_digest, g0.member_set_root(), "from b", 2_001 + i))
+        .find(|l| digest(l) > digest(&winner))
+        .expect("a higher digest within 400 signatures");
     // a took the winner, c the loser; c lost its undo points (a restart), so for the fork rule the split is permanent.
     let mut ga = g0.clone();
     apply(&mut ga, &winner);

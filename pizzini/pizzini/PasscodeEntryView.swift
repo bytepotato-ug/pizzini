@@ -136,11 +136,14 @@ struct PasscodeEntryView: View {
             case .wrong:
                 errorMessage = String(localized: "Incorrect passcode.", comment: "Error on the passcode entry screen after a wrong passcode")
                 onOutcome(outcome)
-            case .lockedOut, .permanentlyLocked:
+            case .unavailable:
+                errorMessage = lockManager.lastError
+                onOutcome(outcome)
+            case .lockedOut:
                 // PZ-C7: the lockout-specific message text already
                 // landed in `LockManager.lastError`; surface it here
-                // so the user sees the countdown / "permanently
-                // locked" notice instead of a generic "incorrect".
+                // so the user sees when to try again instead of a
+                // generic "incorrect".
                 errorMessage = lockManager.lastError ?? String(localized: "Too many failed attempts.", comment: "Error on the passcode entry screen after too many wrong attempts")
                 onOutcome(outcome)
             }

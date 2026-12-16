@@ -446,6 +446,7 @@ pub fn decode_group(b: &[u8]) -> Result<ChatGroup, Corrupt> {
         pending_invitation,
         recent_op_digests,
         undo: Default::default(),
+        head_records: Default::default(),
         pq,
     })
 }
@@ -514,6 +515,7 @@ mod tests {
             pending_invitation: false,
             recent_op_digests: BTreeMap::from([(7u64, [8; 32])]),
             undo: Default::default(),
+            head_records: Default::default(),
             pq: false,
         };
         assert_eq!(decode_group(&encode_group(&g)).unwrap(), g);

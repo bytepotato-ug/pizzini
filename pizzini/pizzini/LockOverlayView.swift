@@ -72,7 +72,7 @@ struct LockOverlayView: View {
                 // remains the undocumented entry — both reach the same
                 // sheet. Hidden when no passcode is configured.
                 if faceIDOn,
-                   AppPasscode.isPasscodeSet || AppPasscode.isDuressPasscodeSet {
+                   AppPasscode.passcodeGate() != .none {
                     Button("Use passcode") {
                         lockManager.isPasscodeSheetPresented = true
                     }
@@ -122,7 +122,7 @@ struct LockOverlayView: View {
     private var passcodeOnly: Bool {
         // No Face ID + at least one passcode set → passcode is the
         // only way in. Show the entry sheet immediately on appear.
-        !faceIDOn && (AppPasscode.isPasscodeSet || AppPasscode.isDuressPasscodeSet)
+        !faceIDOn && AppPasscode.passcodeGate() != .none
     }
 
     private var subtitleText: String {
@@ -166,33 +166,28 @@ struct LockOverlayView: View {
         }
     }
 
-    /// Fixed wall-clock ceiling, measured from the moment
-    /// `handlePasscodeOutcome` is entered to the moment the lock
-    /// drops. The duress branch runs a full cryptographic erasure
-    /// (Keychain wipes, DB unlink, attachment-tree delete, a fresh
-    /// Argon2id derivation + libsignal keygen in the re-bootstrap)
-    /// before it can drop the lock; a real unlock does almost nothing
-    /// before it drops the lock. Left unpadded, the duress unlock
-    /// takes visibly longer — a stopwatch-equipped coercer reads that
-    /// delta as "a duress passcode was just used." Padding BOTH the
-    /// real and the duress branch to this fixed ceiling makes the
-    /// passcode-submit → lock-drop latency statistically identical
-    /// for `.real` and `.duress`. The value must comfortably exceed
-    /// the worst-case `duressWipe()` wall-clock on the slowest
-    /// supported device.
-    private static let unlockLatencyCeiling: TimeInterval = 3.0
+    /// The ceiling both unlock branches wait for, see `UnlockLatency`.
+    /// The duress branch runs a full cryptographic erasure before it can
+    /// drop the lock; a real unlock does almost nothing. Left unpadded,
+    /// the duress unlock takes visibly longer and a stopwatch reads that
+    /// as "a duress passcode was just used". Both branches therefore
+    /// hold the lock until the same ceiling has passed.
+    private func currentCeiling() -> TimeInterval {
+        UnlockLatency.ceiling(
+            checkDuration: lockManager.lastCheckDuration,
+            wipeFloor: UnlockLatency.wipeFloor,
+        )
+    }
 
     private func handlePasscodeOutcome(_ outcome: LockManager.PasscodeOutcome) {
         let start = CFAbsoluteTimeGetCurrent()
+        let ceiling = currentCeiling()
         switch outcome {
         case .unlocked:
-            // Pad to the fixed ceiling so a real unlock is not
-            // observably faster than a duress wipe. The pad runs as
-            // an async sleep — the sheet stays up (still showing the
-            // neutral passcode UI, no flash of contacts) until the
-            // ceiling elapses, then the lock drops.
-            dropLockAfterPadding(from: start) {
-                lockManager.isPasscodeSheetPresented = false
+            // The lock stays up (showing the neutral passcode UI) until
+            // the ceiling elapses, then the unlock completes.
+            dropLockAfterPadding(from: start, ceiling: ceiling) {
+                lockManager.completeUnlock()
             }
         case .duress:
             // **Order matters.** Wipe BEFORE dropping the lock so
@@ -207,14 +202,17 @@ struct LockOverlayView: View {
             // against any racing entry (e.g. panicked second tap
             // arriving after the first cleared the passcode slots).
             lockManager.beginDuressWipe()
-            store.duressWipe()
-            // The wipe is done; pad the *remaining* time to the same
-            // fixed ceiling the real-unlock branch pays, then drop
-            // the lock. If the wipe already overran the ceiling the
-            // pad is zero — the ceiling is sized so that is the rare
-            // case, not the norm.
-            dropLockAfterPadding(from: start) {
-                lockManager.unlockAfterDuress()
+            // The relays are told to forget the push token first (at most one
+            // second, inside the padding below), then the wipe runs.
+            Task {
+                await store.duressWipeAsync()
+                // Remember how long the wipe took so the next ceiling in this
+                // process covers it. A first wipe that overruns the ceiling is
+                // still distinguishable once.
+                UnlockLatency.recordWipe(duration: CFAbsoluteTimeGetCurrent() - start)
+                dropLockAfterPadding(from: start, ceiling: ceiling) {
+                    lockManager.unlockAfterDuress()
+                }
             }
         case .wrong:
             // Sheet stays up; PasscodeEntryView shows the error
@@ -222,17 +220,18 @@ struct LockOverlayView: View {
             // a `.wrong` entry is already observably distinct from
             // `.real`/`.duress` (the app simply stays locked).
             break
-        case .lockedOut, .permanentlyLocked:
+        case .lockedOut, .unavailable:
             // PZ-C7: same UI shape as `.wrong` — sheet stays up,
             // PasscodeEntryView surfaces the lockout message text
-            // from `lockManager.lastError`. No padding to apply: no
-            // verify ran, so there is no latency to align with the
-            // real / duress branches.
+            // from `lockManager.lastError`. No padding to apply: the
+            // entry could not unlock, so there is no lock-drop event
+            // whose latency would have to match the real / duress
+            // branches.
             break
         }
     }
 
-    /// Sleep until `unlockLatencyCeiling` has elapsed since `start`,
+    /// Sleep until `ceiling` has elapsed since `start`,
     /// then run `drop` on the main actor. A non-blocking async pad —
     /// the lock overlay + passcode sheet stay on screen (showing the
     /// neutral passcode UI, never the real contacts) for the duration,
@@ -240,10 +239,11 @@ struct LockOverlayView: View {
     /// lock-drop, not anything visible mid-pad.
     private func dropLockAfterPadding(
         from start: CFAbsoluteTime,
+        ceiling: TimeInterval,
         _ drop: @escaping () -> Void,
     ) {
         let elapsed = CFAbsoluteTimeGetCurrent() - start
-        let remaining = Self.unlockLatencyCeiling - elapsed
+        let remaining = UnlockLatency.remaining(ceiling: ceiling, elapsed: elapsed)
         guard remaining > 0 else {
             drop()
             return

@@ -318,6 +318,7 @@ extension ChatStore {
         }) else { return false }
 
         let kind = GroupOpKind.removeMember(peerId: peerIdentity)
+        guard guardGroupHierarchy(groupAt: gIdx, operatorIdentity: myCard.peerId, kind: kind) else { return false }
         if myDeviceID != 1 { return forwardGroupOp(groupId: groupId, kind: kind) }
         guard let signedOp = signOp(
             session: session,
@@ -427,6 +428,7 @@ extension ChatStore {
         guard state.groups[gIdx].members.contains(where: {
             $0.peerId == peerIdentity && $0.status != .removed
         }) else { return false }
+        guard guardGroupHierarchy(groupAt: gIdx, operatorIdentity: myCard.peerId, kind: kind) else { return false }
         if myDeviceID != 1 { return forwardGroupOp(groupId: groupId, kind: kind) }
 
         guard let signedOp = signOp(
@@ -701,7 +703,16 @@ extension ChatStore {
             Storage.upsertGroup(state.groups[gIdx])
             return false
         }
-        guard let ciphertext = try? session.groupEncrypt(distributionId: myDist, plaintext: plaintext) else {
+        // Every group text and action carries the chain head of this device in front (PROTOCOL 13.6): the receivers
+        // compare it with their own chain. Read here, under the gates above, so epoch and digest are the ones the
+        // gates judged. The transcript to our own devices below is built from `plaintext` and stays without it.
+        guard let headed = GroupChatHead.wrap(
+            epoch: state.groups[gIdx].currentEpoch, lastOpDigest: state.groups[gIdx].lastOpDigest, plaintext: plaintext,
+        ) else {
+            diagLog("group", "send to \(short(groupId)) refused: the chain head of this group is not 32 bytes")
+            return false
+        }
+        guard let ciphertext = try? session.groupEncrypt(distributionId: myDist, plaintext: headed) else {
             appendGroupSystem(groupAt: gIdx, String(localized: "Couldn't encrypt this message. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a group message failed"))
             Storage.upsertGroup(state.groups[gIdx])
             return false
@@ -804,33 +815,33 @@ extension ChatStore {
         Storage.batchUpsertOutboxEntries(entriesToPersist)
         for leg in legContexts {
             let delay = Double.random(in: 0...fanoutJitterCap)
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                guard let self else { return }
+            // Bound to the identity that sealed the leg: a duress wipe or an identity reset during the jitter
+            // sleep cancels it, so the old identity's ciphertext never goes out over the new identity's connections.
+            runIdentityBound(afterSeconds: delay) { store in
                 // The token of the leg was minted when the leg was made, up to 25 s ago. A 1:1 text to the same member sent
                 // meanwhile used a higher token of the same chain, and the relay accepts the tokens of a chain only in rising
                 // order: it drops a lower one without an answer. So the leg takes a fresh token now, right before it ships
                 // (mint and send run without a suspension in between on the main actor). The old one stays unused, a gap in
                 // the chain is fine. Without a chain left the old token is tried, and the retry walk covers a drop.
-                let token = self.state.contacts.firstIndex(where: { $0.identityPub == leg.recipient })
-                    .flatMap { self.v2TokenWire(forContactAt: $0) } ?? leg.token
-                let relayedCount = self.sendSealedToRelays(
+                let token = store.state.contacts.firstIndex(where: { $0.identityPub == leg.recipient })
+                    .flatMap { store.v2TokenWire(forContactAt: $0) } ?? leg.token
+                let relayedCount = store.sendSealedToRelays(
                     toPeer: leg.recipient,
                     sealedCiphertext: leg.sealed,
                     ttlSeconds: leg.ttl,
                     baseToken: token,
                 )
-                self.sendCompanions(toPeer: leg.recipient, companions: leg.companions, ttl: leg.ttl)
+                store.sendCompanions(toPeer: leg.recipient, companions: leg.companions, ttl: leg.ttl)
                 // Relays can drop during the fan-out jitter sleep above;
                 // only stamp relayedAt if the leg actually left a socket,
                 // else keep it pending so the retry walk re-sends it
                 // rather than showing a false ✓ for a dropped message.
                 guard relayedCount > 0 else { return }
-                if var updated = self.outbox.entries[leg.messageId] {
+                if var updated = store.outbox.entries[leg.messageId] {
                     updated.relayedAt = Date()
                     updated.token = Data() // F-505: scrub once relayed
                     updated.companions = updated.companions?.map { var c = $0; c.token = Data(); return c }
-                    self.outbox.entries[leg.messageId] = updated
+                    store.outbox.entries[leg.messageId] = updated
                     Storage.upsertOutboxEntry(updated)
                 }
             }
@@ -1230,9 +1241,8 @@ extension ChatStore {
     ///    active (non-removed) member. Any 1:1-paired peer who has
     ///    previously installed a chain with us could otherwise
     ///    inject content into a group log they know the ID of.
-    /// 4. `pendingInvitation` gate: still call `groupDecrypt` to
-    ///    keep the sender's chain in sync with us, but DROP the
-    ///    plaintext without rendering. Mirrors `handleGroupChat`'s
+    /// 4. `pendingInvitation` gate: DROP the chunk before decrypting
+    ///    (no decrypt, no database write). Mirrors `handleGroupChat`'s
     ///    accept-later-no-backlog behaviour.
     /// 5. Decrypt, parse `FileChunkEnvelope`, feed
     ///    `groupReassembler`. Capture `(peer, attachmentId) →
@@ -1289,14 +1299,8 @@ extension ChatStore {
             )
             return
         }
-        // pendingInvitation: advance chain but drop without rendering.
+        // pendingInvitation: dropped before decrypting, same rationale as `receiveGroupSenderKeyPayload`.
         if state.groups[gIdx].pendingInvitation {
-            pzLog(
-                "[pizzini.group] groupFileChunk ← \(short(sender)) for \(short(groupId)):"
-                    + " group is pendingInvitation — chunk dropped without rendering",
-            )
-            _ = try? session.groupDecrypt(senderIdentity: sender, senderDevice: inboundDevice, ciphertext: ciphertext)
-            persistSession()
             return
         }
         let plaintext: Data
@@ -2181,22 +2185,13 @@ extension ChatStore {
             )
             return nil
         }
-        // Don't render messages while the user hasn't accepted the
-        // invitation. We still consume the ratchet step on
-        // libsignal's side (groupDecrypt advances the chain), but
-        // we drop the plaintext rather than appending it to the
-        // log — accepting later doesn't surface a backlog of
-        // messages from before the user joined.
+        // Nothing from a group the user has not accepted is decrypted: no plaintext is shown for it
+        // (accepting later does not surface a backlog), and decrypting only to throw the result away would
+        // let any contact who invites us drive the sender-key chain and a database write per message.
+        // Skipping is safe for later messages: libsignal winds a chain forward by itself (up to its
+        // forward-jump limit, far above what an honest chain carries between rotations), and the key
+        // distribution that starts a chain is installed independently of this gate.
         if state.groups[gIdx].pendingInvitation {
-            pzLog(
-                "[pizzini.group] \(label) ← \(short(sender)) for \(short(groupId)):"
-                    + " group is pendingInvitation — message dropped without rendering",
-            )
-            // Still call decrypt to keep our chain state in sync
-            // with the sender's, otherwise a later accept wouldn't
-            // be able to decrypt subsequent messages.
-            _ = try? session.groupDecrypt(senderIdentity: sender, senderDevice: inboundDevice, ciphertext: ciphertext)
-            persistSession()
             return nil
         }
         let plaintext: Data
@@ -2213,7 +2208,9 @@ extension ChatStore {
                 + " decrypted \(plaintext.count) B",
         )
         persistSession()
-        return (gIdx, groupId, ciphertext, plaintext)
+        // The chain is advanced either way; a plaintext without a chain head is not shown.
+        guard let shown = acceptGroupHead(plaintext, groupAt: gIdx, sender: sender, label: label) else { return nil }
+        return (gIdx, groupId, ciphertext, shown)
     }
 
     /// Append a received group text (plain or reply) to the log.

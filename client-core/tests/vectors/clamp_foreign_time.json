@@ -1,0 +1,131 @@
+{
+ "about": "Foreign timestamps clamped to [0, now] on the receiver clock. input is a decimal u64 string, now and expected are seconds as f64 (exactly representable).",
+ "cases": [
+  {
+   "name": "millis_u64_max",
+   "unit": "millis",
+   "input": "18446744073709551615",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_two_pow_63",
+   "unit": "millis",
+   "input": "9223372036854775808",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_two_pow_63_minus_1",
+   "unit": "millis",
+   "input": "9223372036854775807",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_two_pow_53_plus_1",
+   "unit": "millis",
+   "input": "9007199254740993",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_far_future",
+   "unit": "millis",
+   "input": "4000000000000000",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_one_ms_after_now",
+   "unit": "millis",
+   "input": "1700000000501",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_exactly_now",
+   "unit": "millis",
+   "input": "1700000000500",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "millis_past",
+   "unit": "millis",
+   "input": "1500000000250",
+   "now": 1700000000.5,
+   "expected": 1500000000.25
+  },
+  {
+   "name": "millis_one",
+   "unit": "millis",
+   "input": "1",
+   "now": 1700000000.5,
+   "expected": 0.001
+  },
+  {
+   "name": "millis_zero",
+   "unit": "millis",
+   "input": "0",
+   "now": 1700000000.5,
+   "expected": 0.0
+  },
+  {
+   "name": "secs_u64_max",
+   "unit": "secs",
+   "input": "18446744073709551615",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "secs_two_pow_63",
+   "unit": "secs",
+   "input": "9223372036854775808",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "secs_two_pow_63_minus_1",
+   "unit": "secs",
+   "input": "9223372036854775807",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "secs_future",
+   "unit": "secs",
+   "input": "1700000001",
+   "now": 1700000000.5,
+   "expected": 1700000000.5
+  },
+  {
+   "name": "secs_past",
+   "unit": "secs",
+   "input": "1600000000",
+   "now": 1700000000.5,
+   "expected": 1600000000.0
+  },
+  {
+   "name": "secs_zero",
+   "unit": "secs",
+   "input": "0",
+   "now": 1700000000.5,
+   "expected": 0.0
+  },
+  {
+   "name": "millis_negative_clock",
+   "unit": "millis",
+   "input": "5000",
+   "now": -10.0,
+   "expected": 0.0
+  },
+  {
+   "name": "secs_negative_clock",
+   "unit": "secs",
+   "input": "18446744073709551615",
+   "now": -1.0,
+   "expected": 0.0
+  }
+ ]
+}

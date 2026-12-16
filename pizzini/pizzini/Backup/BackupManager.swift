@@ -33,7 +33,7 @@ enum BackupReminder: String, CaseIterable, Identifiable {
 /// output for the current recovery key, its salt and the parameters. The recovery
 /// key itself is never stored; this value cannot be turned back into it. It lets
 /// the app write later backups without asking for the key again, in the Keychain
-/// with `ThisDeviceOnly` accessibility (see `Keychain`), so it is neither synced
+/// with `ThisDeviceOnly` accessibility, readable only while the phone is unlocked on iOS (see `Keychain`), so it is neither synced
 /// nor part of a device backup. Erased by the duress wipe.
 nonisolated enum BackupKeyStore {
     static let account = "backup-set-key"
@@ -44,8 +44,15 @@ nonisolated enum BackupKeyStore {
         var setKey: Data
     }
 
+    /// Whether a set key may exist. A locked phone makes the row unreadable, which
+    /// must not look like "backups are off": setting up again would replace the key.
+    static func isConfigured() -> Bool {
+        if case .notFound = Keychain.lookup(account: account) { return false }
+        return true
+    }
+
     static func load() -> Material? {
-        guard let d = Keychain.read(account: account), d.count == 1 + 12 + 32 + 32, d[d.startIndex] == 1 else { return nil }
+        guard let d = Keychain.lookup(account: account).data, d.count == 1 + 12 + 32 + 32, d[d.startIndex] == 1 else { return nil }
         var r = ByteReader(d)
         guard (try? r.u8()) == 1,
               let m = try? r.u32(), let t = try? r.u32(), let p = try? r.u32(),
@@ -58,7 +65,7 @@ nonisolated enum BackupKeyStore {
         var d = Data([1])
         d.appendBE(m.params.memoryKiB); d.appendBE(m.params.timeIterations); d.appendBE(m.params.parallelism)
         d.append(m.setSalt); d.append(m.setKey)
-        return Keychain.write(d, account: account)
+        return Keychain.write(d, account: account, accessibility: .foregroundOnly)
     }
 
     @discardableResult
@@ -87,7 +94,7 @@ final class BackupManager {
         // A backup file or import staging left by a run that never finished.
         BackupTempFiles.purge()
         let d = UserDefaults.standard
-        isEnabled = BackupKeyStore.load() != nil
+        isEnabled = BackupKeyStore.isConfigured()
         lastBackupAt = (d.object(forKey: Key.last) as? Double).map { Date(timeIntervalSince1970: $0) }
         reminder = BackupReminder(rawValue: d.string(forKey: Key.reminder) ?? "") ?? .off
     }
@@ -95,7 +102,7 @@ final class BackupManager {
     /// Re-read everything (after a wipe or an import).
     func reload() {
         let d = UserDefaults.standard
-        isEnabled = BackupKeyStore.load() != nil
+        isEnabled = BackupKeyStore.isConfigured()
         lastBackupAt = (d.object(forKey: Key.last) as? Double).map { Date(timeIntervalSince1970: $0) }
         reminder = BackupReminder(rawValue: d.string(forKey: Key.reminder) ?? "") ?? .off
     }

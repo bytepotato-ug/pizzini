@@ -161,6 +161,21 @@ let package = Package(
         //                          rather than the configurable
         //                          microsecond one.
         //   SQLITE_OS_UNIX=1       iOS uses the unix VFS, not winnt.
+        //   SQLITE_DQS=0           double quotes are identifiers only, so
+        //                          a typo becomes an error instead of a
+        //                          silent string literal.
+        //   SQLITE_DEFAULT_DEFENSIVE  defensive mode on for every
+        //                          connection (no writable_schema, no
+        //                          direct shadow table writes).
+        //   SQLITE_TRUSTED_SCHEMA=0  schema objects may not call
+        //                          functions that are not innocuous.
+        //   SQLITE_DEFAULT_FOREIGN_KEYS=1  foreign keys are enforced
+        //                          even before the first PRAGMA.
+        //   SQLITE_OMIT_LOAD_EXTENSION  no loadable extensions on any
+        //                          platform.
+        //   SQLCIPHER_OMIT_DEFAULT_LOGGING, SQLCIPHER_OMIT_LOG_DEVICE
+        //                          no default SQLCipher log and no
+        //                          system log output.
         .target(
             name: "PizziniSQLCipher",
             path: "swift/Sources/PizziniSQLCipher",
@@ -176,6 +191,13 @@ let package = Package(
                 .define("NDEBUG", to: "1"),
                 .define("HAVE_USLEEP", to: "1"),
                 .define("SQLITE_OS_UNIX", to: "1"),
+                .define("SQLITE_DQS", to: "0"),
+                .define("SQLITE_DEFAULT_DEFENSIVE"),
+                .define("SQLITE_TRUSTED_SCHEMA", to: "0"),
+                .define("SQLITE_DEFAULT_FOREIGN_KEYS", to: "1"),
+                .define("SQLITE_OMIT_LOAD_EXTENSION"),
+                .define("SQLCIPHER_OMIT_DEFAULT_LOGGING"),
+                .define("SQLCIPHER_OMIT_LOG_DEVICE"),
             ]
         ),
         .target(

@@ -36,13 +36,22 @@ struct GroupForkTests {
         try realSignedOp(by: who.session, groupId: g.id, epoch: epoch ?? g.currentEpoch + 1, parent: parent ?? g.lastOpDigest, kind: kind, priorMemberSetRoot: root ?? g.memberSetRoot)
     }
 
-    private static func rank(_ op: GroupOp) throws -> ForkRank { ChatGroup.forkRank(of: op.kind, digest: try op.digest()) }
+    /// The rank of `op` as every member computes it: from the member list of the state the op was signed on.
+    private static func rank(_ op: GroupOp, in g: ChatGroup) throws -> ForkRank {
+        try #require(ChatGroup.forkRank(rows: g.members, op: op, digest: op.digest()))
+    }
 
-    /// Two renames at epoch 2 with the same parent, the better rank first.
-    private static func contest(_ a: Party, _ b: Party, _ g: ChatGroup) throws -> (win: GroupOp, lose: GroupOp) {
+    /// Two renames at epoch 2 with the same parent, the better rank first. `a` created the group, so `a` is the senior
+    /// admin and wins whatever the digests say.
+    /// With `loserDigestHigher` the loser is signed again until its digest is above the winner's: the resync rule
+    /// still compares digests, so a test that heals the fork needs that order to be certain.
+    private static func contest(_ a: Party, _ b: Party, _ g: ChatGroup, loserDigestHigher: Bool = false) throws -> (win: GroupOp, lose: GroupOp) {
         let x = try sign(a, g, .rename(newName: "from a"))
-        let y = try sign(b, g, .rename(newName: "from b"))
-        return try rank(y).isLess(than: rank(x)) ? (y, x) : (x, y)
+        var y = try sign(b, g, .rename(newName: "from b"))
+        if loserDigestHigher {
+            for _ in 0..<400 where try !byteLexLess(x.digest(), y.digest()) { y = try sign(b, g, .rename(newName: "from b")) }
+        }
+        return try rank(y, in: g).isLess(than: rank(x, in: g)) ? (y, x) : (x, y)
     }
 
     private static func apply(_ g: inout ChatGroup, _ op: GroupOp) -> (ChatGroup.ApplyOutcome, ChatGroup.ApplySideEffects) {
@@ -179,11 +188,11 @@ struct GroupForkTests {
     func parkedReissueOfDemotedAdminRefused() throws {
         let (a, b, c) = try (Party(), Party(), Party())
         let g0 = try Self.base(a, b, c)
-        let lose = try Self.sign(a, g0, .rename(newName: "from a"))
-        let win = try Self.sign(b, g0, .demoteAdmin(peerId: a.id))
+        let lose = try Self.sign(b, g0, .rename(newName: "from b"))
+        let win = try Self.sign(a, g0, .demoteAdmin(peerId: b.id))
         var atWinner = g0
         #expect(Self.apply(&atWinner, win).0 == .applied(epoch: 2))
-        let again = try Self.sign(a, atWinner, .rename(newName: "from a"))
+        let again = try Self.sign(b, atWinner, .rename(newName: "from b"))
         var holder = g0
         #expect(Self.apply(&holder, lose).0 == .applied(epoch: 2))
         #expect(Self.apply(&holder, again).0 == .queued(epoch: 3))
@@ -192,7 +201,7 @@ struct GroupForkTests {
         #expect(sx.equivocationEpoch == nil)
         #expect(try holder.currentEpoch == 2 && holder.lastOpDigest == win.digest())
         #expect(holder.displayName == "team")
-        #expect(holder.role(of: a.id) == .member)
+        #expect(holder.role(of: b.id) == .member)
         #expect(holder.pendingOps.isEmpty)
     }
 
@@ -251,7 +260,7 @@ struct GroupForkTests {
             // a removes b; b renames at the same epoch. Whatever the digests say, the removal wins.
             let removal = try Self.sign(a, g0, .removeMember(peerId: b.id))
             let renameB = try Self.sign(b, g0, .rename(newName: "b stays"))
-            let removalClass = try Self.rank(removal).cls, renameClass = try Self.rank(renameB).cls
+            let removalClass = try Self.rank(removal, in: g0).cls, renameClass = try Self.rank(renameB, in: g0).cls
             #expect(removalClass == 0 && renameClass == 1)
             var one = g0
             #expect(Self.apply(&one, removal).0 == .applied(epoch: 2))
@@ -289,12 +298,16 @@ struct GroupForkTests {
         let (out, sx) = Self.apply(&g, byC)
         #expect(out == .rejectedAuthorization)
         #expect(sx.reorgEpoch == nil)
-        // A class 0 op of an admin whose mutation fails (the member is not in the group) changes nothing either.
+        // An op that wins the contest but whose mutation fails (the member is not in the group) changes nothing either.
+        var h = g0
+        let heldByB = try Self.sign(b, g0, .rename(newName: "held"))
+        #expect(Self.apply(&h, heldByB).0 == .applied(epoch: 2))
+        let heldState = h
         let x = try Party()
-        let bad = try Self.sign(b, g0, .removeMember(peerId: x.id))
-        #expect(Self.apply(&g, bad).0 == .rejectedMalformed("member not in group"))
-        #expect(g.currentEpoch == before.currentEpoch && g.lastOpDigest == before.lastOpDigest)
-        #expect(g.displayName == before.displayName && g.members == before.members && g.undo.epochs == before.undo.epochs)
+        let bad = try Self.sign(a, g0, .removeMember(peerId: x.id))
+        #expect(Self.apply(&h, bad).0 == .rejectedMalformed("member not in group"))
+        #expect(h.currentEpoch == heldState.currentEpoch && h.lastOpDigest == heldState.lastOpDigest)
+        #expect(h.displayName == heldState.displayName && h.members == heldState.members && h.undo.epochs == heldState.undo.epochs)
         // A forged signature is refused before any epoch logic.
         var forgedBytes = try Self.sign(b, g0, .rename(newName: "forged")).encoded()
         forgedBytes[forgedBytes.count - 1] ^= 1
@@ -408,7 +421,7 @@ struct GroupForkTests {
     func resyncHeals() throws {
         let (a, b, c) = try (Party(), Party(), Party())
         let g0 = try Self.base(a, b, c)
-        let (win, lose) = try Self.contest(a, b, g0)
+        let (win, lose) = try Self.contest(a, b, g0, loserDigestHigher: true)
         // a took the winner, c the loser; c lost its undo points (a restart), so for the fork rule the split is permanent.
         var ga = g0
         _ = Self.apply(&ga, win)

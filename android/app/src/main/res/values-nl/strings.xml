@@ -287,7 +287,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Koppel eerst enkele contacten. In een groep kun je alleen mensen uitnodigen met wie je persoonlijk via QR-code bent gekoppeld."</string>
     <string name="passcode_56c371">"Toegangscode"</string>
     <string name="passcode_must_be_at_least_lld_190056">"De toegangscode moet minimaal %1$d tekens hebben."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Toegangscode definitief vergrendeld na te veel mislukte pogingen. Installeer de app opnieuw om te herstellen."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Plak contact vanaf klembord"</string>
     <string name="pasted_not_yet_verified_1da517">"Geplakt, nog niet geverifieerd"</string>
     <string name="pause_voice_message_bc3690">"Spraakbericht pauzeren"</string>
@@ -583,6 +582,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Je hebt dit veiligheidsnummer met %1$s bevestigd op %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Je hebt dit bericht verwijderd"</string>
     <string name="you_re_added_as_admin_443686">"Je wordt automatisch beheerder. Maximaal %1$d leden per groep."</string>
+    <string name="you_re_already_paired_with_a13398">"Je bent al gekoppeld met %1$s. Pizzini heeft je bundel opnieuw verstuurd voor het geval hij de eerste keer niet is aangekomen."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Je hebt de QR-code van %1$s op dit apparaat gescand. Vergelijk het veiligheidsnummer om het vertrouwen volledig te maken."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Je bent aan deze groep toegevoegd door een beheerder met wie je via QR-code bent gekoppeld. Als je lid wordt, maakt dit apparaat een keten van afzendersleutels en stuurt die naar de andere leden, zodat zij je berichten kunnen ontsleutelen."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Je chats en contacten staan hier. De oude telefoon wordt gewist."</string>

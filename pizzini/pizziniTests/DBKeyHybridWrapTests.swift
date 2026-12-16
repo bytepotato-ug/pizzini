@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PizziniCryptoCore
 import Security
 import Testing
 @testable import pizzini
@@ -32,7 +33,14 @@ private final class MemStore: DBKeyItemStore {
         return true
     }
 
-    func read(account: String) -> Data? { rows[account] }
+    /// Accounts that read as "cannot be read right now" (a locked Keychain), with the status.
+    var unreadable: OSStatus?
+    var lookups = 0
+    func lookup(account: String) -> KeychainLookup {
+        lookups += 1
+        if let status = unreadable { return .unavailable(status) }
+        return rows[account].map { .found($0) } ?? .notFound
+    }
     func write(_ data: Data, account: String) -> Bool {
         guard allowMutation() else { return false }
         if corruptNextHybridWriteFor == account, DBKeyHybridWrap.hasMagic(data) {
@@ -484,6 +492,63 @@ struct DBKeyHybridWrapTests {
             #expect(throws: (any Error).self, "byte \(i)") { _ = try manager(s2, p).unwrapOrCreateSeed() }
             #expect(s2.mutations == 0)
         }
+    }
+
+    // MARK: unreadable rows are not absent rows
+
+    /// A Keychain that cannot be read (before the first unlock after a restart) must never lead to a new seed: that would
+    /// orphan the database the old seed keys. Nothing is created, nothing is written.
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test(arguments: [true, false])
+    func unreadableWrapRowCreatesNothing(hybrid: Bool) throws {
+        let store = MemStore()
+        store.unreadable = -25308
+        let m = manager(store, try softwareP256(), hybrid: hybrid)
+        do {
+            _ = try m.unwrapOrCreateSeed()
+            Issue.record("an unreadable wrap row must not produce a seed")
+        } catch DBKey.DBKeyError.keychainUnavailable(let status) {
+            #expect(status == -25308)
+        }
+        #expect(store.mutations == 0, "no row written")
+        #expect(store.rows.isEmpty)
+        // Once the Keychain is readable again, the existing row is used, not replaced.
+        store.unreadable = nil
+        let seed = try m.unwrapOrCreateSeed()
+        store.unreadable = -25308
+        #expect(throws: DBKey.DBKeyError.self) { _ = try m.unwrapOrCreateSeed() }
+        store.unreadable = nil
+        #expect(try m.unwrapOrCreateSeed() == seed)
+    }
+
+    /// An unreadable ML-KEM handle row on a legacy wrap must not be replaced by a fresh handle (the rewrap is skipped).
+    @available(iOS 26.0, macOS 26.0, *)
+    @Test func unreadableKEMHandleIsNotReplaced() throws {
+        let p = try softwareP256()
+        let store = MemStore()
+        let legacyManager = manager(store, p, hybrid: false)
+        let seed = try legacyManager.unwrapOrCreateSeed()
+        let legacyBlob = try #require(store.rows[wrapAcct])
+        store.rows[kemAcct] = Data([9, 9, 9])
+        let before = store.rows
+        store.unreadable = -25308
+        #expect(manager(store, p).migrateToHybridBestEffort(seed: seed, legacyBlob: legacyBlob) == false)
+        #expect(store.rows == before)
+        #expect(store.mutations == 1)
+    }
+
+    @Test func keyMaterialStateTellsAbsentFromUnreadable() {
+        func state(_ wrap: KeychainLookup, _ salt: KeychainLookup) -> DBKey.KeyMaterialState {
+            DBKey.keyMaterialState(lookup: { $0 == DBKey.wrapAccount ? wrap : salt })
+        }
+        let d = Data([1])
+        #expect(state(.found(d), .found(d)) == .present)
+        #expect(state(.notFound, .found(d)) == .absent)
+        #expect(state(.notFound, .notFound) == .absent)
+        #expect(state(.found(d), .notFound) == .absent)
+        #expect(state(.unavailable(-25308), .found(d)) == .unavailable(-25308))
+        #expect(state(.unavailable(-25308), .notFound) == .unavailable(-25308))
+        #expect(state(.found(d), .unavailable(-25291)) == .unavailable(-25291))
     }
 
     // MARK: Secure Enclave (device only)

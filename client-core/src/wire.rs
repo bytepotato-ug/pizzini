@@ -113,6 +113,10 @@ pub mod frame_type {
     pub const CHAIN_SEED_DELIVERY: u8 = 13;
     /// Relay to client only: the refusal notice of PROTOCOL 7.14.5a.
     pub const REFUSED: u8 = 14;
+    /// Client to relay: withdraw a chain this account registered (REGISTER_CHAIN's counterpart).
+    pub const DEREGISTER_CHAIN: u8 = 15;
+    /// Relay to client only: why a chain frame was not honoured (a diagnostic, never a promise).
+    pub const CHAIN_NOTICE: u8 = 16;
 }
 
 /// HELLO signing tags (`RelayWire.helloTagV3` / `helloTagV4`).
@@ -280,8 +284,12 @@ pub enum Frame {
     DeregisterPush,
     /// DEREGISTER_PUSH with a kind byte: removes only a registration of that kind.
     DeregisterPushKind { kind: PushKind },
-    RegisterChain { chain_id: [u8; 16], root: [u8; 32], length: u32 },
+    RegisterChain { chain_id: [u8; 16], root: [u8; 32], length: u32, version: u8 },
     ChainSeedDelivery(FromAddressed),
+    /// DEREGISTER_CHAIN: `mode` 0 removes the chain at once, 1 lets it run out after a grace period at the relay.
+    DeregisterChain { chain_id: [u8; 16], mode: u8 },
+    /// CHAIN_NOTICE, relay to client only. `chain_id` is the relay scoped id the client gave the relay.
+    ChainNotice { reason: u8, chain_id: [u8; 16] },
 }
 
 // ---------------------------------------------------------------------
@@ -468,6 +476,8 @@ impl Frame {
             Frame::DeregisterPush | Frame::DeregisterPushKind { .. } => frame_type::DEREGISTER_PUSH,
             Frame::RegisterChain { .. } => frame_type::REGISTER_CHAIN,
             Frame::ChainSeedDelivery(_) => frame_type::CHAIN_SEED_DELIVERY,
+            Frame::DeregisterChain { .. } => frame_type::DEREGISTER_CHAIN,
+            Frame::ChainNotice { .. } => frame_type::CHAIN_NOTICE,
         }
     }
 
@@ -553,10 +563,27 @@ impl Frame {
                 d.extend_from_slice(&s.binary_sha256);
             }
             Frame::Cover { body } => d.extend_from_slice(body),
-            Frame::RegisterChain { chain_id, root, length } => {
+            Frame::RegisterChain { chain_id, root, length, version } => {
                 d.extend_from_slice(chain_id);
                 d.extend_from_slice(root);
                 d.extend_from_slice(&length.to_be_bytes());
+                // Version 0 keeps the 52 byte form of the first protocol; later versions append the version byte.
+                match *version {
+                    0 => {}
+                    1 => d.push(1),
+                    v => return Err(WireError::BadVersion(v)),
+                }
+            }
+            Frame::DeregisterChain { chain_id, mode } => {
+                if *mode > 1 {
+                    return Err(WireError::BadLength("deregister mode"));
+                }
+                d.extend_from_slice(chain_id);
+                d.push(*mode);
+            }
+            Frame::ChainNotice { reason, chain_id } => {
+                d.push(*reason);
+                d.extend_from_slice(chain_id);
             }
         }
         if d.len() > MAX_FRAME_BYTES as usize {
@@ -599,15 +626,22 @@ impl Frame {
                     | ft::DEREGISTER_PUSH
                     | ft::REGISTER_CHAIN
                     | ft::CHAIN_SEED_DELIVERY
+                    | ft::DEREGISTER_CHAIN
             )
         } else {
             matches!(
                 t,
-                ft::SEND | ft::BUNDLE_REQUEST | ft::BUNDLE_RESPONSE | ft::ACK | ft::STATUS_RESPONSE | ft::CHAIN_SEED_DELIVERY
+                ft::SEND
+                    | ft::BUNDLE_REQUEST
+                    | ft::BUNDLE_RESPONSE
+                    | ft::ACK
+                    | ft::STATUS_RESPONSE
+                    | ft::CHAIN_SEED_DELIVERY
+                    | ft::CHAIN_NOTICE
             )
         };
         if !allowed {
-            return Err(if (1..=13).contains(&t) && t != 7 { WireError::UnexpectedType(t) } else { WireError::UnknownType(t) });
+            return Err(if ((1..=13).contains(&t) && t != 7) || t == ft::DEREGISTER_CHAIN || t == ft::CHAIN_NOTICE { WireError::UnexpectedType(t) } else { WireError::UnknownType(t) });
         }
         let frame = match t {
             ft::HELLO => Frame::Hello(decode_hello(&mut r)?),
@@ -692,8 +726,30 @@ impl Frame {
                 let mut root = [0u8; 32];
                 root.copy_from_slice(r.take(32)?);
                 let length = r.u32()?;
+                // Exactly one encoding per version: no byte means version 0, one byte may only say 1.
+                let version = if r.remaining() == 0 { 0 } else { r.u8()? };
+                if version > 1 || (version == 0 && r.pos > 52) {
+                    return Err(WireError::BadVersion(version));
+                }
                 r.finish()?;
-                Frame::RegisterChain { chain_id, root, length }
+                Frame::RegisterChain { chain_id, root, length, version }
+            }
+            ft::DEREGISTER_CHAIN => {
+                let mut chain_id = [0u8; 16];
+                chain_id.copy_from_slice(r.take(16)?);
+                let mode = r.u8()?;
+                r.finish()?;
+                if mode > 1 {
+                    return Err(WireError::BadLength("deregister mode"));
+                }
+                Frame::DeregisterChain { chain_id, mode }
+            }
+            ft::CHAIN_NOTICE => {
+                let reason = r.u8()?;
+                let mut chain_id = [0u8; 16];
+                chain_id.copy_from_slice(r.take(16)?);
+                r.finish()?;
+                Frame::ChainNotice { reason, chain_id }
             }
             ft::STATUS_RESPONSE => {
                 let protocol_version = r.u8()?;
@@ -796,6 +852,9 @@ pub enum Incoming {
     /// full; `days` = whole days until the pin lapses if that identity stops connecting (0 when unknown). Sent only to a
     /// peer that proved possession of its keys, then the relay closes.
     Refused { reason: u8, days: u8 },
+    /// CHAIN_NOTICE (type 16): the relay says why it did not honour a chain frame. `chain_id` is the relay scoped id this
+    /// client gave the relay. A hint that may be missing or late (the relay rations them), never a promise.
+    ChainNotice { reason: u8, chain_id: [u8; 16] },
 }
 
 /// `RelayClient.handleFrame` / `handleV4Addressed`. Returns `None` for an
@@ -847,6 +906,15 @@ pub fn parse_incoming(version: u8, payload: &[u8]) -> Option<Incoming> {
             let reason = r.u8().ok()?;
             let days = r.u8().ok()?;
             Some(Incoming::Refused { reason, days })
+        }
+        ft::CHAIN_NOTICE => {
+            let reason = r.u8().ok()?;
+            let mut chain_id = [0u8; 16];
+            chain_id.copy_from_slice(r.take(16).ok()?);
+            if r.remaining() != 0 {
+                return None;
+            }
+            Some(Incoming::ChainNotice { reason, chain_id })
         }
         ft::STATUS_RESPONSE => {
             let protocol_version = r.u8().ok()?;

@@ -63,6 +63,11 @@
 //!     u32 record_len + bytes  (libsignal SenderKeyRecord.serialize())
 //! ```
 //!
+//! `store_version = 6` is the version 5 layout followed by `[32] SHA-256("pizzini.store-digest.v1" || every byte before
+//! it, version byte included)`, and nothing may follow the last trailer. The digest guards against truncation and
+//! corruption; it is not authentication, since whoever can write the decrypted snapshot can recompute it. Versions 1 to 5
+//! still load, leniently, and the first save writes version 6.
+//!
 //! `store_version = 5` ends with the device keys, peer lists and list-key pins, then an optional trailer of the session
 //! replacement windows (`u32 n_served`, each `u16 identity, u8 device, 3 x u32 pre-key ids, u64 served_at_ms`; `u32 n_accepted`,
 //! each `u16 identity, u8 device, u64 until_ms`). A blob without it loads with no windows.
@@ -115,7 +120,7 @@ use libsignal_protocol::{
 };
 use uuid::Uuid;
 use rand::{Rng, TryRngCore as _, rngs::OsRng};
-use sha2::Sha512;
+use sha2::{Sha256, Sha512};
 use zeroize::{Zeroize, Zeroizing};
 
 // Crypto-core runs inside the iOS process. Peer-aware diagnostics
@@ -305,7 +310,31 @@ const BUNDLE_VERSION: u8 = 3;
 /// SenderKey state list for libsignal group messaging (Phase 6 group
 /// chat). All older versions deserialize transparently — sender-key
 /// state defaults to empty and is rebuilt as group operations arrive.
-const STORE_VERSION: u8 = 5;
+/// v6 = the same layout as v5 followed by a 32-byte checksum (`store_digest`) and a strict end: nothing may follow
+/// the last trailer. The checksum catches truncation and corruption, it is not authentication (anyone who can write
+/// the decrypted snapshot can recompute it). Every new trailer must raise this number, so that an older build refuses
+/// the blob with "unknown store version" instead of loading it and dropping the trailer (pins) on its next save.
+/// Versions 1 to 5 stay readable, leniently as before, and the first save writes v6.
+const STORE_VERSION: u8 = 6;
+// Test-only count of envelope openings on this thread, to show the FFI opens each frame once.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OPEN_SEALED_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Domain separation of the snapshot checksum.
+const STORE_DIGEST_TAG: &[u8] = b"pizzini.store-digest.v1";
+/// Length of the checksum at the end of a v6 snapshot.
+const STORE_DIGEST_LEN: usize = 32;
+
+/// `SHA-256(STORE_DIGEST_TAG || body)`, where the body is every byte of the snapshot before the checksum
+/// (version byte included).
+fn store_digest(body: &[u8]) -> [u8; STORE_DIGEST_LEN] {
+    use sha2::Digest;
+    let mut h = Sha256::new();
+    h.update(STORE_DIGEST_TAG);
+    h.update(body);
+    h.finalize().into()
+}
 /// Device id of the primary device; the only device a version 3 peer has.
 const DEVICE_ID: u8 = 1;
 /// Maximum devices per account (docs/PROTOCOL.md 7.13.6, docs/DEVICES-AND-BACKUP.md 3).
@@ -1348,7 +1377,7 @@ impl DeviceStore {
                 "bundle device id out of range".into(),
             ));
         }
-        if requested_device != DEVICE_ID && requested_device != bundle_device {
+        if requested_device != bundle_device {
             return Err(SignalProtocolError::InvalidArgument(
                 "bundle device does not match the requested device".into(),
             ));
@@ -3501,15 +3530,37 @@ impl DeviceStore {
     /// own protocol overhead — so a buffer sized to this bound is always
     /// big enough for the real plaintext.
     ///
-    /// Cost: one symmetric `sealed_sender_decrypt_to_usmc` open. ~µs.
-    /// Cheap enough to call before every `seal_receive`.
+    /// Cost: one `sealed_sender_decrypt_to_usmc` open, which is two
+    /// Diffie-Hellman steps plus the AEAD layers (not symmetric only). A
+    /// host that wants both the bounds and the receive opens the envelope
+    /// once with `open_sealed` and passes it to `peek_lengths_of` and
+    /// `seal_receive_opened`.
     pub fn peek_sealed_lengths(
         &self,
         sealed: &[u8],
     ) -> Result<(usize, usize), SignalProtocolError> {
-        let usmc = sealed_sender_decrypt_to_usmc(sealed, &self.inner.identity_store)
+        let usmc = self.open_sealed(sealed)?;
+        Self::peek_lengths_of(&usmc)
+    }
+
+    /// Open the outer sealed-sender envelope. Read-only: no ratchet or
+    /// contact state is touched, and nothing about the sender is trusted
+    /// yet (that is `seal_receive_opened`'s job).
+    pub fn open_sealed(
+        &self,
+        sealed: &[u8],
+    ) -> Result<UnidentifiedSenderMessageContent, SignalProtocolError> {
+        #[cfg(test)]
+        OPEN_SEALED_CALLS.with(|c| c.set(c.get() + 1));
+        Box::pin(sealed_sender_decrypt_to_usmc(sealed, &self.inner.identity_store))
             .now_or_never()
-            .expect("in-mem store is sync")?;
+            .expect("in-mem store is sync")
+    }
+
+    /// The bounds `peek_sealed_lengths` reports, from an envelope that is already open.
+    pub fn peek_lengths_of(
+        usmc: &UnidentifiedSenderMessageContent,
+    ) -> Result<(usize, usize), SignalProtocolError> {
         let claimed_pub = usmc.sender()?.key()?;
         let mut sender_len = IdentityKey::new(claimed_pub).serialize().len();
         let device: u8 = usmc.sender()?.sender_device_id()?.into();
@@ -3560,17 +3611,22 @@ impl DeviceStore {
         &mut self,
         sealed: &[u8],
     ) -> Result<SealReceived, SealReceiveError> {
-        let usmc = match Box::pin(sealed_sender_decrypt_to_usmc(sealed, &self.inner.identity_store))
-            .now_or_never()
-            .expect("in-mem store is sync")
-        {
+        let usmc = match self.open_sealed(sealed) {
             Ok(u) => u,
             Err(e) => {
                 crypto_diag!("seal_receive: sealed_sender_decrypt_to_usmc failed: {e}");
                 return Err(SealReceiveError::Internal(e));
             }
         };
+        self.seal_receive_opened(usmc)
+    }
 
+    /// `seal_receive` for an envelope the caller opened with `open_sealed`, so
+    /// that the FFI opens it once for the size check and the receive together.
+    pub fn seal_receive_opened(
+        &mut self,
+        usmc: UnidentifiedSenderMessageContent,
+    ) -> Result<SealReceived, SealReceiveError> {
         let claimed_pub = usmc.sender()?.key()?;
         let claimed_bytes = IdentityKey::new(claimed_pub).serialize().to_vec();
 
@@ -3629,6 +3685,20 @@ impl DeviceStore {
         }
         let inner_bytes = usmc.contents()?.to_vec();
         let usmc_is_prekey = matches!(usmc.msg_type()?, CiphertextMessageType::PreKey);
+        // Every session this client starts consumes a one-time pre-key (`decode_bundle` insists on it), so a PreKey
+        // message without one is not from us or from a bundle we served. Refused before any state changes.
+        if usmc_is_prekey
+            && inner_bytes.len() >= 18
+            && PreKeySignalMessage::try_from(&inner_bytes[17..]).is_ok_and(|m| m.pre_key_id().is_none())
+        {
+            crypto_diag!(
+                "seal_receive: PreKey message from {} carries no one-time pre-key id",
+                hex_lower(&claimed_bytes)
+            );
+            return Err(SealReceiveError::BadSignature(
+                SignalProtocolError::InvalidArgument("PreKey message without a one-time pre-key".into()),
+            ));
+        }
         let proof: Option<Vec<u8>> = usmc.group_id()?.map(|g| g[..g.len().min(PROOF_LEN)].to_vec());
         let local_addr = self.local_address();
         let sender_addr = address_for_device(&claimed_bytes, sender_device)?;
@@ -4362,6 +4432,8 @@ impl DeviceStore {
             }
         }
 
+        let digest = store_digest(&out);
+        out.extend_from_slice(&digest);
         Ok(out)
     }
 
@@ -4378,6 +4450,22 @@ impl DeviceStore {
     }
 
     pub fn from_serialized(bytes: &[u8]) -> Result<Self, SignalProtocolError> {
+        let version = *bytes.first().ok_or_else(|| {
+            SignalProtocolError::InvalidArgument("empty store snapshot".into())
+        })?;
+        // v6 and later end in a checksum over everything before it. Checked before any field is parsed.
+        let bytes = if version >= 6 && version <= STORE_VERSION {
+            let Some(split) = bytes.len().checked_sub(STORE_DIGEST_LEN).filter(|n| *n >= 1) else {
+                return Err(SignalProtocolError::InvalidArgument("store snapshot too short".into()));
+            };
+            let (body, digest) = bytes.split_at(split);
+            if ct_byte_eq(&store_digest(body), digest) != 1 {
+                return Err(SignalProtocolError::InvalidArgument("store snapshot digest mismatch".into()));
+            }
+            body
+        } else {
+            bytes
+        };
         let mut r = Cursor::new(bytes);
         let version = r.u8()?;
         // v1 blobs (no trailing sender-certificate field) are accepted —
@@ -4386,7 +4474,7 @@ impl DeviceStore {
         // demand. v2 blobs add the sender-cert field; v3 blobs add the
         // sender-key state list. Anything past v3 is genuinely from-
         // the-future and refuses to load.
-        if version != STORE_VERSION && version != 4 && version != 3 && version != 2 && version != 1 {
+        if !(1..=STORE_VERSION).contains(&version) {
             return Err(SignalProtocolError::InvalidArgument(format!(
                 "unknown store version {version}"
             )));
@@ -4841,6 +4929,11 @@ impl DeviceStore {
                 }
             }
         }
+        // From v6 on the snapshot has no optional tail: a trailer this build does not know would otherwise be dropped
+        // silently (and its pins with it) on the next save.
+        if version >= 6 && !r.is_empty() {
+            return Err(SignalProtocolError::InvalidArgument("trailing bytes after store snapshot".into()));
+        }
         {
             let mut rng = OsRng.unwrap_err();
             if device_key.is_none() {
@@ -5147,13 +5240,17 @@ fn decode_bundle(bytes: &[u8]) -> Result<DecodedBundle, SignalProtocolError> {
         .map_err(|_| SignalProtocolError::InvalidArgument("device_id must fit in u8".into()))?;
     let device_id = DeviceId::new(device_id_u8)
         .map_err(|_| SignalProtocolError::InvalidArgument("device_id must be non-zero".into()))?;
-    let has_otp = r.u8()? != 0;
-    let one_time = if has_otp {
+    // The one-time pre-key is mandatory: the flag sits outside the identity's signatures, so a bundle that drops it
+    // would silently turn the handshake into one without a single-use secret.
+    if r.u8()? != 1 {
+        return Err(SignalProtocolError::InvalidArgument(
+            "bundle without a one-time pre-key".into(),
+        ));
+    }
+    let one_time = {
         let id = r.u32()?;
         let pk = PublicKey::try_from(r.u16_blob()?)?;
         Some((id.into(), pk))
-    } else {
-        None
     };
     let signed_id = r.u32()?;
     let signed_pub = PublicKey::try_from(r.u16_blob()?)?;
@@ -5828,8 +5925,10 @@ mod tests {
         let pq_trailer = 1 + 1 + 32 + 8 + 4 + bob.pq_peers.iter().map(|e| 2 + e.identity.len() + 1 + e.fp.map_or(0, |_| 32) + e.pk.as_ref().map_or(0, Vec::len)).sum::<usize>();
         // The post-quantum list trailer: marker, flags, list seed and creation time, device seed, two counts (no registrations or attestations).
         let pq3_trailer = 1 + 1 + 32 + 8 + 32 + 4 + 4;
-        let old = &blob[..blob.len() - 12 - pair_trailer - pq_trailer - pq3_trailer];
-        let loaded = DeviceStore::from_serialized(old).unwrap();
+        // The v6 checksum is cut with the trailers and the blob is relabelled as the version 5 it imitates.
+        let mut old = blob[..blob.len() - STORE_DIGEST_LEN - 12 - pair_trailer - pq_trailer - pq3_trailer].to_vec();
+        old[0] = 5;
+        let loaded = DeviceStore::from_serialized(&old).unwrap();
         assert!(loaded.served_bundles.is_empty());
     }
 
@@ -6777,6 +6876,227 @@ mod tests {
         assert_eq!(s.registration_id(), s2.registration_id());
     }
 
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn the_store_digest_is_domain_separated_sha256() {
+        // Shared values: the tag is part of the input, so these are SHA-256 over "pizzini.store-digest.v1" || body.
+        assert_eq!(
+            hex(&store_digest(b"abc")),
+            "d8daa3bf152793d265058e0368fb56b8db3986872c36b40efdaa083d636b0b63"
+        );
+        assert_eq!(
+            hex(&store_digest(&[6])),
+            "43e2683c858f9c312c345099fb398b1603189e73a17b73605783b3a51ccb310e"
+        );
+    }
+
+    #[test]
+    fn a_version_six_snapshot_carries_a_checksum_and_round_trips() {
+        let (_alice, mut bob, _a, _b) = acknowledged_pair();
+        let blob = bob.serialize().unwrap();
+        assert_eq!(blob[0], 6);
+        let (body, digest) = blob.split_at(blob.len() - 32);
+        assert_eq!(digest, store_digest(body));
+        let mut again = DeviceStore::from_serialized(&blob).unwrap();
+        assert_eq!(again.serialize().unwrap(), blob, "load and save is the identity");
+        // An export (backup, transfer) is checksummed too.
+        let export = bob.serialize_export().unwrap();
+        assert_eq!(export[0], 6);
+        assert!(DeviceStore::from_serialized(&export).is_ok());
+    }
+
+    #[test]
+    fn a_damaged_version_six_snapshot_is_refused() {
+        let (_alice, mut bob, _a, _b) = acknowledged_pair();
+        let blob = bob.serialize().unwrap();
+        // One byte flipped in the middle, in the first field and in the checksum itself.
+        for at in [blob.len() / 2, 1, blob.len() - 1] {
+            let mut bad = blob.clone();
+            bad[at] ^= 0x01;
+            let err = DeviceStore::from_serialized(&bad).err().expect("flipped byte must be refused");
+            assert!(format!("{err}").contains("digest mismatch"), "got: {err}");
+        }
+        // Truncated by 1, 32 and 33 bytes, and shorter than a checksum.
+        for cut in [1usize, 32, 33] {
+            assert!(DeviceStore::from_serialized(&blob[..blob.len() - cut]).is_err(), "cut {cut}");
+        }
+        assert!(DeviceStore::from_serialized(&blob[..20]).is_err());
+        assert!(DeviceStore::from_serialized(&[6u8]).is_err());
+        assert!(DeviceStore::from_serialized(&[]).is_err());
+        // A byte appended after the checksum.
+        let mut longer = blob.clone();
+        longer.push(0);
+        assert!(DeviceStore::from_serialized(&longer).is_err());
+    }
+
+    #[test]
+    fn a_version_six_snapshot_with_a_stray_byte_before_the_checksum_is_refused() {
+        // A correct checksum over a body that has an unknown tail: what a newer build's extra trailer looks like.
+        let (_alice, mut bob, _a, _b) = acknowledged_pair();
+        let blob = bob.serialize().unwrap();
+        let mut body = blob[..blob.len() - 32].to_vec();
+        body.push(0x2a);
+        let digest = store_digest(&body);
+        body.extend_from_slice(&digest);
+        let err = DeviceStore::from_serialized(&body).err().expect("stray byte must be refused");
+        assert!(format!("{err}").contains("trailing bytes"), "got: {err}");
+    }
+
+    #[test]
+    fn a_version_five_snapshot_still_loads_and_is_saved_as_version_six() {
+        let (_alice, mut bob, _a, _b) = acknowledged_pair();
+        let blob = bob.serialize().unwrap();
+        // The version 5 layout is the version 6 one without the checksum.
+        let mut v5 = blob[..blob.len() - 32].to_vec();
+        v5[0] = 5;
+        let mut loaded = DeviceStore::from_serialized(&v5).unwrap();
+        let saved = loaded.serialize().unwrap();
+        assert_eq!(saved[0], 6);
+        assert!(DeviceStore::from_serialized(&saved).is_ok());
+        // Version 5 stays lenient: bytes after the last trailer are ignored, as before.
+        let mut lenient = v5.clone();
+        lenient.push(0x2a);
+        assert!(DeviceStore::from_serialized(&lenient).is_ok());
+        // The fixed device store of the backup vectors is a version 5 blob.
+        let fixture = include_str!("../../client-core/tests/vectors/backup_device_store.hex").trim();
+        let bytes: Vec<u8> = (0..fixture.len() / 2)
+            .map(|i| u8::from_str_radix(&fixture[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(bytes[0], 5);
+        let mut old = DeviceStore::from_serialized(&bytes).unwrap();
+        assert_eq!(old.serialize().unwrap()[0], 6);
+    }
+
+    #[test]
+    fn a_future_store_version_is_refused() {
+        let (_alice, mut bob, _a, _b) = acknowledged_pair();
+        let mut blob = bob.serialize().unwrap();
+        blob[0] = 7;
+        let err = DeviceStore::from_serialized(&blob).err().expect("unknown version");
+        assert!(format!("{err}").contains("unknown store version 7"), "got: {err}");
+    }
+
+    /// Alice's session toward Bob built from a bundle whose one-time pre-key is left out, as a hostile relay
+    /// could have served it. `initiate_session` no longer builds one, so it is assembled from libsignal's parts.
+    fn session_without_one_time_key(alice: &mut DeviceStore, bob_id: &[u8], bundle: &[u8]) {
+        let b = decode_bundle(bundle).unwrap().bundle;
+        let bare = PreKeyBundle::new(
+            b.registration_id().unwrap(),
+            b.device_id().unwrap(),
+            None,
+            b.signed_pre_key_id().unwrap(),
+            b.signed_pre_key_public().unwrap(),
+            b.signed_pre_key_signature().unwrap().to_vec(),
+            b.kyber_pre_key_id().unwrap(),
+            b.kyber_pre_key_public().unwrap().clone(),
+            b.kyber_pre_key_signature().unwrap().to_vec(),
+            *b.identity_key().unwrap(),
+        )
+        .unwrap();
+        let peer_addr = address_for_device(bob_id, DEVICE_ID).unwrap();
+        let local_addr = alice.local_address();
+        let mut rng = OsRng.unwrap_err();
+        process_prekey_bundle(
+            &peer_addr,
+            &local_addr,
+            &mut alice.inner.session_store,
+            &mut alice.inner.identity_store,
+            &bare,
+            SystemTime::now(),
+            &mut rng,
+        )
+        .now_or_never()
+        .expect("in-mem store is sync")
+        .unwrap();
+        alice.register_peer(bob_id);
+    }
+
+    #[test]
+    fn a_bundle_without_a_one_time_pre_key_is_refused() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let bob_id = bob.identity_public_bytes();
+        let bundle = bob.publish_bundle().unwrap();
+        // Offset 9: version (1), registration id (4), device id (4).
+        assert_eq!(bundle[9], 1);
+        let mut bare = bundle.clone();
+        bare[9] = 0;
+        let err = decode_bundle(&bare).err().expect("flag 0 must be refused");
+        assert!(format!("{err}").contains("one-time pre-key"), "got: {err}");
+        let before = alice.serialize().unwrap();
+        assert!(alice.initiate_session(&bob_id, &bare).is_err());
+        assert_eq!(alice.serialize().unwrap(), before, "a refused bundle changes nothing");
+        assert!(alice.initiate_session(&bob_id, &bundle).is_ok());
+    }
+
+    #[test]
+    fn a_pre_key_message_without_a_one_time_pre_key_is_refused_before_anything_changes() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        let bundle = bob.publish_bundle().unwrap();
+        session_without_one_time_key(&mut alice, &bob_id, &bundle);
+        bob.register_peer(&alice_id);
+        let sealed = alice.seal_send(&bob_id, &[3u8; 16], b"no one-time key").unwrap();
+        let before = bob.serialize().unwrap();
+        match bob.seal_receive(&sealed) {
+            Err(SealReceiveError::BadSignature(e)) => assert!(format!("{e}").contains("one-time pre-key"), "got: {e}"),
+            other => panic!("expected BadSignature, got {:?}", other.map(|r| r.plaintext)),
+        }
+        assert_eq!(bob.serialize().unwrap(), before, "a refused message changes nothing");
+        // The normal path is not affected.
+        let mut carol = DeviceStore::fresh().unwrap();
+        carol.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        bob.register_peer(&carol.identity_public_bytes());
+        let ok = carol.seal_send(&bob_id, &[4u8; 16], b"with the key").unwrap();
+        assert_eq!(bob.seal_receive(&ok).unwrap().plaintext, b"with the key");
+    }
+
+    #[test]
+    fn opening_once_and_receiving_gives_the_same_result_as_receiving() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let alice_id = alice.identity_public_bytes();
+        let bob_id = bob.identity_public_bytes();
+        alice.initiate_session(&bob_id, &bob.publish_bundle().unwrap()).unwrap();
+        bob.register_peer(&alice_id);
+        let sealed = alice.seal_send(&bob_id, &[5u8; 16], b"once").unwrap();
+        let usmc = bob.open_sealed(&sealed).unwrap();
+        let bounds = DeviceStore::peek_lengths_of(&usmc).unwrap();
+        assert_eq!(bounds, bob.peek_sealed_lengths(&sealed).unwrap());
+        let got = bob.seal_receive_opened(usmc).unwrap();
+        assert_eq!(got.plaintext, b"once");
+        assert_eq!(got.sender_identity_pub, alice_id);
+        assert!(got.plaintext.len() <= bounds.1);
+    }
+
+    #[test]
+    #[ignore = "timing report only, run with --ignored --nocapture"]
+    fn report_the_cost_of_the_checksum_and_of_opening_an_envelope() {
+        let (mut alice, mut bob, _a, bob_id) = acknowledged_pair();
+        let sealed = alice.seal_send(&bob_id, &[6u8; 16], b"timing").unwrap();
+        let t = std::time::Instant::now();
+        for _ in 0..1000 {
+            bob.open_sealed(&sealed).unwrap();
+        }
+        println!("open_sealed: {:?} per envelope", t.elapsed() / 1000);
+        let blob = bob.serialize().unwrap();
+        let t = std::time::Instant::now();
+        for _ in 0..1000 {
+            let _ = store_digest(&blob);
+        }
+        println!("store_digest over {} bytes: {:?}", blob.len(), t.elapsed() / 1000);
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            DeviceStore::from_serialized(&blob).unwrap();
+        }
+        println!("from_serialized (with check): {:?}", t.elapsed() / 100);
+    }
+
     #[test]
     fn from_serialized_rejects_bogus_element_count() {
         // F-CP-02: take a valid serialized store, then overwrite the FIRST
@@ -6786,6 +7106,9 @@ mod tests {
         // "exceeds remaining bytes" rather than entering an O(count) loop.
         let mut s = DeviceStore::fresh().unwrap();
         let mut blob = s.serialize().unwrap().to_vec();
+        // The count is overwritten in a version 5 shaped blob: the v6 checksum would stop the load first.
+        blob.truncate(blob.len() - STORE_DIGEST_LEN);
+        blob[0] = 5;
         // Layout: version(1) | u32 idkp_len | idkp | reg_id(4) | next_pre(4)
         // | next_spk(4) | next_kpk(4) | u32 peer_count | ...
         let idkp_len = u32::from_be_bytes(blob[1..5].try_into().unwrap()) as usize;

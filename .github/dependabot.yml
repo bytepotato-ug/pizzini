@@ -1,0 +1,52 @@
+# Version updates for every dependency graph that ships in the apps and the
+# relay. Dependencies are pinned exactly and were chosen at least four weeks
+# after release, so the cooldown keeps new releases out of proposals for the
+# same period. Security updates are not delayed by a cooldown.
+# Swift has no external packages (Package.swift pins only local targets), and
+# the vendored crates under third_party/ are path dependencies of the workspace.
+version: 2
+updates:
+  # The main Rust workspace (relay, cores, FFI).
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 28
+    open-pull-requests-limit: 5
+    groups:
+      rust-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The UniFFI binding generator is its own workspace with its own lockfile.
+  - package-ecosystem: cargo
+    directory: /android/uniffi-bindgen
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 28
+    open-pull-requests-limit: 3
+
+  # Android: version catalog, plugins and the Gradle wrapper. A proposal must
+  # also refresh android/gradle/verification-metadata.xml before it can merge.
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 28
+    open-pull-requests-limit: 5
+
+  # Dependabot rewrites a pinned commit SHA and its version comment together
+  # and also proposes the move off tag references.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 28
+    open-pull-requests-limit: 5

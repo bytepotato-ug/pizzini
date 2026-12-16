@@ -22,7 +22,7 @@ enum Schema {
     /// Current schema version — read by SQLiteStorage at open time
     /// to decide whether the migration runner needs to fire. Bump
     /// when adding a new migration; never decrease.
-    static let currentVersion: Int32 = 6
+    static let currentVersion: Int32 = 7
 
     /// All migrations, ordered. Index `i` is `from version i`.
     /// Migration 0 → 1 is the initial schema; subsequent entries
@@ -41,7 +41,32 @@ enum Schema {
         Migration(from: 3, to: 4, sql: v4SessionRefreshLog),
         Migration(from: 4, to: 5, sql: v5HeldMessages),
         Migration(from: 5, to: 6, sql: v6LinkedDevices),
+        Migration(from: 6, to: 7, sql: v7IssuedChains),
     ]
+
+    /// v7: register of the delivery-token chains this device issued. Forward-only and additive: the table starts
+    /// empty, no existing row changes meaning, and chains issued before this version are simply not in it.
+    ///
+    /// One row per chain we minted for a contact's device (`owner_identity`, `owner_device`). The seed is not kept;
+    /// the register only remembers what is needed to register the chain at a relay again (`root`, `length`,
+    /// `step_version`) and to withdraw it. `state`: 0 active (the chain the contact uses), 1 superseded (replaced
+    /// by a newer one, withdrawn from relays with a grace period, at most three rows per contact device), 2 revoked
+    /// (contact blocked or removed, withdrawn at once). `issued_at` and `changed_at` are milliseconds. The register
+    /// is local relay bookkeeping: it is not part of a backup or a transfer (`SnapshotRules`).
+    static let v7IssuedChains = """
+    CREATE TABLE issued_chains (
+        base_chain_id  BLOB    PRIMARY KEY NOT NULL,
+        owner_identity BLOB    NOT NULL,
+        owner_device   INTEGER NOT NULL,
+        root           BLOB    NOT NULL,
+        length         INTEGER NOT NULL,
+        step_version   INTEGER NOT NULL,
+        state          INTEGER NOT NULL,
+        issued_at      INTEGER NOT NULL,
+        changed_at     INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX issued_chains_owner ON issued_chains(owner_identity, owner_device);
+    """
 
     /// v6: linked devices (docs/DEVICES-AND-BACKUP.md section 3). Forward-only and
     /// additive: no existing row changes meaning. An account that never links a

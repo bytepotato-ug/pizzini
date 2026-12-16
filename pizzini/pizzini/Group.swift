@@ -139,6 +139,10 @@ struct ChatGroup: Codable, Identifiable, Sendable {
     /// the fork rule (PROTOCOL 13.3 step 3). Gone after a relaunch.
     var undo = UndoLog()
 
+    /// Memory only, never encoded and never stored, and not part of any comparison of groups: what the divergent chain
+    /// heads of each member looked like most recently (`GroupChatHead`), at most one entry per member.
+    var headRecords: [Data: GroupHeadRecord] = [:]
+
     /// Counter advanced by every successful `group_encrypt` from this
     /// device. Crosses `ChatGroup.rotationMessageThreshold` triggers a
     /// rotation. Reset on rotation.
@@ -299,6 +303,14 @@ struct ChatGroup: Codable, Identifiable, Sendable {
 
     /// How many applied operations a group can take back (fork rule, PROTOCOL 13.3).
     static let undoDepth: Int = 8
+
+    /// The highest epoch a group can reach. Every epoch is a signed operation, so one per second would take 136
+    /// years; the bound keeps a hostile snapshot or operation from parking a group at the end of the number range.
+    static let groupEpochMax: UInt64 = 4_294_967_296
+
+    /// How far ahead of our own epoch an admin resync may put us (the size of the digest window: beyond it the
+    /// receiver cannot reconcile the time in between, and the way back is a new invitation).
+    static let resyncMaxEpochJump: UInt64 = 16_384
 
     /// Digests of lost ops remembered (descendants of them are dropped quietly).
     static let lostDigestsKept: Int = 256
@@ -625,14 +637,28 @@ struct GroupCore: Sendable {
     var lastOpDigest: Data
 }
 
-/// Rank of an op at a contested epoch: smaller wins. Class 0 (RemoveMember,
-/// DemoteAdmin) outranks every other kind, then the lower BLAKE3 digest of the
-/// signed bytes wins.
+/// Rank of an op at a contested epoch: smaller wins, compared field by field in this order. The tier (admin before
+/// plain member) and the seniority of the operator in the state BEFORE the contested epoch come first because the signer
+/// cannot choose them: the digest of a signed op can be ground at will by signing again, so it only breaks the last tie.
+/// Then class 0 (RemoveMember, DemoteAdmin) outranks every other kind of the same operator, then the lower BLAKE3 digest.
 struct ForkRank: Sendable, Equatable {
+    let tier: UInt8
+    let seniority: MemberSeniority
     let cls: UInt8
     let digest: Data
 
+    /// Only used when an op has no operator row in the state before it, which cannot happen for an op that was
+    /// authorised there; it keeps the undo log total without a trap.
+    static let worst = ForkRank(
+        tier: 255,
+        seniority: MemberSeniority(joinedAtEpoch: .max, flag: 255, peer: Data(repeating: 255, count: 33)),
+        cls: 255,
+        digest: Data(repeating: 255, count: 32),
+    )
+
     func isLess(than other: ForkRank) -> Bool {
+        if tier != other.tier { return tier < other.tier }
+        if seniority != other.seniority { return seniority.isLess(than: other.seniority) }
         if cls != other.cls { return cls < other.cls }
         return byteLexLess(digest, other.digest)
     }

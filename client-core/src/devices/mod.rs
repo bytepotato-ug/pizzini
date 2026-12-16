@@ -19,6 +19,7 @@
 pub mod directory;
 pub mod linking;
 pub mod list;
+pub mod list_offer;
 pub mod restore;
 pub mod rules;
 pub mod sync;

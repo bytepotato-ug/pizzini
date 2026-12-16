@@ -62,7 +62,7 @@ final class SQLiteStorage {
     /// Compare the generation of the database with the counter outside it and follow every commit from now on. A database
     /// error here is logged and leaves the guard off (a store that does not open is worse than a store without the guard); the
     /// SQL is the same for every install, so a test finds such an error long before a user does.
-    fileprivate func attachRollbackGuard(counter: RollbackCounterStore) {
+    fileprivate func attachRollbackGuard(counter: RollbackCounterStore) throws {
         do {
             let a = try RollbackGuard.attach(to: db, counter: counter)
             rollbackVerdict = a.verdict
@@ -70,6 +70,10 @@ final class SQLiteStorage {
             if a.verdict.isRegression {
                 storageLog.error("local state is older than this device's last commit: sessions will be renewed")
             }
+        } catch let unreadable as RollbackGuard.CounterUnavailable {
+            // The counter could not be read, which is not the same as "no counter": opening the store now would run it
+            // unguarded for the whole launch. The caller postpones the open and tries again once the Keychain is readable.
+            throw BootstrapError.keychainUnavailable(status: unreadable.status)
         } catch {
             storageLog.error("rollback guard not attached: \(String(describing: error), privacy: .private)")
         }
@@ -104,6 +108,12 @@ final class SQLiteStorage {
         /// wipe on a version mismatch; the protection exists only from
         /// builds that contain it.)
         case dataNewerThanApp(onDisk: Int32, code: Int32)
+        /// Something the start has to look at could not be read right now
+        /// (a Keychain row before the first unlock after a restart, the
+        /// database folder). That is not the same as "not there": nothing
+        /// was deleted, created or changed, and `Storage` tries again when
+        /// the device lets the app read its protected data.
+        case keychainUnavailable(status: OSStatus)
     }
 
 #if DEBUG
@@ -116,11 +126,13 @@ final class SQLiteStorage {
     /// Gated on `#if DEBUG` so the symbols are absent from release
     /// builds — an in-process attacker can't pivot through them.
     @discardableResult
-    static func _bootstrapForTesting(path: String, rawKey: Data, rollbackCounter: RollbackCounterStore? = nil) throws -> SQLiteStorage {
+    static func _bootstrapForTesting(
+        path: String, rawKey: Data, rollbackCounter: RollbackCounterStore? = nil, migrateTo target: Int32 = Schema.currentVersion,
+    ) throws -> SQLiteStorage {
         let db = try Database(path: path, rawKey: rawKey)
-        try Migrator.run(on: db)
+        try Migrator.run(on: db, target: target)
         let inst = SQLiteStorage(db: db, path: path)
-        if let rollbackCounter { inst.attachRollbackGuard(counter: rollbackCounter) }
+        if let rollbackCounter { try inst.attachRollbackGuard(counter: rollbackCounter) }
         shared = inst
         return inst
     }
@@ -150,53 +162,16 @@ final class SQLiteStorage {
     /// the user has a Keychain-restored backup pointing at a DB the
     /// keys can no longer decrypt). Either way the DB file is unusable
     /// — unlink it before deriving fresh key material so the next
-    /// open produces a clean database.
+    /// open produces a clean database. That clean-up only runs on a
+    /// definite answer (`reconcileOrphans`); a Keychain that cannot be
+    /// read yet throws `BootstrapError.keychainUnavailable` and changes nothing.
     static func bootstrap() throws {
         precondition(shared == nil, "SQLiteStorage.bootstrap called twice")
         let path = try databaseURL().path
         try ensureParentDirectory()
 
         let fm = FileManager.default
-        // Orphan check #1: DB file exists but the SE wrap doesn't.
-        // The file is forensically useless (no key can ever decrypt
-        // it). This is the state an interrupted duress wipe leaves
-        // after step 1 (key material erased) but before step 4 (DB
-        // unlinked). Unlink the DB AND drop any leftover AppPasscode
-        // slots — a duress wipe killed between key-material erase and
-        // passcode-slot erase would otherwise boot to a passcode lock
-        // gate over an empty app, which a true fresh install never
-        // does. Both must go so the next launch proceeds as a clean
-        // fresh-install.
-        if fm.fileExists(atPath: path), !DBKey.isInitialized {
-            unlinkDatabaseFiles()
-            AppPasscode.eraseAll()
-        }
-        // Orphan check #2: DB file does NOT exist but Keychain has
-        // material from a previous install (iOS keeps Keychain
-        // entries across app uninstall by default — they're scoped
-        // to the Team ID, not the sandbox). The DB key, the
-        // Argon2id params, the AppPasscode slots are all ghosts at
-        // this point: there's no DB for the key to decrypt, and a
-        // fresh install should be a true clean slate from the
-        // user's perspective. Wipe everything paired to the (now
-        // gone) DB so the post-install state is "first launch."
-        if !fm.fileExists(atPath: path), DBKey.isInitialized {
-            DBKey.eraseKeyMaterial()
-            AppPasscode.eraseAll()
-        }
-        // Reconciliation #3: no DB file AND no key material, but
-        // AppPasscode slots are still present. Neither orphan check
-        // above fires (one needs the DB file, the other needs the
-        // key material), so a duress wipe killed between step 2
-        // (passcode-slot erase) and step 4 (DB unlink) — or any
-        // partial-failure variant — would otherwise leave a lock gate
-        // standing over a fresh-install-shaped store. Drop the orphan
-        // slots so the post-wipe surface is byte-identical to a clean
-        // install regardless of where the wipe was interrupted.
-        if !fm.fileExists(atPath: path), !DBKey.isInitialized,
-           AppPasscode.isPasscodeSet || AppPasscode.isDuressPasscodeSet {
-            AppPasscode.eraseAll()
-        }
+        try reconcileOrphans(path: path)
 
         // Run Argon2id with the same params the DB was originally
         // keyed under. On first launch `loadStoredParams()` returns
@@ -223,9 +198,10 @@ final class SQLiteStorage {
         let db = try openWithRecovery(path: path, params: params, dbFileExists: dbFileExists)
         try migrateOrRefuse(db)
         let inst = SQLiteStorage(db: db, path: path)
+        // Before anything writes: the generation of the database against the counter in the Keychain. Before `shared` is set,
+        // so an unreadable counter leaves no half-started store behind (the connection is released with `inst`).
+        try inst.attachRollbackGuard(counter: KeychainRollbackCounter())
         shared = inst
-        // Before anything writes: the generation of the database against the counter in the Keychain.
-        inst.attachRollbackGuard(counter: KeychainRollbackCounter())
         // Re-assert file-protection + iCloud-backup-exclusion on the
         // database files themselves (not just the parent directory).
         // iOS inherits the directory's class for newly-created files,
@@ -306,6 +282,9 @@ final class SQLiteStorage {
         let primaryKey: Data
         do {
             primaryKey = try DBKey.deriveKey(params: params)
+        } catch DBKey.DBKeyError.keychainUnavailable(let status) {
+            // A row that cannot be read right now is no verdict on the key material: postpone, change nothing.
+            throw BootstrapError.keychainUnavailable(status: status)
         } catch let dbKeyError as DBKey.DBKeyError {
             guard dbFileExists else { throw dbKeyError }
             throw BootstrapError.keyMaterialUnavailable(
@@ -327,7 +306,7 @@ final class SQLiteStorage {
 
         // Candidate 2: the staged rotation salt. `try?` flattens the
         // `Data?` return, so a single optional-bind yields the key.
-        if let stagedKey = try? DBKey.deriveKeyWithStagedSalt(params: params) {
+        if let stagedKey = try deriveCandidate({ try DBKey.deriveKeyWithStagedSalt(params: params) }) {
             if let db = try? Database(path: path, rawKey: stagedKey) {
                 storageLog.notice("DB opened with staged rotation salt; promoting to live slot")
                 DBKey.promoteStagedSalt()
@@ -337,7 +316,7 @@ final class SQLiteStorage {
 
         // Candidate 3: every historically-shipped preset.
         for preset in DBKey.historicallyShippedParams {
-            guard let presetKey = try? DBKey.deriveKey(params: preset, persistParams: false) else {
+            guard let presetKey = try deriveCandidate({ try DBKey.deriveKey(params: preset, persistParams: false) }) else {
                 continue
             }
             if let db = try? Database(path: path, rawKey: presetKey) {
@@ -352,6 +331,18 @@ final class SQLiteStorage {
         throw BootstrapError.keyMaterialUnavailable(
             detail: "no derivable key opens the on-disk database",
         )
+    }
+
+    /// Derive one recovery candidate. A candidate that cannot be derived is skipped (`nil`), except when the cause is an
+    /// unreadable Keychain row: that is a reason to postpone the whole open, not to conclude that no key fits.
+    private static func deriveCandidate(_ derive: () throws -> Data?) throws -> Data? {
+        do {
+            return try derive()
+        } catch DBKey.DBKeyError.keychainUnavailable(let status) {
+            throw BootstrapError.keychainUnavailable(status: status)
+        } catch {
+            return nil
+        }
     }
 
     /// Unlink the SQLCipher database file + its WAL/SHM sidecars.
@@ -475,7 +466,7 @@ final class SQLiteStorage {
         _ = try ins.bind(Int64(isGroup ? 1 : 0), at: 2)
         _ = try ins.bind(text, at: 3)
         _ = try ins.bind(replyTo, at: 4)
-        _ = try ins.bind(Int64(date.timeIntervalSince1970 * 1000), at: 5)
+        _ = try ins.bind(date.epochMillisecondsClamped(.towardZero), at: 5)
         try ins.run()
     }
 
@@ -513,7 +504,7 @@ final class SQLiteStorage {
         )
         _ = try stmt.bind(peer, at: 1)
         _ = try stmt.bind(kind.rawValue, at: 2)
-        _ = try stmt.bind(Int64(since.timeIntervalSince1970 * 1000), at: 3)
+        _ = try stmt.bind(since.epochMillisecondsClamped(.towardZero), at: 3)
         var out: [Date] = []
         while try stmt.step() {
             out.append(Date(timeIntervalSince1970: Double(stmt.columnInt64(0)) / 1000))
@@ -524,7 +515,7 @@ final class SQLiteStorage {
     /// Record one log row and drop rows older than two days (the longest
     /// window any rule looks at is one day).
     func recordSessionRefreshLog(peer: Data, kind: SessionRefreshLogKind, at date: Date) throws {
-        let ms = Int64(date.timeIntervalSince1970 * 1000)
+        let ms = date.epochMillisecondsClamped(.towardZero)
         try db.transaction { tx in
             let ins = try tx.prepare(
                 "INSERT OR IGNORE INTO session_refresh_log (peer, kind, attempted_at) VALUES (?, ?, ?);"
@@ -576,8 +567,14 @@ final class SQLiteStorage {
             defaultReadReceiptsEnabled: stmt.columnBool(10),
             notificationsMuted: stmt.columnBool(11),
             blockedIdentities: try loadBlockedIdentities(),
+            duressPasscodeConfigured: try RollbackGuard.metaExists(db, Self.duressConfiguredKey),
         )
     }
+
+    /// `meta` row that exists while a duress passcode is set (no value
+    /// that matters). A row, not a column, so the schema version stays
+    /// where it is; an old database simply has no row and reads as false.
+    static let duressConfiguredKey = "duress_passcode_configured"
 
     /// Upsert the singleton settings row from a complete `AppState`.
     /// Contacts + groups + outbox are persisted via their own
@@ -619,6 +616,11 @@ final class SQLiteStorage {
             .bind(s.defaultReadReceiptsEnabled, at: 11)
             .bind(s.notificationsMuted, at: 12)
             .run()
+        if s.duressPasscodeConfigured {
+            try RollbackGuard.putMeta(db, Self.duressConfiguredKey, "1")
+        } else {
+            try RollbackGuard.deleteMeta(db, Self.duressConfiguredKey)
+        }
     }
 
     // MARK: - Block list (v4)
@@ -703,6 +705,7 @@ final class SQLiteStorage {
                 },
             )
             c.log = try loadMessages(contactId: idData)
+            c.chainRefreshServedAt = (try? loadChainRefreshServes(identity: c.identityPub)) ?? []
             contacts.append(c)
         }
         return contacts
@@ -757,11 +760,18 @@ final class SQLiteStorage {
             .bind(c.mutedAt, at: 15)
             .bind(c.outboundTokenChain.map { HashChainToken.encodeChain($0) }, at: 16)
             .run()
+        try saveChainRefreshServes(identity: c.identityPub, times: c.chainRefreshServedAt)
     }
 
     func deleteContact(id: UUID) throws {
+        // The refresh history is keyed by identity, so read it off the row before the row goes: a contact added again later
+        // is a new relationship and starts with an empty history.
+        let who = try db.prepare("SELECT identity_pub FROM contacts WHERE id = ?;").bindAll(id.data)
+        let identity = try who.step() ? who.columnBlob(0) : nil
+        _ = try who.reset()
         try db.prepare("DELETE FROM contacts WHERE id = ?;")
             .bindAll(id.data).run()
+        if let identity { try deleteChainRefreshServes(identity: identity) }
     }
 
 

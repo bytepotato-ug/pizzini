@@ -12,7 +12,7 @@
 # is all cargo-ndk does, and it is one tool fewer in a reproducible build.
 # Needs: the pinned toolchain of rust-toolchain.toml with the Android targets
 # (`rustup target add aarch64-linux-android x86_64-linux-android`) and an NDK
-# (ANDROID_NDK_HOME, or ANDROID_HOME/ndk/<version>, or the Homebrew location).
+# (ANDROID_NDK_HOME, or ANDROID_HOME/ndk/<version> with the version pinned in android/ndk-version.txt).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,8 +56,8 @@ fi
 # tests start is built here too (docs/ANDROID.md, stage 1).
 HOST_FEATURES="loopback-transport"
 [[ ${#FEATURES[@]} -gt 0 ]] && HOST_FEATURES="arti,$HOST_FEATURES"
-cargo build -p pizzini-ffi --profile android-dev --features "$HOST_FEATURES"
-cargo build -p pizzini-relay
+cargo build --locked -p pizzini-ffi --profile android-dev --features "$HOST_FEATURES"
+cargo build --locked -p pizzini-relay
 HOST_DIR="$TARGET_DIR/android-dev"
 mkdir -p "$OUT/host" "$OUT/kotlin"
 case "$(uname -s)" in
@@ -80,12 +80,10 @@ CARGO_TARGET_DIR="$TARGET_DIR/uniffi-bindgen" cargo run -q --locked \
 [[ "$HOST_ONLY" == 1 ]] && exit 0
 
 # 2. Android targets.
-NDK="${ANDROID_NDK_HOME:-}"
-if [[ -z "$NDK" ]]; then
-    SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}}"
-    NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1 || true)"
-fi
-[[ -d "$NDK" ]] || { echo "no Android NDK found (set ANDROID_NDK_HOME)" >&2; exit 1; }
+# shellcheck source=tools/ndk-resolve.sh
+source "$ROOT/android/tools/ndk-resolve.sh"
+NDK="$(pizzini_resolve_ndk "$ROOT/android")" || exit 1
+[[ -d "$NDK" ]] || { echo "Android NDK directory $NDK does not exist" >&2; exit 1; }
 case "$(uname -s)-$(uname -m)" in
     Darwin-*) TAG=darwin-x86_64 ;;   # universal clang, runs natively on Apple silicon
     Linux-x86_64) TAG=linux-x86_64 ;;
@@ -119,7 +117,7 @@ for TARGET in $TARGETS; do
     done
     export "CARGO_TARGET_${UPPER}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$ROOT=/src --remap-path-prefix=$TARGET_DIR=/target --remap-path-prefix=$CARGO_HOME_DIR=/cargo --remap-path-prefix=$SYSROOT=/rust"
     export "CFLAGS_${LOWER}=-ffile-prefix-map=$ROOT=/src -ffile-prefix-map=$TARGET_DIR=/target -ffile-prefix-map=$CARGO_HOME_DIR=/cargo"
-    cargo build -p pizzini-ffi ${CARGO_PROFILE_ARG[@]+"${CARGO_PROFILE_ARG[@]}"} ${FEATURES[@]+"${FEATURES[@]}"} --target "$TARGET"
+    cargo build --locked -p pizzini-ffi ${CARGO_PROFILE_ARG[@]+"${CARGO_PROFILE_ARG[@]}"} ${FEATURES[@]+"${FEATURES[@]}"} --target "$TARGET"
     mkdir -p "$OUT/jniLibs/$ABI"
     cp "$TARGET_DIR/$TARGET/$PROFILE/libpizzini_ffi.so" "$OUT/jniLibs/$ABI/libpizzini_ffi.so"
 done

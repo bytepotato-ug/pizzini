@@ -283,7 +283,7 @@ extension Date: SQLBindable {
     /// app's timestamps are already at 1 ms granularity (UI clocks,
     /// system clocks) so this is a true no-op for our use cases.
     public func bind(to stmt: OpaquePointer, at index: Int32) -> Int32 {
-        let ms = Int64((timeIntervalSince1970 * 1000).rounded())
+        let ms = epochMillisecondsClamped()
         return sqlite3_bind_int64(stmt, index, ms)
     }
 }

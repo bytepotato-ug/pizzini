@@ -75,10 +75,16 @@
     <string name="compare_safety_number_to_fully_72c23c">"Compare safety number to fully verify"</string>
     <string name="compare_the_numbers_b01a0c">"Compare the numbers"</string>
     <string name="confirm_eebdd2">"Confirm"</string>
+    <string name="confirm_it_is_you_before_an_app_1c2c16">"Confirm it is you before an app passcode is set"</string>
     <string name="confirm_it_is_you_before_another_423606">"Confirm it is you before another device is linked"</string>
     <string name="confirm_it_is_you_before_pizzini_1c2a66">"Confirm it is you before Pizzini creates a backup"</string>
     <string name="confirm_it_is_you_before_pizzini_7b90a6">"Confirm it is you before Pizzini changes the backup key"</string>
     <string name="confirm_it_is_you_before_pizzini_c5a2bb">"Confirm it is you before Pizzini moves to a new phone"</string>
+    <string name="confirm_it_is_you_before_the_005afe">"Confirm it is you before the push distributor is changed"</string>
+    <string name="confirm_it_is_you_before_the_25ddac">"Confirm it is you before the other devices are removed"</string>
+    <string name="confirm_it_is_you_before_the_app_294cef">"Confirm it is you before the app stays unlocked for longer"</string>
+    <string name="confirm_it_is_you_before_this_f30461">"Confirm it is you before this device is removed"</string>
+    <string name="confirm_it_is_you_before_your_93ba96">"Confirm it is you before your identity is reset"</string>
     <string name="confirm_your_real_passcode_to_65ec80">"Confirm your real passcode to set the duress passcode."</string>
     <string name="connected_12a7bd">"connected"</string>
     <string name="connected_229655">"Connected"</string>
@@ -93,6 +99,7 @@
     <string name="continue_31fbef">"Continue"</string>
     <string name="copied_8d525e">"Copied"</string>
     <string name="copy_as_text_a1e9fc">"Copy as text"</string>
+    <string name="could_not_check_the_passcode_e35a20">"Could not check the passcode right now. Try again in a moment."</string>
     <string name="could_not_confirm_it_is_you_58874e">"Could not confirm it is you."</string>
     <string name="could_not_render_qr_a57099">"(could not render QR)"</string>
     <string name="could_not_verify_this_relay_the_83fd09">"Could not verify this relay — the transparency log is unavailable."</string>
@@ -174,6 +181,7 @@
     <string name="getting_started_831d0f">"Getting started"</string>
     <string name="group_encryption_isn_t_ready_yet_53ce14">"Group encryption isn't ready yet — waiting for keys to arrive from other members."</string>
     <string name="group_integrity_warning_a_group_b57088">"Group integrity warning: a group action's member list didn't match what this device has. The action was rejected."</string>
+    <string name="group_integrity_warning_sees_a_62defb">"Group integrity warning: %1$s sees a different version of this group than this device. An admin can resynchronise the group."</string>
     <string name="group_integrity_warning_someone_e6cdb7">"Group integrity warning: someone signed two different versions of the same group action."</string>
     <string name="group_invitation_373387">"Group invitation"</string>
     <string name="group_lld_0528d9">"Group %1$d"</string>
@@ -194,6 +202,7 @@
     <string name="ignore_fce77c">"Ignore"</string>
     <string name="immediately_0fe556">"Immediately"</string>
     <string name="incorrect_passcode_fa9b45">"Incorrect passcode."</string>
+    <string name="inline_thumbnail_be353d">"Inline thumbnail"</string>
     <string name="invitation_af4ea0">"Invitation"</string>
     <string name="invitations_14210e">"Invitations"</string>
     <string name="invited_by_c7a6f1">"Invited by"</string>
@@ -279,6 +288,8 @@
     <string name="on_the_new_phone_install_pizzini_aaf361">"On the new phone, install Pizzini and choose Transfer from my old phone."</string>
     <string name="on_your_main_device_open_5d08de">"On your main device open Settings, then Linked devices, then Link a new device, and scan this code."</string>
     <string name="on_your_old_phone_open_settings_c49a6b">"On your old phone open Settings, then Transfer to a new phone, and scan this code."</string>
+    <string name="only_a_newer_member_can_be_made_1fa0c0">"Only a newer member can be made admin by you."</string>
+    <string name="only_an_admin_who_has_been_in_d65e24">"Only an admin who has been in the group longer can do this."</string>
     <string name="only_this_device_keeps_your_683a7c">"Only this device keeps your account."</string>
     <string name="open_settings_3f9401">"Open Settings"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Optional. If you ever enter this passcode at the lock screen, Pizzini wipes every message, contact, and key, and re-opens to an empty state. Use it if you're ever forced to unlock the app against your will."</string>
@@ -287,7 +298,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Pair some contacts first — groups can only invite people you've QR-paired with in person."</string>
     <string name="passcode_56c371">"Passcode"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Passcode must be at least %1$d characters."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Passcode permanently locked after too many failed attempts. Reinstall the app to recover."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Paste contact from clipboard"</string>
     <string name="pasted_not_yet_verified_1da517">"Pasted — not yet verified"</string>
     <string name="pause_voice_message_bc3690">"Pause voice message"</string>
@@ -298,6 +308,7 @@
     <string name="pizzini_already_has_data_on_this_a2342b">"Pizzini already has data on this phone. Transfer needs a fresh install."</string>
     <string name="pizzini_asks_for_this_passcode_094dae">"Pizzini asks for this passcode whenever you open it after the auto-lock time."</string>
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blocks screenshots of itself. Android captures a solid black frame instead of your chats, contacts, or QR code. The same applies to screen recording, to casting the screen to another display, and to the recent apps overview, where Pizzini shows no preview.\n\nThis covers every Pizzini window, including its dialogs and menus. Screens of other apps that Pizzini opens, such as Android's file picker, are not Pizzini's windows, and Pizzini cannot protect them.\n\nWhat this can't stop: a second camera pointed at your screen. Nothing on a phone can. A rooted phone or a modified system can also ignore the protection. For the highest-risk situations, take the conversation somewhere no screen exists, in person.\n\nEncryption is unaffected either way. There is no switch to turn the protection off."</string>
+    <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini can't unlock its database on this device."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini contact QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini couldn't start"</string>
@@ -307,6 +318,7 @@
     <string name="pizzini_is_connected_a729db">"Pizzini is connected"</string>
     <string name="pizzini_is_in_private_beta_the_4a1f66">"Pizzini is in private beta. The protocol surface, storage layer, and relay fleet are feature-complete. Honest open items:\n\n• Independent review. The complete source code of the app and the relays is public under AGPL-3.0, and no independent audit has taken place yet. We invite security researchers to audit Pizzini and to report findings through the process in SECURITY.md in the GitHub repository.\n• Multi-maintainer signing on the transparency log. Today one operator signs every relay release; co-signing is the right shape but not built.\n• Independent relay operators. All three onions today run on one server of one provider. Spreading them across jurisdictions needs N ≥ 3 independent operators.\n\nIf any of these matter to your threat model, hold off. The README on GitHub is the authoritative status source."</string>
     <string name="pizzini_is_locked_01d76d">"Pizzini is locked"</string>
+    <string name="pizzini_moved_its_keys_to_a_411c41">"Pizzini moved its keys to a protection this phone can use after a face or fingerprint unlock. See Settings, Security."</string>
     <string name="pizzini_needs_camera_access_to_2eac25">"Pizzini needs camera access to scan a contact's QR code. Enable it in Settings, or add a contact without scanning: have them scan your QR code, or paste their contact card into Add Contact."</string>
     <string name="pizzini_publishes_a_signed_log_0d8400">"Pizzini publishes a signed log of every relay binary the operator deploys. Each entry is signed twice: with an Ed25519 key and with a post-quantum SLH-DSA key, and Pizzini accepts an entry only if both signatures are valid.\n\nA copy of the log is built into the app. While your phone is connected, Pizzini asks each relay for its status, which includes the binary hash the relay REPORTS about itself, and compares it with that log. Settings, Relays, Relay attestation shows the result for each relay. This detects a relay running an unsigned or unannounced build. It does NOT prove a relay host hasn't been compromised, because a tampered host can report a genuine signed hash while running modified code. True tamper-proof attestation needs hardware support and is not yet shipped. The log is also append-only with no revocation, so a match means the hash was signed at some point, not that it is the newest build.\n\nA relay that runs a build newer than the log inside your app shows as \"not in any signed log entry\" until you update the app. That errs towards distrust. On Android the result is shown to you; Pizzini does not stop traffic through a relay because of it.\n\nThe app never fetches the log. Nothing in it goes to the internet except through Tor, so checking the log leaks nothing to anyone."</string>
     <string name="pizzini_removed_location_and_40dec8">"Pizzini removed location and camera info before sending. The pixels may still carry a unique sensor signature."</string>
@@ -419,6 +431,7 @@
     <string name="several_connection_attempts_to_3de2f2">"Several connection attempts to this phone failed. Someone on your network may be interfering. Move to a place you trust and start again."</string>
     <string name="sha_256_bbd07c">"SHA-256"</string>
     <string name="show_a_new_code_da4299">"Show a new code"</string>
+    <string name="show_a_small_preview_of_received_940d3c">"Show a small preview of received pictures in the chat. The picture is decoded by Android inside Pizzini. Off by default: nothing you receive is opened without your tap."</string>
     <string name="show_my_code_e3a812">"Show my code"</string>
     <string name="show_my_qr_b3e12f">"Show my QR"</string>
     <string name="show_the_key_again_e0a05a">"Show the key again"</string>
@@ -433,16 +446,19 @@
     <string name="that_is_not_a_code_from_pizzini_ec9145">"That is not a code from Pizzini. On the new device choose Link to my main device and scan the code it shows."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"That is not a transfer code from Pizzini. On the new phone choose Transfer from my old phone and scan the code it shows."</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"That isn't your current passcode."</string>
+    <string name="that_passcode_is_too_easy_to_ce68dc">"That passcode is too easy to guess. Choose a less common one."</string>
     <string name="that_recovery_key_has_a_typing_42b799">"That recovery key has a typing mistake. Compare it with what you wrote down."</string>
     <string name="that_s_your_own_card_72757f">"That's your own card"</string>
     <string name="the_60_digits_below_are_computed_6d7f24">"The 60 digits below are computed from your identity and %1$s's. Both phones show the same digits when nothing is wrong. If someone replaced an identity while you were sharing them — through SMS, another messenger, or a photo of a QR — the digits won't match."</string>
     <string name="the_actual_encrypted_message_5eeaff">"The actual encrypted message stays in the relay's offline queue and only reaches your phone when Pizzini reconnects to fetch it. The wake-up body is a constant and is never read, so there is nothing in it for a distributor to see even though it is not encrypted.\n\nPizzini is the connector side of the UnifiedPush protocol and never talks to a push server itself. Every registration has its own random 128-bit token. Each wake-up broadcast must carry it, and on Android 14 and later it must also come from the distributor you chose, otherwise Pizzini ignores it. Switching distributor makes the old token useless at once.\n\nThe address your distributor gave Pizzini is a capability: whoever holds it can make the distributor ring this phone and learn when. Pizzini keeps it only in its encrypted database and sends it only to the relays, over Tor. A relay accepts only HTTPS addresses that are not private, and forgets a registration 30 days after its last refresh. When you turn push off, Pizzini tells the relays to forget the address, and repeats that until a relay has taken it.\n\nA wake-up starts a short background sync: Tor and the relay links come up, Pizzini waits until every received message is saved and acknowledged, and then shows the content-free notification. If Android refuses to start the sync, the same notification appears without it."</string>
+    <string name="the_app_lock_was_reset_because_b14a0e">"The app lock was reset because its key was lost on this phone."</string>
     <string name="the_backup_could_not_be_created_2d6c83">"The backup could not be created. Nothing was saved."</string>
     <string name="the_backup_could_not_be_restored_0b9b63">"The backup could not be restored. Nothing was changed."</string>
     <string name="the_backup_file_is_damaged_or_62b45f">"The backup file is damaged or incomplete. Nothing was restored."</string>
     <string name="the_connection_was_lost_before_14ddd0">"The connection was lost before the transfer finished. Nothing was erased on the old phone. Try again."</string>
     <string name="the_copy_on_this_phone_is_erased_f38765">"The copy on this phone is erased for good and Pizzini starts empty. Your chats stay on the old phone."</string>
     <string name="the_data_arrived_and_is_imported_5b7c70">"The data arrived and is imported, but the old phone did not hear it. Erase Pizzini on the old phone now: open Settings, Transfer to a new phone, and choose Erase this phone, or reinstall the app. This phone stays offline until then."</string>
+    <string name="the_device_could_not_be_removed_99e6e9">"The device could not be removed and is still linked. Try again."</string>
     <string name="the_device_is_linked_your_c8dd75">"The device is linked. Your contacts are being told about it."</string>
     <string name="the_digits_above_include_the_0a95a3">"The digits above include the post-quantum identities of you and %1$s. The line above is the one from the QR code you scanned."</string>
     <string name="the_digits_above_include_the_c56e9d">"The digits above include the post-quantum identities of you and %1$s. The line above was first seen when %2$s sent it, so compare the digits to be sure."</string>
@@ -471,6 +487,7 @@
     <string name="the_relay_s_source_code_is_e88eec">"The relay's source code is public under AGPL-3.0. Anyone can run one: no fee, no token, no vendor.\n\nPizzini for Android talks only to the three relays it ships with, currently all on one server in Germany. This version has no field for a custom relay address; the iPhone app has one.\n\nOne operator currently runs all three bundled relays on a single server. Three relays protect against one relay process going offline, not against that server or its operator; see \"What Pizzini doesn't do yet\" below."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"The relay shuttles encrypted bytes from your phone to your contact's phone. It can see:\n\n• Which ID is connected. Your ID is the public key of your identity, and it is the same for all your contacts\n• Who the message is FOR (the recipient's ID)\n• That a message was sent, with its timing and size\n• So it can tell which ID sends to which ID: a message carries no sender field, but it arrives on the connection of the sending ID\n\nIt cannot see:\n\n• Your IP address, because Tor hides it\n• What you said or what's in your attachments\n• Your name, your phone number or your contacts list\n• Any account history (there's no account)\n\nToday the fleet is three Tor onion services, all running on one server in Germany. Your phone connects to all three at once; whichever delivers first wins. Spreading them across countries and independent operators is on the roadmap."</string>
     <string name="the_safety_number_with_this_935295">"The safety number with this contact changed because it now includes your post-quantum identities. Compare it with them again to verify."</string>
+    <string name="the_safety_number_with_this_a47562">"The safety number with this contact changed because you scanned a new code. Compare it with them again to verify."</string>
     <string name="the_safety_number_with_this_bab18b">"The safety number with this contact changed because it now includes your post-quantum identities."</string>
     <string name="the_secure_session_was_renewed_80a521">"The secure session was renewed. Messages sent in the last moments may be missing. Your safety number did not change."</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"The sensor-fingerprint warning"</string>
@@ -583,6 +600,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"You confirmed this safety number with %1$s on %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"You deleted this message"</string>
     <string name="you_re_added_as_admin_443686">"You're added as admin automatically. Maximum %1$d members per group."</string>
+    <string name="you_re_already_paired_with_a13398">"You're already paired with %1$s. Pizzini re-sent your bundle in case it didn't arrive the first time."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"You scanned %1$s's QR code on this device. Compare the safety number to upgrade to full trust."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"You were added to this group by an admin you've QR-paired with. Joining mints a sender-key chain on this device and broadcasts it to the other members so they can decrypt your messages."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Your chats and contacts are here. The old phone is being erased."</string>

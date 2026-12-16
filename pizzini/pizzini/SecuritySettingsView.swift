@@ -26,6 +26,11 @@ struct SecuritySettingsView: View {
     @State private var settingPasscode = false
     @State private var settingDuressPasscode = false
     @State private var confirmRemoveOtherDevices = false
+    /// Which removal is waiting for the current app passcode.
+    @State private var removing: PasscodeRemoval?
+    /// Failure text of a device confirmation (Face ID or device passcode).
+    @State private var confirmError: String?
+    @State private var removalResult: DeviceListPublishResult?
     @State private var passcodeChangeAuthShown = false
     @State private var duressAuthShown = false
     /// True when the user is in the "change passcode" flow and the
@@ -38,7 +43,18 @@ struct SecuritySettingsView: View {
     /// renders when the user adds/removes a passcode without us
     /// having to chase the underlying Keychain.
     @State private var hasPasscode: Bool = AppPasscode.isPasscodeSet
-    @State private var hasDuressPasscode: Bool = AppPasscode.isDuressPasscodeSet
+    @State private var wrapStatus: WrapStatus?
+    /// Read from the database: the Keychain rows of the two codes look
+    /// alike on purpose, so they cannot tell. Needs an app passcode.
+    private var hasDuressPasscode: Bool {
+        hasPasscode && store.state.duressPasscodeConfigured
+    }
+
+    private enum PasscodeRemoval: Identifiable {
+        case appPasscode
+        case duressPasscode
+        var id: Self { self }
+    }
 
     var body: some View {
         Form {
@@ -48,8 +64,9 @@ struct SecuritySettingsView: View {
             }
             passcodeSection
             duressPasscodeSection
+            keyProtectionSection
 
-            if let error {
+            if let error = error ?? confirmError {
                 Section {
                     Text(error)
                         .font(.caption)
@@ -60,6 +77,7 @@ struct SecuritySettingsView: View {
         .formStyle(.grouped)
         .navigationTitle("App lock")
         .navigationBarTitleDisplayMode(.inline)
+        .task { wrapStatus = DBKey.wrapStatus }
         .sheet(isPresented: $settingPasscode) {
             PasscodeSetupView(
                 mode: .real,
@@ -71,12 +89,34 @@ struct SecuritySettingsView: View {
                 onCancel: { settingPasscode = false },
             )
         }
+        .sheet(item: $removing) { which in
+            ConfirmCurrentPasscodeView(
+                title: which == .appPasscode
+                    ? String(localized: "Remove passcode", comment: "Title of the screen that asks for the current app passcode before the app passcode is removed")
+                    : String(localized: "Remove duress passcode", comment: "Title of the screen that asks for the current app passcode before the duress passcode is removed"),
+                actionTitle: String(localized: "Remove", comment: "Button on the screen that asks for the current app passcode before a passcode is removed"),
+                perform: { typed in
+                    switch which {
+                    case .appPasscode: try AppPasscode.removePasscode(current: typed)
+                    case .duressPasscode: try AppPasscode.removeDuressPasscode(current: typed)
+                    }
+                },
+                onDone: {
+                    switch which {
+                    case .appPasscode: afterPasscodeRemoved()
+                    case .duressPasscode: store.setDuressPasscodeConfigured(false)
+                    }
+                    removing = nil
+                },
+                onCancel: { removing = nil },
+            )
+        }
         .sheet(isPresented: $settingDuressPasscode) {
             PasscodeSetupView(
                 mode: .duress,
                 onSaved: {
                     settingDuressPasscode = false
-                    hasDuressPasscode = AppPasscode.isDuressPasscodeSet
+                    store.setDuressPasscodeConfigured(true)
                     error = nil
                 },
                 onCancel: { settingDuressPasscode = false },
@@ -85,6 +125,25 @@ struct SecuritySettingsView: View {
     }
 
     // MARK: - Sections
+
+    @ViewBuilder
+    private var keyProtectionSection: some View {
+        if let wrapStatus {
+            Section {
+                LabeledContent {
+                    Text(wrapStatus == .hybrid
+                        ? String(localized: "Secure Enclave, P-256 and ML-KEM-1024", comment: "Value of the Key protection row in the security settings: the database key is protected by the Secure Enclave with a classical and a post-quantum algorithm")
+                        : String(localized: "Secure Enclave, P-256", comment: "Value of the Key protection row in the security settings: the database key is protected by the Secure Enclave with the classical algorithm only"))
+                } label: {
+                    Text("Key protection", comment: "Row title in the security settings for how the stored database key is protected")
+                }
+            } footer: {
+                if case .legacyDespiteOS26 = wrapStatus {
+                    Text("Post-quantum protection of the stored key could not be set up on this device. Pizzini tries again at every start.", comment: "Footer under the Key protection row when the post-quantum protection of the database key is missing although the system supports it")
+                }
+            }
+        }
+    }
 
     private var faceIDSection: some View {
         Section {
@@ -112,7 +171,7 @@ struct SecuritySettingsView: View {
                 "Lock when backgrounded",
                 selection: Binding(
                     get: { store.state.autoLockTimeout },
-                    set: { store.setAutoLockTimeout($0) }
+                    set: { handleAutoLock(target: $0) }
                 )
             ) {
                 ForEach(AutoLockTimeout.allCases, id: \.self) { option in
@@ -135,12 +194,17 @@ struct SecuritySettingsView: View {
                     settingPasscode = true
                 }
                 Button("Remove passcode", role: .destructive) {
-                    handleRemovePasscode()
+                    removing = .appPasscode
                 }
                 .disabled(removePasscodeBlocked)
             } else {
                 Button("Set passcode") {
-                    settingPasscode = true
+                    // The first code is the one that locks the owner out if a
+                    // stranger sets it, so the device owner confirms first.
+                    PresenceGate.live.perform(
+                        reason: String(localized: "Confirm it is you before an app passcode is set", comment: "Reason line in the Face ID or passcode prompt before the first app passcode is set"),
+                        message: $confirmError,
+                    ) { settingPasscode = true }
                 }
             }
         } header: {
@@ -157,8 +221,7 @@ struct SecuritySettingsView: View {
                     settingDuressPasscode = true
                 }
                 Button("Remove duress passcode", role: .destructive) {
-                    AppPasscode.clearDuressPasscode()
-                    hasDuressPasscode = AppPasscode.isDuressPasscodeSet
+                    removing = .duressPasscode
                 }
             } else {
                 Button("Set duress passcode") {
@@ -182,11 +245,15 @@ struct SecuritySettingsView: View {
             titleVisibility: .visible,
         ) {
             Button(String(localized: "Remove all other devices", comment: "Destructive confirmation button that removes every linked device except this one"), role: .destructive) {
-                store.removeAllOtherDevices()
+                PresenceGate.live.perform(
+                    reason: String(localized: "Confirm it is you before all other devices are removed", comment: "Reason line in the Face ID or passcode prompt before every linked device is removed"),
+                    message: $confirmError,
+                ) { removalResult = store.removeAllOtherDevices() }
             }
         } message: {
             Text(verbatim: String(localized: "Only this device keeps your account.", comment: "Message of the confirmation before removing every linked device"))
         }
+        .deviceRemovalNotice($removalResult)
     }
 
     // MARK: - Footers
@@ -263,11 +330,24 @@ struct SecuritySettingsView: View {
         }
     }
 
-    private func handleRemovePasscode() {
-        AppPasscode.clearPasscode()
-        AppPasscode.clearDuressPasscode()  // duress is meaningless without real
+    /// Lengthening the time the app stays unlocked weakens the lock, so it
+    /// asks the device owner; shortening it does not.
+    private func handleAutoLock(target: AutoLockTimeout) {
+        guard AutoLockTimeout.isLoosening(from: store.state.autoLockTimeout, to: target) else {
+            store.setAutoLockTimeout(target)
+            return
+        }
+        PresenceGate.live.perform(
+            reason: String(localized: "Confirm it is you before the auto-lock is relaxed", comment: "Reason line in the Face ID or passcode prompt before the auto-lock time is made longer"),
+            message: $confirmError,
+        ) { store.setAutoLockTimeout(target) }
+    }
+
+    /// The passcode rows were removed (the duress row goes with them: duress
+    /// is meaningless without a real code).
+    private func afterPasscodeRemoved() {
+        store.setDuressPasscodeConfigured(false)
         hasPasscode = AppPasscode.isPasscodeSet
-        hasDuressPasscode = AppPasscode.isDuressPasscodeSet
         if !store.state.biometricLockEnabled {
             LockManager.shared.unlockBecauseDisabled()
         }

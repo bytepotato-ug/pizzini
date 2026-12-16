@@ -76,6 +76,18 @@ struct FAQCopyRegressionTests {
         #expect(!combined.contains("Post-quantum identity signature"))
     }
 
+    /// The transparency-log FAQ describes the rule the code applies: a
+    /// program the app does not know only warns, a withdrawn one stops
+    /// sending, and a match is not an audit.
+    @Test
+    func transparencyLogMatchesBlockingRule() {
+        let combined = FAQSection.transparencyLog.combinedBody
+        #expect(!combined.contains("stops sending new traffic through that relay. A"))
+        #expect(!combined.localizedCaseInsensitiveContains("no revocation"))
+        #expect(combined.contains("withdrawn"))
+        #expect(combined.contains("No independent audit"))
+    }
+
     /// Belt-and-braces: no FAQ section should ship with an empty
     /// title or no copy at all (basics OR advanced), and no body
     /// (either tier) may contain a placeholder marker. Catches the

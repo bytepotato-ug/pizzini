@@ -1048,7 +1048,7 @@ struct ChatView: View {
 
     private func discardAttachmentDraft() {
         if let url = attachmentDraft?.url {
-            try? FileManager.default.removeItem(at: url)
+            AttachmentStaging.remove(url)
         }
         attachmentDraft = nil
     }
@@ -1172,7 +1172,7 @@ struct ChatView: View {
         }
         if let pending = attachmentDraft {
             store.sendFile(pending.url, to: contact, caption: captionText)
-            try? FileManager.default.removeItem(at: pending.url)
+            AttachmentStaging.remove(pending.url)
             attachmentDraft = nil
             draft = ""
             jumpToBottomOnSend()

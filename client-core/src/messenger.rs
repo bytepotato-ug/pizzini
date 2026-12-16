@@ -18,9 +18,11 @@ use std::time::Duration;
 use pizzini_crypto_core::{extract_bundle_verify_key, DeviceStore, SealReceiveError};
 use tokio::sync::mpsc;
 
+mod announce;
 mod devices;
 mod files;
 mod groups;
+mod issue;
 mod message_actions;
 mod siblings;
 
@@ -70,10 +72,14 @@ pub fn system_clock() -> Clock {
 pub const DEFAULT_TTL_SECONDS: u32 = 24 * 60 * 60;
 /// 6 h between bundle answers for one requester, and between bundle coupled chain serves (Models.swift:387).
 pub const CHAIN_SERVE_COOLDOWN: f64 = 6.0 * 60.0 * 60.0;
-/// 30 min between chain refresh answers (Models.swift:400).
+/// Lifetime of a chain refresh request frame (30 min, Models.swift:400). How often a request is served is
+/// [`crate::chain_refresh`], not this.
 pub const CHAIN_REFRESH_COOLDOWN: f64 = 30.0 * 60.0;
 /// A consumer asks for a new chain at most once an hour per contact (ChatStore.swift:2987).
 pub const CHAIN_ROTATION_REQUEST_COOLDOWN: f64 = 60.0 * 60.0;
+/// Cooldown for asking a contact to replace a version 0 chain that is nowhere near used up. Longer than the hour of
+/// the 80 percent case: a peer that still issues version 0 answers with version 0 again, so the ask repeats once a day.
+pub const LEGACY_CHAIN_ROTATION_COOLDOWN: f64 = 24.0 * 60.0 * 60.0;
 /// Texts held per contact while a chain is missing (ChatStore.swift:2972).
 pub const MAX_PENDING_SENDS_PER_CONTACT: usize = 16;
 /// A decoy for an unknown requester: 6 h per peer, one a minute overall, exactly the length of a real answer to that
@@ -183,6 +189,21 @@ impl Default for MessengerConfig {
             accept_unknown: None,
         }
     }
+}
+
+/// Whether `add_contact_with_card` made a new contact or met an existing one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddKind {
+    Added,
+    AlreadyPaired,
+}
+
+/// The result of `add_contact_with_card`. `pq_pin_replaced`: a scan in person put another post-quantum fingerprint in
+/// place of the pinned one, so the safety number changed and an earlier comparison no longer holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AddOutcome {
+    pub kind: AddKind,
+    pub pq_pin_replaced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,6 +395,12 @@ struct State {
     refresher: SessionRefresher,
     pending_sends: HashMap<Vec<u8>, Vec<String>>,
     rotation_requested_at: HashMap<Vec<u8>, f64>,
+    /// Per contact, when we last served a chain on its refresh request ([`crate::chain_refresh`]); persisted.
+    chain_refresh_served: HashMap<Vec<u8>, Vec<f64>>,
+    /// The chains this device issued to its contacts ([`crate::issued`]); persisted, never part of a backup.
+    issued: Vec<crate::issued::IssuedChain>,
+    /// Per relay: when the issued chains were last announced on a connection, and the connection they belong to (memory only).
+    announcer: announce::Announcer,
     decoy_last: HashMap<Vec<u8>, f64>,
     decoy_recent: Vec<f64>,
     receipts: HashMap<u64, Receipt>,
@@ -449,8 +476,10 @@ impl Messenger {
         events_in: mpsc::Receiver<Event>,
         store: Arc<Mutex<DeviceStore>>,
         persister: Arc<dyn Persister>,
-        cfg: MessengerConfig,
+        mut cfg: MessengerConfig,
     ) -> Result<(Messenger, mpsc::Receiver<MessengerEvent>), MessengerError> {
+        // A longer chain could never be minted (`mint_chain` refuses it) and would stop every send.
+        cfg.chain_length = cfg.chain_length.min(token::MAX_CHAIN_LENGTH);
         let own = store.lock().map_err(|_| MessengerError::Lock)?.identity_public_bytes();
         let (etx, erx) = mpsc::channel(cfg.event_capacity.max(1));
         let tick_interval = cfg.tick_interval;
@@ -469,6 +498,9 @@ impl Messenger {
                 refresher: SessionRefresher::new(),
                 pending_sends: HashMap::new(),
                 rotation_requested_at: HashMap::new(),
+                chain_refresh_served: HashMap::new(),
+                issued: Vec::new(),
+                announcer: announce::Announcer::default(),
                 decoy_last: HashMap::new(),
                 decoy_recent: Vec::new(),
                 receipts: HashMap::new(),
@@ -595,11 +627,21 @@ impl Messenger {
     }
 
     fn take_view(&self) -> StateView {
+        let now_ms = (self.now() * 1000.0).round() as i64;
         let mut st = self.st();
         let mut contacts: Vec<Contact> = st.contacts.values().cloned().collect();
         contacts.sort_by(|a, b| a.identity.cmp(&b.identity));
         let groups = st.groups.take_dirty().then(|| st.groups.to_vec());
         let ledger = st.ledger.take_dirty().then(|| (*st.ledger).clone());
+        // A deleted contact takes its serve history along.
+        let known: std::collections::HashSet<Vec<u8>> = st.contacts.keys().cloned().collect();
+        st.chain_refresh_served.retain(|k, _| known.contains(k));
+        let mut chain_refresh_served: Vec<(Vec<u8>, Vec<f64>)> = st.chain_refresh_served.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        chain_refresh_served.sort_by(|a, b| a.0.cmp(&b.0));
+        // Rows past their time leave with the next commit: the store deletes what the view no longer holds.
+        crate::issued::sweep(&mut st.issued, now_ms);
+        let mut issued = st.issued.clone();
+        crate::issued::normalize(&mut issued);
         StateView {
             contacts,
             outbox: st.outbox.entries().cloned().collect(),
@@ -608,6 +650,8 @@ impl Messenger {
             logs: st.logs.take_changes(),
             ledger,
             devices: Some(st.dev.view()).filter(|v| !v.is_trivial()),
+            chain_refresh_served,
+            issued,
         }
     }
 
@@ -630,6 +674,66 @@ impl Messenger {
         for e in entries {
             st.outbox.insert(e);
         }
+    }
+
+    /// Load the refresh serve times a store kept. Entries for identities that are not contacts are ignored.
+    pub fn import_chain_refresh_served(&self, served: Vec<(Vec<u8>, Vec<f64>)>) {
+        let mut st = self.st();
+        for (identity, mut times) in served {
+            if st.contacts.contains_key(&identity) {
+                times.sort_by(f64::total_cmp);
+                let excess = times.len().saturating_sub(crate::chain_refresh::MAX_SERVES);
+                times.drain(..excess);
+                st.chain_refresh_served.insert(identity, times);
+            }
+        }
+    }
+
+    /// Load the register of issued chains a store kept. Nothing is sent and nothing counts as a change to save.
+    pub fn import_issued(&self, rows: Vec<crate::issued::IssuedChain>) {
+        let mut st = self.st();
+        for r in rows {
+            crate::issued::issue(&mut st.issued, r);
+        }
+    }
+
+    /// The register of issued chains as it stands now, ordered by chain id.
+    pub fn issued_chains(&self) -> Vec<crate::issued::IssuedChain> {
+        let mut rows = self.st().issued.clone();
+        crate::issued::normalize(&mut rows);
+        rows
+    }
+
+    /// Record a chain that was just minted for `owner_identity`'s device, before anything is sent (state active).
+    pub fn issued_record(&self, chain: &crate::token::Chain, owner_identity: &[u8], owner_device: u8) {
+        let now_ms = (self.now() * 1000.0).round() as i64;
+        let mut st = self.st();
+        crate::issued::sweep(&mut st.issued, now_ms);
+        let row = crate::issued::IssuedChain::new(chain.chain_id, owner_identity.to_vec(), owner_device, chain.root, chain.length, chain.version, now_ms);
+        crate::issued::issue(&mut st.issued, row);
+    }
+
+    /// The seed did not reach the contact: forget the row.
+    pub fn issued_discard(&self, chain_id: &[u8; 16]) -> bool {
+        crate::issued::discard(&mut self.st().issued, chain_id)
+    }
+
+    /// The seed of `keep` reached the contact: the other active chains of that contact and device are superseded.
+    pub fn issued_supersede(&self, owner_identity: &[u8], owner_device: u8, keep: &[u8; 16]) -> crate::issued::Replaced {
+        let now_ms = (self.now() * 1000.0).round() as i64;
+        crate::issued::supersede(&mut self.st().issued, owner_identity, owner_device, keep, now_ms)
+    }
+
+    /// A contact was blocked or removed: revoke every chain issued to it. Returns the chains that changed.
+    pub fn issued_revoke_contact(&self, owner_identity: &[u8]) -> Vec<[u8; 16]> {
+        let now_ms = (self.now() * 1000.0).round() as i64;
+        crate::issued::revoke_contact(&mut self.st().issued, owner_identity, now_ms)
+    }
+
+    /// One device was removed: revoke the chains issued to it. Returns the chains that changed.
+    pub fn issued_revoke_device(&self, owner_identity: &[u8], owner_device: u8) -> Vec<[u8; 16]> {
+        let now_ms = (self.now() * 1000.0).round() as i64;
+        crate::issued::revoke_device(&mut self.st().issued, owner_identity, owner_device, now_ms)
     }
 
     pub fn import_refresh_log(&self, log: Vec<(Vec<u8>, crate::refresh::LogKind, f64)>) {
@@ -688,7 +792,8 @@ impl Messenger {
     }
 
     fn is_blocked(&self, peer: &[u8]) -> bool {
-        self.st().contacts.get(peer).is_some_and(|c| c.blocked)
+        let st = self.st();
+        st.contacts.get(peer).is_some_and(|c| c.blocked) || st.dev.blocked_unknown.contains(peer)
     }
 
     // ───── public API ──────────────────────────────────────────────────
@@ -735,34 +840,53 @@ impl Messenger {
         self.add_contact_with_pq(identity, None).await
     }
 
-    /// `add_contact`, with the post-quantum fingerprint the scanned card carried (`?q=`, PROTOCOL 11.11). It is pinned BEFORE the
-    /// bundle request goes out, so the answer is checked against it.
+    /// `add_contact` for a card that was pasted (never replaces a pin), with the post-quantum fingerprint it carried.
+    /// Hosts that know whether the card was scanned call `add_contact_with_card`.
     pub async fn add_contact_with_pq(&self, identity: &[u8], pq_fingerprint: Option<[u8; 32]>) -> Result<(), MessengerError> {
+        self.add_contact_with_card(identity, pq_fingerprint, None, false).await.map(|_| ())
+    }
+
+    /// Add a contact from a card (`?q=` post-quantum fingerprint, `?l=` list key fingerprint, PROTOCOL 4.1 and 11.11).
+    /// A new contact gets both pins before the bundle request goes out, so the answer is checked against them. For an
+    /// existing contact only a card scanned in person (`in_person`) may replace the pins: a pasted text is whatever
+    /// somebody sent the user, so it changes nothing and only repeats the bundle request.
+    pub async fn add_contact_with_card(
+        &self,
+        identity: &[u8],
+        pq_fingerprint: Option<[u8; 32]>,
+        list_fingerprint: Option<[u8; 16]>,
+        in_person: bool,
+    ) -> Result<AddOutcome, MessengerError> {
         if !is_identity(identity) || identity == self.0.own.as_slice() {
             return Err(MessengerError::BadIdentity);
         }
         if self.is_blocked(identity) {
             return Err(MessengerError::Blocked);
         }
+        let new = !self.st().contacts.contains_key(identity);
+        let mut pq_pin_replaced = false;
         {
             let mut s = self.0.store.lock().map_err(|_| MessengerError::Lock)?;
             s.register_peer(identity);
-            if let Some(fp) = pq_fingerprint {
-                s.pin_pq_fingerprint(identity, &fp);
+            if new || in_person {
+                if let Some(fp) = pq_fingerprint {
+                    pq_pin_replaced = s.pq_fingerprint_of(identity).is_some_and(|old| old != fp);
+                    s.pin_pq_fingerprint(identity, &fp);
+                }
+                if let Some(fp) = list_fingerprint {
+                    s.pin_list_fingerprint(identity, &fp);
+                }
             }
         }
-        let new = {
-            let mut st = self.st();
-            let new = !st.contacts.contains_key(identity);
-            st.contacts.entry(identity.to_vec()).or_insert_with(|| Contact::new(identity.to_vec()));
-            new
-        };
-        if new && !self.persist() {
-            return Err(MessengerError::PersistFailed);
+        if new {
+            self.st().contacts.entry(identity.to_vec()).or_insert_with(|| Contact::new(identity.to_vec()));
+            if !self.persist() {
+                return Err(MessengerError::PersistFailed);
+            }
         }
         self.changed();
         self.request_bundle(identity).await;
-        Ok(())
+        Ok(AddOutcome { kind: if new { AddKind::Added } else { AddKind::AlreadyPaired }, pq_pin_replaced })
     }
 
     /// Register a contact that already exists (loaded from the host's storage after a start, or after a restore):
@@ -790,10 +914,15 @@ impl Messenger {
         Ok(())
     }
 
+    /// Blocking also withdraws every chain issued to the contact at the relays: a token the contact already holds would
+    /// otherwise keep passing there and keep waking this device. Unblocking leaves the register alone; the contact finds
+    /// out its chain is unknown and asks for a new one.
     pub fn set_blocked(&self, peer: &[u8], blocked: bool) -> bool {
         let ok = self.st().contacts.get_mut(peer).map(|c| c.blocked = blocked).is_some();
         if ok {
+            let revoked = if blocked { self.issued_revoke_contact(peer) } else { Vec::new() };
             self.changed();
+            self.withdraw_revoked(revoked);
         }
         ok
     }
@@ -1110,10 +1239,15 @@ impl Messenger {
         {
             let st = self.st();
             let Some(chain) = st.contacts.get(peer).and_then(|c| c.outbound_chain.as_ref()) else { return };
-            if !chain.should_rotate() {
+            // A version 0 chain is replaced early, but at its own slow pace; the 80 percent case keeps its hour.
+            let cooldown = if chain.should_rotate() {
+                CHAIN_ROTATION_REQUEST_COOLDOWN
+            } else if chain.is_legacy() {
+                LEGACY_CHAIN_ROTATION_COOLDOWN
+            } else {
                 return;
-            }
-            if st.rotation_requested_at.get(peer).is_some_and(|last| now - last < CHAIN_ROTATION_REQUEST_COOLDOWN) {
+            };
+            if st.rotation_requested_at.get(peer).is_some_and(|last| now - last < cooldown) {
                 return;
             }
         }
@@ -1136,6 +1270,7 @@ impl Messenger {
     /// The outbox walk (`runRetryWalk`, ChatStore.swift:5397-5470): expire, retry, collect.
     pub async fn tick(&self) {
         let now = self.now();
+        self.announce_due().await;
         self.device_maintenance().await;
         self.settle_group_requests();
         let flipped = self.st().outbox.expire(now);
@@ -1177,12 +1312,17 @@ impl Messenger {
 
     async fn on_event(&self, ev: Event) {
         match ev {
-            Event::State { state: LinkState::Connected, .. } => self.tick().await,
-            Event::State { .. } => {}
+            Event::State { relay, state: LinkState::Connected } => {
+                self.chain_link_up(&relay);
+                self.tick().await
+            }
+            Event::State { relay, .. } => self.chain_link_down(&relay),
             // A version 4 HELLO that was never answered by one frame, then the connection ended (7.13.10).
             Event::HelloV4EndedWithoutAnyFrame { relay } => self.note_relay_protocol(&relay, crate::devices::rules::relay_wire::Observation::V4ClosedBeforeAnyFrame),
             Event::Frame { relay, frame } => match frame {
                 Incoming::Refused { reason, days } => self.emit(MessengerEvent::RelayPqRefused { relay, reason, days }).await,
+                // A hint about a chain frame, rationed by the relay and never a promise: see `on_chain_notice`.
+                Incoming::ChainNotice { reason, chain_id } => self.on_chain_notice(&relay, reason, chain_id).await,
                 Incoming::Send { sealed } | Incoming::Ack { sealed } => self.handle_sealed(&sealed).await,
                 Incoming::ChainSeed { sealed, .. } => self.handle_chain_seed_frame(&sealed).await,
                 // Device 1 of a contact keeps the unchanged handlers; everything else (a device other than 1, or one of our
@@ -1538,8 +1678,8 @@ impl Messenger {
                 self.reset_device_channel(&peer, rx.sender_device).await;
             }
             Inner::ChainRefreshRequest => {
-                // Device 1 only; the 30 minute cooldown bounds a buggy peer (ChatStore.swift:3208-3225, 5088-5101).
-                self.serve_chain(&peer, CHAIN_REFRESH_COOLDOWN).await;
+                // Device 1 only. A contact that asks too often is ignored without an answer: every serve costs a relay slot.
+                self.serve_chain_refresh(&peer).await;
             }
             Inner::SessionRefresh { .. } if rx.sender_device != 1 => self.diag("sessionRefresh from a device other than 1 ignored"),
             Inner::SessionRefresh { empty_body } => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
@@ -1624,7 +1764,7 @@ impl Messenger {
         let device = rx.sender_device;
         // The seed of one of our own devices, or of a device of a contact other than 1, belongs to that device's channel.
         if peer == self.0.own {
-            self.note_sibling_alive(device);
+            self.note_sibling_alive(device).await;
             if let Ok(Inner::ChainSeedDelivery(chain)) = decode_inner(&rx.plaintext) {
                 self.install_device_chain(&peer, device, chain).await;
             }
@@ -1634,6 +1774,7 @@ impl Messenger {
             self.diag("chain-seed-frame from an unknown sender dropped");
             return;
         }
+        // Decoding a seed delivery recomputes its root (up to MAX_CHAIN_LENGTH hashes), so it must stay outside `st()`.
         match decode_inner(&rx.plaintext) {
             Ok(Inner::ChainSeedDelivery(chain)) if device != 1 => self.install_device_chain(&peer, device, chain).await,
             Ok(Inner::SessionRefresh { empty_body }) if device == 1 => self.on_incoming_refresh(&peer, empty_body, rx.was_prekey).await,
@@ -1834,9 +1975,38 @@ impl Messenger {
 
     /// `serveChain` and `sendChainSeedDelivery` (ChatStore.swift:3427-3470, 3345-3425). True when a chain went out.
     async fn serve_chain(&self, peer: &[u8], cooldown: f64) -> bool {
+        self.serve_chain_gated(peer, Some(cooldown)).await
+    }
+
+    /// A refresh request of a contact: served under the rule of [`crate::chain_refresh`], which keeps its own times, so a
+    /// refresh never holds back the bundle coupled serve (that one runs on `last_chain_served_at`).
+    async fn serve_chain_refresh(&self, peer: &[u8]) {
+        let now = self.now();
+        let admitted = {
+            let st = self.st();
+            crate::chain_refresh::admits(st.chain_refresh_served.get(peer).map_or(&[][..], |v| v.as_slice()), now)
+        };
+        if !admitted {
+            self.diag("chain refresh request ignored: asked too often");
+            return;
+        }
+        if self.serve_chain_gated(peer, None).await {
+            let mut st = self.st();
+            crate::chain_refresh::record(st.chain_refresh_served.entry(peer.to_vec()).or_default(), now);
+            // A first chain still stands for "a chain was served"; later ones leave the bundle coupled stamp alone.
+            if let Some(c) = st.contacts.get_mut(peer) {
+                c.last_chain_served_at.get_or_insert(now);
+            }
+            drop(st);
+            self.changed();
+        }
+    }
+
+    /// The serve itself; `cooldown` is the bundle coupled rule on `last_chain_served_at`, `None` when the caller gated it.
+    async fn serve_chain_gated(&self, peer: &[u8], cooldown: Option<f64>) -> bool {
         let now = self.now();
         let Some(c) = self.contact(peer) else { return false };
-        if c.last_chain_served_at.is_some_and(|t| now - t < cooldown) {
+        if cooldown.is_some_and(|cd| c.last_chain_served_at.is_some_and(|t| now - t < cd)) {
             self.diag("chain serve rate limited");
             return false;
         }
@@ -1847,16 +2017,8 @@ impl Messenger {
             return false;
         }
         let Ok(chain) = token::mint_chain(self.0.cfg.chain_length) else { return false };
-        // 1. REGISTER_CHAIN on every relay BEFORE the peer can present a token.
-        let mut ids = HashMap::new();
-        for l in self.0.client.links() {
-            if let Ok(id) = token::relay_scoped_chain_id(&chain.chain_id, &l.delivery_token_namespace()) {
-                ids.insert(l.descriptor().host.clone(), id);
-            }
-        }
-        let reg = self.0.client.fanout_register_chain(&ids, chain.root, chain.length).await;
-        if reg.verdict != SendVerdict::Delivered {
-            self.diag(format!("chain registration reached no relay ({:?}), seed not shipped", reg.verdict));
+        // 1. The register row, then REGISTER_CHAIN on every relay BEFORE the peer can present a token.
+        if !self.begin_issue(&chain, peer, 1).await {
             return false;
         }
         // 2. The seed rides the ratchet, on the no token frame.
@@ -1866,20 +2028,27 @@ impl Messenger {
             Ok(s) => s,
             Err(e) => {
                 self.diag(format!("chainSeedDelivery encrypt failed: {e}"));
+                self.abandon_issue(&chain.chain_id).await;
                 return false;
             }
         };
         if !self.persist() {
             self.diag("chainSeedDelivery ABORTED: session persist failed, no ciphertext on wire");
+            self.abandon_issue(&chain.chain_id).await;
             return false;
         }
         let r = self.0.client.fanout_chain_seed(peer, 1, &sealed).await;
         if r.verdict != SendVerdict::Delivered {
+            self.abandon_issue(&chain.chain_id).await;
             return false;
         }
-        // Only a chain that went out starts the cooldown (:3460-3466).
-        if let Some(c) = self.st().contacts.get_mut(peer) {
-            c.last_chain_served_at = Some(now);
+        // 3. Only now do the older chains of this contact step down.
+        self.finish_issue(&chain.chain_id, peer, 1).await;
+        // Only a chain that went out starts the cooldown (:3460-3466). A refresh serve is counted by its caller instead.
+        if cooldown.is_some() {
+            if let Some(c) = self.st().contacts.get_mut(peer) {
+                c.last_chain_served_at = Some(now);
+            }
         }
         self.changed();
         true
@@ -1908,8 +2077,7 @@ impl Messenger {
             return;
         };
         let now = self.now();
-        let unchanged = contact.peer_verify_key.as_deref() == Some(vk.as_slice());
-        let decision = self.st().refresher.on_bundle(from, bundle, contact.session_established, unchanged, now);
+        let decision = self.st().refresher.on_bundle(from, bundle, contact.session_established, now);
         let refresh = match decision {
             BundleDecision::DropReplayed => {
                 self.diag("BUNDLE_RESPONSE for a pending refresh ignored: bundle already used");
@@ -1944,10 +2112,7 @@ impl Messenger {
             let mut st = self.st();
             st.refresher.after_session_initiated(from, bundle);
             if let Some(c) = st.contacts.get_mut(from) {
-                // A peer that rotated its identity invalidates our outbound chain: its root was registered under the old state (:5735-5741).
-                if c.peer_verify_key.is_some() && !unchanged {
-                    c.outbound_chain = None;
-                }
+                // Stored for the record only: the field is not covered by any signature, so no decision may rest on it.
                 c.peer_verify_key = Some(vk);
                 c.session_established = true;
             }

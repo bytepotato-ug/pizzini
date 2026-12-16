@@ -40,6 +40,7 @@ import app.pizzini.android.AppGraph
 import app.pizzini.android.BuildConfig
 import app.pizzini.android.R
 import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.lock.permitsSettingChange
 import app.pizzini.android.security.KeyProtection
 import app.pizzini.android.service.ReachabilityService
 
@@ -59,8 +60,13 @@ fun SettingsScreen(
     val context = LocalContext.current
     val connection by engine.connection.collectAsState()
     val receipts by engine.defaultReadReceipts.collectAsState()
+    val thumbnails by engine.inlineThumbnails.collectAsState()
     var stay by remember { mutableStateOf(graph.stayReachable) }
     var confirmReset by remember { mutableStateOf(false) }
+    val confirmDevice = rememberDeviceConfirm()
+    val resetReason = stringResource(R.string.confirm_it_is_you_before_your_93ba96)
+    val couldNotConfirm = stringResource(R.string.could_not_confirm_it_is_you_58874e)
+    var resetError by remember { mutableStateOf<String?>(null) }
 
     fun apply(on: Boolean) {
         stay = on
@@ -101,6 +107,14 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.read_receipts_are_off_until_you_a4a4a8), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
                     Switch(modifier = Modifier.semantics { contentDescription = receiptsLabel }, checked = receipts, onCheckedChange = engine::setDefaultReadReceipts)
+                }
+            }
+            HorizontalDivider()
+            Section(stringResource(R.string.inline_thumbnail_be353d)) {
+                val thumbnailsLabel = stringResource(R.string.inline_thumbnail_be353d)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.show_a_small_preview_of_received_940d3c), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Switch(modifier = Modifier.semantics { contentDescription = thumbnailsLabel }, checked = thumbnails, onCheckedChange = engine::setInlineThumbnails)
                 }
             }
             HorizontalDivider()
@@ -160,6 +174,7 @@ fun SettingsScreen(
                     Text(stringResource(R.string.reset_identity_2e3883), color = MaterialTheme.colorScheme.error)
                 }
                 Text(stringResource(R.string.delete_all_chats_reset_your_1dd255), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                resetError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
                 // What a reset does to the other devices of the account (the notes of the iOS duress passcode screen).
                 val devices by engine.ownDevices.collectAsState()
                 val aboutDevices = when {
@@ -185,8 +200,16 @@ fun SettingsScreen(
             confirm = stringResource(R.string.reset_identity_2e3883),
             onConfirm = {
                 confirmReset = false
-                ReachabilityService.stop(context)
-                graph.resetIdentity()
+                resetError = null
+                // The dialog is followed by the device lock: wiping the identity must not be one tap on an open phone.
+                confirmDevice(resetReason) { c ->
+                    if (c.permitsSettingChange()) {
+                        ReachabilityService.stop(context)
+                        graph.resetIdentity()
+                    } else {
+                        resetError = couldNotConfirm
+                    }
+                }
             },
             onDismiss = { confirmReset = false },
         )

@@ -134,6 +134,9 @@ pub enum ClientEvent {
     HelloV4EndedWithoutAnyFrame { relay: String },
     /// The relay refused the HELLO because it remembers a different post-quantum identity for this account (7.14.5a).
     PqIdentityRefused { relay: String, reason: u8, days: u8 },
+    /// CHAIN_NOTICE: the relay says why it did not honour a chain frame (a rationed hint, never a promise). `chain_id` is the
+    /// relay scoped id the client gave that relay.
+    ChainNotice { relay: String, reason: u8, chain_id: Vec<u8> },
 }
 
 /// What a listener reports when it could not take an event.
@@ -288,6 +291,7 @@ fn to_record(ev: Event) -> ClientEvent {
             Incoming::ChainSeed { from, from_device, sealed } => ClientEvent::ChainSeed { relay, from, from_device, sealed },
             Incoming::Status(s) => ClientEvent::Status { relay, status: s.into() },
             Incoming::Refused { reason, days } => ClientEvent::PqIdentityRefused { relay, reason, days },
+            Incoming::ChainNotice { reason, chain_id } => ClientEvent::ChainNotice { relay, reason, chain_id: chain_id.to_vec() },
         },
     }
 }
@@ -338,10 +342,10 @@ pub fn default_client_timing() -> ClientTiming {
     }
 }
 
-/// Hashcash challenge of a BUNDLE_REQUEST to `to_id` in `hour` (PROTOCOL 8.1).
+/// Hashcash challenge of a BUNDLE_REQUEST from `from_id` to `to_id` in `hour` (PROTOCOL 8.1).
 #[uniffi::export]
-pub fn hashcash_bundle_challenge(to_id: Vec<u8>, hour: u64) -> Result<Vec<u8>, PizziniError> {
-    cc::hashcash::hashcash_challenge(&to_id, hour)
+pub fn hashcash_bundle_challenge(to_id: Vec<u8>, from_id: Vec<u8>, hour: u64) -> Result<Vec<u8>, PizziniError> {
+    cc::hashcash::hashcash_challenge(&to_id, &from_id, hour)
         .map(|c| c.to_vec())
         .map_err(|_| invalid("peer id too long"))
 }
@@ -593,9 +597,18 @@ impl PizziniClient {
         self.on_link(&relay, move |l| async move { l.send_chain_seed(&to, to_device, &sealed).await }).await
     }
 
-    pub async fn register_chain(&self, relay: String, chain_id: Vec<u8>, root: Vec<u8>, length: u32) -> Result<RelayOutcomeRecord, PizziniError> {
+    pub async fn register_chain(&self, relay: String, chain_id: Vec<u8>, root: Vec<u8>, length: u32, version: u8) -> Result<RelayOutcomeRecord, PizziniError> {
         let (id, root) = (arr::<16>(&chain_id, "chain id")?, arr::<32>(&root, "root")?);
-        Ok(self.on_link(&relay, move |l| async move { l.register_chain(id, root, length).await }).await)
+        Ok(self.on_link(&relay, move |l| async move { l.register_chain(id, root, length, version).await }).await)
+    }
+
+    /// DEREGISTER_CHAIN on one relay. `chain_id` is the relay scoped id; `mode` 0 removes the chain now, 1 lets it run out.
+    pub async fn deregister_chain(&self, relay: String, chain_id: Vec<u8>, mode: u8) -> Result<RelayOutcomeRecord, PizziniError> {
+        let id = arr::<16>(&chain_id, "chain id")?;
+        if mode > 1 {
+            return Err(invalid("deregister mode must be 0 or 1"));
+        }
+        Ok(self.on_link(&relay, move |l| async move { l.deregister_chain(id, mode).await }).await)
     }
 
     pub async fn request_status(&self, relay: String) -> RelayOutcomeRecord {
@@ -650,13 +663,24 @@ impl PizziniClient {
         self.on_client(move |c| async move { c.fanout_chain_seed(&to, to_device, &sealed).await }).await
     }
 
-    pub async fn fanout_register_chain(&self, chain_ids: Vec<RelayChainId>, root: Vec<u8>, length: u32) -> Result<FanoutResultRecord, PizziniError> {
+    pub async fn fanout_register_chain(&self, chain_ids: Vec<RelayChainId>, root: Vec<u8>, length: u32, version: u8) -> Result<FanoutResultRecord, PizziniError> {
         let root = arr::<32>(&root, "root")?;
         let mut map = HashMap::new();
         for c in chain_ids {
             map.insert(c.relay, arr::<16>(&c.chain_id, "chain id")?);
         }
-        Ok(self.on_client(move |c| async move { c.fanout_register_chain(&map, root, length).await }).await)
+        Ok(self.on_client(move |c| async move { c.fanout_register_chain(&map, root, length, version).await }).await)
+    }
+
+    pub async fn fanout_deregister_chain(&self, chain_ids: Vec<RelayChainId>, mode: u8) -> Result<FanoutResultRecord, PizziniError> {
+        if mode > 1 {
+            return Err(invalid("deregister mode must be 0 or 1"));
+        }
+        let mut map = HashMap::new();
+        for c in chain_ids {
+            map.insert(c.relay, arr::<16>(&c.chain_id, "chain id")?);
+        }
+        Ok(self.on_client(move |c| async move { c.fanout_deregister_chain(&map, mode).await }).await)
     }
 }
 

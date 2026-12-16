@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use pizzini_client_core::actions::{ChatLog, Row};
 use pizzini_client_core::devices::directory::DeviceStateView;
 use pizzini_client_core::group::ChatGroup;
+use pizzini_client_core::issued::IssuedChain;
 use pizzini_client_core::ledger::Ledger;
 use pizzini_client_core::messenger::{Contact, Messenger, MessengerError};
 use pizzini_client_core::outbox::OutboxEntry;
@@ -78,7 +79,7 @@ fn fp_contact(c: &Contact) -> Fp {
     let mut h = Hash::new();
     h.b(&c.identity).n(u64::from(c.blocked)).n(u64::from(c.session_established)).s(&c.display_name).n(u64::from(c.ttl_seconds));
     h.ob(&c.peer_verify_key).of(c.last_bundle_served_at).of(c.last_chain_served_at).n(c.read_receipts as u64);
-    h.ob(&c.outbound_chain.as_ref().map(|ch| pizzini_client_core::token::encode_chain(ch).to_vec()));
+    h.ob(&c.outbound_chain.as_ref().map(pizzini_client_core::token::encode_chain));
     h.done()
 }
 
@@ -118,6 +119,14 @@ fn fp_group(g: &ChatGroup) -> Fp {
     h.done()
 }
 
+/// The fingerprint of one row of the register of issued chains (every column; the seed is not stored anywhere).
+fn fp_issued(c: &IssuedChain) -> Fp {
+    let mut h = Hash::new();
+    h.b(&c.base_chain_id).b(&c.owner_identity).n(u64::from(c.owner_device)).b(&c.root).n(u64::from(c.length));
+    h.n(u64::from(c.step_version)).n(u64::from(c.state.code())).n(c.issued_at as u64).n(c.changed_at as u64);
+    h.done()
+}
+
 #[derive(Default)]
 struct Shadow {
     contacts: HashMap<Vec<u8>, Fp>,
@@ -128,6 +137,9 @@ struct Shadow {
     refresh: HashSet<(Vec<u8>, i64, i64)>,
     /// What was last written of the linked devices state (stage 4).
     devices: Option<DeviceStateView>,
+    /// What was last written of the refresh serve times, in the form of `chain_refresh::normalize`.
+    chain_refresh: Vec<(Vec<u8>, Vec<i64>)>,
+    issued: HashMap<[u8; 16], Fp>,
 }
 
 /// What a commit changed in the shadow, applied only after the transaction committed.
@@ -142,6 +154,9 @@ struct Delta {
     rows_scope_del: Vec<Vec<u8>>,
     refresh: Vec<(Vec<u8>, i64, i64)>,
     devices: Option<DeviceStateView>,
+    chain_refresh: Option<Vec<(Vec<u8>, Vec<i64>)>>,
+    issued_set: Vec<([u8; 16], Fp)>,
+    issued_del: Vec<[u8; 16]>,
 }
 
 /// What `Store::load_all` read, ready to hand to a messenger with [`Loaded::apply_to`].
@@ -156,6 +171,10 @@ pub struct Loaded {
     pub ledger: Ledger,
     /// The linked devices state (stage 4); trivial for an account without a second device.
     pub devices: DeviceStateView,
+    /// Per contact, the times of the last chain refresh serves (seconds).
+    pub chain_refresh_served: Vec<(Vec<u8>, Vec<f64>)>,
+    /// The register of the chains this device issued.
+    pub issued: Vec<IssuedChain>,
 }
 
 impl Loaded {
@@ -175,6 +194,8 @@ impl Loaded {
         m.import_outbox(self.outbox.clone());
         m.import_refresh_log(self.refresh_log.clone());
         m.import_device_state(self.devices.clone());
+        m.import_chain_refresh_served(self.chain_refresh_served.clone());
+        m.import_issued(self.issued.clone());
         Ok(())
     }
 }
@@ -412,8 +433,15 @@ impl Store {
         let device_store = repo::load_device_store(conn)?;
         let devices = crate::devices::load(conn)?;
         shadow.devices = Some(devices.clone());
+        let chain_refresh = crate::chain_refresh::load(conn)?;
+        shadow.chain_refresh = chain_refresh.clone();
+        let chain_refresh_served = chain_refresh.into_iter().map(|(i, t)| (i, t.into_iter().map(|m| m as f64 / 1000.0).collect())).collect();
+        let issued = repo::load_issued(conn)?;
+        for c in &issued {
+            shadow.issued.insert(c.base_chain_id, fp_issued(c));
+        }
         *self.shadow.lock().unwrap_or_else(|e| e.into_inner()) = shadow;
-        Ok(Loaded { device_store, contacts, outbox, refresh_log, groups, logs, ledger, devices })
+        Ok(Loaded { device_store, contacts, outbox, refresh_log, groups, logs, ledger, devices, chain_refresh_served, issued })
     }
 
     fn commit_inner(&self, snapshot: Option<&[u8]>, view: &StateView, meta: Option<(&str, &[u8])>) -> Result<Delta> {
@@ -520,6 +548,24 @@ impl Store {
                     d.devices = Some(dv.clone());
                 }
             }
+            let served = crate::chain_refresh::normalize(&view.chain_refresh_served);
+            if served != shadow.chain_refresh {
+                crate::chain_refresh::save(conn, &shadow.chain_refresh, &served)?;
+                d.chain_refresh = Some(served);
+            }
+            // The register is handed out whole: changed rows are written, rows that are gone (aged out) are deleted.
+            let live_issued: HashSet<[u8; 16]> = view.issued.iter().map(|c| c.base_chain_id).collect();
+            for c in &view.issued {
+                let f = fp_issued(c);
+                if shadow.issued.get(&c.base_chain_id) != Some(&f) {
+                    repo::upsert_issued(conn, c)?;
+                    d.issued_set.push((c.base_chain_id, f));
+                }
+            }
+            for gone in shadow.issued.keys().filter(|k| !live_issued.contains(*k)) {
+                repo::delete_issued(conn, gone)?;
+                d.issued_del.push(*gone);
+            }
             let fresh: Vec<_> = view
                 .refresh_log
                 .iter()
@@ -573,6 +619,15 @@ impl Store {
         }
         if d.devices.is_some() {
             s.devices = d.devices;
+        }
+        if let Some(c) = d.chain_refresh {
+            s.chain_refresh = c;
+        }
+        for (k, f) in d.issued_set {
+            s.issued.insert(k, f);
+        }
+        for k in d.issued_del {
+            s.issued.remove(&k);
         }
     }
 

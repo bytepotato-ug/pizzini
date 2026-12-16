@@ -26,7 +26,7 @@ fn id33(b: u8) -> Vec<u8> {
 }
 
 fn chain(seed: u8) -> token::Chain {
-    token::Chain { chain_id: [seed; 16], seed: [seed.wrapping_add(1); 32], length: 100, root: [seed.wrapping_add(2); 32], next_index: 7 }
+    token::Chain { chain_id: [seed; 16], seed: [seed.wrapping_add(1); 32], length: 100, root: [seed.wrapping_add(2); 32], next_index: 7, version: 0 }
 }
 
 fn contact(b: u8) -> Contact {
@@ -121,6 +121,7 @@ fn group(b: u8) -> ChatGroup {
         pending_invitation: true,
         recent_op_digests: digests,
         undo: Default::default(),
+        head_records: Default::default(),
         pq: b % 2 == 1,
     }
 }
@@ -162,6 +163,8 @@ fn full_view() -> StateView {
         ],
         ledger: Some(ledger()),
         devices: None,
+        chain_refresh_served: Vec::new(),
+        issued: Vec::new(),
     }
 }
 
@@ -356,7 +359,7 @@ fn a_database_from_a_newer_build_is_refused_untouched() {
         })
         .unwrap();
     }
-    assert!(matches!(Store::open(&path, &K), Err(Error::NewerThanCode { on_disk: 99, code: 6 })));
+    assert!(matches!(Store::open(&path, &K), Err(Error::NewerThanCode { on_disk: 99, code: 7 })));
     assert_eq!(pizzini_storage::schema::user_version(Database::open(&path, &K).unwrap().conn()).unwrap(), 99);
 }
 

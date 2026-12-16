@@ -14,14 +14,19 @@ enum ResyncDrop: String, Error, Sendable, Equatable {
     /// The snapshot does not list its operator as an active admin.
     case operatorNotActiveAdmin = "OperatorNotActiveAdmin"
     case localNotListed = "LocalNotListed"
-    /// A duplicate peer or epoch `UInt64.max`.
+    /// A duplicate peer or an epoch beyond `ChatGroup.groupEpochMax`.
     case structural = "Structural"
     /// The operator is not an active admin in the state WE hold: a removed or
     /// never admin cannot overwrite us.
     case operatorNotAdminHere = "OperatorNotAdminHere"
+    /// The epoch is further ahead of ours than `ChatGroup.resyncMaxEpochJump`.
+    case epochJumpTooLarge = "EpochJumpTooLarge"
     /// Not ahead of what we hold: a lower epoch, or the same epoch with the same
     /// or a higher last digest.
     case notNewer = "NotNewer"
+    /// The snapshot rewrites the operator's own row or the admins who are senior to him: a resync may not
+    /// change more than its sender could change with operations.
+    case touchesSeniors = "TouchesSeniors"
 }
 
 /// The admin resync (PROTOCOL 13.5): a signed bootstrap snapshot sent to members
@@ -68,14 +73,43 @@ extension ChatGroup {
             return .failure(.operatorNotActiveAdmin)
         }
         guard b.members.contains(where: { $0.peerId == local }) else { return .failure(.localNotListed) }
-        guard Set(b.members.map(\.peerId)).count == b.members.count, b.currentEpoch < UInt64.max else {
+        guard Set(b.members.map(\.peerId)).count == b.members.count, b.currentEpoch <= ChatGroup.groupEpochMax else {
             return .failure(.structural)
         }
         guard members.contains(where: { $0.peerId == b.operatorIdentity && $0.role == .admin && $0.status != .removed }) else {
             return .failure(.operatorNotAdminHere)
         }
+        guard !(b.currentEpoch > currentEpoch && b.currentEpoch - currentEpoch > ChatGroup.resyncMaxEpochJump) else {
+            return .failure(.epochJumpTooLarge)
+        }
         guard snapshotOutranks(b) else { return .failure(.notNewer) }
+        guard !touchesSeniors(b) else { return .failure(.touchesSeniors) }
         return .success(adoptSnapshot(b, local: local, localDevice: localDevice))
+    }
+
+    /// Does the snapshot change the operator's own row, or the active admins senior to him, against what we hold?
+    /// Then it does more than the operator could do with operations (he cannot make himself older, remove or demote an
+    /// older admin, or make anyone older than himself an admin). Call it with the operator an active admin in both states.
+    private func touchesSeniors(_ b: GroupBootstrap) -> Bool {
+        let op = b.operatorIdentity
+        guard let mine = members.first(where: { $0.peerId == op }), let theirs = b.members.first(where: { $0.peerId == op }),
+              mine.joinedAtEpoch == theirs.joinedAtEpoch, mine.addedBy == theirs.addedBy,
+              let rank = memberSeniority(rows: members, of: op)
+        else { return true }
+        return seniorAdmins(of: members, above: rank) != seniorAdmins(of: b.members, above: rank)
+    }
+
+    private struct SeniorAdminRow: Hashable {
+        let peer: Data
+        let joinedAtEpoch: UInt64
+        let addedBy: Data?
+    }
+
+    private func seniorAdmins(of rows: [GroupMember], above rank: MemberSeniority) -> Set<SeniorAdminRow> {
+        Set(rows.filter { isAdmin(rows: rows, peer: $0.peerId) }.compactMap { m in
+            guard let r = memberSeniority(rows: rows, of: m.peerId), r.isLess(than: rank) else { return nil }
+            return SeniorAdminRow(peer: m.peerId, joinedAtEpoch: m.joinedAtEpoch, addedBy: m.addedBy)
+        })
     }
 
     /// Take the members, name, epoch and digest of a verified snapshot.

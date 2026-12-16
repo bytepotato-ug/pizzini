@@ -285,7 +285,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"先に連絡先をペアリングしてください。グループに招待できるのは、直接会ってQRでペアリングした相手だけです。"</string>
     <string name="passcode_56c371">"パスコード"</string>
     <string name="passcode_must_be_at_least_lld_190056">"パスコードは%1$d文字以上にしてください。"</string>
-    <string name="passcode_permanently_locked_c0f41f">"失敗した回数が多すぎるため、パスコードは完全にロックされました。復旧するには、アプリを再インストールしてください。"</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"クリップボードから連絡先を貼り付け"</string>
     <string name="pasted_not_yet_verified_1da517">"貼り付け済み、未確認"</string>
     <string name="pause_voice_message_bc3690">"ボイスメッセージを一時停止"</string>
@@ -580,6 +579,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"この安全番号を確認済みです(相手: %1$s、日付: %2$s)。"</string>
     <string name="you_deleted_this_message_531e1c">"このメッセージを削除しました"</string>
     <string name="you_re_added_as_admin_443686">"あなたは自動的に管理者になります。1グループあたり最大%1$d人のメンバーです。"</string>
+    <string name="you_re_already_paired_with_a13398">"すでにペアリング済みです(相手: %1$s)。最初の送信が届かなかった場合に備えて、Pizziniがあなたのバンドルを再送しました。"</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"この端末で、QRコードを読み取りました(相手: %1$s)。安全番号を比較すると、完全な信頼に引き上げられます。"</string>
     <string name="you_were_added_to_this_group_by_a8033b">"QRでペアリングした管理者によって、このグループに追加されました。参加すると、この端末で送信者鍵チェーンが生成され、ほかのメンバーに配信されます。これによって、ほかのメンバーが、あなたのメッセージを復号できるようになります。"</string>
     <string name="your_chats_and_contacts_are_here_221189">"チャットと連絡先はここにあります。古い端末を消去しています。"</string>

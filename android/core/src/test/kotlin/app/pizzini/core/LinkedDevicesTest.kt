@@ -168,8 +168,8 @@ class LinkedDevicesTest {
         runBlocking {
             alice.messenger.ensureOwnDeviceList()
             bob1.messenger.ensureOwnDeviceList()
-            bob1.messenger.addContactCard(card(alice))
-            alice.messenger.addContactCard(card(bob1))
+            bob1.messenger.addContactCard(card(alice), false)
+            alice.messenger.addContactCard(card(bob1), false)
         }
         alice.events.next("Alice: chain from Bob") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob1.id) } }
         bob1.events.next("Bob: chain from Alice") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(alice.id) } }

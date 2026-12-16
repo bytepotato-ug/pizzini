@@ -23,19 +23,22 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       # Pin third-party Actions by full SHA.
       # `@stable` / `@v3` are mutable refs — if the upstream account
       # is compromised, an attacker can rewrite what `stable`
       # resolves to and inject code into our macOS runner. Bump
       # deliberately, copying the SHA from the upstream release.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
         with:
-          toolchain: "1.84.0"
+          toolchain: "1.95.0"
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache cargo workspace
         uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
@@ -66,25 +69,53 @@ jobs:
         run: |
           PATH="$(brew --prefix openssl@3)/bin:$PATH" openssl version
           PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/verify-transparency-log.sh
+      - name: Operator keys in the PEM files, Swift and Kotlin agree
+        # A pinned constant that drifts from its PEM file would stay unnoticed
+        # until the first signed line that needs it. Without the operator's
+        # anchor this guards against drift and slips, not against a change
+        # that edits constants and key files together.
+        run: |
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/check-operator-pins.sh
+          PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/check-operator-pins.test.sh
+      - name: Transparency log checker against the shared vectors
+        # Hostile and malformed lines must end in the same error code and
+        # line number as in the apps; needs jq and xxd (both on the runner).
+        run: PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/verify-transparency-log.test.sh
+      - name: Transparency log signer (throwaway keys and repository)
+        # Every refusal of the signing script must leave the log untouched and
+        # every signed line must pass the checker above.
+        run: PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/sign-transparency-entry.test.sh
+      - name: Release gate (throwaway keys, tags and repositories)
+        # The gate must refuse every missing or forged part of the chain:
+        # tag, signature, clean tree, anchor, log head and hash verdict.
+        run: PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/release-gate.test.sh
+      - name: Operator key generator (throwaway keys and passphrase)
+        # Both roles must come out encrypted from the start and sign and verify.
+        run: PATH="$(brew --prefix openssl@3)/bin:$PATH" scripts/generate-operator-key.test.sh
 
   cargo-audit:
     # Scan the dep graph against RUSTSEC every PR.
     name: cargo audit (RUSTSEC)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          toolchain: "1.84.0"
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        with:
+          toolchain: "1.95.0"
       - name: Install cargo-audit
         # `^0.21` could not parse newer RustSec advisory-db TOML
         # frontmatter (e.g. RUSTSEC-2026-0073) and errored out loading
         # the database — turning this gate red on every commit
         # regardless of our dep tree. `^0.22` ships the updated
         # `rustsec` parser. Bump deliberately when the parser falls
-        # behind the advisory-db format again.
-        run: cargo install --locked cargo-audit --version "^0.22"
+        # behind the advisory-db format again. The version is exact so
+        # that a new upstream release cannot change what this gate
+        # accepts without a reviewed edit here.
+        run: cargo install --locked cargo-audit --version "=0.22.2"
       - name: cargo audit --deny warnings
         # Scoped exception: RUSTSEC-2026-0173 flags `proc-macro-error2`
         # as "unmaintained" (NOT a vulnerability) as of 2026-06-07. It is
@@ -140,7 +171,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
         with:
           # arti-client 0.48 needs Rust 1.92 or newer; this matches
           # rust-toolchain.toml.
@@ -148,6 +179,7 @@ jobs:
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache cargo workspace
         uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
@@ -175,8 +207,11 @@ jobs:
     # VERSION string fails the gate.
     name: SQLCipher amalgamation sha256 pin
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Verify pizzini_sqlcipher.c sha256 + commit pin
         run: |
           set -euo pipefail
@@ -209,15 +244,18 @@ jobs:
     timeout-minutes: 60
     needs: cargo-test
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          toolchain: "1.84.0"
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        with:
+          toolchain: "1.95.0"
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache cargo workspace (iOS targets)
         uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
@@ -240,8 +278,11 @@ jobs:
       - name: Swift package smoke test
         # Exercises the FFI surface end-to-end so a PR that breaks
         # the Swift import without changing the C header doesn't slip
-        # through.
-        run: swift test --package-path . 2>&1 | tee /tmp/swift-test.log || true
+        # through. A failing test fails the job: pipefail keeps the exit
+        # status of swift test through the tee.
+        run: |
+          set -o pipefail
+          swift test --package-path . 2>&1 | tee /tmp/swift-test.log
 
   mac-build:
     # The native macOS app (docs/MAC.md): the XCFramework with its macOS slice
@@ -271,7 +312,7 @@ jobs:
           sudo xcode-select -s "$x/Contents/Developer"
           xcodebuild -version
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # 1.84.0
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
         with:
           # arti-client 0.48 needs Rust 1.92 or newer; matches rust-toolchain.toml.
           toolchain: "1.95.0"
@@ -279,6 +320,7 @@ jobs:
       - name: Set up protoc
         uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
         with:
+          version: "37.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Cache cargo workspace (Apple targets)
         uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
@@ -340,6 +382,39 @@ jobs:
         run: shellcheck -S style scripts/source-manifest.sh scripts/source-manifest.test.sh
       - name: Self-test
         run: scripts/source-manifest.test.sh
+      - name: Deploy scripts (shellcheck and host setup self-test)
+        # The Tor package source, the shared torrc template and the
+        # firewall rendering of the relay hosts; runs in a scratch
+        # directory, needs no root, network or tor.
+        run: |
+          shellcheck -x scripts/deploy/*.sh
+          scripts/deploy/host-lib.test.sh
+          scripts/deploy/units.test.sh
+          scripts/deploy/update-single-host.test.sh
+      - name: Repository protections (CODEOWNERS, ignore rules, Dependabot)
+        run: scripts/repo-protection.test.sh
+      - name: PyYAML is available for the workflow checks
+        # The workflow part of the next step is skipped without PyYAML, which
+        # would let a broken workflow pass. Install a fixed version if absent.
+        run: |
+          python3 -c 'import yaml' 2>/dev/null \
+            || python3 -m pip install --user --break-system-packages "PyYAML==6.0.2"
+          python3 -c 'import yaml'
+      - name: Relay build script (container runtime replaced by a stand-in)
+        run: scripts/build-relay-release.test.sh
+      - name: Cache purge workflow (protected environment, missing token fails)
+        run: scripts/web-purge.test.sh
+
+  relay-reproducibility:
+    # The relay is built twice on separate runners from the pins of the
+    # commit, and the job fails when the two digests differ. Only on main:
+    # the build workflow insists that the commit is contained in main.
+    name: Relay build is reproducible
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/relay-build.yml
+    with:
+      ref: ${{ github.sha }}
+      binary: pizzini-relay
 
   release-policy:
     name: Release policy (strict ATS)
@@ -364,6 +439,13 @@ jobs:
           echo "no ATS exception"
       - name: security.txt is complete and not about to expire
         run: scripts/check-security-txt.sh
+      - name: Every action is pinned by full commit SHA
+        # A mutable tag lets whoever controls the action repository change
+        # what runs here. The checker also compares every Rust toolchain
+        # input with rust-toolchain.toml.
+        run: |
+          scripts/check-workflow-pins.test.sh
+          scripts/check-workflow-pins.sh
       - name: Website builds, and contact values appear only on the legal pages
         # The repository is public, so CI builds with fake values (web/test/). The build stops when a value shows
         # up outside the legal pages, when a required value is missing there, or on a dead link or a dash.

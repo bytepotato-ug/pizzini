@@ -152,7 +152,27 @@ extension ChatStore {
     func noteSafetyNumberUpgrade(forContactAt idx: Int) {
         guard idx < state.contacts.count, let session, session.takeSafetyNumberUpgrade(peer: state.contacts[idx].identityPub) else { return }
         persistSession()
-        appendSystem(PQIdentityPolicy.safetyNumberUpgradedRowText(verified: state.contacts[idx].verifiedAt != nil), to: idx)
+        // The mark says the user compared a number; the number they compared (version 1) is not the one shown now.
+        let wasVerified = state.contacts[idx].verifiedAt != nil
+        if wasVerified {
+            state.contacts[idx].verifiedAt = nil
+            Storage.upsertContact(state.contacts[idx])
+            syncContactChanged(at: idx)
+        }
+        appendSystem(PQIdentityPolicy.safetyNumberUpgradedRowText(verified: wasVerified), to: idx)
+    }
+
+    /// A scan in person replaced a pin of a known contact: when the safety number is a different one now, the user's earlier
+    /// comparison is void, so the mark goes and the chat says why.
+    @MainActor
+    func dropVerificationIfSafetyNumberChanged(forContactAt idx: Int, numberBefore: String?) {
+        guard idx < state.contacts.count, state.contacts[idx].verifiedAt != nil,
+              let numberBefore, let numberAfter = safetyNumberWithVersion(for: state.contacts[idx])?.number,
+              numberBefore != numberAfter else { return }
+        state.contacts[idx].verifiedAt = nil
+        Storage.upsertContact(state.contacts[idx])
+        syncContactChanged(at: idx)
+        appendSystem(PQIdentityPolicy.safetyNumberChangedByScanRowText(), to: idx)
     }
 }
 
@@ -164,6 +184,13 @@ nonisolated enum PQIdentityPolicy {
         String(
             localized: "This contact could not prove its post-quantum identity. Its new secure session is refused and your current one stays in place. If they reinstalled the app, scan their code again in person.",
             comment: "System line shown in a one-to-one chat when the contact's app answered a request for a new secure session without the proof of its post-quantum identity (the key that its QR code named when the user scanned it, for example after a reinstall), and the app refused it. The user is told the old session stays and to scan the contact's QR code again in person"
+        )
+    }
+
+    static func safetyNumberChangedByScanRowText() -> String {
+        String(
+            localized: "The safety number with this contact changed because you scanned their code again. It is no longer marked as verified. Compare it with them again to verify.",
+            comment: "System line shown in a one-to-one chat when scanning the contact's QR code in person again replaced the keys pinned for them, so the safety number is a different one and the verified mark was removed. The user is asked to compare the new number again"
         )
     }
 

@@ -108,7 +108,7 @@ extension SQLiteStorage {
         .bind(identity, at: 1)
         .bind(Int64(signed.list.counter), at: 2)
         .bind(signed.encode(), at: 3)
-        .bind(Int64(date.timeIntervalSince1970 * 1000), at: 4)
+        .bind(date.epochMillisecondsClamped(.towardZero), at: 4)
         .run()
     }
 
@@ -126,7 +126,7 @@ extension SQLiteStorage {
                 try tx.prepare("INSERT INTO linked_devices (device_id, name, added_at, is_local) VALUES (?, ?, ?, ?);")
                     .bind(Int64(d.id), at: 1)
                     .bind(d.name, at: 2)
-                    .bind(Int64(d.addedAt.timeIntervalSince1970 * 1000), at: 3)
+                    .bind(d.addedAt.epochMillisecondsClamped(.towardZero), at: 3)
                     .bind(Int64(d.isLocal ? 1 : 0), at: 4)
                     .run()
             }
@@ -173,7 +173,7 @@ extension SQLiteStorage {
     func appendBacklog(peer: Data, device: UInt8, messageId: Data, inner: Data, ttl: UInt32, at date: Date = Date()) throws {
         try db.prepare("INSERT INTO device_backlog (peer_identity, device, message_id, inner, ttl, created_at) VALUES (?, ?, ?, ?, ?, ?);")
             .bind(peer, at: 1).bind(Int64(device), at: 2).bind(messageId, at: 3).bind(inner, at: 4)
-            .bind(Int64(ttl), at: 5).bind(Int64(date.timeIntervalSince1970 * 1000), at: 6).run()
+            .bind(Int64(ttl), at: 5).bind(date.epochMillisecondsClamped(.towardZero), at: 6).run()
         // A device that never answers must not make us keep copies without end:
         // the newest `maximumBacklogPerDevice` stay.
         try db.prepare("""

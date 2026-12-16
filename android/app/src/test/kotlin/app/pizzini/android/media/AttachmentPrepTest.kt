@@ -90,6 +90,34 @@ class AttachmentPrepTest {
     }
 
     @Test
+    fun aFormatThatCannotBeCleanedIsReportedAsSuchAndNeverSent() {
+        val tiffHead = byteArrayOf(0x49, 0x49, 0x2A, 0x00, 8, 0, 0, 0)
+        for (n in listOf("shot.dng", "movie.mkv", "song.flac", "clip.3gp", "photo.avif", "raw.dat", "photo.jpg")) {
+            val o = prep(n, tiffHead)
+            assertTrue("$n: $o", o is AttachmentPrep.Outcome.UnsupportedMedia)
+        }
+        assertEquals("shot.dng", (prep("shot.dng", tiffHead) as AttachmentPrep.Outcome.UnsupportedMedia).filename)
+    }
+
+    @Test
+    fun aPdfStillGoesOutWithItsWarning() {
+        val f = ready(prep("report.pdf", "%PDF-1.4 Author".toByteArray(), "application/pdf"))
+        assertFalse(f.metadataStripped)
+        assertEquals(FileWarning.AUTHOR_INFO, f.warning)
+    }
+
+    @Test
+    fun aFileProviderThatFailsAtAnyStepGivesAnOutcomeInsteadOfEndingTheApp() {
+        for (e in listOf<Exception>(SecurityException("grant revoked"), IllegalArgumentException("bad column"), IllegalStateException("closed"))) {
+            val o = AttachmentPrep.guarded({ "a.pdf" }) { throw e }
+            assertTrue(o is AttachmentPrep.Outcome.CouldNotProcess)
+            assertEquals("a.pdf", (o as AttachmentPrep.Outcome.CouldNotProcess).filename)
+        }
+        val ok = AttachmentPrep.guarded({ "x" }) { prep("n.txt", "hi".toByteArray()) }
+        assertTrue(ok is AttachmentPrep.Outcome.Ready)
+    }
+
+    @Test
     fun theNameThatGoesOutIsTheNameOfTheCoreSanitizer() {
         val f = ready(prep("../../etc/pass‮wd.txt", "x".toByteArray()))
         assertFalse(f.filename.contains('/'))

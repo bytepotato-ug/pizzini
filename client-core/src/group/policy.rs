@@ -68,6 +68,18 @@ pub enum ActionRefusal {
     TargetNotInGroup,
     EmptyName,
     SameName,
+    /// Removing or demoting an admin who has been in the group longer than the local admin.
+    TargetOutranksYou,
+    /// Promoting somebody who has been in the group longer than the local admin.
+    CannotPromoteOlder,
+}
+
+/// What an admin wants to do to another member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberAction {
+    Remove,
+    Demote,
+    Promote,
 }
 
 /// `inviteToGroup` guards (`ChatStoreGroups.swift:207-221`): the local user holds the admin role in its row, the invitee
@@ -88,14 +100,26 @@ pub fn can_invite(g: &ChatGroup, local: &PeerId, invitee: &PeerId, invitee_is_co
     Ok(())
 }
 
-/// `removeFromGroup`, `promoteToAdmin`, `demoteFromAdmin` guards (`ChatStoreGroups.swift:288-296`, `:393-406`): admin, and
-/// the target is not removed. (The last admin rule is the apply rule, `ChatGroup::apply_with`.)
-pub fn can_act_on_member(g: &ChatGroup, local: &PeerId, target: &PeerId) -> Result<(), ActionRefusal> {
+/// `removeFromGroup`, `promoteToAdmin`, `demoteFromAdmin` guards (`ChatStoreGroups.swift:288-296`, `:393-406`): admin, the
+/// target is not removed, and the seniority rule of the apply gate (`authorised_in`): only an admin who has been in the
+/// group longer can remove or demote an admin, and only somebody who joined later can be promoted. Refusing before the
+/// op is signed spares a signature the group would drop anyway. Removing or demoting oneself stays allowed. (The last
+/// admin rule is the apply rule, `ChatGroup::apply_with`.)
+pub fn can_act_on_member(g: &ChatGroup, local: &PeerId, target: &PeerId, action: MemberAction) -> Result<(), ActionRefusal> {
     if g.role_of(local) != Some(GroupRole::Admin) {
         return Err(ActionRefusal::NotAdmin);
     }
     if !g.members.iter().any(|m| &m.peer_id == target && m.status != MemberStatus::Removed) {
         return Err(ActionRefusal::TargetNotInGroup);
+    }
+    let peer_id = *target;
+    let (kind, refusal) = match action {
+        MemberAction::Remove => (GroupOpKind::RemoveMember { peer_id }, ActionRefusal::TargetOutranksYou),
+        MemberAction::Demote => (GroupOpKind::DemoteAdmin { peer_id }, ActionRefusal::TargetOutranksYou),
+        MemberAction::Promote => (GroupOpKind::PromoteAdmin { peer_id }, ActionRefusal::CannotPromoteOlder),
+    };
+    if !super::state::authorised_in(&g.members, local, &kind) {
+        return Err(refusal);
     }
     Ok(())
 }
@@ -276,6 +300,7 @@ pub fn evaluate_incoming_create(
     local: &PeerId,
     operator_is_contact: bool,
     group_exists: bool,
+    now: f64,
 ) -> IncomingCreate {
     if sender != &op.operator_identity {
         return IncomingCreate::Drop(CreateDrop::SenderNotOperator);
@@ -297,7 +322,7 @@ pub fn evaluate_incoming_create(
         return IncomingCreate::Drop(CreateDrop::LocalNotListed);
     }
     let Ok(bytes) = op.encoded() else { return IncomingCreate::Drop(CreateDrop::Structural) };
-    let Some(mut group) = ChatGroup::create_from_create(op, &bytes) else {
+    let Some(mut group) = ChatGroup::create_from_create(op, &bytes, now) else {
         return IncomingCreate::Drop(CreateDrop::Structural);
     };
     if from_own_device {
@@ -332,6 +357,7 @@ pub fn evaluate_incoming_bootstrap(
     local: &PeerId,
     operator_is_contact: &dyn Fn(&PeerId) -> bool,
     group_exists: &dyn Fn(&GroupId) -> bool,
+    now: f64,
 ) -> Result<ChatGroup, BootstrapDrop> {
     let (envelope_group_id, bootstrap_bytes) = decode_group_body(payload).ok_or(BootstrapDrop::MalformedBody)?;
     let b = GroupBootstrap::decode(&bootstrap_bytes).ok_or(BootstrapDrop::MalformedBootstrap)?;
@@ -359,7 +385,7 @@ pub fn evaluate_incoming_bootstrap(
     if group_exists(&b.group_id) {
         return Err(BootstrapDrop::AlreadyHaveGroup);
     }
-    b.into_chat_group(local).ok_or(BootstrapDrop::Structural)
+    b.into_chat_group(local, now).ok_or(BootstrapDrop::Structural)
 }
 
 /// Why an incoming SKDM is dropped before it reaches libsignal (`handleGroupKeyDistribution`,
@@ -416,7 +442,7 @@ pub enum GroupMessageDrop {
 
 /// The gate of a group message. `skm` is the SenderKeyMessage; its distribution id is read with
 /// [`distribution_id_from_sender_key_message`]. Returns the group index and whether the message is shown (not while the
-/// invitation is pending: then it is decrypted to keep the chain in sync but not rendered).
+/// invitation is pending: then the caller drops it before the decryption, see `receive_group_ciphertext`).
 pub fn evaluate_incoming_group_message(
     payload: &[u8],
     sender: &PeerId,

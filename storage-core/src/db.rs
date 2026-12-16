@@ -27,11 +27,15 @@ extern "C" {
     ) -> c_int;
 }
 
-/// The pragmas of `Database.init`, in the same order.
-const OPENING_PRAGMAS: [&str; 6] = [
+/// The pragmas of `Database.init`, in the same order. `trusted_schema` and `cell_size_check` are the second line of
+/// defence for a manipulated but correctly keyed file: schema objects may not call unsafe functions, and every cell
+/// is bounds checked when a page is loaded.
+const OPENING_PRAGMAS: [&str; 8] = [
     "PRAGMA cipher_memory_security = ON;",
     "PRAGMA foreign_keys = ON;",
     "PRAGMA secure_delete = ON;",
+    "PRAGMA trusted_schema = OFF;",
+    "PRAGMA cell_size_check = ON;",
     "PRAGMA journal_mode = WAL;",
     "PRAGMA synchronous = FULL;",
     "PRAGMA busy_timeout = 5000;",

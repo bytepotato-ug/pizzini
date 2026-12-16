@@ -45,6 +45,11 @@ AmbientCapabilities=
 # A reply is small; a runaway should hit this before it hits the relays on the same host.
 MemoryMax=768M
 TasksMax=256
+# The identity and database key live in this process: no core dumps.
+LimitCORE=0
+# It only talks to the host's tor on loopback (PIZZINI_RC_SOCKS), so a parser bug must not reach the internet.
+IPAddressDeny=any
+IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target

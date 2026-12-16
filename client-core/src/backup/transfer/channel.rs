@@ -6,6 +6,7 @@
 //! frame fails authentication because the receiver's counter no longer matches.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use rand::TryRngCore;
 use tokio::sync::Mutex;
@@ -43,6 +44,10 @@ fn handshake_frame(body: &[u8]) -> Vec<u8> {
 
 async fn read_handshake_frame(transport: &dyn Transport) -> Result<Vec<u8>, TransferError> {
     let len = transport.receive_exact(2).await?;
+    read_handshake_body(transport, &len).await
+}
+
+async fn read_handshake_body(transport: &dyn Transport, len: &[u8]) -> Result<Vec<u8>, TransferError> {
     let len = (usize::from(len[0]) << 8) | usize::from(len[1]);
     if !(48..=256).contains(&len) {
         return Err(TransferError::HandshakeFailed);
@@ -93,10 +98,43 @@ impl SecureChannel {
         service_name: &str,
         ephemeral: Option<[u8; 32]>,
     ) -> Result<SecureChannel, TransferError> {
+        Self::respond_inner(transport, static_private, code, service_name, ephemeral, None).await
+    }
+
+    /// [`SecureChannel::respond`] with a deadline for the first bytes of the connection. The real initiator sends its first
+    /// message right after connecting, so a peer that stays silent is only holding a handshake slot; it fails like any other
+    /// failed handshake.
+    pub async fn respond_with_first_byte_timeout(
+        transport: Arc<dyn Transport>,
+        static_private: &[u8; 32],
+        code: &[u8; 32],
+        service_name: &str,
+        ephemeral: Option<[u8; 32]>,
+        first_byte_timeout: Duration,
+    ) -> Result<SecureChannel, TransferError> {
+        Self::respond_inner(transport, static_private, code, service_name, ephemeral, Some(first_byte_timeout)).await
+    }
+
+    async fn respond_inner(
+        transport: Arc<dyn Transport>,
+        static_private: &[u8; 32],
+        code: &[u8; 32],
+        service_name: &str,
+        ephemeral: Option<[u8; 32]>,
+        first_byte_timeout: Option<Duration>,
+    ) -> Result<SecureChannel, TransferError> {
         let prologue = noise::prologue(service_name, code);
         let mut eph = ephemeral.unwrap_or_else(random_private);
         let accepted = async {
-            let message = read_handshake_frame(&*transport).await?;
+            let message = match first_byte_timeout {
+                None => read_handshake_frame(&*transport).await?,
+                Some(limit) => {
+                    // Only the length prefix is held to the short deadline; the rest of the handshake runs under the caller's
+                    // overall timeout.
+                    let len = tokio::time::timeout(limit, transport.receive_exact(2)).await.map_err(|_| TransferError::HandshakeFailed)??;
+                    read_handshake_body(&*transport, &len).await?
+                }
+            };
             noise::responder_accept(&message, static_private, code, &prologue, eph)
         }
         .await;

@@ -15,6 +15,16 @@ Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
 LimitNOFILE=16384
+# Resource limits. A host shares its memory with tor and the other instances: a runaway instance should be throttled at
+# MemoryHigh and killed at MemoryMax before the kernel OOM killer picks a bystander. TasksMax bounds threads. Core dumps
+# are off because the process memory holds channel secrets, the store key and the queued ciphertext, and a panic aborts.
+# A crash loop backs off from 5 s to 60 s instead of spinning every 5 s (needs systemd 254, older ones ignore it).
+MemoryHigh=704M
+MemoryMax=768M
+TasksMax=512
+LimitCORE=0
+RestartSteps=5
+RestartMaxDelaySec=60
 
 # Sandbox profile. The relay opens a loopback TCP listener, reads
 # /etc/pizzini-relay/apns-auth.p8, writes encrypted state to
@@ -35,6 +45,12 @@ RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictSUIDSGID=true
+UMask=0077
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=true
+ProtectHostname=true
+RemoveIPC=true
 SystemCallFilter=@system-service
 SystemCallArchitectures=native
 ReadWritePaths=/var/lib/pizzini-relay

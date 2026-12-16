@@ -182,7 +182,7 @@ struct PQListsTests {
 
     private final class Items: DBKeyItemStore {
         var rows: [String: Data] = [:]
-        func read(account: String) -> Data? { rows[account] }
+        func lookup(account: String) -> KeychainLookup { rows[account].map { .found($0) } ?? .notFound }
         func write(_ data: Data, account: String) -> Bool { rows[account] = data; return true }
         func delete(account: String) -> Bool { rows[account] = nil; return true }
     }

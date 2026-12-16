@@ -845,7 +845,7 @@ struct GroupChatView: View {
                 attachmentURL: pending.url,
                 caption: captionText,
             )
-            try? FileManager.default.removeItem(at: pending.url)
+            AttachmentStaging.remove(pending.url)
             attachmentDraft = nil
             draft = ""
             jumpToBottomOnSend()
@@ -955,7 +955,7 @@ struct GroupChatView: View {
 
     private func discardAttachmentDraft() {
         if let url = attachmentDraft?.url {
-            try? FileManager.default.removeItem(at: url)
+            AttachmentStaging.remove(url)
         }
         attachmentDraft = nil
     }

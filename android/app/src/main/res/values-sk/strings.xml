@@ -291,7 +291,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Najprv spárujte nejaké kontakty: do skupiny možno pozvať iba ľudí, s ktorými prebehlo osobné párovanie cez QR."</string>
     <string name="passcode_56c371">"Kód"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Kód musí mať aspoň %1$d znakov."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Kód je natrvalo zamknutý po príliš mnohých neúspešných pokusoch. Na obnovenie aplikáciu preinštalujte."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Vložiť kontakt zo schránky"</string>
     <string name="pasted_not_yet_verified_1da517">"Vložené, zatiaľ neoverené"</string>
     <string name="pause_voice_message_bc3690">"Pozastaviť hlasovú správu"</string>
@@ -589,6 +588,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Toto bezpečnostné číslo bolo potvrdené s kontaktom %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Túto správu ste odstránili"</string>
     <string name="you_re_added_as_admin_443686">"Práva správcu dostanete automaticky. Maximálny počet členov skupiny: %1$d."</string>
+    <string name="you_re_already_paired_with_a13398">"S kontaktom %1$s už existuje spárovanie. Váš balík bol pre istotu odoslaný znova pre prípad, že nedorazil prvýkrát."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"QR kód kontaktu %1$s bol naskenovaný na tomto zariadení. Porovnaním bezpečnostného čísla dosiahnete plnú dôveru."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Pridanie do tejto skupiny prišlo od správcu, s ktorým máte spárovanie cez QR. Pripojením sa na tomto zariadení vytvorí reťazec odosielacích kľúčov a rozošle sa ostatným členom, aby mohli dešifrovať vaše správy."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Vaše konverzácie a kontakty sú tu. Starý telefón sa maže."</string>

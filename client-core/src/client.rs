@@ -301,8 +301,14 @@ impl Link {
 
     /// REGISTER_CHAIN for the chain this device minted. `chain_id` is the
     /// relay scoped id (PROTOCOL 8.4). The relay never answers.
-    pub async fn register_chain(&self, chain_id: [u8; 16], root: [u8; 32], length: u32) -> RelayOutcome {
-        self.send(Frame::RegisterChain { chain_id, root, length }, None).await
+    pub async fn register_chain(&self, chain_id: [u8; 16], root: [u8; 32], length: u32, version: u8) -> RelayOutcome {
+        self.send(Frame::RegisterChain { chain_id, root, length, version }, None).await
+    }
+
+    /// DEREGISTER_CHAIN: withdraw a chain this device registered. `chain_id` is the relay scoped id. `mode` 0 removes it
+    /// now, 1 lets it run out after the relay's grace period. The relay never answers.
+    pub async fn deregister_chain(&self, chain_id: [u8; 16], mode: u8) -> RelayOutcome {
+        self.send(Frame::DeregisterChain { chain_id, mode }, None).await
     }
 
     /// STATUS_REQUEST; the answer arrives as `Incoming::Status`. Idempotent;
@@ -975,10 +981,10 @@ impl Client {
     }
 
     /// BUNDLE_REQUEST on every relay with ONE hashcash proof (the challenge
-    /// depends on `to` and the hour only). The proof is computed on the
+    /// depends on `to`, our own identity and the hour, not on the relay). The proof is computed on the
     /// blocking pool with the hour read right before computing.
     pub async fn fanout_request_bundle(&self, to: &[u8], to_device: u8) -> Result<FanoutResult, wire::WireError> {
-        let nonce = crate::hashcash::bundle_nonce(to.to_vec(), crate::hashcash::HASHCASH_BITS).await?;
+        let nonce = crate::hashcash::bundle_nonce(to.to_vec(), self.shared.peer_id.clone(), crate::hashcash::HASHCASH_BITS).await?;
         Ok(self.fanout(|l| async move { l.request_bundle(to, to_device, nonce).await }).await)
     }
 
@@ -991,10 +997,22 @@ impl Client {
     }
 
     /// REGISTER_CHAIN on every relay with the relay scoped chain id of each.
-    pub async fn fanout_register_chain(&self, chain_ids: &HashMap<String, [u8; 16]>, root: [u8; 32], length: u32) -> FanoutResult {
+    pub async fn fanout_register_chain(&self, chain_ids: &HashMap<String, [u8; 16]>, root: [u8; 32], length: u32, version: u8) -> FanoutResult {
         self.fanout(|l| async move {
             match chain_ids.get(&l.0.desc.host) {
-                Some(id) => l.register_chain(*id, root, length).await,
+                Some(id) => l.register_chain(*id, root, length, version).await,
+                None => RelayOutcome::NotAttempted,
+            }
+        })
+        .await
+    }
+
+    /// DEREGISTER_CHAIN on every relay with the relay scoped chain id of each (best effort, a relay without an entry or
+    /// without a connection is skipped).
+    pub async fn fanout_deregister_chain(&self, chain_ids: &HashMap<String, [u8; 16]>, mode: u8) -> FanoutResult {
+        self.fanout(|l| async move {
+            match chain_ids.get(&l.0.desc.host) {
+                Some(id) => l.deregister_chain(*id, mode).await,
                 None => RelayOutcome::NotAttempted,
             }
         })

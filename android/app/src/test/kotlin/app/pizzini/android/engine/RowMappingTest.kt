@@ -153,4 +153,16 @@ class RowMappingTest {
         assertEquals(FileWarning.EXECUTABLE, rows[1].attachment!!.warning)
         assertNull("no file entry: no tile", rows[2].attachment)
     }
+
+    @Test
+    fun theTileCarriesOnlyASafeMimeType() {
+        val rows = msgs(
+            RowMapping.map(
+                listOf(row("p", false, "", attachment = true), row("q", false, "", attachment = true)),
+                ctx(meta = mapOf("p" to AttachmentMeta("x.bin", "text/plain; charset=x", 5, "other"), "q" to AttachmentMeta("y.bin", "Image/PNG", 5, "other"))),
+            ),
+        )
+        assertEquals("application/octet-stream", rows[0].attachment!!.mime)
+        assertEquals("image/png", rows[1].attachment!!.mime)
+    }
 }

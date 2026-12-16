@@ -494,6 +494,141 @@ async fn a_restored_primary_is_accepted_by_its_contacts() {
     b1r.m.confirm_received(r).await.unwrap();
 }
 
+/// Link another device to `b1` the way the app does, without contacts; `expect_id` is the id the main device must hand out.
+async fn link_device(b1: &Peer, relays: &[(String, u16)], name: &'static str, expect_id: u8) -> Peer {
+    let (dev_pub, dev_priv) = {
+        let tmp = DeviceStore::fresh().unwrap();
+        (tmp.device_public_bytes(), tmp.device_private_bytes())
+    };
+    let prep = b1.m.prepare_linking(name, &dev_pub).expect("prepare linking");
+    assert_eq!(prep.new_device_id, expect_id);
+    let mut store = DeviceStore::from_serialized(&prep.device_store_blob).unwrap();
+    store.set_device_private(&dev_priv).unwrap();
+    let dev = make_peer(name, relays, store, Some(Duration::from_millis(700)));
+    dev.m.adopt_imported_lists(prep.own_devices.clone()).await;
+    dev.m.begin_link_pending();
+    dev.connected().await;
+    assert!(b1.m.complete_linking(&prep).await, "the list naming the new device is published");
+    dev
+}
+
+/// Keeps the newest device state a messenger committed (what a storage layer would hold across a restart).
+#[derive(Default)]
+struct DeviceSink(Mutex<Option<pizzini_client_core::devices::directory::DeviceStateView>>);
+
+impl pizzini_client_core::state::StateSink for DeviceSink {
+    fn commit(&self, _snapshot: Option<&[u8]>, view: &pizzini_client_core::state::StateView) -> bool {
+        let mut g = self.0.lock().unwrap();
+        // A view without a devices part means "nothing to write" for a trivial account: that is a change too.
+        if view.devices.is_some() || g.is_some() {
+            *g = Some(view.devices.clone().unwrap_or_default());
+        }
+        true
+    }
+}
+
+/// B1 with the devices 2 and 3 linked and both heard from. Returns B1, B2, B3 and the backup of B1's store taken while it
+/// still lists both.
+async fn account_with_two_linked_devices(relays: &[(String, u16)]) -> (Peer, Peer, Peer, Vec<u8>) {
+    let b1 = make_peer("B1", relays, DeviceStore::fresh().unwrap(), None);
+    b1.connected().await;
+    b1.m.ensure_own_device_list().await;
+    let b2 = link_device(&b1, relays, "B2", 2).await;
+    eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+    let b3 = link_device(&b1, relays, "B3", 3).await;
+    eventually(60, "B3 confirms the link", || b3.m.link_pending_since().is_none()).await;
+    assert_eq!(b1.m.devices_of(&b1.id), vec![1, 2, 3]);
+    assert!(b1.m.restore_report().is_none(), "no restore, no notice: the list of a main device that was not restored is never filtered");
+    let backup = b1.store.lock().unwrap().serialize_export().unwrap();
+    (b1, b2, b3, backup)
+}
+
+/// The restored primary on a new phone: the backup's store (with a new device key, which is why the relay does not let it in
+/// before it has published a list naming the new key), the restore wait started.
+async fn restore_primary(relays: &[(String, u16)], backup: &[u8], sink: &Arc<DeviceSink>) -> Peer {
+    let restored = DeviceStore::from_serialized(backup).unwrap();
+    let b1r = make_peer("B1r", relays, restored, None);
+    b1r.m.set_sink(sink.clone());
+    b1r.m.rebuild_lists_from_store();
+    b1r.m.after_import(pizzini_client_core::devices::restore::ImportKind::Backup).await;
+    b1r
+}
+
+#[tokio::test]
+async fn a_restored_primary_without_a_living_sibling_drops_the_devices_it_cannot_prove() {
+    // The backup was taken while B2 and B3 were linked, B3 was removed afterwards, and no sibling answers: the list the backup
+    // holds still names B3, and the restored primary must not sign it back into the account.
+    let (_r, relays) = one_relay();
+    let (b1, b2, b3, backup) = account_with_two_linked_devices(&relays).await;
+    assert!(b1.m.remove_linked_device(3).await);
+    b1.client.disconnect();
+    b2.client.disconnect();
+    b3.client.disconnect();
+    let sink = Arc::new(DeviceSink::default());
+    let b1r = restore_primary(&relays, &backup, &sink).await;
+    assert_eq!(b1r.m.devices_of(&b1r.id), vec![1, 2, 3], "inside the wait nothing is published, the backup's list still stands");
+    assert!(b1r.m.restore_report().is_none());
+    b1r.clock.fetch_add(301, Ordering::SeqCst);
+    b1r.m.ensure_own_device_list().await;
+    assert_eq!(b1r.m.devices_of(&b1r.id), vec![1], "only device 1 is named: nothing proved the others alive");
+    let report = b1r.m.restore_report().expect("the user is told what was dropped");
+    assert!(report.kept.is_empty());
+    assert_eq!(report.dropped, vec![2, 3]);
+    // The ids stay burnt: the next device gets 4.
+    let (next_pub, _) = {
+        let tmp = DeviceStore::fresh().unwrap();
+        (tmp.device_public_bytes(), tmp.device_private_bytes())
+    };
+    assert_eq!(b1r.m.prepare_linking("Phone", &next_pub).unwrap().new_device_id, 4);
+    // The notice is kept with the state until the user closes it.
+    assert!(sink.0.lock().unwrap().as_ref().is_some_and(|v| v.restore_report.is_some()));
+    b1r.m.dismiss_restore_report();
+    assert!(b1r.m.restore_report().is_none());
+    assert!(sink.0.lock().unwrap().as_ref().is_none_or(|v| v.restore_report.is_none()));
+}
+
+#[tokio::test]
+async fn a_sign_of_life_in_the_wait_is_kept_across_a_restart_and_keeps_the_device() {
+    // B2 shows itself while the main device waits for the newest list; the state is saved, the app restarts from the backup's
+    // store, and the list that is published after the wait still names B2 but not B3 (removed after the backup, silent).
+    let (_r, relays) = one_relay();
+    let (b1, b2, b3, backup) = account_with_two_linked_devices(&relays).await;
+    assert!(b1.m.remove_linked_device(3).await);
+    b3.client.disconnect();
+    // The removal made B1 dial its relays again; its sign of life can only come in once it is back.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    b1.connected().await;
+    eventually(30, "B2 learns the removal", || b2.m.siblings() == vec![1]).await;
+    let sink = Arc::new(DeviceSink::default());
+    b1.m.set_sink(sink.clone());
+    // Stand in for the wait of a restored primary on a main device that is online. The relay does not let a restored primary
+    // (new device key, list at the relay names the old one) in before it has published, so no sibling can reach it inside the
+    // wait on a real restore: this test covers the bookkeeping, not the route.
+    let wait = b1.clock.load(Ordering::SeqCst) as f64;
+    b1.m.set_primary_restore_wait(Some(wait));
+    b2.m.send_account_sync(AccountChange::BlockChanged { identity: vec![5; 33], blocked: true }).await;
+    eventually(30, "the sign of life of B2 is saved", || sink.0.lock().unwrap().as_ref().is_some_and(|v| v.primary_restore_proven == vec![2])).await;
+    let mut saved = sink.0.lock().unwrap().clone().unwrap();
+    assert_eq!(saved.primary_restore_wait, Some(wait));
+    // A device that is not in the list, or a sign that comes when no restore waits, proves nothing: B3 is gone, and after the
+    // wait ends nothing is gathered.
+    assert!(!saved.primary_restore_proven.contains(&3));
+    // The restart: the backup's list, the saved wait and proof.
+    b1.client.disconnect();
+    b2.client.disconnect();
+    saved.lists.clear();
+    saved.own_devices.clear();
+    let b1r = make_peer("B1r", &relays, DeviceStore::from_serialized(&backup).unwrap(), None);
+    b1r.m.rebuild_lists_from_store();
+    b1r.m.import_device_state(saved);
+    assert_eq!(b1r.m.devices_of(&b1r.id), vec![1, 2, 3]);
+    b1r.clock.store(wait as u64 + 301, Ordering::SeqCst);
+    b1r.m.ensure_own_device_list().await;
+    assert_eq!(b1r.m.devices_of(&b1r.id), vec![1, 2], "B2 proved itself before the restart, B3 did not");
+    let report = b1r.m.restore_report().expect("report");
+    assert_eq!((report.kept, report.dropped), (vec![2], vec![3]));
+}
+
 #[tokio::test]
 async fn the_main_device_removes_a_linked_device_that_never_answered() {
     // The new device is provisioned and published but never starts: after 20 minutes the main device takes it out of the list
@@ -523,4 +658,30 @@ async fn the_main_device_removes_a_linked_device_that_never_answered() {
     };
     let again = b1.m.prepare_linking("Phone", &next_pub).unwrap();
     assert_eq!(again.new_device_id, 3);
+}
+
+#[tokio::test]
+async fn removing_a_device_revokes_the_chains_issued_to_it_on_both_sides() {
+    use pizzini_client_core::issued::{ChainState, IssuedChain};
+
+    let (_r, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    pair(&a, &b1).await;
+    let b2 = link_second_device(&b1, &relays, &[&a]).await;
+    eventually(60, "A learns B's list", || a.m.devices_of(&b1.id) == vec![1, 2]).await;
+    drop(b2);
+
+    // A chain for each device of B at A, and for each sibling device at B1 (device 1 itself never gets one of its own).
+    let row = |n: u8, who: &[u8], device: u8| IssuedChain::new([n; 16], who.to_vec(), device, [n; 32], 16384, 1, 0);
+    a.m.import_issued(vec![row(1, &b1.id, 1), row(2, &b1.id, 2)]);
+    b1.m.import_issued(vec![row(3, &b1.id, 2), row(4, &a.id, 1)]);
+    let state = |m: &Messenger, n: u8| m.issued_chains().into_iter().find(|r| r.base_chain_id == [n; 16]).unwrap().state;
+
+    assert!(b1.m.remove_linked_device(2).await);
+    assert_eq!(state(&b1.m, 3), ChainState::Revoked, "the chain issued to the removed sibling is withdrawn");
+    assert_eq!(state(&b1.m, 4), ChainState::Active, "a contact's chain is not touched by a device removal");
+    eventually(60, "A learns the removal", || a.m.devices_of(&b1.id) == vec![1]).await;
+    assert_eq!(state(&a.m, 2), ChainState::Revoked, "the chain issued to the contact's removed device is withdrawn");
+    assert_eq!(state(&a.m, 1), ChainState::Active, "the contact's other device keeps its chain");
 }

@@ -29,7 +29,7 @@ fn tokens_for(client: &TestClient, chain: &Chain, i: u32) -> HashMap<String, Vec
 /// sent behind the registration is the barrier (consumes the next Status event of that client).
 async fn register(client: &mut TestClient, chain: &Chain) {
     for l in client.client.links().to_vec() {
-        assert_eq!(l.register_chain(chain.id, chain.root(), chain.length).await, RelayOutcome::Ack);
+        assert_eq!(l.register_chain(chain.id, chain.root(), chain.length, 0).await, RelayOutcome::Ack);
         assert_eq!(l.request_status().await, RelayOutcome::Ack);
         client.wait_for(10, |e| matches!(e, Event::Frame { frame: Incoming::Status(_), .. }).then_some(())).await;
     }

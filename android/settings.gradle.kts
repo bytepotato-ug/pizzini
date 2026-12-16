@@ -2,13 +2,26 @@ pluginManagement {
     repositories {
         google {
             content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+                includeGroupByRegex("com\\.android(\\..*)?")
+                includeGroupByRegex("com\\.google\\.android(\\..*)?")
+                includeGroupByRegex("com\\.google\\.testing(\\..*)?")
+                includeGroupByRegex("androidx(\\..*)?")
             }
         }
-        mavenCentral()
-        gradlePluginPortal()
+        mavenCentral {
+            // Groups published by Google must only ever come from the Google
+            // repository, so a look-alike on another repository cannot win.
+            content {
+                excludeGroupByRegex("com\\.android(\\..*)?")
+                excludeGroupByRegex("androidx(\\..*)?")
+            }
+        }
+        gradlePluginPortal {
+            content {
+                excludeGroupByRegex("com\\.android(\\..*)?")
+                excludeGroupByRegex("androidx(\\..*)?")
+            }
+        }
     }
 }
 
@@ -17,12 +30,20 @@ dependencyResolutionManagement {
     repositories {
         google {
             content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+                includeGroupByRegex("com\\.android(\\..*)?")
+                includeGroupByRegex("com\\.google\\.android(\\..*)?")
+                includeGroupByRegex("com\\.google\\.testing(\\..*)?")
+                includeGroupByRegex("androidx(\\..*)?")
             }
         }
-        mavenCentral()
+        mavenCentral {
+            // Groups published by Google must only ever come from the Google
+            // repository, so a look-alike on another repository cannot win.
+            content {
+                excludeGroupByRegex("com\\.android(\\..*)?")
+                excludeGroupByRegex("androidx(\\..*)?")
+            }
+        }
     }
 }
 

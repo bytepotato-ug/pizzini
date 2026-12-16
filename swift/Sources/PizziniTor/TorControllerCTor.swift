@@ -300,6 +300,8 @@ public final class TorController: ObservableObject {
     /// Idempotent. If tor is already bootstrapped, returns immediately
     /// with the cached port. If a bootstrap is in progress, awaits it.
     public func bootstrap() async throws -> TorSocksEndpoint {
+        // A test run never starts Tor; see `TestRunGuard`.
+        if TestRunGuard.blocksNetwork { throw TorControllerError.blockedInTestRun }
         if isReady {
             return .tcp(Self.fixedSocksPort)
         }
@@ -466,6 +468,26 @@ public final class TorController: ObservableObject {
         // re-primes from scratch.
         preparedOnions.removeAll()
         stopInternal()
+    }
+
+    /// Duress wipe: closes the control channel and deletes the tor data
+    /// directory (guard selection, consensus cache, control cookie), the
+    /// Arti directories and the socket directory. Synchronous. True when
+    /// everything is confirmed gone.
+    ///
+    /// Limit of this transport: the embedded daemon is a single-shot thread
+    /// that cannot be stopped inside the process, so it keeps running with
+    /// its directory unlinked and may write its state file again at its
+    /// next flush. The files of a running daemon cannot be removed from the
+    /// outside any better than this; a restart of the app ends the daemon.
+    public func eraseOnDiskStateForWipe() -> Bool {
+        pendingBootstrap?.cancel()
+        pendingBootstrap = nil
+        hsFetchTasks.values.forEach { $0.cancel() }
+        hsFetchTasks.removeAll()
+        preparedOnions.removeAll()
+        stopInternal()
+        return Self.removeOnDiskStateOfThisContainer()
     }
 
     /// Prime tor's hidden-service descriptor cache for `onionHost`.

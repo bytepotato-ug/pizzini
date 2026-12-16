@@ -37,6 +37,10 @@ struct SnapshotTests {
         let dir = try tempDir()
         let old = try SQLiteStorage._bootstrapForTesting(path: dir.appendingPathComponent("old.sqlite").path, rawKey: Data(repeating: 0x11, count: 32))
         let new = try SQLiteStorage._bootstrapForTesting(path: dir.appendingPathComponent("new.sqlite").path, rawKey: Data(repeating: 0x22, count: 32))
+        // `_bootstrapForTesting` makes the newest store the process-wide one, and the ChatStores that other suites
+        // leave running persist their session into whatever that is. Both fixture stores are handed to the code under
+        // test explicitly, so a throw-away store takes that place and the fixtures only see their own writes.
+        try SQLiteStorage._bootstrapForTesting(path: dir.appendingPathComponent("unrelated.sqlite").path, rawKey: Data(repeating: 0x33, count: 32))
         let oldRoot = dir.appendingPathComponent("old-attachments", isDirectory: true)
         let newRoot = dir.appendingPathComponent("new-attachments", isDirectory: true)
         try FileManager.default.createDirectory(at: oldRoot, withIntermediateDirectories: true)
@@ -186,8 +190,17 @@ struct SnapshotTests {
         let f = try makeFixture()
         try f.old.recordSessionRefreshLog(peer: f.peerId, kind: .initiated, at: Date())
         try f.old.db.execute("INSERT INTO meta (key, value) VALUES ('marker-xyz', x'01');")
+        // The register of issued chains is relay bookkeeping: a restored copy would register chains again that were
+        // superseded or revoked since.
+        let issuedID = Data(repeating: 0xC7, count: 16), issuedRoot = Data(repeating: 0xC8, count: 32)
+        try f.old.recordIssuedChain(IssuedChain(
+            baseChainID: issuedID, ownerIdentity: f.peerId, ownerDevice: 1, root: issuedRoot, length: 16384, stepVersion: 1,
+            state: .active, issuedAt: 1000, changedAt: 1000,
+        ))
         let (chunks, _, _) = try await export(f)
         let stream = chunks.reduce(into: Data()) { $0.append($1) }
+        #expect(stream.range(of: issuedID) == nil && stream.range(of: issuedRoot) == nil, "issued_chains must not travel")
+        #expect(stream.range(of: Data("issued_chains".utf8)) == nil)
         for name in ["meta", "session_refresh_log", "marker-xyz"] {
             #expect(stream.range(of: Data(name.utf8)) == nil, "\(name) must not appear in the stream")
         }
@@ -196,6 +209,7 @@ struct SnapshotTests {
         #expect(stream.range(of: HashChainToken.encodeChain(chain)) == nil)
         try applyToNew(f, chunks)
         #expect(try count(f.new.db, "session_refresh_log") == 0)
+        #expect(try count(f.new.db, "issued_chains") == 0)
         let marker = try f.new.db.prepare("SELECT COUNT(*) FROM meta WHERE key = 'marker-xyz';")
         _ = try marker.step()
         #expect(marker.columnInt64(0) == 0)

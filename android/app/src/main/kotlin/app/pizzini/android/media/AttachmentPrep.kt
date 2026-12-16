@@ -27,6 +27,9 @@ object AttachmentPrep {
 
         /** The file could not be read or cleaned; it is NOT sent unchanged. */
         class CouldNotProcess(val filename: String) : Outcome
+
+        /** A photo, video or audio format whose hidden data cannot be removed, so it is not sent. */
+        class UnsupportedMedia(val filename: String) : Outcome
     }
 
     /**
@@ -49,7 +52,12 @@ object AttachmentPrep {
         if (raw.isEmpty()) return Outcome.CouldNotProcess(safe)
         val cleaned = try {
             MetadataStripper.strip(raw, safe)
+        } catch (e: MetadataStripper.UnsupportedMediaException) {
+            return Outcome.UnsupportedMedia(safe)
         } catch (e: MetadataStripper.StripException) {
+            return Outcome.CouldNotProcess(safe)
+        } catch (e: RuntimeException) {
+            // A parser bug must not end the app, and the file must not go out unchanged either.
             return Outcome.CouldNotProcess(safe)
         }
         val tier = attachmentTier(safe)
@@ -72,6 +80,19 @@ object AttachmentPrep {
         val stripped = kind != MetadataStripper.Kind.UNKNOWN
         return Outcome.Ready(PreparedFile(safe, wireMime, cleaned.bytes, stripped, warning))
     }
+
+    /**
+     * Runs the whole pick step ([work]: ask the provider for name and size, then [prepare]) so that no failure of the
+     * provider ends the app. A query that throws (revoked grant, a provider that rejects the columns) is the same case as a
+     * stream that cannot be read: the file is not sent. [currentName] is read only after a failure, so it can already hold
+     * the display name when the provider answered the query and failed later.
+     */
+    fun guarded(currentName: () -> String, work: () -> Outcome): Outcome =
+        try {
+            work()
+        } catch (e: Exception) {
+            Outcome.CouldNotProcess(attachmentSanitizeFilename(currentName()))
+        }
 
     /** Reads at most [limit] + 1 bytes, so an oversized file is noticed without reading all of it into memory. */
     private fun readLimited(input: InputStream, limit: Long): ByteArray {

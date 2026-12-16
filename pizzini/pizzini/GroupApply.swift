@@ -201,9 +201,12 @@ extension ChatGroup {
         }
 
         // Phase 3: epoch ordering.
-        // A group at the last epoch cannot take another op. `currentEpoch + 1` trapped here
-        // (a crash on every incoming op) for a bootstrap that claimed epoch UInt64.max.
-        guard currentEpoch < UInt64.max else {
+        // The epoch range is bounded (`groupEpochMax`): an op beyond it is never parked, and a group
+        // at the last epoch takes no further op (`currentEpoch + 1` cannot overflow either).
+        guard op.epoch <= ChatGroup.groupEpochMax else {
+            return .rejectedMalformed("epoch out of range")
+        }
+        guard currentEpoch < ChatGroup.groupEpochMax else {
             return .rejectedMalformed("group epoch exhausted")
         }
         let expectedEpoch = currentEpoch + 1
@@ -446,18 +449,27 @@ extension ChatGroup {
         GroupCore(displayName: displayName, members: members, currentEpoch: currentEpoch, lastOpDigest: lastOpDigest)
     }
 
-    static func forkRank(of kind: GroupOpKind, digest: Data) -> ForkRank {
-        switch kind {
-        case .removeMember, .demoteAdmin: ForkRank(cls: 0, digest: digest)
-        default: ForkRank(cls: 1, digest: digest)
+    /// The rank of `op` as seen from the member list `rows` of the state it was signed on top of, nil if its operator is
+    /// not an active member there.
+    static func forkRank(rows: [GroupMember], op: GroupOp, digest: Data) -> ForkRank? {
+        guard let seniority = memberSeniority(rows: rows, of: op.operatorIdentity) else { return nil }
+        let cls: UInt8 = switch op.kind {
+        case .removeMember, .demoteAdmin: 0
+        default: 1
         }
+        return ForkRank(
+            tier: isAdmin(rows: rows, peer: op.operatorIdentity) ? 0 : 1,
+            seniority: seniority,
+            cls: cls,
+            digest: digest,
+        )
     }
 
     private mutating func pushUndo(_ op: GroupOp, digest: Data, signedBytes: Data, before: GroupCore) {
         undo.points.append(UndoPoint(
             epoch: op.epoch,
             opBytes: signedBytes,
-            rank: ChatGroup.forkRank(of: op.kind, digest: digest),
+            rank: ChatGroup.forkRank(rows: before.members, op: op, digest: digest) ?? .worst,
             before: before,
         ))
         if undo.points.count > ChatGroup.undoDepth {
@@ -491,7 +503,14 @@ extension ChatGroup {
             sx.equivocationEpoch = op.epoch
             return .rejectedEquivocation(epoch: op.epoch)
         }
-        let newRank = ChatGroup.forkRank(of: op.kind, digest: opDigest)
+        // The op must have been allowed in the state it competes in. This is what keeps an op that only worked on
+        // a later state (an admin removed in the meantime, a member signing an admin op) from displacing the held one,
+        // and a stranger cannot fill the lost list with it.
+        let parentState = undo.points[idx].before
+        guard authorisedIn(rows: parentState.members, operatorIdentity: op.operatorIdentity, kind: op.kind) else {
+            return .rejectedAuthorization
+        }
+        let newRank = ChatGroup.forkRank(rows: parentState.members, op: op, digest: opDigest) ?? .worst
         if !newRank.isLess(than: undo.points[idx].rank) {
             undo.noteLost(opDigest)
             return .rejectedLostFork(epoch: op.epoch)
@@ -590,23 +609,7 @@ extension ChatGroup {
     }
 
     private func isAuthorised(operatorIdentity opId: Data, kind: GroupOpKind) -> Bool {
-        switch kind {
-        case .rotateSenderKey:
-            // Any active member may rotate their own chain.
-            return members.contains { $0.peerId == opId && $0.status != .removed }
-        case .create:
-            // Create is not applied through this state machine — see
-            // `ChatGroup.create(fromCreate:signedBytes:localIdentityPub:)`.
-            // If a Create op slips into apply(), we've messed up
-            // somewhere; reject defensively.
-            return false
-        default:
-            // Admin-only mutations: AddMember, RemoveMember, Rename,
-            // PromoteAdmin, DemoteAdmin.
-            return members.contains {
-                $0.peerId == opId && $0.role == .admin && $0.status != .removed
-            }
-        }
+        authorisedIn(rows: members, operatorIdentity: opId, kind: kind)
     }
 
     private func memberSetRootMismatch(for op: GroupOp) -> ApplyOutcome? {

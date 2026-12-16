@@ -38,6 +38,11 @@ pub struct ContactCardRecord {
     pub list_fingerprint: Vec<u8>,
     /// 32 bytes, or empty when the card carries no post-quantum fingerprint (`?q=`).
     pub pq_fingerprint: Vec<u8>,
+    /// Only set by `add_contact_card`: the contact existed already, so nothing was pinned or renamed.
+    pub already_paired: bool,
+    /// Only set by `add_contact_card`: a scan in person replaced the pinned post-quantum fingerprint, the safety number
+    /// changed, and a "verified" mark must go.
+    pub pq_pin_replaced: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -52,13 +57,13 @@ pub struct ContactRecord {
 }
 
 /// Everything the host must keep of a contact to run after a restart without a new bundle exchange (stage 3 moves this
-/// into the Rust storage). `outbound_chain` is the 88 byte encoding of the chain of tokens for frames to this contact.
+/// into the Rust storage). `outbound_chain` is the 88 byte (version 0) or 89 byte (version 1) encoding of the chain of tokens for frames to this contact.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ContactStateRecord {
     pub identity: Vec<u8>,
     pub blocked: bool,
     pub session_established: bool,
-    /// 88 bytes, or empty when there is no chain.
+    /// 88 or 89 bytes, or empty when there is no chain.
     pub outbound_chain: Vec<u8>,
     /// Empty when unknown.
     pub peer_verify_key: Vec<u8>,
@@ -392,7 +397,7 @@ fn contact_state_record(c: &Contact) -> ContactStateRecord {
         identity: c.identity.clone(),
         blocked: c.blocked,
         session_established: c.session_established,
-        outbound_chain: c.outbound_chain.as_ref().map(|ch| cc::token::encode_chain(ch).to_vec()).unwrap_or_default(),
+        outbound_chain: c.outbound_chain.as_ref().map(cc::token::encode_chain).unwrap_or_default(),
         peer_verify_key: c.peer_verify_key.clone().unwrap_or_default(),
         last_bundle_served_at: c.last_bundle_served_at,
         last_chain_served_at: c.last_chain_served_at,
@@ -531,7 +536,7 @@ fn message_id(id: &[u8]) -> Result<[u8; 16], PizziniError> {
 #[uniffi::export]
 pub fn contact_card_parse(raw: String) -> Result<ContactCardRecord, PizziniError> {
     let c = ContactCard::validate(&raw).map_err(card_error)?;
-    Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default(), pq_fingerprint: c.pq_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
+    Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default(), pq_fingerprint: c.pq_fingerprint.map(|f| f.to_vec()).unwrap_or_default(), already_paired: false, pq_pin_replaced: false })
 }
 
 /// The text of the card this install shows: empty host, port 7777, `?l=` unless `for_older_apps`.
@@ -744,13 +749,23 @@ impl PizziniMessenger {
     }
 
     /// Add a contact from a scanned or pasted card text and start the first contact (bundle request with hashcash).
-    pub async fn add_contact_card(&self, card: String) -> Result<ContactCardRecord, PizziniError> {
+    /// `in_person`: the card was scanned in front of the user. Only then may it replace the pins of an existing contact;
+    /// a pasted card for an existing contact comes back with `already_paired` and changes nothing.
+    pub async fn add_contact_card(&self, card: String, in_person: bool) -> Result<ContactCardRecord, PizziniError> {
         let c = ContactCard::validate(&card).map_err(card_error)?;
         let m = self.messenger.clone();
         let id = c.peer_id.to_vec();
-        let pq = c.pq_fingerprint;
-        self.handle.spawn(async move { m.add_contact_with_pq(&id, pq).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
-        Ok(ContactCardRecord { peer_id: c.peer_id.to_vec(), host: c.host, port: c.port, list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default(), pq_fingerprint: c.pq_fingerprint.map(|f| f.to_vec()).unwrap_or_default() })
+        let (pq, list) = (c.pq_fingerprint, c.list_fingerprint);
+        let out = self.handle.spawn(async move { m.add_contact_with_card(&id, pq, list, in_person).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        Ok(ContactCardRecord {
+            peer_id: c.peer_id.to_vec(),
+            host: c.host,
+            port: c.port,
+            list_fingerprint: c.list_fingerprint.map(|f| f.to_vec()).unwrap_or_default(),
+            pq_fingerprint: c.pq_fingerprint.map(|f| f.to_vec()).unwrap_or_default(),
+            already_paired: out.kind == cc::messenger::AddKind::AlreadyPaired,
+            pq_pin_replaced: out.pq_pin_replaced,
+        })
     }
 
     /// Register a contact the host loaded from its own storage; no traffic.
@@ -776,6 +791,8 @@ impl PizziniMessenger {
     }
 
     pub fn set_blocked(&self, identity: Vec<u8>, blocked: bool) -> bool {
+        // Blocking withdraws the contact's chains at the relays from a task, which needs this client's runtime.
+        let _guard = self.handle.enter();
         self.messenger.set_blocked(&identity, blocked)
     }
 
@@ -1224,5 +1241,21 @@ impl PizziniMessenger {
         });
         drop(guard);
         Ok(Arc::new(Self { runtime: Mutex::new(Some(runtime)), handle, client, messenger, pump: Mutex::new(Some(pump)) }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cc::group::ActionRefusal;
+
+    /// The two seniority refusals reach the host as text with their name in it, like every other group refusal.
+    #[test]
+    fn the_seniority_refusals_reach_the_host_as_text() {
+        for refusal in [ActionRefusal::TargetOutranksYou, ActionRefusal::CannotPromoteOlder] {
+            let name = format!("{refusal:?}");
+            let shown = messenger_error(MessengerError::GroupRefused(name.clone())).to_string();
+            assert_eq!(shown, format!("invalid argument: group action refused: {name}"));
+        }
     }
 }

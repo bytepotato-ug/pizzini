@@ -185,6 +185,8 @@ class PizziniEngine(
     override val pairAgain: StateFlow<Set<String>> = _pairAgain.asStateFlow()
     private val _defaultReceipts = MutableStateFlow(state.defaultReceipts)
     override val defaultReadReceipts: StateFlow<Boolean> = _defaultReceipts.asStateFlow()
+    private val _inlineThumbnails = MutableStateFlow(state.inlineThumbnails)
+    override val inlineThumbnails: StateFlow<Boolean> = _inlineThumbnails.asStateFlow()
     override val relays: List<RelayRef> = fleet().map { RelayRef(it.label, it.host) }
     override val transparencyEntries: Int get() = trust.verifiedCount
 
@@ -535,7 +537,7 @@ class PizziniEngine(
         }
         for (h in due) {
             try {
-                m.addContactCard(contactCardEncode(unhex(h), ByteArray(0), false))
+                m.addContactCard(contactCardEncode(unhex(h), ByteArray(0), false), false)
             } catch (e: PizziniException) {
                 // Try again at the next due time.
             }
@@ -999,7 +1001,7 @@ class PizziniEngine(
     override fun ownCardText(): String =
         contactCardEncodePq(ownId, store.ownListFingerprint() ?: ByteArray(0), store.ownPqFingerprint() ?: ByteArray(0), false)
 
-    override suspend fun addContact(cardText: String, name: String): AddResult {
+    override suspend fun addContact(cardText: String, name: String, inPerson: Boolean): AddResult {
         val card = try {
             contactCardParse(cardText.trim())
         } catch (e: PizziniException) {
@@ -1011,14 +1013,27 @@ class PizziniEngine(
             if (peerHex !in metas) {
                 metas[peerHex] = Meta(name.trim(), clock(), clock())
                 chats.getOrPut(peerHex) { Chat(card.peerId) }
-            } else if (name.isNotBlank()) {
-                metas[peerHex]?.name = name.trim()
             }
             lastAttempt[peerHex] = clock()
         }
         return try {
-            m.addContactCard(cardText.trim())
+            val added = m.addContactCard(cardText.trim(), inPerson)
+            // The core reports `alreadyPaired` for every known contact; only a scan in person may go on to replace pins.
+            if (added.alreadyPaired && !inPerson) {
+                // A pasted card for a contact the user has: the core repeated the bundle request and nothing else. The name and
+                // the pins stay as they are, so a text someone sent cannot rename the contact or swap what was pinned.
+                refreshStates()
+                flush()
+                rebuild(peerHex)
+                return AddResult.AlreadyPaired(synchronized(lock) { metas[peerHex]?.name.orEmpty() }, peerHex)
+            }
+            if (name.isNotBlank()) synchronized(lock) { metas[peerHex]?.name = name.trim() }
             if (db != null && name.isNotBlank()) m.setDisplayName(card.peerId, name.trim())
+            if (added.pqPinReplaced) {
+                // The scan replaced the pinned post-quantum fingerprint, so the number the user compared is gone.
+                setVerified(peerHex, false)
+                sessionNote(peerHex, renewed = false, kind = SessionNote.PIN_REPLACED)
+            }
             refreshStates()
             flush()
             rebuild(peerHex)
@@ -1406,6 +1421,12 @@ class PizziniEngine(
         }
     }
 
+    override fun setInlineThumbnails(on: Boolean) {
+        synchronized(lock) { state.inlineThumbnails = on }
+        _inlineThumbnails.value = on
+        persistSignal.trySend(Unit)
+    }
+
     override fun setDefaultReadReceipts(on: Boolean) {
         synchronized(lock) { state.defaultReceipts = on }
         _defaultReceipts.value = on
@@ -1436,15 +1457,23 @@ class PizziniEngine(
 
     override fun pqIdentityAuthentication(peerHex: String): PqIdentityAuthentication = try {
         val status = store.pqStatus(unhex(peerHex))
+        val scanned = scannedPq(peerHex, status.fromCard)
         when {
-            status.status.toInt() == 3 && status.fromCard -> PqIdentityAuthentication.SCANNED_AND_PROVEN
+            status.status.toInt() == 3 && scanned -> PqIdentityAuthentication.SCANNED_AND_PROVEN
             status.status.toInt() == 3 -> PqIdentityAuthentication.FIRST_SEEN_ONLINE
-            status.status.toInt() == 2 && status.fromCard -> PqIdentityAuthentication.SCANNED_AWAITING_PROOF
+            status.status.toInt() == 2 && scanned -> PqIdentityAuthentication.SCANNED_AWAITING_PROOF
             else -> PqIdentityAuthentication.UNKNOWN
         }
     } catch (e: PizziniException) {
         PqIdentityAuthentication.UNKNOWN
     }
+
+    /**
+     * The core says the pinned fingerprint came from a card; it cannot tell a scan from a pasted text. Only a card the user scanned
+     * with the contact in front of them counts as scanned in the screens, a pasted one is shown as what it is.
+     */
+    private fun scannedPq(peerHex: String, fromCard: Boolean): Boolean =
+        fromCard && synchronized(lock) { metas[peerHex]?.source == SOURCE_SCANNED }
 
     override fun noteAddedHow(peerHex: String, inPerson: Boolean) {
         synchronized(lock) {
@@ -1478,7 +1507,8 @@ class PizziniEngine(
             }
             if (!taken) continue
             val verified = synchronized(lock) { (metas[h]?.verifiedAt ?: 0L) > 0 }
-            // The mark of a verified contact stays, the line says to compare again.
+            // The number the user compared is not the number shown now: the mark goes, the line says to compare again.
+            if (verified) setVerified(h, false)
             storage.saveSnapshot(store.snapshot())
             sessionNote(h, renewed = false, kind = if (verified) SessionNote.UPGRADED_VERIFIED else SessionNote.UPGRADED)
         }
@@ -1493,7 +1523,7 @@ class PizziniEngine(
             listKey = list?.let { groups(it.fingerprint, 16) },
             listKeyFromList = list?.pinned == true,
             pqFingerprint = pq.fingerprint.takeIf { it.isNotEmpty() }?.let { groups(it, 16) },
-            pqFromCard = pq.fromCard,
+            pqFromCard = scannedPq(peerHex, pq.fromCard),
             numberIsV2 = store.safetyNumberFingerprints(peer).size == 64,
         )
     } catch (e: PizziniException) {

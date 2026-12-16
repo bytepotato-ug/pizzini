@@ -23,6 +23,7 @@
 
 mod apply;
 mod bootstrap;
+mod head;
 mod op;
 mod policy;
 mod resync;
@@ -31,10 +32,11 @@ mod state;
 pub use apply::{ApplyOutcome, ApplySideEffects};
 pub use resync::{evaluate_incoming_resync, ResyncDrop};
 pub use bootstrap::{BootstrapError, GroupBootstrap};
+pub use head::{head_verdict, split_head, wrap_head, Head, HeadError, HeadRecord, HeadRecords, HeadVerdict, HEAD_LEN};
 pub use op::{GroupOp, GroupOpKind, InitialMember};
 pub use policy::*;
 pub use state::{
-    distribution_id_collides_across_groups, fork_rank, member_set_root, ChatGroup, DeviceChainKey, ForkRank, GroupMember, GroupRole, MemberStatus, UndoLog,
+    authorised_in, distribution_id_collides_across_groups, fork_rank, is_admin, member_set_root, seniority, ChatGroup, DeviceChainKey, ForkRank, GroupMember, GroupRole, MemberStatus, UndoLog,
     UNDO_DEPTH,
 };
 
@@ -57,6 +59,12 @@ pub const MAX_MEMBERS: usize = 50;
 pub const ROTATION_TIME_THRESHOLD_SECS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
 /// ... or after 256 own messages (`ChatGroup.rotationMessageThreshold`, `Group.swift:232`).
 pub const ROTATION_MESSAGE_THRESHOLD: u32 = 256;
+/// The highest epoch a group can reach (`ChatGroup.groupEpochMax`): every epoch is one signed operation, so 2^32 is far
+/// beyond any real group and still leaves `u64` room for the arithmetic around it.
+pub const GROUP_EPOCH_MAX: u64 = 4_294_967_296;
+/// The farthest a received snapshot may jump ahead of the epoch a group holds (`ChatGroup.resyncMaxEpochJump`): the
+/// digest window, so a snapshot cannot skip history the group could still check.
+pub const RESYNC_MAX_EPOCH_JUMP: u64 = 16_384;
 /// Cached op digests, a sliding window of epochs (`ChatGroup.recentOpDigestsWindow`, `Group.swift:241`).
 pub const RECENT_OP_DIGESTS_WINDOW: usize = 16_384;
 /// Queued future epoch ops, all operators (`ChatGroup.pendingOpsCap`, `Group.swift:246`).

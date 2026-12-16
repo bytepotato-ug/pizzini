@@ -40,6 +40,9 @@ sealed interface FileIssue {
     data class TooLarge(val name: String, val size: Long, val max: Long) : FileIssue
     data class CouldNotProcess(val name: String) : FileIssue
 
+    /** A format whose hidden data the app cannot remove, so it was not sent. */
+    data class UnsupportedMedia(val name: String) : FileIssue
+
     /** The delivery token chain is being refreshed: send again in a moment. */
     data object Refreshing : FileIssue
 }
@@ -98,6 +101,7 @@ class ChatViewModel(private val messaging: Messaging, val scopeHex: String) : Vi
 
     val connection: StateFlow<ConnectionState> = messaging.connection
     val defaultReceipts: StateFlow<Boolean> = messaging.defaultReadReceipts
+    val inlineThumbnails: StateFlow<Boolean> = messaging.inlineThumbnails
 
     private val _problem = MutableStateFlow<SendProblem?>(null)
     val problem: StateFlow<SendProblem?> = _problem.asStateFlow()
@@ -322,12 +326,12 @@ class GroupViewModel(private val messaging: Messaging, val groupHex: String) : V
     /** Run [action]; [onDone] runs when it went through. A refusal shows the matching line. */
     fun run(action: GroupAction, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            when (messaging.groupAction(groupHex, action)) {
+            when (val result = messaging.groupAction(groupHex, action)) {
                 is GroupResultUi.Done -> {
                     _error.value = null
                     onDone()
                 }
-                is GroupResultUi.Refused -> _error.value = GroupError(action)
+                is GroupResultUi.Refused -> _error.value = GroupError(action, refusal = groupRefusalOf(result.reason))
                 GroupResultUi.NoRelay -> _error.value = GroupError(action, offline = true)
             }
         }
@@ -340,13 +344,29 @@ class GroupViewModel(private val messaging: Messaging, val groupHex: String) : V
     }
 }
 
-/** A group action that did not go through; the screen picks its line by [action]. */
-data class GroupError(val action: GroupAction, val offline: Boolean = false)
+/** Why the core refused a group action, where the user can act on the reason. */
+enum class GroupRefusal { OUTRANKED, CANNOT_PROMOTE_OLDER, OTHER }
+
+/**
+ * The core reports a refusal as text ("group action refused: <name>"); the two rank rules are told apart by their name so
+ * that the screen can say what the rule is instead of a generic encryption failure. Anything else stays [GroupRefusal.OTHER].
+ */
+fun groupRefusalOf(reason: String): GroupRefusal = when {
+    reason.contains("TargetOutranksYou") -> GroupRefusal.OUTRANKED
+    reason.contains("CannotPromoteOlder") -> GroupRefusal.CANNOT_PROMOTE_OLDER
+    else -> GroupRefusal.OTHER
+}
+
+/** A group action that did not go through; the screen picks its line by [refusal] and [action]. */
+data class GroupError(val action: GroupAction, val offline: Boolean = false, val refusal: GroupRefusal = GroupRefusal.OTHER)
 
 sealed interface AddState {
     data object Idle : AddState
     data object Working : AddState
     data class Done(val peerHex: String) : AddState
+
+    /** A non-error: the contact exists already, [name] is how the user knows them (may be blank). */
+    data class AlreadyPaired(val name: String, val idHex: String = "") : AddState
     data object NotACard : AddState
     data object OwnCard : AddState
     data object Blocked : AddState
@@ -368,11 +388,12 @@ class AddContactViewModel(private val messaging: Messaging) : ViewModel() {
                 _state.value = AddState.Idle
                 return@launch
             }
-            _state.value = when (val r = messaging.addContact(cardText, name)) {
+            _state.value = when (val r = messaging.addContact(cardText, name, inPerson)) {
                 is AddResult.Added -> {
                     messaging.noteAddedHow(r.idHex, inPerson)
                     AddState.Done(r.idHex)
                 }
+                is AddResult.AlreadyPaired -> AddState.AlreadyPaired(r.name, r.idHex)
                 AddResult.NotACard -> AddState.NotACard
                 AddResult.OwnCard -> AddState.OwnCard
                 AddResult.Blocked -> AddState.Blocked

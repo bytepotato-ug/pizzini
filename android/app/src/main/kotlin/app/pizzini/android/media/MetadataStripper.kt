@@ -1,5 +1,6 @@
 package app.pizzini.android.media
 
+import app.pizzini.android.voice.CafAudio
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
 
@@ -22,9 +23,19 @@ import java.util.zip.CRC32
  * such as the QuickTime `©xyz` atom live).
  */
 object MetadataStripper {
-    class StripException(message: String) : Exception(message)
+    open class StripException(message: String) : Exception(message)
 
-    enum class Kind { JPEG, PNG, WEBP, GIF, HEIF, MP4, UNKNOWN }
+    /**
+     * A file of a kind whose hidden data this class cannot remove (a RAW photo, MKV, FLAC and so on). It is a
+     * [StripException] too, so a caller that does not care about the reason still refuses it, but a caller that does can
+     * tell the user to pick another format.
+     */
+    class UnsupportedMediaException(message: String) : StripException(message)
+
+    /** What the send policy says about a file name: [CLEAN] formats are cleaned, [REFUSE] formats never leave, the rest pass. */
+    enum class MediaPolicy { CLEAN, REFUSE, OTHER }
+
+    enum class Kind { JPEG, PNG, WEBP, GIF, HEIF, MP4, AUDIO, UNKNOWN }
 
     class Result(val bytes: ByteArray, val kind: Kind, val changed: Boolean)
 
@@ -35,20 +46,72 @@ object MetadataStripper {
         d.size >= 12 && tag(d, 0) == "RIFF" && tag(d, 8) == "WEBP" -> Kind.WEBP
         d.size >= 6 && (tag(d, 0) == "GIF8") && (d[4] == '7'.code.toByte() || d[4] == '9'.code.toByte()) && d[5] == 'a'.code.toByte() -> Kind.GIF
         d.size >= 12 && tag(d, 4) == "ftyp" -> if (isHeifBrand(d)) Kind.HEIF else Kind.MP4
+        d.size >= 12 && tag(d, 0) == "RIFF" && tag(d, 8) == "WAVE" -> Kind.AUDIO
+        isId3Head(d) -> Kind.AUDIO
         else -> Kind.UNKNOWN
     }
 
-    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "jpe", "png", "webp", "gif", "heic", "heif", "heics", "avif", "tif", "tiff", "bmp")
-    private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "m4a", "3gp")
+    /** `ID3`, a version 2.2 to 2.4 and four synchsafe size bytes: a plain text file that starts with "ID3" is not one. */
+    private fun isId3Head(d: ByteArray): Boolean =
+        d.size >= 10 && tag3(d, 0) == "ID3" && d[3].toInt() in 2..4 && d[4] != 0xFF.toByte() && (6..9).all { d[it].toInt() and 0x80 == 0 }
+
+    // The send policy by file name. Keep both lists equal to the ones on the other platforms and in the core: a format is
+    // sent only if every platform can clean it, otherwise the same file would be sent from one phone and refused on another.
+    private val CLEAN_EXTENSIONS = setOf(
+        "jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "heic", "heif",
+        "mp4", "m4v", "mov", "m4a",
+        "wav", "mp3", "aac", "caf",
+    )
+    private val REFUSED_EXTENSIONS = setOf(
+        "heics", "avif", "tif", "tiff", "bmp", "jp2", "j2k", "jpx", "jxl", "psd",
+        "dng", "cr2", "cr3", "nef", "nrw", "arw", "orf", "rw2", "raf", "srw", "pef", "raw",
+        "3gp", "3g2", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "mts", "m2ts", "qt", "ogv",
+        "flac", "ogg", "oga", "opus", "wma", "aiff", "aif", "aifc", "amr", "mid", "midi",
+    )
+
+    /** The policy for [filename]: the lower-cased text after the last dot decides, a name without a dot is [MediaPolicy.OTHER]. */
+    fun mediaPolicy(filename: String): MediaPolicy {
+        val ext = filename.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            in CLEAN_EXTENSIONS -> MediaPolicy.CLEAN
+            in REFUSED_EXTENSIONS -> MediaPolicy.REFUSE
+            else -> MediaPolicy.OTHER
+        }
+    }
+
+    /**
+     * True when the first bytes are a format whose metadata cannot be removed here, whatever the file is called: a renamed
+     * RAW photo or FLAC file must not slip through under a harmless name.
+     */
+    fun sniffRefused(d: ByteArray): Boolean {
+        fun at(off: Int, vararg v: Int): Boolean = d.size >= off + v.size && v.indices.all { d[off + it] == v[it].toByte() }
+        return at(0, 0x49, 0x49, 0x2A, 0x00) || at(0, 0x4D, 0x4D, 0x00, 0x2A) || // TIFF and TIFF based RAW
+            at(0, 0x4F, 0x67, 0x67, 0x53) || // Ogg
+            at(0, 0x66, 0x4C, 0x61, 0x43) || // FLAC
+            at(0, 0x1A, 0x45, 0xDF, 0xA3) || // Matroska and WebM
+            at(0, 0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11) || // ASF
+            (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x41, 0x56, 0x49, 0x20)) || // AVI
+            (at(0, 0x46, 0x4F, 0x52, 0x4D) && (at(8, 0x41, 0x49, 0x46, 0x46) || at(8, 0x41, 0x49, 0x46, 0x43))) || // AIFF, AIFC
+            at(0, 0x4D, 0x54, 0x68, 0x64) || // MIDI
+            at(0, 0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20) || // JPEG 2000
+            at(0, 0xFF, 0x0A) || at(0, 0x00, 0x00, 0x00, 0x0C, 0x4A, 0x58, 0x4C, 0x20) // JPEG XL
+    }
+
+    private val TAGGED_AUDIO_EXTENSIONS = setOf("mp3", "aac")
 
     /**
      * The bytes to put on the wire for [data] named [filename]. A recognised container is always cleaned, whatever its name.
      * A file whose name says "image" but whose bytes this class cannot clean (TIFF, BMP, a damaged file) is REFUSED: it
-     * cannot be shown to be free of metadata, so it must not leave. Anything else (text, archives, documents, audio) passes
-     * through unchanged; the app warns for the tiers that may carry hidden data.
+     * cannot be shown to be free of metadata, so it must not leave. Anything else (text, archives, documents) passes
+     * through unchanged; the app warns for the tiers that may carry hidden data. MP3 and AAC lose their ID3 and APE tags, WAV keeps
+     * only its format, data and fact chunks, and a chosen CAF goes through the voice note filter.
      */
     fun strip(data: ByteArray, filename: String): Result {
         val ext = filename.substringAfterLast('.', "").lowercase()
+        // What cannot be cleaned never leaves, whether the bytes or only the name give it away.
+        if (sniffRefused(data) || mediaPolicy(filename) == MediaPolicy.REFUSE) {
+            throw UnsupportedMediaException("a format whose hidden data cannot be removed: .$ext")
+        }
         val kind = sniff(data)
         val cleaned = try {
             when (kind) {
@@ -58,18 +121,112 @@ object MetadataStripper {
                 Kind.GIF -> stripGif(data)
                 Kind.HEIF -> stripIsoBmff(data, heif = true)
                 Kind.MP4 -> stripIsoBmff(data, heif = false)
-                Kind.UNKNOWN -> {
-                    if (ext in IMAGE_EXTENSIONS || ext in VIDEO_EXTENSIONS) throw StripException("not a format that can be cleaned: .$ext")
-                    return Result(data, Kind.UNKNOWN, false)
+                Kind.AUDIO -> if (tag(data, 0) == "RIFF") stripWav(data) else stripId3(data)
+                Kind.UNKNOWN -> when {
+                    ext in TAGGED_AUDIO_EXTENSIONS -> {
+                        // Raw MPEG or ADTS frames carry no magic number, so the name decides; tags are cut from both ends.
+                        return stripped(Kind.AUDIO, data, stripId3(data))
+                    }
+                    ext == "wav" -> throw StripException("not a WAVE file: .$ext")
+                    ext == "caf" -> {
+                        val out = try {
+                            CafAudio.stripped(data)
+                        } catch (e: CafAudio.CafException) {
+                            throw StripException("CAF: ${e.reason}")
+                        }
+                        return stripped(Kind.AUDIO, data, out)
+                    }
+                    // A name that promises a cleanable format over bytes that are not that format cannot be shown to be clean.
+                    mediaPolicy(filename) == MediaPolicy.CLEAN -> throw StripException("not a format that can be cleaned: .$ext")
+                    else -> return Result(data, Kind.UNKNOWN, false)
                 }
             }
-        } catch (e: IndexOutOfBoundsException) {
-            // A length field that a check did not cover: the file does not add up, so it is refused like any other damaged file.
-            throw StripException("$kind: a field points outside the file")
-        } catch (e: NegativeArraySizeException) {
-            throw StripException("$kind: a length is negative")
+        } catch (e: StripException) {
+            throw e
+        } catch (e: RuntimeException) {
+            // IndexOutOfBounds, NegativeArraySize, IllegalArgument and Arithmetic (an overflowing length) all mean a field
+            // that a check did not cover: the file does not add up, so it is refused like any other damaged file.
+            throw StripException("$kind: a field is out of range")
         }
         return Result(cleaned, kind, !cleaned.contentEquals(data))
+    }
+
+    private fun stripped(kind: Kind, original: ByteArray, cleaned: ByteArray) = Result(cleaned, kind, !cleaned.contentEquals(original))
+
+    // ───── MP3 and AAC (ID3, APE), WAV ───────────────────────────────
+
+    /**
+     * Cuts every tag block from an MPEG or ADTS audio file and keeps the frames: all ID3v2 tags at the start (a file can
+     * carry several, and a tag can have a footer), then at the end, in this order and each at most once, ID3v1, the
+     * extended `TAG+` block in front of it and an APEv2 tag in front of that. A size that does not add up is refused,
+     * because a tag that cannot be measured cannot be proven gone.
+     */
+    private fun stripId3(d: ByteArray): ByteArray {
+        var start = 0
+        while (d.size - start >= 3 && d[start] == 'I'.code.toByte() && d[start + 1] == 'D'.code.toByte() && d[start + 2] == '3'.code.toByte()) {
+            if (d.size - start < 10) throw StripException("ID3: cut inside the tag header")
+            var size = 0L
+            for (k in 6..9) {
+                val b = d[start + k].toInt() and 0xFF
+                if (b and 0x80 != 0) throw StripException("ID3: size byte with the high bit set")
+                size = (size shl 7) or b.toLong()
+            }
+            val footer = if (d[start + 5].toInt() and 0x10 != 0) 10L else 0L
+            val total = Math.addExact(Math.addExact(10L, size), footer)
+            if (total > (d.size - start).toLong()) throw StripException("ID3: tag longer than the file")
+            start += total.toInt()
+        }
+        var end = d.size
+        if (end - start >= 128 && tag3(d, end - 128) == "TAG") end -= 128
+        if (end - start >= 227 && tag(d, end - 227) == "TAG+") end -= 227
+        if (end - start >= 32 && String(d, end - 32, 8, Charsets.ISO_8859_1) == "APETAGEX") {
+            // The size counts the items and the footer; the 32 byte header (flag bit 31) comes on top.
+            val size = le32(d, end - 32 + 12)
+            val hasHeader = le32(d, end - 32 + 20) and 0x80000000L != 0L
+            val total = Math.addExact(size, if (hasHeader) 32L else 0L)
+            if (total < 32 || total > (end - start).toLong()) throw StripException("APE: tag size out of range")
+            end -= total.toInt()
+        }
+        return d.copyOfRange(start, end)
+    }
+
+    private fun tag3(d: ByteArray, at: Int): String = String(d, at, 3, Charsets.ISO_8859_1)
+
+    /**
+     * Keeps `fmt `, `data` and `fact` of a WAVE file, in their order, and nothing else: LIST, id3, bext, iXML, JUNK and
+     * every other chunk can hold names, places or a recorder serial. Chunks are padded to even length; the RIFF size is
+     * written again for what is left.
+     */
+    private fun stripWav(d: ByteArray): ByteArray {
+        if (d.size < 12 || tag(d, 0) != "RIFF" || tag(d, 8) != "WAVE") throw StripException("WAV: no RIFF/WAVE header")
+        // Bytes behind the size the header declares are not part of the file; a size that is too big is judged by the chunks.
+        val end = minOf(d.size.toLong(), le32(d, 4) + 8L).toInt()
+        if (end < 12) throw StripException("WAV: size smaller than the header")
+        val body = ByteArrayOutputStream(d.size)
+        var hasFmt = false
+        var hasData = false
+        var pos = 12
+        while (pos + 8 <= end) {
+            val id = tag(d, pos)
+            val len = le32(d, pos + 4)
+            val dataAt = pos + 8
+            if (len > (end - dataAt).toLong()) throw StripException("WAV: chunk $id longer than the file")
+            val n = len.toInt()
+            if (id == "fmt " || id == "data" || id == "fact") {
+                if (id == "fmt ") hasFmt = true
+                if (id == "data") hasData = true
+                body.write(d, pos, 8 + n)
+                if (n and 1 != 0) body.write(0)
+            }
+            pos = Math.addExact(dataAt, n + (n and 1))
+        }
+        if (!hasFmt || !hasData) throw StripException("WAV: fmt or data chunk missing")
+        val out = ByteArrayOutputStream(body.size() + 12)
+        out.write("RIFF".toByteArray(Charsets.ISO_8859_1))
+        out.write(le32b(Math.addExact(4, body.size())))
+        out.write("WAVE".toByteArray(Charsets.ISO_8859_1))
+        body.writeTo(out)
+        return out.toByteArray()
     }
 
     // ───── JPEG ───────────────────────────────────────────────────────
@@ -429,10 +586,28 @@ object MetadataStripper {
         t.copyInto(d, b.start + 4)
     }
 
+    /**
+     * Zeroes creation and modification time of a movie, track or media header. The capture time of a clip is
+     * personal data and sits in these fields; only values are overwritten, so box sizes and chunk offsets stay valid.
+     * Layout (ISO 14496-12): version (1 byte), flags (3 bytes), then two 4-byte times (version 0) or two 8-byte
+     * times (version 1). Later versions are refused instead of guessed at.
+     */
+    private fun zeroTimes(d: ByteArray, b: Box) {
+        if (b.end - b.payload < 4) throw StripException("ISO: short ${b.type}")
+        val timesLen = when (val version = d[b.payload].toInt() and 0xFF) {
+            0 -> 8
+            1 -> 16
+            else -> throw StripException("ISO: unknown ${b.type} version $version")
+        }
+        if (b.end - b.payload < 4 + timesLen) throw StripException("ISO: short ${b.type}")
+        d.fill(0, b.payload + 4, b.payload + 4 + timesLen)
+    }
+
     private fun walkAv(d: ByteArray, level: List<Box>, depth: Int) {
         for (b in level) {
             when (b.type) {
                 "udta", "meta", "uuid", "xml " -> blank(d, b)
+                "mvhd", "tkhd", "mdhd" -> zeroTimes(d, b)
                 "moov", "trak", "mdia", "edts" -> if (depth < 8) walkAv(d, boxes(d, b.payload, b.end), depth + 1)
             }
         }
@@ -492,16 +667,17 @@ object MetadataStripper {
                 val off = uint(d, r, offsetSize, iloc.end); r += offsetSize
                 val len = uint(d, r, lengthSize, iloc.end); r += lengthSize
                 if (id !in victims) continue
+                // A built item (method 2) has no bytes of its own that can be wiped, so it cannot be proven gone: refuse.
+                if (method == 2) throw StripException("HEIF: a metadata item is built by construction")
                 val from: Long = when (method) {
-                    0 -> base + off
-                    1 -> if (idat == null) -1L else idat.payload + base + off
+                    0 -> Math.addExact(base, off)
+                    1 -> if (idat == null) -1L else Math.addExact(Math.addExact(idat.payload.toLong(), base), off)
                     else -> -1L
                 }
-                if (from < 0 || len < 0 || from + len > d.size) {
-                    if (method == 2) continue
+                if (from < 0 || len < 0 || len > d.size - from) {
                     throw StripException("HEIF: a metadata item points outside the file")
                 }
-                d.fill(0, from.toInt(), (from + len).toInt())
+                d.fill(0, from.toInt(), Math.addExact(from, len).toInt())
             }
         }
     }

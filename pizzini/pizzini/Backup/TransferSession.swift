@@ -137,7 +137,7 @@ nonisolated enum TransferSession {
             }
             guard count >= 1, count <= maximumChunks, total >= 1, total <= SnapshotRules.maximumTotalLength,
                   UInt64(count) == (total + UInt64(BackupHeader.chunkSize) - 1) / UInt64(BackupHeader.chunkSize),
-                  let announced = SnapshotKind(rawValue: kindRaw), expectedKind == nil || announced == expectedKind
+                  let announcedKind = SnapshotKind(rawValue: kindRaw), expectedKind == nil || announcedKind == expectedKind
             else { throw TransferError.malformedFrame }
             // Refuse before the first byte is stored if the phone cannot hold it.
             if let free = availableSpace(), free < SnapshotImporter.requiredSpace(forSnapshotOf: total) {
@@ -170,6 +170,9 @@ nonisolated enum TransferSession {
             guard summary.hash == announced, summary.totalLength == total, summary.chunkCount == Int(count) else {
                 throw TransferError.hashMismatch
             }
+            // The kind in BEGIN decided how the stream was accepted; the signed stream header must say the same, or the import
+            // would treat a link as a move (or the other way round).
+            guard summary.kind == announcedKind else { throw TransferError.malformedFrame }
             do {
                 try await apply(spool, summary)
             } catch let error as SnapshotError {

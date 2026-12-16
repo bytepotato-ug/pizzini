@@ -287,7 +287,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Primero empareja algunos contactos: en un grupo solo puedes invitar a personas con las que te hayas emparejado en persona mediante QR."</string>
     <string name="passcode_56c371">"Código"</string>
     <string name="passcode_must_be_at_least_lld_190056">"El código debe tener al menos %1$d caracteres."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Código bloqueado de forma permanente tras demasiados intentos fallidos. Reinstala la app para recuperarla."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Pegar contacto del portapapeles"</string>
     <string name="pasted_not_yet_verified_1da517">"Pegado, aún sin verificar"</string>
     <string name="pause_voice_message_bc3690">"Pausar mensaje de voz"</string>
@@ -583,6 +582,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Confirmaste este número de seguridad con %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Eliminaste este mensaje"</string>
     <string name="you_re_added_as_admin_443686">"Pasas a ser admin automáticamente. Máximo de %1$d miembros por grupo."</string>
+    <string name="you_re_already_paired_with_a13398">"Ya hay un emparejamiento con %1$s. Pizzini volvió a enviar tu paquete por si no llegó la primera vez."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Escaneaste el código QR de %1$s en este dispositivo. Compara el número de seguridad para pasar a la confianza total."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Te ha añadido a este grupo una persona admin con quien te has emparejado mediante QR. Al unirte se genera en este dispositivo una cadena de claves de remitente que se difunde a los demás miembros para que puedan descifrar tus mensajes."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Tus chats y contactos están aquí. Se está borrando el teléfono antiguo."</string>
