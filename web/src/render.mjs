@@ -40,6 +40,9 @@ export function seal(cls = "") {
 }
 const rule = () => `<div class="rule" aria-hidden="true"><span></span>${seal("seal-s")}<span></span></div>`;
 
+// Symbol of europe.social from its brand kit, inline (CSP: no style attributes).
+const OWN_MARK = '<svg class="own__mark" viewBox="130 130 776 740" aria-hidden="true" focusable="false"><g class="own__ring" fill-rule="evenodd" transform="translate(30 0)"><path d="M803.3400040721,344.5610033318 A367.8,367.8 0 1 0 803.3400040721,655.4389966682 L734.8231353721,623.4890560806 A292.2,292.2 0 1 1 734.8231353721,376.5109439194 Z"/><path d="M688.5552561711,537.8000000000 A221.8,221.8 0 1 0 671.0190671647,593.7367304541 L602.5021984648,561.7867898665 A146.2,146.2 0 0 1 328.7711077718,537.8000000000 Z M328.7711077718,462.2000000000 A146.2,146.2 0 0 1 611.2288922282,462.2000000000 Z"/><path fill="#FFCC00" d="M800.00000,422.00000 L817.51209,475.89667 L874.18241,475.89667 L828.33516,509.20665 L845.84725,563.10333 L800.00000,529.79335 L754.15275,563.10333 L771.66484,509.20665 L725.81759,475.89667 L782.48791,475.89667 Z"/></g></svg>';
+
 // ---- chat window --------------------------------------------------------------------------------------------------------
 function phone(chat, lang, id, opts = {}) {
   const c = chat[lang], d = DEMO[lang];
@@ -221,7 +224,13 @@ ${logInfo(ctx.log, lang, p.verify)}`);
 
   const faq = sec("faq", p.faq.h, `<div class="faq">${p.faq.items.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${inline(a)}</p></details>`).join("\n")}</div>`);
 
-  return [hero, problem, whatif, rule(), chats, rule(), layers, cmp, biz, cant, verify, faq].join("\n");
+  // Notice for our own network europe.social (same company), start page only, after the questions. A plain link, nothing loads
+  // from there. It is about public posts only.
+  const own = `<aside class="own" aria-label="${esc(p.ownAd.label)}: europe.social">${OWN_MARK}
+<div><p class="own-label">${esc(p.ownAd.label)}</p><h2>${esc(p.ownAd.h)}</h2><p>${esc(p.ownAd.text)}</p></div>
+<a class="btn" href="https://europe.social/${lang}" rel="noopener">${esc(p.ownAd.link)}</a></aside>`;
+
+  return [hero, problem, whatif, rule(), chats, rule(), layers, cmp, biz, cant, verify, faq, own].join("\n");
 }
 
 export function businessBody(lang) {

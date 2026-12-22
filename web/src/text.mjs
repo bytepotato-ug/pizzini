@@ -444,6 +444,7 @@ export const PAGES = {
         ],
         logLabel: "Latest log entry", logOf: "entries", logSigned: "signed", logBuild: "build", logHash: "SHA-256 of the relay binary", logVerified: "Both signatures of all entries were verified when this page was built.",
       },
+      ownAd: { label: "Our own ad", h: "What about posts for everyone?", text: "Confidential messages belong in Pizzini. For short public posts we run europe.social: sign in with a passkey, no phone number, a chronological feed without a recommendation algorithm, no ads and no tracking. Pay once, no subscription.", link: "Visit europe.social" },
       faq: {
         h: "Questions",
         items: [
@@ -727,6 +728,7 @@ export const PAGES = {
         ],
         logLabel: "Letzter Logeintrag", logOf: "Einträge", logSigned: "signiert", logBuild: "Build", logHash: "SHA-256 des Relay-Programms", logVerified: "Beide Signaturen aller Einträge wurden beim Bauen dieser Seite geprüft.",
       },
+      ownAd: { label: "Eigenwerbung", h: "Und was alle lesen dürfen?", text: "Vertrauliches gehört in Pizzini. Für kurze öffentliche Posts betreiben wir europe.social: Anmeldung per Passkey ohne Telefonnummer, ein chronologischer Feed ohne Empfehlungsalgorithmus, keine Werbung, kein Tracking. Einmal zahlen, kein Abo.", link: "europe.social ansehen" },
       faq: {
         h: "Fragen",
         items: [
