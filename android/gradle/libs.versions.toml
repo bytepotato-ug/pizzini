@@ -22,6 +22,8 @@ jna = "5.19.1"
 junit = "4.13.2"
 # kotlinx.coroutines 1.10.2 (2025-04): the UniFFI Kotlin bindings of async functions are written against it.
 coroutines = "1.10.2"
+# Google Play Billing 9.1.0, only in the "play" flavor (docs/ANDROID-APP.md, "Purchase").
+billing = "9.1.0"
 
 [libraries]
 # The jar carries the host libraries the JVM unit tests load; the @aar variant
@@ -42,6 +44,7 @@ androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", versi
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExt" }
+billing = { module = "com.android.billingclient:billing", version.ref = "billing" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 [plugins]

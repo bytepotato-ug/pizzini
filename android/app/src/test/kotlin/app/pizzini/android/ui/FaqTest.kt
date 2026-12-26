@@ -172,8 +172,8 @@ class FaqTest {
         "AirPlay", "AirDrop", "Notification Center", "Photos", "Keychain", "TestFlight", "Cydia", "Xcode",
     )
 
-    /** (section, word) pairs that are deliberate. None: the duress passcode answer has its own Android text. */
-    private val allowedIosWording = emptyMap<FaqSection, Set<String>>()
+    /** (section, word) pairs that are deliberate. The answer about the purchase says that iPhone, iPad and Mac are bought separately, in the App Store. */
+    private val allowedIosWording = mapOf(FaqSection.purchase to setOf("App Store"))
 
     @Test
     fun noAnswerDescribesSomethingThatOnlyAnIPhoneHas() {

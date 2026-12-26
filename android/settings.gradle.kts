@@ -34,6 +34,8 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.google\\.android(\\..*)?")
                 includeGroupByRegex("com\\.google\\.testing(\\..*)?")
                 includeGroupByRegex("androidx(\\..*)?")
+                // Play Billing (flavor "play") pulls the small firebase-encoders libraries, published only here.
+                includeGroup("com.google.firebase")
             }
         }
         mavenCentral {
@@ -42,6 +44,7 @@ dependencyResolutionManagement {
             content {
                 excludeGroupByRegex("com\\.android(\\..*)?")
                 excludeGroupByRegex("androidx(\\..*)?")
+                excludeGroup("com.google.firebase")
             }
         }
     }

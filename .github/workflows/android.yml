@@ -59,17 +59,17 @@ jobs:
         working-directory: android
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          ./gradlew --no-daemon --dependency-verification=strict :core:test :app:testDebugUnitTest :core:assembleRelease :app:assembleRelease
+          ./gradlew --no-daemon --dependency-verification=strict :core:test :app:testFossDebugUnitTest :app:testPlayDebugUnitTest :core:assembleRelease :app:assembleRelease
       - name: Hashes of what was built
         run: |
-          sha256sum android/core/build/rust/jniLibs/*/libpizzini_ffi.so android/app/build/outputs/apk/release/*.apk | tee android-hashes.txt
+          sha256sum android/core/build/rust/jniLibs/*/libpizzini_ffi.so android/app/build/outputs/apk/*/release/*.apk | tee android-hashes.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-core
           path: |
             android-hashes.txt
             android/core/build/outputs/aar/*.aar
-            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/*/release/*.apk
             android/core/build/reports/tests/
             android/app/build/reports/tests/
           if-no-files-found: error
@@ -145,7 +145,7 @@ jobs:
             cp -r "$GITHUB_WORKSPACE" "$RUNNER_TEMP/src-$d"
             (cd "$RUNNER_TEMP/src-$d/android" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-$d" \
               ./gradlew --no-daemon --dependency-verification=strict :app:assembleRelease)
-            sha256sum "$RUNNER_TEMP/src-$d/android/app/build/outputs/apk/release/"*.apk | sed "s# .*##" > "$RUNNER_TEMP/apk-$d.txt"
+            sha256sum "$RUNNER_TEMP/src-$d/android/app/build/outputs/apk/"*/release/*.apk | sed "s# .*##" > "$RUNNER_TEMP/apk-$d.txt"
           done
           cat "$RUNNER_TEMP/apk-a.txt"
           diff "$RUNNER_TEMP/apk-a.txt" "$RUNNER_TEMP/apk-b.txt"

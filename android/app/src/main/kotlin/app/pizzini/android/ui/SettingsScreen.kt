@@ -79,6 +79,7 @@ fun SettingsScreen(
 
     ScreenFrame(title = stringResource(R.string.settings_74a883), onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            UnlockSettingsRow(graph.unlock)
             Section(stringResource(R.string.connection_639a40)) {
                 connectionLabel(connection)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                 TextButton(onClick = engine::reconnect) { Text(stringResource(R.string.reconnect_now_f786f0)) }

@@ -34,6 +34,9 @@ class MainActivity : ComponentActivity() {
         graph.lock.controller.onForegrounded()
         graph.ensureLoaded()
         graph.setActivityVisible(true)
+        // The trial may have ended or a purchase been refunded meanwhile.
+        graph.unlock.start()
+        graph.unlock.refresh()
     }
 
     override fun onStop() {

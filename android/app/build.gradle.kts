@@ -36,12 +36,23 @@ android {
         applicationId = "com.bytepotato.pizzini"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+    }
+
+    // Two builds of the same app. "play" sells the one-time purchase through Google Play; "foss" has no billing library and
+    // locks nothing (F-Droid, own builds, the reproducible APK of CI). Only src/play and src/foss differ.
+    flavorDimensions += "store"
+    productFlavors {
+        create("foss") {
+            dimension = "store"
+            isDefault = true
+        }
+        create("play") { dimension = "store" }
     }
 
     sourceSets {
@@ -148,6 +159,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.zxing.core)
+    "playImplementation"(libs.billing)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

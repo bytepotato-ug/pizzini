@@ -33,6 +33,8 @@ import app.pizzini.android.service.WakeLimits
 import app.pizzini.android.service.WakeNotifier
 import app.pizzini.android.service.wakeSync
 import app.pizzini.android.storage.AppStorage
+import app.pizzini.android.store.StorePurchases
+import app.pizzini.android.store.Unlock
 import app.pizzini.android.security.KeystoreEpochKeys
 import app.pizzini.android.security.KeystoreKeyWrapper
 import app.pizzini.android.security.RelaxOutcome
@@ -108,6 +110,9 @@ class AppGraph(private val app: Application) {
     private val _phase = MutableStateFlow<Phase>(Phase.Loading)
     val phase: StateFlow<Phase> = _phase.asStateFlow()
     private val prefs = app.getSharedPreferences("pizzini.ui", Context.MODE_PRIVATE)
+
+    /** Trial and purchase (store/Unlock.kt). */
+    val unlock = Unlock(StorePurchases(app), prefs)
 
     private var wrapper: AdaptiveKeyWrapper? = null
 
