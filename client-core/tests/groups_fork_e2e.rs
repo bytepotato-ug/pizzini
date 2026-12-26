@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use common::{fast_timing, Relay};
 use pizzini_client_core::actions::{RowKind, Side};
-use pizzini_client_core::client::{Client, ClientConfig};
+use pizzini_client_core::client::{Client, ClientConfig, LinkState};
 use pizzini_client_core::connector::{BoxStream, ConnectFuture, Connector};
 use pizzini_client_core::envelope::Inner;
 use pizzini_client_core::fleet::RelayDescriptor;
@@ -379,6 +379,14 @@ async fn trio_with_two_admins(relays: &[(String, u16)]) -> (Peer, Peer, Peer, Pe
     let b2 = link_second_device(&b1, "B2", relays, &[&a, &c]).await;
     eventually(60, "A and C learn B's list", || a.m.devices_of(&b1.id) == vec![1, 2] && c.m.devices_of(&b1.id) == vec![1, 2]).await;
     eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+    // The first contact with a second device makes A, B and C dial their relays again with protocol 4
+    // (`reconnect_if_protocol_changed`). Until that has settled, creating a group is refused with NoRelayReady, and a frame that
+    // the relay is just writing to a connection being closed is gone: a relay queues for the offline, it does not repeat what
+    // it has written (PROTOCOL 9.4). This file tests the operation chain, so it starts on settled links.
+    eventually(60, "every link runs protocol 4", || {
+        [&a, &b1, &b2, &c].iter().all(|p| p.client.links().iter().all(|l| l.state() == LinkState::Connected && l.wire_version().is_some_and(|v| v >= 4)))
+    })
+    .await;
     let gid = a.m.create_group("Admins", &[b1.id.clone(), c.id.clone()]).await.expect("create");
     for p in [&b1, &b2, &c] {
         let what = format!("{} holds the invitation", p.name);
