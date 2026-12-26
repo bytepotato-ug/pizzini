@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use common::{fast_timing, Relay};
 use pizzini_client_core::actions::{RowKind, Side};
-use pizzini_client_core::client::{Client, ClientConfig};
+use pizzini_client_core::client::{Client, ClientConfig, LinkState};
 use pizzini_client_core::connector::{BoxStream, ConnectFuture, Connector};
 use pizzini_client_core::envelope::{AccountChange, Inner};
 use pizzini_client_core::fleet::RelayDescriptor;
@@ -671,6 +671,13 @@ async fn removing_a_device_revokes_the_chains_issued_to_it_on_both_sides() {
     let b2 = link_second_device(&b1, &relays, &[&a]).await;
     eventually(60, "A learns B's list", || a.m.devices_of(&b1.id) == vec![1, 2]).await;
     drop(b2);
+    // Learning about the second device makes A and B1 dial their relay again with protocol 4 (`reconnect_if_protocol_changed`).
+    // A frame the relay is just writing to a connection being closed is gone (PROTOCOL 9.4). This test is about the revoked
+    // chains, so the removal goes out on settled links.
+    eventually(60, "both links run protocol 4", || {
+        [&a, &b1].iter().all(|p| p.client.links().iter().all(|l| l.state() == LinkState::Connected && l.wire_version().is_some_and(|v| v >= 4)))
+    })
+    .await;
 
     // A chain for each device of B at A, and for each sibling device at B1 (device 1 itself never gets one of its own).
     let row = |n: u8, who: &[u8], device: u8| IssuedChain::new([n; 16], who.to_vec(), device, [n; 32], 16384, 1, 0);
