@@ -42,10 +42,39 @@ struct UnlockRulesTests {
     }
 }
 
+/// On iOS always true, so an empty store is a failure there. An ad hoc signed Mac host may get no products from the test
+/// store; the purchase code is the same on both, so the flow is then left to the iOS run.
+@MainActor
+enum StoreKitTestSupport {
+    private final class BundleToken {}
+
+    /// Tenths of a second until an approval or a refund has to show. The Mac test store takes 15 s (measured on macOS 27).
+    #if os(macOS)
+    static let changePolls = 450
+    #else
+    static let changePolls = 50
+    #endif
+
+    static func usable() async -> Bool {
+        #if os(macOS)
+        guard let url = Bundle(for: BundleToken.self).url(forResource: "Pizzini", withExtension: "storekit"),
+              let session = try? SKTestSession(contentsOf: url) else { return false }
+        session.resetToDefaultState()
+        for _ in 0..<100 {
+            if let found = try? await Product.products(for: [Unlock.unlockProductID, Unlock.trialProductID]), found.count == 2 { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+        #else
+        return true
+        #endif
+    }
+}
+
 /// The whole flow against Apple's local StoreKit test store
 /// (Pizzini.storekit), not against assumptions.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .enabled("the StoreKit test store gives this Mac test host no products") { await StoreKitTestSupport.usable() })
 struct UnlockStoreKitTests {
     private final class BundleToken {}
 
@@ -93,8 +122,12 @@ struct UnlockStoreKitTests {
 
         let pending = try #require(session.allTransactions().first { $0.productIdentifier == Unlock.unlockProductID })
         try session.approveAskToBuyTransaction(identifier: pending.identifier)
-        for _ in 0..<50 where unlock.entitlement != .purchased {
+        for _ in 0..<StoreKitTestSupport.changePolls where unlock.entitlement != .purchased {
             try await Task.sleep(for: .milliseconds(100))
+            #if os(macOS)
+            // The Mac test store sends no update for an approval; the app asks again whenever it becomes active.
+            await unlock.refresh()
+            #endif
         }
         #expect(unlock.entitlement == .purchased)
         #expect(!unlock.isPending)
@@ -109,7 +142,7 @@ struct UnlockStoreKitTests {
 
         let bought = try #require(session.allTransactions().first { $0.productIdentifier == Unlock.unlockProductID })
         try session.refundTransaction(identifier: bought.identifier)
-        for _ in 0..<50 where unlock.entitlement == .purchased {
+        for _ in 0..<StoreKitTestSupport.changePolls where unlock.entitlement == .purchased {
             try await Task.sleep(for: .milliseconds(100))
             await unlock.refresh()
         }
