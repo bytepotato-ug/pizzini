@@ -453,14 +453,14 @@ extension TransparencyLog {
             // (no shared cookie jar — F-TOR-02).
             session = ClearnetSession.make()
         }
-        // The body is read as a stream and abandoned the moment it passes
+        // The body is read in blocks and abandoned the moment it passes
         // the limit `evaluate` enforces anyway, so a hostile or broken
         // host cannot make the app buffer an unbounded download before
         // any line is looked at.
-        var data = Data()
-        var responseETag: String?
+        let data: Data
+        let responseETag: String?
         do {
-            let (stream, response) = try await session.bytes(for: request)
+            let (body, response) = try await LimitedDownload.load(request, session: session, maxBytes: Limits.maxLogBytes)
             guard let http = response as? HTTPURLResponse else {
                 throw FetchError.http("non-HTTP response")
             }
@@ -471,17 +471,11 @@ extension TransparencyLog {
                 throw FetchError.http("HTTP \(http.statusCode)")
             }
             responseETag = http.value(forHTTPHeaderField: "ETag")
-            if http.expectedContentLength > Int64(Limits.maxLogBytes) {
-                throw FetchError.http("response too large")
-            }
-            for try await byte in stream {
-                data.append(byte)
-                if data.count > Limits.maxLogBytes {
-                    throw FetchError.http("response too large")
-                }
-            }
+            data = body
         } catch let error as FetchError {
             throw error
+        } catch is LimitedDownload.TooLarge {
+            throw FetchError.http("response too large")
         } catch {
             throw FetchError.http("network error: \(error.localizedDescription)")
         }
