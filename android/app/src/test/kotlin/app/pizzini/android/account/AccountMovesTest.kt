@@ -355,7 +355,12 @@ class AccountMovesTest {
             assertEquals(AddResult.Added(bob.id), runBlocking { alice.engine.addContact(bob.card, "Bob") })
             await("the session") { alice.engine.contacts.value.firstOrNull { it.idHex == bob.id && it.sessionReady } }
             runBlocking { alice.engine.sendText(bob.id, "before the backup") }
-            await("the text") { alice.engine.chat(bob.id).value.filterIsInstance<app.pizzini.android.engine.ChatRow.Message>().firstOrNull { it.text == "before the backup" } }
+            // The row of the core, which has a reference: a text that still waits for a delivery token shows at once as well,
+            // but only what was sent is in the backup.
+            await("the text") {
+                alice.engine.chat(bob.id).value.filterIsInstance<app.pizzini.android.engine.ChatRow.Message>()
+                    .firstOrNull { it.text == "before the backup" && it.referenceHex.isNotEmpty() }
+            }
             val fileRow = sendNote(alice, bob)
             assertTrue(alice.engine.flushNow())
 
