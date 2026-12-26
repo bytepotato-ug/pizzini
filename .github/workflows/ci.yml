@@ -359,6 +359,7 @@ jobs:
           EOF
           xcodebuild test -project pizzini/pizzini.xcodeproj -scheme pizzini \
             -destination 'platform=macOS' -derivedDataPath build.noindex/mac \
+            -resultBundlePath "$RUNNER_TEMP/mac.xcresult" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER= \
             CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/mac-ci.entitlements" > "$RUNNER_TEMP/mac-test.log" 2>&1 &
@@ -373,8 +374,15 @@ jobs:
             kill "$build" || true
             exit 1
           fi
-          wait "$build" \
-            || { grep -E -A2 ' error: |error: |Test .* failed|✘' "$RUNNER_TEMP/mac-test.log" | head -n 120; tail -n 40 "$RUNNER_TEMP/mac-test.log"; exit 1; }
+          # The log mixes app output into the test lines, so the failures come
+          # from the result bundle; compiler errors only stand in the log.
+          if ! wait "$build"; then
+            python3 scripts/failed-tests.py "$RUNNER_TEMP/mac.xcresult" || true
+            grep -E '^/.*: error: |^error: |Restarting after|\*\* .* FAILED' "$RUNNER_TEMP/mac-test.log" > "$RUNNER_TEMP/mac-errors.txt" || true
+            sed -n '1,80p' "$RUNNER_TEMP/mac-errors.txt"
+            tail -n 40 "$RUNNER_TEMP/mac-test.log"
+            exit 1
+          fi
           grep -E 'Test run with|TEST SUCCEEDED' "$RUNNER_TEMP/mac-test.log"
       - name: Strict ATS still holds for the Mac project settings
         run: |
