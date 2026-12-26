@@ -263,6 +263,16 @@ table.plain td, table.plain tbody th { min-width: 180px; }
 .faq details p { margin: 0 0 18px; padding: 0 44px 0 4px; color: var(--muted); }
 address { font-style: normal; margin-bottom: 1em; }
 
+/* ---- notice for our own network europe.social ---- */
+.own { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px 30px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 26px 28px; }
+.own__mark { width: 58px; height: auto; }
+.own__ring { fill: #000; }
+.own h2 { font-size: 1.4rem; margin: 0 0 0.3em; }
+.own p { margin: 0; color: var(--muted); }
+.own .own-label { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.2em; }
+@media (prefers-color-scheme: dark) { .own__ring { fill: #faf8f2; } }
+@media (max-width: 860px) { .own { grid-template-columns: minmax(0, 1fr); } .own .btn { justify-self: start; } }
+
 /* ---- footer ---- */
 .foot { border-top: 1px solid var(--line); background: var(--bg2); margin-top: clamp(64px, 9vw, 120px); padding-block: 36px; font-size: 0.93rem; }
 .foot-grid { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 24px 40px; align-items: start; }

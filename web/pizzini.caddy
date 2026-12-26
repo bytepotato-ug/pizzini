@@ -31,7 +31,7 @@ pizzini.app, www.pizzini.app {
 		header @recht X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
 		@recht_bot {
 			path_regexp recht_bot (?i)^/(privacy|datenschutz|imprint|impressum)(/.*)?$
-			header_regexp User-Agent `(?i)(\bbot\b|bot/|crawl|spider|slurp|scrap|headless|lighthouse|python|curl|wget|httpx|okhttp|axios|node-fetch|undici|go-http|java/|libwww|gptbot|chatgpt|oai-search|claude|anthropic|perplexity|google-extended|googleother|applebot|meta-external|facebookexternal|amazonbot|ccbot|cohere|bytespider|diffbot|petalbot|yandex|baidu|semrush|ahrefs|archive)`
+			header_regexp User-Agent `(?i)(\bbot\b|bot/|crawl|spider|slurp|scrap|headless|lighthouse|python|curl|wget|httpx|okhttp|axios|node-fetch|undici|go-http|java/|libwww|gptbot|chatgpt|oai-search|claude|anthropic|perplexity|google-extended|googleother|applebot|meta-external|facebookexternal|amazonbot|ccbot|cohere|bytespider|diffbot|petalbot|yandex.com/bots|yandexbot|baiduspider|baidu.com/search|semrush|ahrefs|archive|mistral|adsbot|mediapartners|inspectiontool|googlebot|google-(?:[^c]|c[^w]|cw[^s])|-google|googledocs|googlemessages|googleimageproxy|google.web.preview|google.favicon|pageburst|amzn-|slackbot|slack-imgproxy|yeti/|webindexer|microsoftpreview|bingvideopreview)`
 		}
 		@recht_ohne_ua {
 			path_regexp recht_leer (?i)^/(privacy|datenschutz|imprint|impressum)(/.*)?$

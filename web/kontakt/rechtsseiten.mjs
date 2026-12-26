@@ -49,12 +49,20 @@ export function fuelleRecht(html, werte, istRecht, fehler) {
 }
 
 // Dieselbe Liste wie $ks_automat in nginx-http.conf (leerer User-Agent separat, siehe caddyAutomat).
-export const BOT = String.raw`(?i)(\bbot\b|bot/|crawl|spider|slurp|scrap|headless|lighthouse|python|curl|wget|httpx|okhttp|axios|node-fetch|undici|go-http|java/|libwww|gptbot|chatgpt|oai-search|claude|anthropic|perplexity|google-extended|googleother|applebot|meta-external|facebookexternal|amazonbot|ccbot|cohere|bytespider|diffbot|petalbot|yandex|baidu|semrush|ahrefs|archive)`;
+// Zwei bewusste Feinheiten:
+// - „google-“ sperrt jeden Abrufer von Google mit diesem Vorsatz, nur nicht Google-CWS (deshalb die Form
+//   google-(?:[^c]|c[^w]|cw[^s])): Das ist der Abrufer des Chrome Web Store für die Adressen, die im Store-Eintrag
+//   hinterlegt sind, also auch die Datenschutzerklärung. Eine dort nicht abrufbare Datenschutzadresse nennt der
+//   Store als Ablehnungsgrund.
+// - Yandex und Baidu stehen nur mit den Kennungen ihrer Roboter in der Liste (yandex.com/bots, yandexbot,
+//   baiduspider, baidu.com/search), nicht mit dem bloßen Namen: Die Such-Apps beider Anbieter tragen den Namen
+//   im User-Agent, und davor sitzen Menschen.
+export const BOT = String.raw`(?i)(\bbot\b|bot/|crawl|spider|slurp|scrap|headless|lighthouse|python|curl|wget|httpx|okhttp|axios|node-fetch|undici|go-http|java/|libwww|gptbot|chatgpt|oai-search|claude|anthropic|perplexity|google-extended|googleother|applebot|meta-external|facebookexternal|amazonbot|ccbot|cohere|bytespider|diffbot|petalbot|yandex.com/bots|yandexbot|baiduspider|baidu.com/search|semrush|ahrefs|archive|mistral|adsbot|mediapartners|inspectiontool|googlebot|google-(?:[^c]|c[^w]|cw[^s])|-google|googledocs|googlemessages|googleimageproxy|google.web.preview|google.favicon|pageburst|amzn-|slackbot|slack-imgproxy|yeti/|webindexer|microsoftpreview|bingvideopreview)`;
 
 /** KI- und Archiv-Crawler für robots.txt (je Rechtsseite ein Disallow). */
 export const KI_CRAWLER = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "Claude-User", "anthropic-ai",
   "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended", "meta-externalagent", "Amazonbot", "CCBot", "cohere-ai",
-  "Bytespider", "ia_archiver", "archive.org_bot"];
+  "Bytespider", "MistralAI-User", "MistralAI-Index", "MistralAI-Training", "ia_archiver", "archive.org_bot"];
 
 /** robots.txt-Teil: KI-/Archiv-Crawler dürfen alles außer den Rechtsseiten. Kein Disallow für `*`. */
 export function robotsKI(pfade, zusatz = []) {
@@ -63,7 +71,8 @@ export function robotsKI(pfade, zusatz = []) {
 
 /**
  * Caddy-Zeilen (für einen Site-Block, innerhalb von `route`): Rechtsseiten (pfad = Regex auf den Pfad, Go-Syntax,
- * ohne (?i)) liefern jedem Automaten 403, auch dem leeren User-Agent; dazu X-Robots-Tag.
+ * ohne (?i)) liefern jedem Automaten 403, auch dem leeren User-Agent; dazu X-Robots-Tag. Bewusste Ausnahme in BOT:
+ * Google-CWS (siehe Kommentar dort). Die beiden erzeugten Kommentarzeilen nennen sie nicht, damit bestehende Caddy-Dateien gleich bleiben.
  * `einzug` = Tabs der Zeilen. Muss VOR file_server/handle stehen.
  */
 export function caddyAutomat(pfad, einzug = "\t\t") {
