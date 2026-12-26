@@ -36,7 +36,7 @@ export const pages = {
     en: {
       path: "/",
       title: "Pizzini: private chat over Tor, post-quantum",
-      description: "End-to-end encrypted private chat over Tor. Post-quantum. No phone number, no account. Open source, in beta.",
+      description: "End-to-end encrypted private chat over Tor. Post-quantum. No phone number, no account. Open source.",
       h1: "Pizzini",
       lead: "End-to-end encrypted private chat over Tor. Post-quantum. No phone number.",
       blocks: [
@@ -52,8 +52,8 @@ export const pages = {
           "- No analytics, no advertising, no tracking or crash-reporting software in the app. It uses open-source libraries (for example libsignal and the Tor client Arti) whose source is public.",
           "- Relay programs are built reproducibly and their hashes are signed in a public transparency log.",
         ] },
-        { h: "Beta, and what is not protected", p: [
-          "Pizzini is in beta. It has not had an external security audit yet. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Do not rely on it for your safety before you have read [what it protects and what it does not](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md).",
+        { h: "No external audit yet, and what is not protected", p: [
+          "Pizzini has not had an external security audit yet. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Do not rely on it for your safety before you have read [what it protects and what it does not](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md).",
           "Two limits worth knowing: relays see technical metadata (the random address of a connected account, connection times, the destination, size and timing of each message), and all three relays currently run on one server in Germany that we operate. Spreading them across operators and countries is on the roadmap.",
         ] },
         { h: "Follow along", p: [
@@ -64,7 +64,7 @@ export const pages = {
     de: {
       path: "/de/",
       title: "Pizzini: privater Chat über Tor, post-quantum",
-      description: "Ende-zu-Ende-verschlüsselter, privater Chat über Tor. Post-quantum. Keine Telefonnummer, kein Konto. Open Source, in der Beta.",
+      description: "Ende-zu-Ende-verschlüsselter, privater Chat über Tor. Post-quantum. Keine Telefonnummer, kein Konto. Open Source.",
       h1: "Pizzini",
       lead: "Ende-zu-Ende-verschlüsselter, privater Chat über Tor. Post-quantum. Ohne Telefonnummer.",
       blocks: [
@@ -80,8 +80,8 @@ export const pages = {
           "- Keine Analyse, keine Werbung, keine Tracking- oder Absturzmelde-Software in der App. Sie nutzt quelloffene Bibliotheken (zum Beispiel libsignal und den Tor-Client Arti), deren Quelltext öffentlich ist.",
           "- Relay-Programme werden reproduzierbar gebaut, ihre Prüfsummen stehen signiert in einem öffentlichen Transparenzlog.",
         ] },
-        { h: "Beta, und was nicht geschützt ist", p: [
-          "Pizzini ist in der Beta. Es hatte noch kein externes Sicherheitsaudit. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Verlassen Sie sich für Ihre Sicherheit nicht darauf, bevor Sie gelesen haben, [was es schützt und was nicht](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch).",
+        { h: "Noch kein externes Audit, und was nicht geschützt ist", p: [
+          "Pizzini hatte noch kein externes Sicherheitsaudit. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Verlassen Sie sich für Ihre Sicherheit nicht darauf, bevor Sie gelesen haben, [was es schützt und was nicht](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch).",
           "Zwei Grenzen, die Sie kennen sollten: Relays sehen technische Metadaten (die zufällige Adresse eines verbundenen Kontos, Verbindungszeiten, Ziel, Größe und Zeitpunkt jeder Nachricht), und alle drei Relays laufen derzeit auf einem Server in Deutschland, den wir betreiben. Sie auf mehrere Betreiber und Länder zu verteilen, steht auf der Roadmap.",
         ] },
         { h: "Auf dem Laufenden bleiben", p: [
@@ -107,13 +107,13 @@ export const pages = {
         { h: "Questions and answers", faq: [
           ["Do I need a phone number or an account?", "No. Pizzini has no accounts. You add a contact by scanning a QR code or pasting a contact card, ideally in person."],
           ["Who can read my messages?", "Only you and the person you write to. Messages are end-to-end encrypted. The relay servers see technical metadata (the random address of a connected account, connection times, the destination, size and timing of each message) but not what is written and not your IP address, because the app connects through Tor. The full list is in the [security model](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md)."],
-          ["What does \"beta\" mean?", "Pizzini has not had an independent security audit yet. The complete source code is public, so anyone can audit it, and we invite security researchers to do so and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Until then, treat Pizzini as software that can still contain flaws."],
+          ["Has Pizzini been audited?", "Pizzini has not had an independent security audit yet. The complete source code is public, so anyone can audit it, and we invite security researchers to do so and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Until then, treat Pizzini as software that can still contain flaws."],
           ["Why does connecting take a moment?", "The app reaches its relays through Tor, which has to build a connection first. That takes longer than a normal connection."],
           ["Which notifications does Pizzini send?", "A wake-up with the fixed text \"New message\". It never names a sender and never contains message content. On iPhone it travels through Apple's push service, on Android through the push app (UnifiedPush) you choose. Details are in the [privacy policy](/privacy/)."],
           ["I got a new phone. How do I move my chats?", "Pizzini can transfer everything directly from your old phone over your local network (you scan a QR code and compare a six digit number on both phones), or you can save an encrypted backup file with a 128-bit recovery key. We hold no copy of your chats and cannot restore them for you. Without a transfer or a backup, you have to pair with your contacts again."],
           ["Can you reset my passcode or recover my messages?", "No. Everything is encrypted on your device, and we have no account and no key of yours. That is the point of the design."],
           ["How do I delete my data?", "Delete the app: this removes the messages, contacts and keys on that device. Pizzini has no account to close. Messages still waiting at a relay expire after at most 7 days, and a stored push registration after 30 days without a refresh. Pizzini also has a duress passcode that wipes the app's data cryptographically."],
-          ["Is it free? Are there purchases?", "Pizzini is a paid app: you buy it once from the App Store or Google Play. There are no in-app purchases and no subscription. See the [terms](/terms/)."],
+          ["Is it free? Are there purchases?", "The download is free, and you can use everything free for 3 days. After that you unlock Pizzini with a single purchase in the app. Without it, sending, adding contacts and creating groups are locked; receiving, reading, backups and deleting always work. No subscription. See the [terms](/terms/)."],
           ["Where is the source code?", "In the [GitHub repository](https://github.com/bytepotato-ug/pizzini), under the AGPL-3.0-or-later license. The relay program is built reproducibly, and its signed hashes are in the transparency log in the same repository."],
         ] },
       ],
@@ -133,13 +133,13 @@ export const pages = {
         { h: "Fragen und Antworten", faq: [
           ["Brauche ich eine Telefonnummer oder ein Konto?", "Nein. Pizzini hat keine Konten. Sie fügen einen Kontakt hinzu, indem Sie einen QR-Code scannen oder eine Kontaktkarte einfügen, am besten persönlich."],
           ["Wer kann meine Nachrichten lesen?", "Nur Sie und die Person, der Sie schreiben. Nachrichten sind Ende-zu-Ende-verschlüsselt. Die Relay-Server sehen technische Metadaten (die zufällige Adresse eines verbundenen Kontos, Verbindungszeiten, Ziel, Größe und Zeitpunkt jeder Nachricht), aber nicht, was geschrieben wird, und nicht Ihre IP-Adresse, weil die App über Tor verbindet. Die vollständige Liste steht im [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch)."],
-          ["Was heißt „Beta“?", "Pizzini hatte noch kein unabhängiges Sicherheitsaudit. Der vollständige Quellcode ist öffentlich, jeder kann ihn prüfen, und wir laden Sicherheitsforschende ein, das zu tun und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Bis dahin ist Pizzini Software, die noch Fehler enthalten kann."],
+          ["Wurde Pizzini unabhängig geprüft?", "Pizzini hatte noch kein unabhängiges Sicherheitsaudit. Der vollständige Quellcode ist öffentlich, jeder kann ihn prüfen, und wir laden Sicherheitsforschende ein, das zu tun und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Bis dahin ist Pizzini Software, die noch Fehler enthalten kann."],
           ["Warum dauert das Verbinden einen Moment?", "Die App erreicht ihre Relays über Tor, das zuerst eine Verbindung aufbauen muss. Das dauert länger als eine normale Verbindung."],
           ["Welche Mitteilungen schickt Pizzini?", "Einen Weckruf mit dem festen Text „New message“. Er nennt nie einen Absender und enthält nie Nachrichteninhalt. Auf dem iPhone läuft er über Apples Push-Dienst, auf Android über die Push-App (UnifiedPush), die Sie wählen. Einzelheiten stehen in der [Datenschutzerklärung](/datenschutz/)."],
           ["Ich habe ein neues Handy. Wie ziehe ich meine Chats um?", "Pizzini kann alles direkt vom alten Handy über Ihr lokales Netz übertragen (Sie scannen einen QR-Code und vergleichen auf beiden Handys eine sechsstellige Zahl), oder Sie speichern eine verschlüsselte Sicherungsdatei mit einem 128-Bit-Wiederherstellungsschlüssel. Wir haben keine Kopie Ihrer Chats und können sie nicht für Sie wiederherstellen. Ohne Übertragung oder Sicherung müssen Sie sich mit Ihren Kontakten neu koppeln."],
           ["Können Sie meinen Code zurücksetzen oder meine Nachrichten wiederherstellen?", "Nein. Alles ist auf Ihrem Gerät verschlüsselt, und wir haben weder ein Konto noch einen Schlüssel von Ihnen. Das ist der Sinn der Konstruktion."],
           ["Wie lösche ich meine Daten?", "Löschen Sie die App: Das entfernt Nachrichten, Kontakte und Schlüssel auf diesem Gerät. Ein Konto, das man schließen müsste, gibt es nicht. Nachrichten, die noch an einem Relay warten, verfallen nach höchstens 7 Tagen, eine gespeicherte Push-Anmeldung nach 30 Tagen ohne Erneuerung. Pizzini hat außerdem einen Not-Code, der die Daten der App kryptografisch löscht."],
-          ["Ist es kostenlos? Gibt es Käufe?", "Pizzini ist eine bezahlte App: Sie kaufen sie einmal im App Store oder bei Google Play. Es gibt keine In-App-Käufe und kein Abo. Siehe die [Nutzungsbedingungen](/nutzungsbedingungen/)."],
+          ["Ist es kostenlos? Gibt es Käufe?", "Der Download ist kostenlos, und Sie können 3 Tage lang alles kostenlos nutzen. Danach schalten Sie Pizzini mit einem einmaligen Kauf in der App frei. Ohne ihn sind Senden, neue Kontakte und neue Gruppen gesperrt; Empfangen, Lesen, Sichern und Löschen gehen immer. Kein Abo. Siehe die [Nutzungsbedingungen](/nutzungsbedingungen/)."],
           ["Wo ist der Quellcode?", "Im [GitHub-Repository](https://github.com/bytepotato-ug/pizzini), unter der Lizenz AGPL-3.0-or-later. Das Relay-Programm wird reproduzierbar gebaut, und seine signierten Prüfsummen stehen im Transparenzlog im selben Repository."],
         ] },
       ],
@@ -150,7 +150,7 @@ export const pages = {
     en: {
       path: "/terms/",
       title: "Pizzini terms of use",
-      description: "Terms of use for the Pizzini app: license, beta status, price and liability.",
+      description: "Terms of use for the Pizzini app: license, trial, price and liability.",
       h1: "Terms of use",
       blocks: [
         { h: "Provider", p: ["Pizzini is provided by {{company}}. Contact and address: see the [imprint](/imprint/)."] },
@@ -158,11 +158,11 @@ export const pages = {
           "The source code of Pizzini is free software under the GNU Affero General Public License, version 3 or later. Its terms are in the [repository](https://github.com/bytepotato-ug/pizzini/blob/main/LICENSE).",
           "The app that you download from the Apple App Store is licensed to you under Apple's Licensed Application End User License Agreement (Standard EULA), which you can read at https://www.apple.com/legal/internet-services/itunes/dev/stdeula/. On Google Play, these terms apply together with the Google Play Terms of Service.",
         ] },
-        { h: "Beta", p: [
-          "Pizzini is in beta and has not had an independent security audit yet. It can contain flaws and can change. Read the [security model](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) before you rely on Pizzini where your safety is at stake.",
+        { h: "No independent audit yet", p: [
+          "Pizzini has not had an independent security audit yet. It can contain flaws and can change. Read the [security model](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) before you rely on Pizzini where your safety is at stake.",
         ] },
         { h: "Price and purchase", p: [
-          "Pizzini is a paid app. You buy it once from the Apple App Store or Google Play; the price is shown in the store. There are no in-app purchases and no subscription, and the app contains no purchase function and no payment link. Source code and builds you compile yourself remain free software as described above.",
+          "The app is free to download. A free trial gives you all functions for 3 days; it ends by itself, costs nothing and does not turn into a purchase. After that you can unlock the app for good with a single in-app purchase; the price is shown in the app before you buy. There is no subscription. Without the purchase, sending messages, adding contacts and creating groups are locked after the trial. Receiving and reading messages, backup, transfer, the app lock and deleting your data always work. A purchase in the App Store covers iPhone, iPad and Mac with the same Apple Account; a purchase on Google Play covers Android devices with the same Google account. Source code and builds you compile yourself remain free software as described above.",
           "Payment, refunds, Family Sharing and your right of withdrawal are handled by Apple or Google under their terms. We receive no information about who buys.",
         ] },
         { h: "Your responsibility", p: [
@@ -176,7 +176,7 @@ export const pages = {
     de: {
       path: "/nutzungsbedingungen/",
       title: "Pizzini Nutzungsbedingungen",
-      description: "Nutzungsbedingungen der App Pizzini: Lizenz, Beta-Status, Kaufpreis und Haftung.",
+      description: "Nutzungsbedingungen der App Pizzini: Lizenz, Testphase, Kaufpreis und Haftung.",
       h1: "Nutzungsbedingungen",
       blocks: [
         { h: "Anbieter", p: ["Pizzini wird angeboten von der {{company}}. Kontakt und Anschrift: siehe [Impressum](/impressum/)."] },
@@ -184,15 +184,15 @@ export const pages = {
           "Der Quellcode von Pizzini ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Die Bedingungen stehen im [Repository](https://github.com/bytepotato-ug/pizzini/blob/main/LICENSE).",
           "Die App, die Sie aus dem Apple App Store laden, wird Ihnen unter Apples Endbenutzer-Lizenzvertrag für lizenzierte Anwendungen (Standard-EULA) lizenziert; Sie können ihn unter https://www.apple.com/legal/internet-services/itunes/dev/stdeula/ lesen. Bei Google Play gelten diese Bedingungen zusammen mit den Nutzungsbedingungen von Google Play.",
         ] },
-        { h: "Beta", p: [
-          "Pizzini ist in der Beta und hatte noch kein unabhängiges Sicherheitsaudit. Es kann Fehler enthalten und sich ändern. Lesen Sie das [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch), bevor Sie sich auf Pizzini verlassen, wo Ihre Sicherheit auf dem Spiel steht.",
+        { h: "Noch kein unabhängiges Audit", p: [
+          "Pizzini hatte noch kein unabhängiges Sicherheitsaudit. Es kann Fehler enthalten und sich ändern. Lesen Sie das [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch), bevor Sie sich auf Pizzini verlassen, wo Ihre Sicherheit auf dem Spiel steht.",
         ] },
         { h: "Preis und Kauf", p: [
-          "Pizzini ist eine bezahlte App. Sie kaufen sie einmal im Apple App Store oder bei Google Play; der Preis steht im Store. Es gibt keine In-App-Käufe und kein Abo, und die App enthält weder eine Kauffunktion noch einen Zahlungslink. Der Quelltext und selbst gebaute Fassungen bleiben freie Software, wie oben beschrieben.",
+          "Der Download der App ist kostenlos. Eine kostenlose Testphase gibt Ihnen 3 Tage lang alle Funktionen; sie endet von selbst, kostet nichts und wird nicht zu einem Kauf. Danach können Sie die App mit einem einmaligen In-App-Kauf dauerhaft freischalten; der Preis steht vor dem Kauf in der App. Es gibt kein Abo. Ohne den Kauf sind nach der Testphase das Senden von Nachrichten, das Hinzufügen von Kontakten und das Erstellen von Gruppen gesperrt. Empfangen und Lesen von Nachrichten, Sicherung, Übertragung, App-Sperre und das Löschen Ihrer Daten gehen immer. Ein Kauf im App Store gilt für iPhone, iPad und Mac mit demselben Apple Account, ein Kauf bei Google Play für Android-Geräte mit demselben Google-Konto. Der Quelltext und selbst gebaute Fassungen bleiben freie Software, wie oben beschrieben.",
           "Zahlung, Erstattungen, Familienfreigabe und Ihr Widerrufsrecht wickeln Apple oder Google nach ihren Bedingungen ab. Wir erhalten keine Angaben dazu, wer kauft.",
         ] },
         { h: "Ihre Verantwortung", p: [
-          "Bewahren Sie Ihren Code, Ihren Wiederherstellungsschlüssel und Ihr Gerät sicher auf. Wir können sie nicht zurücksetzen und Ihre Nachrichten nicht wiederherstellen, weil wir beides nicht haben. Bitte nutze Pizzini rechtmäßig.",
+          "Bewahren Sie Ihren Code, Ihren Wiederherstellungsschlüssel und Ihr Gerät sicher auf. Wir können sie nicht zurücksetzen und Ihre Nachrichten nicht wiederherstellen, weil wir beides nicht haben. Bitte nutzen Sie Pizzini rechtmäßig.",
         ] },
         { h: "Haftung", p: [
           "Wir haften unbeschränkt bei Vorsatz, grober Fahrlässigkeit, Verletzung von Leben, Körper oder Gesundheit und nach dem Produkthaftungsgesetz. Bei leichter Fahrlässigkeit haften wir nur für die Verletzung wesentlicher Vertragspflichten, und dann begrenzt auf den typischen, vorhersehbaren Schaden. Gesetzliche Rechte von Verbrauchern bleiben unberührt.",
@@ -245,7 +245,7 @@ export const pages = {
           "You create a backup file yourself and save it where you choose. It is encrypted with a recovery key that only you hold. Pizzini uploads nothing and we receive nothing. A transfer to a new phone goes directly between your two phones over your local network.",
         ] },
         { h: "Purchase", p: [
-          "Apple (App Store) or Google (Google Play) processes the sale of the app as an independent controller. We receive no personal data about who buys, only sales figures without personal reference. The app has no in-app purchase and sends no receipts to a server of ours.",
+          "Apple (App Store) or Google (Google Play) processes the sale of the app as an independent controller. We receive no personal data about who buys, only sales figures without personal reference. The trial and the purchase in the app run through Apple's or Google's own purchase function, not over Tor. Apple or Google therefore learns that you use Pizzini and, if you buy, that you bought it; neither learns your contacts, your messages or your Pizzini address from this. The app checks the purchase on your device and sends no receipts to a server of ours; the relays learn nothing about it. In the Android version from Google Play we switched off the usage reporting of Google's billing library.",
         ] },
         { h: "This website", p: [
           "The website is hosted on a server of Hetzner Online GmbH in Finland and delivered through Cloudflare, Inc. (content delivery and protection against attacks). Cloudflare processes your IP address and technical data of each request to deliver the page and protect it. The legal basis is our legitimate interest in a secure and fast website (Art. 6(1)(f) GDPR). Cloudflare is certified under the EU-U.S. Data Privacy Framework, and Cloudflare's data processing addendum applies to our use of the service.",
@@ -309,7 +309,7 @@ export const pages = {
           "Eine Sicherungsdatei erstellen Sie selbst und speichern sie, wo Sie wollen. Sie ist mit einem Wiederherstellungsschlüssel verschlüsselt, den nur Sie haben. Pizzini lädt nichts hoch, und wir erhalten nichts. Eine Übertragung auf ein neues Handy läuft direkt zwischen Ihren beiden Handys über Ihr lokales Netz.",
         ] },
         { h: "Kauf", p: [
-          "Den Verkauf der App wickelt Apple (App Store) bzw. Google (Google Play) als eigener Verantwortlicher ab. Wir erhalten keine personenbezogenen Daten dazu, wer kauft, nur Verkaufszahlen ohne Personenbezug. Die App hat keinen In-App-Kauf und schickt keine Belege an einen Server von uns.",
+          "Den Verkauf der App wickelt Apple (App Store) bzw. Google (Google Play) als eigener Verantwortlicher ab. Wir erhalten keine personenbezogenen Daten dazu, wer kauft, nur Verkaufszahlen ohne Personenbezug. Testphase und Kauf in der App laufen über die Kauffunktion von Apple bzw. Google, nicht über Tor. Apple bzw. Google erfährt dadurch, dass Sie Pizzini nutzen und, wenn Sie kaufen, dass Sie es gekauft haben, aber weder Ihre Kontakte noch Ihre Nachrichten noch Ihre Pizzini-Adresse. Die App prüft den Kauf auf Ihrem Gerät und schickt keine Belege an einen Server von uns; die Relays erfahren davon nichts. In der Android-Fassung aus Google Play haben wir die Nutzungsberichte der Google-Abrechnungsbibliothek abgeschaltet.",
         ] },
         { h: "Diese Website", p: [
           "Die Website wird auf einem Server der Hetzner Online GmbH in Finnland gehostet und über Cloudflare, Inc. ausgeliefert (Content Delivery und Schutz vor Angriffen). Cloudflare verarbeitet Ihre IP-Adresse und technische Daten jeder Anfrage, um die Seite auszuliefern und zu schützen. Rechtsgrundlage ist unser berechtigtes Interesse an einer sicheren und schnellen Website (Art. 6 Abs. 1 lit. f DSGVO). Cloudflare ist nach dem EU-U.S. Data Privacy Framework (EU-US-Datenschutzrahmen) zertifiziert, und für unsere Nutzung des Dienstes gilt der Auftragsverarbeitungsvertrag (Data Processing Addendum) von Cloudflare.",
@@ -383,7 +383,7 @@ export const pages = {
 
 export const LLMS = `# Pizzini
 
-> End-to-end encrypted private chat over Tor. Post-quantum. No phone number, no account. Open source (AGPL-3.0-or-later), in beta, no external audit yet.
+> End-to-end encrypted private chat over Tor. Post-quantum. No phone number, no account. Open source (AGPL-3.0-or-later), no external audit yet.
 
 ## Pages
 - [Start page](https://pizzini.app/): what Pizzini is and what it does not protect

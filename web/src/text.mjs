@@ -4,7 +4,7 @@
 // Mini markup inside a string: [text](url) is a link, `code` is code. Rule of the house: no dash as punctuation
 // (build.mjs stops on it), no contact values anywhere outside the legal pages.
 // Every technical statement is taken from docs/SECURITY-MODEL.md, README.md, docs/PROTOCOL.md or the code, and says
-// "beta" and "no external audit yet" where that matters. German pages address the reader formally ("Sie").
+// "no external audit yet" where that matters. German pages address the reader formally ("Sie").
 
 export const GH = "https://github.com/bytepotato-ug/pizzini";
 export const GHB = `${GH}/blob/main`;
@@ -31,7 +31,7 @@ export const SOURCES = [
   [18, "Element: pricing", "https://element.io/pricing", { en: "Community edition free and open source under AGPL; Enterprise priced per seat, no figure published; trademark holder Element Creations Ltd.", de: "Community-Edition kostenlos und Open Source unter AGPL; Enterprise je Platz, kein Preis veröffentlicht; Markeninhaber Element Creations Ltd." }],
   [19, "Matrix: This Week in Matrix (2026-12-04)", "https://matrix.org/blog/2026/12/04/this-week-in-matrix-2026-12-04/", { en: "New proposal MSC4597, post-quantum hybrid server signing keys; not accepted.", de: "Neuer Vorschlag MSC4597, hybride Post-Quanten-Serversignaturschlüssel; nicht angenommen." }],
   [1, "Pizzini: security model", `${GHB}/docs/SECURITY-MODEL.md`, { en: "What protects what, against whom, and the limits. Written against the code in the repository.", de: "Was wovor schützt, gegen wen, und die Grenzen. Gegen den Code im Repository geschrieben." }],
-  [2, "Pizzini: store listing (planned price)", `${GHB}/docs/STORE-LISTING.md`, { en: "Paid app, 99.00 EUR, one purchase for iPhone, iPad and Mac; not yet on sale.", de: "Bezahlte App, 99,00 EUR, ein Kauf für iPhone, iPad und Mac; noch nicht im Verkauf." }],
+  [2, "Pizzini: store listing (price)", `${GHB}/docs/STORE-LISTING.md`, { en: "Free download, 3-day free trial, then 1.99 EUR once; one purchase for iPhone, iPad and Mac; not yet on sale.", de: "Kostenloser Download, 3 Tage kostenlos testen, dann einmalig 1,99 EUR; ein Kauf für iPhone, iPad und Mac; noch nicht im Verkauf." }],
   [20, "EU Commission: EU reinforces its cybersecurity with post-quantum cryptography (2025-06-23)", "https://digital-strategy.ec.europa.eu/en/news/eu-reinforces-its-cybersecurity-post-quantum-cryptography", { en: "Member states begin the move by the end of 2026; critical infrastructure no later than by the end of 2030.", de: "Mitgliedstaaten beginnen die Umstellung bis Ende 2026; kritische Infrastruktur spätestens bis Ende 2030." }],
   [21, "NIST IR 8547: Transition to post-quantum cryptography standards (initial public draft, 2024-11-12; final published 2026-10-27)", "https://csrc.nist.gov/pubs/ir/8547/ipd", { en: "The draft marks quantum-vulnerable public-key algorithms as deprecated after 2030 and disallowed after 2035, and names the \u201charvest now, decrypt later\u201d threat for confidentiality.", de: "Der Entwurf führt quantenverwundbare Public-Key-Verfahren als veraltet nach 2030 und unzulässig nach 2035 und nennt die Bedrohung \u201eharvest now, decrypt later\u201c für die Vertraulichkeit." }],
   [22, "Signal: PQXDH specification", "https://signal.org/docs/specifications/pqxdh/", { en: "Identity keys are Curve25519 and signatures are XEdDSA; the specification says authentication in PQXDH is not quantum-secure. Only the key encapsulation step is post-quantum.", de: "Identitätsschlüssel sind Curve25519, Signaturen XEdDSA; die Spezifikation sagt, die Authentifizierung in PQXDH sei nicht quantensicher. Nur der Schlüsselkapselungsschritt ist post-quantum." }],
@@ -119,7 +119,7 @@ export const COMPARE = {
       en: "Price",
       de: "Preis",
       cells: [
-        [{ en: "99 EUR once per person, one purchase for iPhone, iPad and Mac (planned, not on sale yet)", de: "99 EUR einmalig je Person, ein Kauf für iPhone, iPad und Mac (geplant, noch nicht im Verkauf)" }, [2]],
+        [{ en: "3 days free, then 1.99 EUR once; one purchase for iPhone, iPad and Mac (not on sale yet)", de: "3 Tage kostenlos, dann einmalig 1,99 EUR; ein Kauf für iPhone, iPad und Mac (noch nicht im Verkauf)" }, [2]],
         [{ en: "Free", de: "Kostenlos" }, [5]],
         [{ en: "Free, data charges may apply", de: "Kostenlos, Datenkosten können anfallen" }, [9]],
         [{ en: "3.00 (Core) or 5.00 (Professional) per user per month, annual payment; net or gross not stated", de: "3,00 (Core) oder 5,00 (Professional) je Nutzer und Monat bei jährlicher Zahlung; netto oder brutto nicht angegeben" }, [11]],
@@ -138,7 +138,7 @@ export const UI = {
     navAria: "Main",
     nav: { business: "For companies", security: "Security", journalists: "Journalists", lage: "Dec 2026", compare: "Compare", support: "Support", source: "Source code" },
     langName: "Deutsch", langTitle: "Diese Seite auf Deutsch",
-    footBeta: "Beta. No external security audit yet. Read what Pizzini does not protect against on the [security page](/security/).",
+    footBeta: "No external security audit yet. Read what Pizzini does not protect against on the [security page](/security/).",
     footLegal: { privacy: "Privacy", terms: "Terms", imprint: "Imprint" },
     footLicense: "Pizzini is open source (AGPL-3.0-or-later).",
     notFoundTitle: "Page not found", notFoundText: "This page does not exist.", notFoundHome: "Back to the start page",
@@ -151,7 +151,7 @@ export const UI = {
     navAria: "Hauptmenü",
     nav: { business: "Für Unternehmen", security: "Sicherheit", journalists: "Journalisten", lage: "Lage 12/2026", compare: "Vergleich", support: "Hilfe", source: "Quellcode" },
     langName: "English", langTitle: "This page in English",
-    footBeta: "Beta. Noch kein externes Sicherheitsaudit. Was Pizzini nicht schützt, steht auf der [Sicherheitsseite](/de/sicherheit/).",
+    footBeta: "Noch kein externes Sicherheitsaudit. Was Pizzini nicht schützt, steht auf der [Sicherheitsseite](/de/sicherheit/).",
     footLegal: { privacy: "Datenschutz", terms: "Nutzungsbedingungen", imprint: "Impressum" },
     footLicense: "Pizzini ist Open Source (AGPL-3.0-or-later).",
     notFoundTitle: "Seite nicht gefunden", notFoundText: "Diese Seite gibt es nicht.", notFoundHome: "Zur Startseite",
@@ -292,7 +292,7 @@ export const WHATIF = {
       "A first contact without a contact card is trust on first use, with or without this news. The protection of authenticity starts with a card or a pair key.",
       "Trust in structured lattices (ML-KEM, ML-DSA) has dropped slightly since 30 November. That is why Pizzini is hybrid and not lattice only, and why the transparency log is also signed with the hash-based SLH-DSA. If a lattice method fell, protection would go back to the classical level, not below it.",
       "Nobody knows publicly which methods are affected. Pizzini does not claim to be “AI-safe”. It claims what the security model says: on the layers it controls, no single kind of mathematics carries the protection alone.",
-      "Still true: beta, no external audit, one operator on one server, older builds are on the classical level, and an unlocked phone is protected by nothing here.",
+      "Still true: no external audit, one operator on one server, older builds are on the classical level, and an unlocked phone is protected by nothing here.",
     ],
     note: "Source of every row: [security model](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md), sections 1 to 10.",
   },
@@ -313,7 +313,7 @@ export const WHATIF = {
       "Ein Erstkontakt ohne Kontaktkarte ist Vertrauen beim ersten Kontakt, mit oder ohne diese Nachrichtenlage. Der Schutz der Echtheit beginnt mit einer Karte oder einem Paar-Schlüssel.",
       "Das Vertrauen in strukturierte Gitter (ML-KEM, ML-DSA) ist seit dem 30. November leicht gesunken. Deshalb ist Pizzini hybrid und nicht nur auf Gittern gebaut, und deshalb wird das Transparenzlog zusätzlich mit dem hashbasierten SLH-DSA signiert. Fiele ein Gitterverfahren, ginge der Schutz auf das klassische Niveau zurück, nicht darunter.",
       "Niemand weiß öffentlich, welche Verfahren betroffen sind. Pizzini behauptet nicht, „KI-sicher“ zu sein. Es behauptet, was das Sicherheitsmodell sagt: Auf den Schichten, die es selbst steuert, trägt keine einzelne Art von Mathematik den Schutz allein.",
-      "Weiter gilt: Beta, kein externes Audit, ein Betreiber auf einem Server, ältere Builds sind auf dem klassischen Niveau, und ein entsperrtes Telefon schützt hier nichts.",
+      "Weiter gilt: kein externes Audit, ein Betreiber auf einem Server, ältere Builds sind auf dem klassischen Niveau, und ein entsperrtes Telefon schützt hier nichts.",
     ],
     note: "Quelle jeder Zeile: [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) (auf Englisch), Abschnitte 1 bis 10.",
   },
@@ -340,7 +340,7 @@ export const LAGE_PAGE = {
     means: [
       "Pizzini is hybrid on every layer it controls: next to each classical step sits a post-quantum partner. That is the design the German guideline recommends (hybrid methods). The table below says what holds if the 256-bit curves fall.",
       "Protections apply from the version that has them. Keep the app up to date; an old build, and a contact on one, is on the classical level.",
-      "Nothing here changes the open limits: beta, no external audit, one operator on one server. They are listed on the [security page](/security/#limits).",
+      "Nothing here changes the open limits: no external audit, one operator on one server. They are listed on the [security page](/security/#limits).",
       "We correct this page when the facts change, and the date at the top says when we last read the sources.",
     ],
     sourcesH: "Sources",
@@ -366,7 +366,7 @@ export const LAGE_PAGE = {
     means: [
       "Pizzini ist auf jeder Schicht, die es selbst steuert, hybrid: Neben jedem klassischen Schritt steht ein Post-Quanten-Partner. Das ist die Bauart, die die deutsche Leitlinie empfiehlt (hybride Verfahren). Die Tabelle unten sagt, was gilt, wenn die 256-Bit-Kurven fallen.",
       "Schutz gilt ab der Version, die ihn hat. Halten Sie die App aktuell; ein alter Build und ein Kontakt darauf sind auf dem klassischen Niveau.",
-      "Nichts hier ändert die offenen Grenzen: Beta, kein externes Audit, ein Betreiber auf einem Server. Sie stehen auf der [Sicherheitsseite](/de/sicherheit/#limits).",
+      "Nichts hier ändert die offenen Grenzen: kein externes Audit, ein Betreiber auf einem Server. Sie stehen auf der [Sicherheitsseite](/de/sicherheit/#limits).",
       "Wir korrigieren diese Seite, wenn sich die Lage ändert, und das Datum oben sagt, wann wir die Quellen zuletzt gelesen haben.",
     ],
     sourcesH: "Quellen",
@@ -380,12 +380,12 @@ export const PAGES = {
   en: {
     home: {
       title: "Pizzini: hybrid post-quantum messenger, Tor, no number",
-      description: "Hybrid post-quantum messenger for confidential conversations, built for the case that today's elliptic curves fall. No phone number, over Tor, open source, from Germany. Beta.",
+      description: "Hybrid post-quantum messenger for confidential conversations, built for the case that today's elliptic curves fall. No phone number, over Tor, open source, from Germany. No external audit yet.",
       h1: "What you write must outlast today's cryptography.",
       lead: "Since early December 2026, NSA, BSI and Mozilla call for a faster move to new methods, and Anthropic and OpenAI report weaknesses in parts of today's cryptography. Details are not public. Pizzini is hybrid: next to every classical step sits a post-quantum partner.",
       ogLead: "NSA, BSI and Mozilla call for a faster move to new methods. Pizzini is hybrid: a post-quantum partner next to every classical step.",
       tagline: "A post-quantum messenger for confidential conversations. No phone number. Over Tor. From Germany.",
-      status: "Beta. No external audit yet. Pilot programme open for companies.",
+      status: "No external audit yet. Pilot programme open for companies.",
       ctaBusiness: "For companies", ctaHow: "How it is protected",
       problem: {
         h: "What changed in December 2026",
@@ -416,7 +416,7 @@ export const PAGES = {
         intro: "Confidential work is where Pizzini is meant to be used: law firms, medical practices, boards, research, human resources, critical infrastructure. We are looking for pilot partners.",
         points: [
           ["What pilot companies get", "The app, the documents (security model, protocol description, instructions for checking the relay builds) and written contact through the address in the imprint. Nothing beyond that."],
-          ["99 EUR once per person", "Planned price at release: one purchase covers iPhone, iPad and Mac. No subscription, no in-app purchase, no per-seat fee. Not on sale yet."],
+          ["3 days free, then 1.99 EUR once", "Price at release: one purchase covers iPhone, iPad and Mac. No subscription, no per-seat fee. Not on sale yet."],
           ["No server at your site", "Install the app, exchange a contact card by QR code. There is nothing to run."],
         ],
         cta: "All about the pilot programme",
@@ -425,7 +425,7 @@ export const PAGES = {
         h: "What we cannot do yet",
         intro: "A security tool earns trust by saying where it ends. This is as important as the features above.",
         items: [
-          ["Beta, no external audit", "No independent security audit has taken place. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Meanwhile you have the open code, reproducible relay builds and a signed transparency log, and our own internal review."],
+          ["No external audit yet", "No independent security audit has taken place. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). Meanwhile you have the open code, reproducible relay builds and a signed transparency log, and our own internal review."],
           ["One operator, one server", "All three relays run on one server in Germany, operated by us. Three onion addresses protect against a relay process failing, not against that server, that operator or that provider. Independent operators are on the roadmap."],
           ["Metadata stays partly visible", "The relay sees pseudonymous IDs, connection times and sizes of what it forwards. It never sees content or your IP address."],
           ["Tor itself is classical", "Tor uses X25519 and Ed25519. If Curve25519 falls, Tor connections and the protection of metadata could weaken. Contents and the authenticity of contacts stay protected by their post-quantum partners."],
@@ -451,14 +451,14 @@ export const PAGES = {
           ["What does \u201cquantum-safe\u201d mean, and is it not exaggerated?", "We say post-quantum, and since December 2026 also post-AI in the sense that no single kind of mathematics should carry a layer alone: the key agreement for messages uses ML-KEM-1024, a standardised method (FIPS 203) designed to resist quantum computers, together with the classical X25519. An attacker has to break both. Nobody can promise absolute safety, and a lattice break alone would take protection back to the classical level, not below it. The model, with its limits, is [published](/security/)."],
           ["Signal is quantum-resistant too. Why Pizzini?", "Signal protects message contents in a similar way, and is free. Its identity keys are classical, so if Curve25519 falls, who your contact is is no longer secured there. Pizzini adds a post-quantum identity, uses Tor for every connection so that no phone number and no IP address is needed or seen, signs its relay releases in a log, and has a duress code. Signal has far more users and years of scrutiny that Pizzini does not have yet. The [comparison](/compare/) lists the differences with sources."],
           ["Who runs the servers, and what do they see?", "We do, three relays on one server in Germany. They see pseudonymous IDs, connection times, destinations and sizes. They do not see content, and, because everything arrives through Tor, not your IP address."],
-          ["Why does Pizzini cost 99 euros and not nothing?", "There is no advertising and no data business behind it: we sell software. The planned price is 99 euros once per person, for iPhone, iPad and Mac. Source code and builds you compile yourself stay free software."],
+          ["Why does Pizzini cost something at all?", "There is no advertising and no data business behind it: we sell software. You can use everything free for 3 days; after that Pizzini costs 1.99 euros once, for iPhone, iPad and Mac. Source code and builds you compile yourself stay free software."],
           ["Is Pizzini allowed for professionals bound to secrecy?", "We are not a law firm and give no legal advice. Whether a tool suits your duties, for example under section 203 of the German Criminal Code or Article 9 GDPR, is for you and your advisers to assess. We publish exactly what the system does so that you can."],
           ["Does Pizzini hold if AI-assisted attacks break today's elliptic curves?", "For contents, contacts paired with a card, device lists, groups, the relay link and the release log: each has a post-quantum partner, and an attacker has to break both. Not for Tor itself, which is classical and whose anonymity and metadata protection could weaken, and not for a first contact without a card. Nobody knows publicly which methods are affected, and we claim no more than the [security model](/security/). Layer by layer, with sources: [December 2026 overview](/2026-12/)."],
           ["Which methods are affected by the December 2026 news?", "That is not public. The NSA and the BSI name no algorithms. Anthropic and OpenAI say the weaknesses lie in the underlying mathematics and do not affect the NIST post-quantum standards. One cryptographer reads the NSA's rules as pointing at the 256-bit curves; that is a reading, not a confirmed fact. See the [overview](/2026-12/)."],
           ["Do I need a phone number or an email address?", "No. You get random IDs and add contacts by scanning a QR code or pasting a contact card."],
           ["What if I lose my phone?", "You can transfer everything directly from the old phone over your local network, or save an encrypted backup file with a recovery key that only you hold. We keep no copy. You can also link up to five devices to one account."],
           ["Can the police or an intelligence service read along?", "Contents in transit: not without breaking the encryption. A seized unlocked phone is another matter. Pizzini has a duress passcode that erases the app's data cryptographically when entered. Metadata at the relay is not hidden from us as the operator, or from someone who compels us."],
-          ["Has Pizzini been independently audited?", "Not yet. It is in beta. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). The code is open, the relay builds are reproducible, and the transparency log is signed."],
+          ["Has Pizzini been independently audited?", "Not yet. The complete source code is public, and we invite security researchers to audit it and to report findings through the [security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md). The code is open, the relay builds are reproducible, and the transparency log is signed."],
           ["Does it run on Android, iPhone and Mac?", "iPhone and iPad: yes. Mac: yes, mainly as a linked device of an iPhone. Android: an early version (0.1) with text, groups, files and reactions, without voice messages, and without screens for linked devices, backup and transfer yet. Push on Android works without Google through UnifiedPush."],
           ["Why is it called Pizzini?", "Pizzini is Italian for \u201clittle notes\u201d: the folded paper slips people passed to each other when a phone was not an option. The word is best known from Sicilian organised crime, and we will not pretend otherwise. We chose it for the idea: a short message, handed over without a line that anyone can listen to. We are a German company building a lawful tool for confidentiality. Our terms ask you to use Pizzini lawfully."],
         ],
@@ -469,12 +469,12 @@ export const PAGES = {
       title: "Pizzini for companies: confidential messaging, pilot",
       description: "Pilot programme for companies: post-quantum messenger without phone numbers, over Tor. What exists today, what does not, and how to start.",
       h1: "Pizzini for companies",
-      lead: "A messenger for the conversations that must not leak: today, in ten years, or if a method falls sooner than expected. Offered to pilot partners in beta, with open eyes about what is still missing.",
+      lead: "A messenger for the conversations that must not leak: today, in ten years, or if a method falls sooner than expected. Offered to pilot partners with open eyes about what is still missing.",
       pilotH: "Pilot programme",
       pilot: [
         "We are looking for companies that want to try Pizzini for real, confidential work: a small team, a few weeks.",
         "A pilot company gets the app, the documents (security model, protocol description, instructions for checking the relay builds) and written contact through the address in the [imprint](/imprint/). Nothing beyond that.",
-        "Pizzini is a beta without an external audit; we say that before you start, not after.",
+        "Pizzini has not had an external audit; we say that before you start, not after.",
       ],
       howH: "How to get in touch",
       how: [
@@ -500,13 +500,13 @@ export const PAGES = {
         "Hybrid protection on every layer Pizzini controls (content, identity, device lists, relay link, release log), Tor-only transport, no phone number, duress code. [Security model](/security/); what holds if today's curves fall: [overview](/2026-12/).",
         "Source code, reproducible relay builds and a signed transparency log.",
         "iPhone, iPad and Mac apps. Up to five linked devices per account. Encrypted backup and phone-to-phone transfer.",
-        "Planned price: 99 EUR once per person, for iPhone, iPad and Mac. No subscription.",
+        "3 days free, then 1.99 EUR once, for iPhone, iPad and Mac. No subscription.",
       ],
       missH: "What does not exist yet",
       missIntro: "For serious company use these are missing. We list them so that you do not have to find them out.",
       miss: [
         ["External security audit", "The most important gap for law firms, clinics and critical infrastructure. The complete source code is public, and we invite security researchers to audit it ([security policy](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md))."],
-        ["Volume purchase", "Via Apple Business Manager and managed Google Play: planned before the store release."],
+        ["Volume purchase", "Not available yet: the stores do not sell in-app purchases in volume. Ask us."],
         ["Managed configuration (MDM)", "Preset relays, locking the duress code, forcing a device lock: not available."],
         ["Data processing agreement and technical measures sheet", "Not available yet. We operate the relays and would need to handle pseudonymous IDs and push registrations as a processor, which has to be clarified with you."],
         ["Independent relay operators, relays at your site", "Today all relays are ours on one server. Self-hosting is on the roadmap."],
@@ -518,12 +518,12 @@ export const PAGES = {
 
     security: {
       title: "Pizzini security: model, limits, how to check",
-      description: "What protects what in Pizzini, against whom, and where it does not, including what holds if today's curves fall. Hybrid content, identity, Tor, relays, log. Beta, no audit yet.",
+      description: "What protects what in Pizzini, against whom, and where it does not, including what holds if today's curves fall. Hybrid content, identity, Tor, relays, log. No audit yet.",
       h1: "Security",
       lead: "This page says what Pizzini protects, against whom, and where it stops. It summarises the [security model](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md), written against the code, and claims nothing beyond it. If this page and the protocol disagree, the protocol is right and this page has a bug.",
       statusH: "Status in three sentences",
       status: [
-        "Pizzini is in beta. No external audit has taken place yet.",
+        "No external audit of Pizzini has taken place yet.",
         "One operator, us, runs all three relays, on one server in Germany.",
         "Nothing here is claimed as measured on a real phone unless it says so; the Secure Enclave ML-KEM wrap, Android StrongBox and a run between two real phones are not measured on devices yet.",
       ],
@@ -602,7 +602,7 @@ export const PAGES = {
 
     journalists: {
       title: "Pizzini for journalists: source protection, limits",
-      description: "A guide for journalists and sources: what Pizzini hides, what it does not, and how it fits with SecureDrop. No phone number, Tor, beta.",
+      description: "A guide for journalists and sources: what Pizzini hides, what it does not, and how it fits with SecureDrop. No phone number, Tor.",
       h1: "Pizzini for journalists",
       lead: "A guide to source protection with Pizzini. It says what the app hides, and what it does not.",
       whatH: "What Pizzini does for a source",
@@ -619,7 +619,7 @@ export const PAGES = {
         "The relay sees pseudonymous IDs, times and sizes. We operate the relays, all three on one server in Germany.",
         "A first contact needs a contact card that is exchanged first, by QR code or pasted text. It cannot start from nothing, so it is no replacement for an anonymous drop box.",
         "It does not protect a phone that is compromised, a second camera, or a contact who forwards the message.",
-        "Pizzini is a beta without an external audit. Weigh that where a person's safety depends on it.",
+        "Pizzini has not had an external audit. Weigh that where a person's safety depends on it.",
       ],
       workflowH: "A sensible way to combine it with SecureDrop",
       workflow: [
@@ -648,7 +648,7 @@ export const PAGES = {
       honestH: "Where Pizzini is behind",
       honest: [
         "Pizzini has no external audit yet. Threema, for example, publishes audits and a formal analysis [14].",
-        "Pizzini has a small user base and is in beta. Signal and the others are used by many more people and have been tested by them for years.",
+        "Pizzini is new and has a small user base. Signal and the others are used by many more people and have been tested by them for years.",
         "Pizzini runs all relays itself, on one server. For a company that is a concentration risk that most of the others do not impose in the same way; ask us before you rely on it.",
       ],
       notH: "What this table does not compare",
@@ -664,12 +664,12 @@ export const PAGES = {
   de: {
     home: {
       title: "Pizzini: hybrider Post-Quanten-Messenger, Tor, ohne Nummer",
-      description: "Hybrider Post-Quanten-Messenger für vertrauliche Gespräche, gebaut für den Fall, dass heutige elliptische Kurven fallen. Ohne Telefonnummer, über Tor, Open Source, aus Deutschland. Beta.",
+      description: "Hybrider Post-Quanten-Messenger für vertrauliche Gespräche, gebaut für den Fall, dass heutige elliptische Kurven fallen. Ohne Telefonnummer, über Tor, Open Source, aus Deutschland. Noch kein externes Audit.",
       h1: "Was Sie schreiben, muss die heutige Kryptografie überdauern.",
       lead: "Seit Anfang Dezember 2026 fordern NSA, BSI und Mozilla eine schnellere Umstellung, und Anthropic und OpenAI melden Schwächen in Teilen der heutigen Kryptografie. Einzelheiten sind nicht öffentlich. Pizzini ist hybrid: Neben jedem klassischen Schritt steht ein Post-Quanten-Partner.",
       ogLead: "NSA, BSI und Mozilla fordern eine schnellere Umstellung. Pizzini ist hybrid: ein Post-Quanten-Partner neben jedem klassischen Schritt.",
       tagline: "Ein Post-Quanten-Messenger für vertrauliche Gespräche. Ohne Telefonnummer. Über Tor. Aus Deutschland.",
-      status: "Beta. Noch kein externes Audit. Pilotprogramm für Unternehmen offen.",
+      status: "Noch kein externes Audit. Pilotprogramm für Unternehmen offen.",
       ctaBusiness: "Für Unternehmen", ctaHow: "Wie es geschützt ist",
       problem: {
         h: "Was sich im Dezember 2026 geändert hat",
@@ -700,7 +700,7 @@ export const PAGES = {
         intro: "Pizzini ist für vertrauliche Arbeit gedacht: Kanzleien, Arztpraxen, Vorstände, Forschung, Personalabteilungen, kritische Infrastruktur. Wir suchen Pilotpartner.",
         points: [
           ["Was Pilotunternehmen bekommen", "Die App, die Unterlagen (Sicherheitsmodell, Protokollbeschreibung, Anleitung zum Prüfen der Relay-Builds) und schriftlichen Kontakt über die im Impressum genannte Adresse. Darüber hinaus nichts."],
-          ["99 EUR einmalig je Person", "Geplanter Preis zum Start: Ein Kauf gilt für iPhone, iPad und Mac. Kein Abo, kein In-App-Kauf, keine Gebühr je Platz. Noch nicht im Verkauf."],
+          ["3 Tage kostenlos, dann einmalig 1,99 EUR", "Preis zum Start: Ein Kauf gilt für iPhone, iPad und Mac. Kein Abo, keine Gebühr je Platz. Noch nicht im Verkauf."],
           ["Kein Server bei Ihnen", "App installieren, Kontaktkarte per QR-Code austauschen. Es gibt nichts zu betreiben."],
         ],
         cta: "Alles zum Pilotprogramm",
@@ -709,7 +709,7 @@ export const PAGES = {
         h: "Was wir noch nicht können",
         intro: "Ein Sicherheitswerkzeug verdient Vertrauen, indem es sagt, wo es endet. Das ist so wichtig wie die Funktionen oben.",
         items: [
-          ["Beta, kein externes Audit", "Ein unabhängiges Sicherheitsaudit hat noch nicht stattgefunden. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Bis dahin haben Sie den offenen Code, reproduzierbare Relay-Builds, ein signiertes Transparenzlog und unsere eigene interne Prüfung."],
+          ["Noch kein externes Audit", "Ein unabhängiges Sicherheitsaudit hat noch nicht stattgefunden. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Bis dahin haben Sie den offenen Code, reproduzierbare Relay-Builds, ein signiertes Transparenzlog und unsere eigene interne Prüfung."],
           ["Ein Betreiber, ein Server", "Alle drei Relays laufen auf einem Server in Deutschland, betrieben von uns. Drei Onion-Adressen schützen vor dem Ausfall eines Relay-Prozesses, nicht vor diesem Server, diesem Betreiber oder diesem Anbieter. Unabhängige Betreiber stehen auf der Roadmap."],
           ["Metadaten bleiben teilweise sichtbar", "Das Relay sieht Pseudonyme, Verbindungszeiten und die Größe dessen, was es weiterleitet. Inhalt und Ihre IP-Adresse sieht es nie."],
           ["Tor selbst ist klassisch", "Tor nutzt X25519 und Ed25519. Fällt Curve25519, könnten Tor-Verbindungen und der Schutz der Metadaten schwächer werden. Inhalte und die Echtheit von Kontakten bleiben durch ihre Post-Quanten-Partner geschützt."],
@@ -735,14 +735,14 @@ export const PAGES = {
           ["Was heißt \u201equantensicher\u201c, ist das nicht übertrieben?", "Wir sagen Post-Quanten, und seit Dezember 2026 auch Post-KI in dem Sinn, dass keine einzelne Art von Mathematik eine Schicht allein tragen soll: Der Schlüsselaustausch für Nachrichten nutzt ML-KEM-1024, ein standardisiertes Verfahren (FIPS 203), das Quantencomputern standhalten soll, zusammen mit dem klassischen X25519. Ein Angreifer muss beides brechen. Absolute Sicherheit verspricht niemand, und ein Bruch allein der Gitterverfahren würde den Schutz auf das klassische Niveau zurückführen, nicht darunter. Das Modell mit seinen Grenzen ist [veröffentlicht](/de/sicherheit/)."],
           ["Signal ist doch auch quantenresistent. Warum Pizzini?", "Signal schützt Nachrichteninhalte ähnlich und ist kostenlos. Die Identitätsschlüssel sind dort klassisch: Fällt Curve25519, ist nicht mehr gesichert, wer Ihr Kontakt ist. Pizzini ergänzt eine Post-Quanten-Identität, nutzt Tor für jede Verbindung, sodass weder Telefonnummer noch IP-Adresse nötig sind oder gesehen werden, signiert die Relay-Versionen in einem Log und hat einen Not-Code. Signal hat weit mehr Nutzer und Jahre öffentlicher Prüfung, die Pizzini noch nicht hat. Der [Vergleich](/de/vergleich/) listet die Unterschiede mit Quellen."],
           ["Wer betreibt die Server, und was sehen sie?", "Wir, drei Relays auf einem Server in Deutschland. Sie sehen Pseudonyme, Verbindungszeiten, Ziele und Größen. Inhalte sehen sie nicht, und weil alles über Tor ankommt, auch nicht Ihre IP-Adresse."],
-          ["Warum kostet Pizzini 99 Euro und nicht nichts?", "Hinter Pizzini steht keine Werbung und kein Datengeschäft: Wir verkaufen Software. Der geplante Preis sind 99 Euro einmalig je Person, für iPhone, iPad und Mac. Der Quellcode und selbst gebaute Fassungen bleiben freie Software."],
+          ["Warum kostet Pizzini überhaupt etwas?", "Hinter Pizzini steht keine Werbung und kein Datengeschäft: Wir verkaufen Software. Sie können 3 Tage lang alles kostenlos nutzen; danach kostet Pizzini einmalig 1,99 Euro, für iPhone, iPad und Mac. Der Quellcode und selbst gebaute Fassungen bleiben freie Software."],
           ["Ist Pizzini für Berufsgeheimnisträger zulässig?", "Wir sind keine Kanzlei und geben keinen Rechtsrat. Ob ein Werkzeug zu Ihren Pflichten passt, etwa nach § 203 StGB oder Art. 9 DSGVO, beurteilen Sie und Ihre Berater. Wir veröffentlichen genau, was das System tut, damit Sie es können."],
           ["Hält Pizzini, wenn KI-gestützte Angriffe die heutigen elliptischen Kurven brechen?", "Für Inhalte, mit Karte gekoppelte Kontakte, Gerätelisten, Gruppen, die Relay-Verbindung und das Release-Log: Jede hat einen Post-Quanten-Partner, und ein Angreifer muss beide brechen. Nicht für Tor selbst, das klassisch ist und dessen Anonymität und Metadatenschutz schwächer werden könnten, und nicht für einen Erstkontakt ohne Karte. Niemand weiß öffentlich, welche Verfahren betroffen sind, und wir behaupten nicht mehr als das [Sicherheitsmodell](/de/sicherheit/). Schicht für Schicht, mit Quellen: [Übersicht Dezember 2026](/de/2026-12/)."],
           ["Welche Verfahren betrifft die Lage im Dezember 2026?", "Das ist nicht öffentlich. NSA und BSI nennen keine Algorithmen. Anthropic und OpenAI sagen, die Schwächen lägen in der zugrunde liegenden Mathematik und beträfen die Post-Quanten-Standards des NIST nicht. Ein Kryptograf liest die Vorgaben der NSA als Hinweis auf die 256-Bit-Kurven; das ist eine Lesart, keine bestätigte Tatsache. Siehe die [Übersicht](/de/2026-12/)."],
           ["Brauche ich eine Telefonnummer oder E-Mail-Adresse?", "Nein. Sie erhalten zufällige Kennungen und fügen Kontakte hinzu, indem Sie einen QR-Code scannen oder eine Kontaktkarte einfügen."],
           ["Was passiert, wenn ich mein Handy verliere?", "Sie können alles direkt vom alten Handy über Ihr lokales Netz übertragen oder eine verschlüsselte Sicherungsdatei mit einem Wiederherstellungsschlüssel speichern, den nur Sie haben. Wir behalten keine Kopie. Außerdem lassen sich bis zu fünf Geräte mit einem Konto verknüpfen."],
           ["Kann die Polizei oder ein Geheimdienst mitlesen?", "Inhalte unterwegs: nicht, ohne die Verschlüsselung zu brechen. Ein beschlagnahmtes entsperrtes Handy ist etwas anderes. Pizzini hat einen Not-Code, der beim Eingeben die Daten der App kryptografisch löscht. Metadaten am Relay sind vor uns als Betreiber nicht verborgen, und nicht vor jemandem, der uns dazu zwingt."],
-          ["Wurde Pizzini unabhängig geprüft?", "Noch nicht. Es ist in der Beta. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Der Code ist offen, die Relay-Builds sind reproduzierbar, und das Transparenzlog ist signiert."],
+          ["Wurde Pizzini unabhängig geprüft?", "Noch nicht. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen und Funde über die [Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md) (auf Englisch) zu melden. Der Code ist offen, die Relay-Builds sind reproduzierbar, und das Transparenzlog ist signiert."],
           ["Läuft es auf Android, iPhone und Mac?", "iPhone und iPad: ja. Mac: ja, vor allem als verknüpftes Gerät eines iPhones. Android: eine frühe Fassung (0.1) mit Text, Gruppen, Dateien und Reaktionen, ohne Sprachnachrichten und noch ohne Bildschirme für verknüpfte Geräte, Sicherung und Übertragung. Push funktioniert auf Android ohne Google über UnifiedPush."],
           ["Warum heißt es Pizzini?", "Pizzini ist italienisch für \u201ekleine Zettel\u201c: die gefalteten Papierstreifen, die man sich zusteckte, wenn ein Telefon keine Option war. Bekannt ist das Wort vor allem aus der sizilianischen organisierten Kriminalität, und das wollen wir nicht verschweigen. Wir haben den Namen wegen der Idee gewählt: eine kurze Nachricht, übergeben ohne eine Leitung, die jemand abhören kann. Wir sind ein deutsches Unternehmen und bauen ein rechtmäßiges Werkzeug für Vertraulichkeit. Unsere Bedingungen bitten Sie, Pizzini rechtmäßig zu nutzen."],
         ],
@@ -753,12 +753,12 @@ export const PAGES = {
       title: "Pizzini für Unternehmen: vertraulich chatten, Pilot",
       description: "Pilotprogramm für Unternehmen: Post-Quanten-Messenger ohne Telefonnummer, über Tor. Was es heute gibt, was nicht, und wie Sie starten.",
       h1: "Pizzini für Unternehmen",
-      lead: "Ein Messenger für die Gespräche, die nicht undicht werden dürfen: heute, in zehn Jahren, oder wenn ein Verfahren früher fällt als erwartet. Angeboten an Pilotpartner in der Beta, mit offenem Blick darauf, was noch fehlt.",
+      lead: "Ein Messenger für die Gespräche, die nicht undicht werden dürfen: heute, in zehn Jahren, oder wenn ein Verfahren früher fällt als erwartet. Angeboten an Pilotpartner, mit offenem Blick darauf, was noch fehlt.",
       pilotH: "Pilotprogramm",
       pilot: [
         "Wir suchen Unternehmen, die Pizzini für echte, vertrauliche Arbeit ausprobieren wollen: ein kleines Team, ein paar Wochen.",
         "Ein Pilotunternehmen bekommt die App, die Unterlagen (Sicherheitsmodell, Protokollbeschreibung, Anleitung zum Prüfen der Relay-Builds) und schriftlichen Kontakt über die im [Impressum](/impressum/) genannte Adresse. Darüber hinaus nichts.",
-        "Pizzini ist eine Beta ohne externes Audit; das sagen wir vor dem Start, nicht danach.",
+        "Pizzini hatte noch kein externes Audit; das sagen wir vor dem Start, nicht danach.",
       ],
       howH: "So nehmen Sie Kontakt auf",
       how: [
@@ -784,13 +784,13 @@ export const PAGES = {
         "Hybrider Schutz auf jeder Schicht, die Pizzini selbst steuert (Inhalt, Identität, Gerätelisten, Relay-Verbindung, Release-Log), Verkehr nur über Tor, keine Telefonnummer, Not-Code. [Sicherheitsmodell](/de/sicherheit/); was gilt, wenn heutige Kurven fallen: [Übersicht](/de/2026-12/).",
         "Quellcode, reproduzierbare Relay-Builds und ein signiertes Transparenzlog.",
         "Apps für iPhone, iPad und Mac. Bis zu fünf verknüpfte Geräte je Konto. Verschlüsselte Sicherung und Übertragung von Handy zu Handy.",
-        "Geplanter Preis: 99 EUR einmalig je Person, für iPhone, iPad und Mac. Kein Abo.",
+        "3 Tage kostenlos, dann einmalig 1,99 EUR, für iPhone, iPad und Mac. Kein Abo.",
       ],
       missH: "Was es noch nicht gibt",
       missIntro: "Für den ernsthaften Einsatz im Unternehmen fehlt das hier. Wir listen es auf, damit Sie es nicht selbst herausfinden müssen.",
       miss: [
         ["Externes Sicherheitsaudit", "Die wichtigste Lücke für Kanzleien, Kliniken und kritische Infrastruktur. Der vollständige Quellcode ist öffentlich, und wir laden Sicherheitsforschende ein, ihn zu prüfen ([Sicherheitsrichtlinie](https://github.com/bytepotato-ug/pizzini/blob/main/SECURITY.md), auf Englisch)."],
-        ["Volumenkauf", "Über Apple Business Manager und Managed Google Play: geplant vor dem Store-Start."],
+        ["Volumenkauf", "Noch nicht möglich: Die Stores verkaufen In-App-Käufe nicht in Mengen. Fragen Sie uns."],
         ["Verwaltete Konfiguration (MDM)", "Voreingestellte Relays, Sperre des Not-Codes, Pflicht zur Gerätesperre: nicht vorhanden."],
         ["Auftragsverarbeitungsvertrag und Beschreibung der technischen Maßnahmen", "Noch nicht vorhanden. Wir betreiben die Relays und müssten pseudonyme Kennungen und Push-Registrierungen als Auftragsverarbeiter behandeln, was mit Ihnen zu klären ist."],
         ["Unabhängige Relay-Betreiber, Relays bei Ihnen", "Heute sind alle Relays unsere, auf einem Server. Selbst betreiben steht auf der Roadmap."],
@@ -802,12 +802,12 @@ export const PAGES = {
 
     security: {
       title: "Pizzini Sicherheit: Modell, Grenzen, Nachprüfen",
-      description: "Was in Pizzini was wovor schützt, und wo nicht, auch was gilt, wenn heutige Kurven fallen. Hybrider Inhalt, Identität, Tor, Relays, Log. Beta, noch kein Audit.",
+      description: "Was in Pizzini was wovor schützt, und wo nicht, auch was gilt, wenn heutige Kurven fallen. Hybrider Inhalt, Identität, Tor, Relays, Log. Noch kein Audit.",
       h1: "Sicherheit",
       lead: "Diese Seite sagt, was Pizzini schützt, wogegen, und wo es aufhört. Sie fasst das [Sicherheitsmodell](https://github.com/bytepotato-ug/pizzini/blob/main/docs/SECURITY-MODEL.md) zusammen (auf Englisch), das gegen den Code geschrieben ist, und behauptet nichts darüber hinaus. Widersprechen sich diese Seite und das Protokoll, hat das Protokoll recht und diese Seite einen Fehler.",
       statusH: "Der Stand in drei Sätzen",
       status: [
-        "Pizzini ist in der Beta. Ein externes Audit hat noch nicht stattgefunden.",
+        "Ein externes Audit von Pizzini hat noch nicht stattgefunden.",
         "Ein Betreiber, wir, betreibt alle drei Relays, auf einem Server in Deutschland.",
         "Nichts hier wird als auf einem echten Telefon gemessen behauptet, sofern es nicht dasteht; die Secure-Enclave-ML-KEM-Umhüllung, Android StrongBox und ein Lauf zwischen zwei echten Telefonen sind noch nicht auf Geräten gemessen.",
       ],
@@ -886,7 +886,7 @@ export const PAGES = {
 
     journalists: {
       title: "Pizzini für Journalisten: Quellenschutz, Grenzen",
-      description: "Ein Leitfaden für Journalisten und Quellen: was Pizzini verbirgt, was nicht, und wie es mit SecureDrop zusammenpasst. Keine Telefonnummer, Tor, Beta.",
+      description: "Ein Leitfaden für Journalisten und Quellen: was Pizzini verbirgt, was nicht, und wie es mit SecureDrop zusammenpasst. Keine Telefonnummer, Tor.",
       h1: "Pizzini für Journalisten",
       lead: "Ein Leitfaden zum Quellenschutz mit Pizzini. Er sagt, was die App verbirgt und was nicht.",
       whatH: "Was Pizzini für eine Quelle tut",
@@ -903,7 +903,7 @@ export const PAGES = {
         "Das Relay sieht Pseudonyme, Zeiten und Größen. Wir betreiben die Relays, alle drei auf einem Server in Deutschland.",
         "Ein Erstkontakt braucht eine Kontaktkarte, die vorher ausgetauscht wird, per QR-Code oder eingefügtem Text. Er kann nicht aus dem Nichts beginnen und ersetzt daher keinen anonymen Briefkasten.",
         "Es schützt kein kompromittiertes Telefon, keine zweite Kamera und keinen Kontakt, der die Nachricht weitergibt.",
-        "Pizzini ist eine Beta ohne externes Audit. Wägen Sie das ab, wo die Sicherheit einer Person davon abhängt.",
+        "Pizzini hatte noch kein externes Audit. Wägen Sie das ab, wo die Sicherheit einer Person davon abhängt.",
       ],
       workflowH: "Eine sinnvolle Kombination mit SecureDrop",
       workflow: [
@@ -932,7 +932,7 @@ export const PAGES = {
       honestH: "Wo Pizzini zurückliegt",
       honest: [
         "Pizzini hat noch kein externes Audit. Threema veröffentlicht etwa Audits und eine formale Analyse [14].",
-        "Pizzini hat eine kleine Nutzerschaft und ist in der Beta. Signal und die anderen werden von viel mehr Menschen genutzt und von ihnen seit Jahren erprobt.",
+        "Pizzini ist neu und hat eine kleine Nutzerschaft. Signal und die anderen werden von viel mehr Menschen genutzt und von ihnen seit Jahren erprobt.",
         "Pizzini betreibt alle Relays selbst, auf einem Server. Für ein Unternehmen ist das ein Konzentrationsrisiko, das die meisten anderen nicht in gleicher Weise auferlegen; fragen Sie uns, bevor Sie sich darauf verlassen.",
       ],
       notH: "Was diese Tabelle nicht vergleicht",
@@ -959,7 +959,7 @@ export const PATHS = {
 // ---- llms.txt ------------------------------------------------------------------------------------------------------
 export const LLMS = `# Pizzini
 
-> Pizzini is a hybrid post-quantum, end-to-end encrypted messenger for confidential conversations. No phone number, no account, all traffic over Tor, open source (AGPL-3.0-or-later), from Germany. Beta, no external security audit yet. Pilot programme for companies.
+> Pizzini is a hybrid post-quantum, end-to-end encrypted messenger for confidential conversations. No phone number, no account, all traffic over Tor, open source (AGPL-3.0-or-later), from Germany. No external security audit yet. Pilot programme for companies.
 
 Context (as of 2026-12-09): in early December 2026 the NSA, the BSI and Mozilla called for a faster move to post-quantum cryptography, and Anthropic and OpenAI reported weaknesses in parts of today's cryptography; which algorithms are affected is not public. Pizzini is built hybrid, with a post-quantum partner next to each classical step, and says where that stops. Dated sources: https://pizzini.app/2026-12/
 
@@ -971,7 +971,7 @@ Facts that can be checked (details and limits in the security model):
 - Transport: Tor only. The relay never sees client IP addresses but sees pseudonymous IDs, timing and sizes.
 - All three relays run on one server in Germany, operated by the maker. Independent operators are on the roadmap.
 - Relay releases are reproducible and recorded in a transparency log signed twice (Ed25519 and SLH-DSA).
-- iPhone, iPad and Mac apps; Android is an early version. Planned price 99 EUR once per person, not on sale yet.
+- iPhone, iPad and Mac apps; Android is an early version. 3 days free, then 1.99 EUR once; not on sale yet.
 
 ## Pages
 - [Start](https://pizzini.app/): what Pizzini is, ten example conversations, FAQ

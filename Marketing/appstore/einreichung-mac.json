@@ -34,6 +34,19 @@
     "biometrie": true,
     "hardware": true
   },
+  "beschreibungenAus": "Marketing/appstore/store-texte.py",
+  "_hinweis": "Mac-Version (docs/MAC.md). Pruefung: python3 ~/Software/workspace/appstore/vor-einreichung.py Marketing/appstore/einreichung-mac.json. Antworten wie einreichung.json, dazu die neun Mac-Regeln 2.4.5.",
+  "testphase": {
+    "art": "non-consumable",
+    "produktId": "com.bytepotato.pizzini.trial",
+    "verweisname": "3-day Trial",
+    "tage": 3,
+    "aufklaerungstexte": [
+      "Everything included for 3 days: messages, voice notes, files and groups.",
+      "If you don't buy, sending, new contacts and new groups are locked after 3 days.",
+      "once, if you want to keep it. No subscription, no automatic payment."
+    ]
+  },
   "antworten": {
     "1.1": {
       "befund": "erfuellt",
@@ -97,7 +110,7 @@
     },
     "2.3.2": {
       "befund": "erfuellt",
-      "beleg": "The first paragraph of every one of the 24 descriptions says that Pizzini is a paid app bought once without a subscription (checked by section 6d of the checker); the promotional text says the same. There are no in-app purchases in the listing. "
+      "beleg": "The first paragraph of every one of the 24 descriptions says that Pizzini is free for 3 days and is then bought once without a subscription, and the section on the price names what is locked without the purchase; the promotional text says the same. "
     },
     "2.3.3": {
       "befund": "erfuellt",
@@ -185,7 +198,7 @@
     },
     "3.1": {
       "befund": "erfuellt",
-      "beleg": "Paid upfront (one price, Apple handles the sale). No in-app purchase, no subscription, no external payment link. "
+      "beleg": "Free download. Two non-consumable in-app purchases through StoreKit 2 (Unlock.swift): the free \"3-day Trial\" and the one-time \"Pizzini Unlock\". No subscription, no external payment link."
     },
     "3.1.1(a)": {
       "befund": "trifft-nicht-zu",
@@ -193,7 +206,7 @@
     },
     "3.1.3": {
       "befund": "trifft-nicht-zu",
-      "beleg": "No other purchase methods; the app sells nothing inside."
+      "beleg": "No other purchase methods than StoreKit."
     },
     "3.1.3(a)": {
       "befund": "trifft-nicht-zu",
@@ -225,11 +238,11 @@
     },
     "3.2": {
       "befund": "erfuellt",
-      "beleg": "No unusual business model: one upfront price."
+      "beleg": "No unusual business model: free 3-day trial, then one non-consumable purchase."
     },
     "3.2.1": {
       "befund": "erfuellt",
-      "beleg": "No gift cards, no incentives, no ads in the app; nothing from the acceptable list is used beyond the paid app itself."
+      "beleg": "No gift cards, no incentives, no ads in the app; nothing from the acceptable list is used."
     },
     "3.2.2": {
       "befund": "erfuellt",
@@ -357,7 +370,7 @@
     },
     "2.4.5(vi)": {
       "befund": "erfuellt",
-      "beleg": "No license screen, license key or custom copy protection; the app is paid in the Mac App Store."
+      "beleg": "No license screen, license key or custom copy protection; the trial and the purchase are StoreKit in-app purchases."
     },
     "2.4.5(vii)": {
       "befund": "erfuellt",
@@ -370,8 +383,10 @@
     "2.4.5(ix)": {
       "befund": "erfuellt",
       "beleg": "All 24 languages of the app (Localizable.xcstrings, InfoPlist.xcstrings) are in the same bundle."
+    },
+    "3.1.1": {
+      "befund": "erfuellt",
+      "beleg": "Unlocking runs only through StoreKit. The free trial is a non-consumable in-app purchase at price tier 0 with the reference name \"3-day Trial\"; before it starts the screen names its length, what is locked afterwards and the price (UnlockView.swift, UnlockOffer). Restore is on the same screen; the products are non-consumable and do not expire. Submitted in the same review submission as the version."
     }
-  },
-  "beschreibungenAus": "Marketing/appstore/store-texte.py",
-  "_hinweis": "Mac-Version (docs/MAC.md). Pruefung: python3 ~/Software/workspace/appstore/vor-einreichung.py Marketing/appstore/einreichung-mac.json. Antworten wie einreichung.json, dazu die neun Mac-Regeln 2.4.5."
+  }
 }
