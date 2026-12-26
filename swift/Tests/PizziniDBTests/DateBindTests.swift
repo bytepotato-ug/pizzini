@@ -16,7 +16,9 @@ struct DateBindTests {
         #expect(Date(timeIntervalSince1970: 1.8446744073709552e16).epochMillisecondsClamped() == Int64.max)
         #expect(Date(timeIntervalSince1970: -1.8446744073709552e16).epochMillisecondsClamped() == Int64.min)
         #expect(Date(timeIntervalSince1970: 1_700_000_000.123).epochMillisecondsClamped() == 1_700_000_000_123)
-        #expect(Date(timeIntervalSince1970: 1.9).epochMillisecondsClamped(.towardZero) == 1900)
+        // 1 + 2^-10 seconds is exact in a Date, which counts from 2001; 1.9 is not (it reads back as 1.899999976).
+        #expect(Date(timeIntervalSince1970: 1.0009765625).epochMillisecondsClamped(.towardZero) == 1000)
+        #expect(Date(timeIntervalSince1970: 1.0009765625).epochMillisecondsClamped() == 1001)
         #expect(Date(timeIntervalSince1970: 0.0006).epochMillisecondsClamped() == 1)
     }
 
