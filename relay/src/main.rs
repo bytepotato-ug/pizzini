@@ -6130,9 +6130,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Token checks on different chains that arrive together share fsyncs:
-    /// eight checks on a disk that takes 100 ms per fsync finish in well under
-    /// the eight times one fsync that a lock held across the fsync would cost.
+    /// Token checks on different chains that arrive together share an fsync:
+    /// seven checks that queue while the disk is busy are made durable by one
+    /// write. A chain lock held across the wait for the disk would let only
+    /// the first one queue. Counted, not timed, so a slow machine passes too.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn concurrent_token_checks_share_the_journal_fsync() {
         let (validators, positions, to_id, dir) = slow_register(0).await;
@@ -6147,8 +6148,9 @@ mod tests {
             };
             validators.lock().await.register(reg).unwrap();
         }
-        validators.lock().await.set_fsync_delay_ms(100);
-        let started = Instant::now();
+        let journal = validators.lock().await.journal_probe();
+        let (queued, fsyncs) = (journal.batches_queued(), journal.fsyncs());
+        let busy = journal.hold_disk();
         let mut tasks = Vec::new();
         for c in 1..8u8 {
             let mut token = vec![c; 16];
@@ -6158,12 +6160,19 @@ mod tests {
             let v = validators.clone();
             tasks.push(tokio::spawn(async move { check_delivery_token(&parsed, &v).await }));
         }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while journal.batches_queued() < queued + 7 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let waiting = journal.batches_queued() - queued;
+        drop(busy);
         for t in tasks {
             t.await.unwrap().expect("the token is valid");
         }
-        let took = started.elapsed();
+        let written = journal.fsyncs() - fsyncs;
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(took < Duration::from_millis(450), "seven checks took {took:?} with 100 ms per fsync");
+        assert_eq!(waiting, 7, "every check queues its record while the disk is busy");
+        assert_eq!(written, 1, "the seven records go down in one write");
     }
 
     /// Measurement: how long the chain lock is held per token check when one

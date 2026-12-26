@@ -348,6 +348,29 @@ struct Journal {
     /// in for a slow disk.
     #[cfg(test)]
     fsync_delay_ms: std::sync::atomic::AtomicU64,
+    /// Tests: how many journal writes (one fsync each) there were.
+    #[cfg(test)]
+    fsyncs: std::sync::atomic::AtomicU64,
+}
+
+/// Tests: a view of the journal that works without the store's lock.
+#[cfg(test)]
+pub struct JournalProbe(Arc<Journal>);
+
+#[cfg(test)]
+impl JournalProbe {
+    /// Keep the disk busy: no journal write starts until the guard is dropped.
+    pub fn hold_disk(&self) -> impl Drop + '_ {
+        lock(&self.0.file)
+    }
+
+    pub fn batches_queued(&self) -> u64 {
+        lock(&self.0.queue).last_seq
+    }
+
+    pub fn fsyncs(&self) -> u64 {
+        self.0.fsyncs.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 #[derive(Default)]
@@ -380,6 +403,8 @@ impl Journal {
             file: std::sync::Mutex::new(JournalFile { path, durable_seq: 0 }),
             #[cfg(test)]
             fsync_delay_ms: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            fsyncs: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -418,6 +443,8 @@ impl Journal {
             // The directory entry is already durable (ensure_journal_durable_
             // exists), so no parent-dir fsync is needed on the hot path.
             let synced = written.and_then(|_| f.sync_all());
+            #[cfg(test)]
+            self.fsyncs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if synced.is_err() {
                 // Cut off a partial write so a retry cannot leave a torn record
                 // in the middle of the journal.
@@ -626,6 +653,11 @@ impl ChainValidatorStore {
     #[cfg(test)]
     pub fn set_fsync_delay_ms(&mut self, ms: u64) {
         self.journal.fsync_delay_ms.store(ms, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn journal_probe(&self) -> JournalProbe {
+        JournalProbe(self.journal.clone())
     }
 
     /// Tests: make every chain look as if it was last used `secs` ago.
