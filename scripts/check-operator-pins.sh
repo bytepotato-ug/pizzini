@@ -85,9 +85,8 @@ fi
 kotlin_consts() {
     local line name value lower class
     while IFS= read -r line; do
-        case "$line" in
-            [[:space:]]*//*|//*) continue ;;
-        esac
+        # Only a line that starts with // is a comment: base64 may contain //.
+        [[ "$line" =~ ^[[:space:]]*// ]] && continue
         name="$(printf '%s\n' "$line" | sed -n 's/^.*val[[:space:]][[:space:]]*\([A-Za-z0-9_]*\).*=.*$/\1/p')"
         value="$(printf '%s\n' "$line" | sed -n 's/^[^"]*"\([A-Za-z0-9+\/]\{43\}=\)".*$/\1/p')"
         [[ -n "$name" && -n "$value" ]] || continue
