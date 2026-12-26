@@ -467,7 +467,13 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     prev_stamp="$STAMP"
     prev_hash="$(sha256_hex "$line")"
     RAW_HASH[n]="$prev_hash"
-done < <(tr '\0' '\001' < "$LOG")
+# A verdict in the middle of the log ends this script while tr still writes; its "Broken pipe" is not a finding, so it stays
+# silent. A read that really broke off shows in the line count.
+done < <(tr '\0' '\001' < "$LOG" 2>/dev/null)
+if [[ $n -ne $total ]]; then
+    echo "error: read $n of $total lines of $LOG" >&2
+    exit 2
+fi
 
 # The pinned head: the line the operator last signed must still be there.
 if [[ -n "$ANCHOR" ]]; then
