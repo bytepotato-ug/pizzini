@@ -67,6 +67,11 @@ final class Unlock {
         }
     }
 
+    nonisolated struct Receipt: Equatable, Sendable {
+        var transactionID: UInt64
+        var purchased: Date
+    }
+
     enum Problem: Equatable { case storeUnavailable, nothingToRestore, failed }
 
     private(set) var entitlement: Entitlement = .notStarted
@@ -82,6 +87,12 @@ final class Unlock {
     var isPresented = false
 
     @ObservationIgnored private var trialStart: Date?
+    /// Receipts StoreKit handed over itself (a purchase, an approval). `currentEntitlements` can lag behind them: on
+    /// macOS 26 it did not list a purchase that had just succeeded, and the buyer was still asked to buy. Such a
+    /// receipt counts until the list has it or it is revoked.
+    @ObservationIgnored private var received: [String: Receipt] = [:]
+    @ObservationIgnored private var listed: [String: Date] = [:]
+    @ObservationIgnored private var refreshTurn = 0
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
 
     var offer: Offer { Self.offer(for: entitlement) }
@@ -110,6 +121,7 @@ final class Unlock {
             updatesTask = Task { [weak self] in
                 for await update in Transaction.updates {
                     guard case .verified(let transaction) = update else { continue }
+                    self?.take(transaction)
                     await transaction.finish()
                     await self?.refresh()
                 }
@@ -122,20 +134,41 @@ final class Unlock {
     /// Also on every return to the app: the trial may have ended, a
     /// purchase may have been refunded.
     func refresh() async {
-        var hasPurchase = false
-        var trialStart: Date?
+        refreshTurn += 1
+        let turn = refreshTurn
+        var listed: [String: Date] = [:]
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result, transaction.revocationDate == nil else { continue }
-            switch transaction.productID {
-            case Self.unlockProductID: hasPurchase = true
-            case Self.trialProductID: trialStart = transaction.originalPurchaseDate
-            default: break
-            }
+            listed[transaction.productID] = transaction.originalPurchaseDate
         }
-        self.trialStart = trialStart
+        for (id, receipt) in received where listed[id] == nil {
+            guard case .verified(let latest)? = await Transaction.latest(for: id), latest.id == receipt.transactionID,
+                  latest.revocationDate != nil, received[id] == receipt else { continue }
+            received[id] = nil
+        }
+        // A newer refresh is on its way with a newer list: this one must not overwrite it.
+        guard turn == refreshTurn else { return }
+        for id in listed.keys { received[id] = nil }
+        self.listed = listed
+        show()
+        hasLoaded = true
+    }
+
+    private func take(_ transaction: Transaction) {
+        if transaction.revocationDate == nil {
+            received[transaction.productID] = Receipt(transactionID: transaction.id, purchased: transaction.originalPurchaseDate)
+        } else if received[transaction.productID]?.transactionID == transaction.id {
+            received[transaction.productID] = nil
+        }
+        show()
+    }
+
+    private func show() {
+        let owned = listed.merging(received.mapValues(\.purchased)) { listed, _ in listed }
+        trialStart = owned[Self.trialProductID]
+        let hasPurchase = owned[Self.unlockProductID] != nil
         entitlement = Self.entitlement(trialStart: trialStart, now: .now, hasPurchase: hasPurchase)
         if hasPurchase { isPending = false }
-        hasLoaded = true
     }
 
     func loadProducts() async {
@@ -164,6 +197,7 @@ final class Unlock {
         do {
             switch try await product.purchase() {
             case .success(.verified(let transaction)):
+                take(transaction)
                 await transaction.finish()
                 await refresh()
             case .success(.unverified):
