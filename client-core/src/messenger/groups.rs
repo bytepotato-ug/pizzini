@@ -481,7 +481,7 @@ impl Messenger {
     }
 
     pub(crate) async fn create_group_with_id(&self, id: GroupId, name: &str, invitees: &[Vec<u8>]) -> Result<[u8; 16], MessengerError> {
-        if !self.connected() {
+        if !self.connected_after_redial().await {
             return Err(MessengerError::NoRelayReady);
         }
         let local = self.local_pid();

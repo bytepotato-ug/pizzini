@@ -455,11 +455,20 @@ impl Messenger {
     /// Dial every relay again. The HELLO of each new connection carries our newest own list, which is how a relay learns that a
     /// device was removed and stops serving it.
     fn rebuild_relay_connections(&self) {
-        let client = self.0.client.clone();
+        let m = self.clone();
+        m.0.redials.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         tokio::spawn(async move {
-            client.disconnect();
+            m.0.client.disconnect();
             tokio::time::sleep(Duration::from_millis(150)).await;
-            client.connect();
+            m.0.client.connect();
+            // Sends wait for this (`connected_after_redial`), at most 10 seconds: a dead network must still give its error.
+            for _ in 0..200 {
+                if m.connected() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            m.0.redials.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         });
     }
 

@@ -450,6 +450,8 @@ struct Inner_ {
     events: mpsc::Sender<MessengerEvent>,
     /// Tokens reach the relay in the order they were minted (`ship_order`).
     ship: crate::ship_order::ShipOrder,
+    /// Redials we started ourselves that have no connected relay yet (`rebuild_relay_connections`).
+    redials: std::sync::atomic::AtomicUsize,
 }
 
 /// Cheap to clone.
@@ -486,6 +488,7 @@ impl Messenger {
         let jitter0 = cfg.group_fanout_jitter_cap;
         let m = Messenger(Arc::new(Inner_ {
             ship: Default::default(),
+            redials: Default::default(),
             client,
             store,
             persister,
@@ -749,6 +752,15 @@ impl Messenger {
         self.0.client.links().iter().any(|l| l.state() == LinkState::Connected)
     }
 
+    /// Like `connected`, but a redial we started ourselves gets the time to finish: the user did nothing wrong and is online.
+    /// Without a redial of ours the answer comes at once.
+    pub(crate) async fn connected_after_redial(&self) -> bool {
+        while self.0.redials.load(std::sync::atomic::Ordering::Acquire) > 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        self.connected()
+    }
+
     /// One token per relay: the same chain value under each relay's own chain id (PROTOCOL 8.4, ChatStore.swift:1627).
     /// Write a frame with its token: not before the tokens minted earlier for the same chain have been written (`ship_order`).
     pub(crate) async fn ship_send(&self, to: &[u8], device: u8, sealed: &[u8], ttl: u32, tok: &Token) -> crate::client::FanoutResult {
@@ -952,7 +964,7 @@ impl Messenger {
         if contact.blocked {
             return Err(MessengerError::Blocked);
         }
-        if !self.connected() {
+        if !self.connected_after_redial().await {
             return Err(MessengerError::NoRelayReady);
         }
         if !contact.session_established {
@@ -1009,12 +1021,12 @@ impl Messenger {
     }
 
     /// The gates every 1:1 send shares (ChatStore.swift:2423-2442).
-    pub(crate) fn gate_one_to_one(&self, peer: &[u8]) -> Result<Contact, MessengerError> {
+    pub(crate) async fn gate_one_to_one(&self, peer: &[u8]) -> Result<Contact, MessengerError> {
         let contact = self.contact(peer).ok_or(MessengerError::UnknownContact)?;
         if contact.blocked {
             return Err(MessengerError::Blocked);
         }
-        if !self.connected() {
+        if !self.connected_after_redial().await {
             return Err(MessengerError::NoRelayReady);
         }
         if !contact.session_established {
@@ -1092,7 +1104,7 @@ impl Messenger {
 
     /// One message of any kind to one contact, minting its own token: `Err(NoChain)` when there is none.
     pub(crate) async fn send_one(&self, peer: &[u8], inner: &[u8], extra: Extra) -> Result<(MessageId, bool), MessengerError> {
-        self.gate_one_to_one(peer)?;
+        self.gate_one_to_one(peer).await?;
         let tok = self.mint(peer).ok_or(MessengerError::NoChain)?;
         let id: MessageId = rand_bytes();
         let (relayed, _) = self.send_with_token(peer, id, inner, extra, tok).await?;
