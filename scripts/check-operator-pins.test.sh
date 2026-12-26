@@ -182,6 +182,20 @@ add_swift_const operatorRecoveryVerifyKeyBase64 "$REC_ED_RAW"
 add_swift_const operatorRecoveryPQVerifyKeyBase64 "$REC_SLH_RAW"
 write_kotlin "$ED_RAW" "$SLH_RAW" "$REC_ED_RAW" "$REC_SLH_RAW"
 run_case "Kotlin with recovery pair agrees" 0 "Kotlin RECOVERY_SLH_DSA_B64 matches"
+
+# A key whose base64 contains "//" is a constant, not a comment.
+fresh
+make_recovery
+{
+    printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
+    printf '\xff%.0s' {1..32}
+} | openssl pkey -pubin -inform DER -pubout -out "$WORK/t/operator-key-recovery.pub.pem"
+REC_ED_RAW="$(raw "$WORK/t/operator-key-recovery.pub.pem")"
+[[ "$REC_ED_RAW" == *//* ]] || nok "the key for the slash case has no slashes"
+add_swift_const operatorRecoveryVerifyKeyBase64 "$REC_ED_RAW"
+add_swift_const operatorRecoveryPQVerifyKeyBase64 "$REC_SLH_RAW"
+write_kotlin "$ED_RAW" "$SLH_RAW" "$REC_ED_RAW" "$REC_SLH_RAW"
+run_case "Kotlin key with // in its base64 agrees" 0 "Kotlin RECOVERY_ED25519_B64 matches"
 fresh
 make_recovery
 add_swift_const operatorRecoveryVerifyKeyBase64 "$REC_ED_RAW"
