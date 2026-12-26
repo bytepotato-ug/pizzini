@@ -25,8 +25,7 @@ struct AttachmentStagingTests {
         // The directory exists so the caller can write straight away.
         try Data([1]).write(to: url)
         #expect(fm.fileExists(atPath: url.path))
-        let values = try AttachmentStaging.root.resourceValues(forKeys: [.isExcludedFromBackupKey])
-        #expect(values.isExcludedFromBackup == true)
+        #expect(BackupExclusion.isSet(AttachmentStaging.root))
     }
 
     @Test("a hostile file name cannot leave its directory")

@@ -274,10 +274,9 @@ struct VoiceNoteMachineTests {
         VoiceNoteRecorder.discard(dir.appendingPathComponent("voice-note.caf"))
         #expect(!FileManager.default.fileExists(atPath: dir.path))
         let again = try VoiceNoteRecorder.makeTemporaryDirectory()
+        #expect(BackupExclusion.isSet(VoiceNoteRecorder.temporaryRoot))
         VoiceNoteRecorder.purgeTemporaryFiles()
         #expect(!FileManager.default.fileExists(atPath: again.path))
-        let values = try? VoiceNoteRecorder.temporaryRoot.resourceValues(forKeys: [.isExcludedFromBackupKey])
-        _ = values
     }
 }
 
