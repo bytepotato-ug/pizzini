@@ -19,7 +19,14 @@ struct DuressWipeContainerInventoryTests {
     }
 
     private func makeContainer() throws -> Container {
-        let root = URL(fileURLWithPath: "/tmp/pzw-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        #if os(macOS)
+        // The Mac app is sandboxed: /tmp is out of reach, and its own temporary directory is short enough.
+        let base = NSTemporaryDirectory()
+        #else
+        let base = "/tmp"
+        #endif
+        let root = URL(fileURLWithPath: base, isDirectory: true)
+            .appendingPathComponent("pzw-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let c = Container(root: root)
         let fm = FileManager.default
         try fm.createDirectory(at: c.appSupport, withIntermediateDirectories: true)
