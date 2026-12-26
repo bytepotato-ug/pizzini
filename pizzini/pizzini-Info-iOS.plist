@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- iPhone and iPad only: same content as pizzini-Info-Bonjour.plist (the Mac's), plus the two purpose texts the Mac
+	     app must not have. As INFOPLIST_KEY_* settings limited to the iPhone SDK they appear in the Mac app as empty
+	     strings. The English texts are read by tools/localization/catalog.mjs. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a contact's QR code</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Pizzini uses Face ID to keep your messages private. You can change this in Security settings.</string>
+	<!-- Merged into the generated Info.plist (GENERATE_INFOPLIST_FILE = YES).
+	     INFOPLIST_KEY_* build settings cannot express an array, so the Bonjour
+	     service of the device transfer (docs/DEVICES-AND-BACKUP.md section 2)
+	     lives here. NSLocalNetworkUsageDescription is an INFOPLIST_KEY in the
+	     project. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pizzini-xfer._tcp</string>
+	</array>
+	<!-- Export compliance, answered in App Store Connect for builds 1 and 2 (2026-12-12): standard algorithms from
+	     libraries (libsignal, libcrux, rustls), no proprietary cryptography, not distributed in France. Apple records
+	     that as "no non-exempt encryption", so NO here; it saves the question on every TestFlight build. Before a
+	     release in France: ANSSI declaration, export documentation, then YES plus ITSEncryptionExportComplianceCode. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>

@@ -44,6 +44,7 @@ struct ContentView: View {
     @State private var captureMonitor = ScreenCaptureMonitor.shared
     @State private var integrity = DeviceIntegrityMonitor.shared
     @State private var retentionAdvisory = NotificationRetentionAdvisoryState.shared
+    @State private var unlock = Unlock.shared
     @State private var selectedTab: TabKind = .chats
     @State private var doubtChecking = false
     /// Backup reminder (Settings, Backup and transfer). Hidden for the rest of
@@ -212,7 +213,11 @@ struct ContentView: View {
             // headlessly from BGAppRefreshTask, where the user hasn't
             // seen the banners yet and they must stay up.
             NotificationHygiene.clearDelivered()
+            // The trial may have ended or a purchase been refunded meanwhile.
+            Task { await Unlock.shared.refresh() }
         }
+        .task { await Unlock.shared.start() }
+        .sheet(isPresented: $unlock.isPresented) { UnlockSheet() }
         .modifier(OnboardingPresenter(
             isPresented: Binding(
                 get: { !store.state.onboardingCompleted && store.initError == nil && !store.awaitingStorage && !store.transferInDoubtFromLaunch },
@@ -421,6 +426,7 @@ struct ContentView: View {
                 if store.keychainWriteFailing {
                     keychainFailureBanner
                 }
+                UnlockBanner()
                 if integrity.isCompromised {
                     integrityBanner
                 }

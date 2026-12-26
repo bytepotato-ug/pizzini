@@ -1,0 +1,45 @@
+{
+  "identifier": "50495A5A",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "1.99",
+      "familyShareable": false,
+      "internalID": "6844900001",
+      "localizations": [
+        {
+          "description": "Everything, for good. No subscription.",
+          "displayName": "Unlock Pizzini",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.bytepotato.pizzini.unlock",
+      "referenceName": "Pizzini Unlock",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.0",
+      "familyShareable": false,
+      "internalID": "6844900002",
+      "localizations": [
+        {
+          "description": "Everything free for 3 days.",
+          "displayName": "3-day Trial",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.bytepotato.pizzini.trial",
+      "referenceName": "3-day Trial",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "DEU"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

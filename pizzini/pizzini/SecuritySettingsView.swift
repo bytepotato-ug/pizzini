@@ -151,16 +151,16 @@ struct SecuritySettingsView: View {
                 get: { store.state.biometricLockEnabled },
                 set: { handleFaceIDToggle(target: $0) }
             )) {
-                Label("Require Face ID", systemImage: "faceid")
+                Label(Biometry.named(String(localized: "Require Face ID")), systemImage: Biometry.symbol)
             }
             .disabled(inFlight)
         } header: {
             Text("App lock")
         } footer: {
             if !store.state.biometricLockEnabled && !hasPasscode {
-                Text("Pizzini will open without authentication. Set Face ID or a passcode to require unlock.")
+                Text(Biometry.named(String(localized: "Pizzini will open without authentication. Set Face ID or a passcode to require unlock.")))
             } else {
-                Text("Pizzini will require Face ID (or your device passcode) to open the app and to read messages.")
+                Text(Biometry.named(String(localized: "Pizzini will require Face ID (or your device passcode) to open the app and to read messages.")))
             }
         }
     }
@@ -260,12 +260,12 @@ struct SecuritySettingsView: View {
 
     private var passcodeFooter: String {
         if hasPasscode {
-            return String(localized: "Required to unlock Pizzini when Face ID is unavailable. Long-press anywhere on the lock screen to enter it.", comment: "Footer text under the App passcode section in Security settings when a passcode is set")
+            return Biometry.named(String(localized: "Required to unlock Pizzini when Face ID is unavailable. Long-press anywhere on the lock screen to enter it.", comment: "Footer text under the App passcode section in Security settings when a passcode is set"))
         }
         if store.state.biometricLockEnabled {
-            return String(localized: "Optional. When set, you can long-press anywhere on the lock screen to enter your passcode instead of using Face ID.", comment: "Footer text under the App passcode section in Security settings when no passcode is set and Face ID is on")
+            return Biometry.named(String(localized: "Optional. When set, you can long-press anywhere on the lock screen to enter your passcode instead of using Face ID.", comment: "Footer text under the App passcode section in Security settings when no passcode is set and Face ID is on"))
         }
-        return String(localized: "Required if Face ID is off. Without one, Pizzini opens without authentication.", comment: "Footer text under the App passcode section in Security settings when no passcode is set and Face ID is off")
+        return Biometry.named(String(localized: "Required if Face ID is off. Without one, Pizzini opens without authentication.", comment: "Footer text under the App passcode section in Security settings when no passcode is set and Face ID is off"))
     }
 
     private var duressFooter: String {
@@ -307,7 +307,7 @@ struct SecuritySettingsView: View {
             defer { inFlight = false }
             do {
                 let reason = enable
-                    ? String(localized: "Confirm Face ID for Pizzini", comment: "Reason line in the system Face ID prompt when the user turns on Face ID lock in Security settings")
+                    ? Biometry.named(String(localized: "Confirm Face ID for Pizzini", comment: "Reason line in the system Face ID prompt when the user turns on Face ID lock in Security settings"))
                     : String(localized: "Disable Pizzini's app lock", comment: "Reason line in the system Face ID prompt when the user turns off the app lock in Security settings")
                 try await LockManager.shared.authenticate(reason: reason)
                 if !enable && !hasPasscode {
