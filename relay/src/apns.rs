@@ -39,7 +39,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use ring::rand::SystemRandom;
+use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::PrivatePkcs8KeyDer;
 use serde::Serialize;
 use tokio::sync::Mutex;
 
@@ -236,7 +241,7 @@ impl ApnsConfig {
 #[derive(Clone)]
 pub struct ApnsClient {
     cfg: ApnsConfig,
-    encoding_key: EncodingKey,
+    signing_key: Arc<EcdsaKeyPair>,
     http: reqwest::Client,
     cached_jwt: Arc<Mutex<Option<CachedJwt>>>,
     /// `Auto` mode: which environment last accepted a given device token.
@@ -249,6 +254,14 @@ struct CachedJwt {
     expires_at: u64,
 }
 
+/// JOSE header of the provider token (RFC 7515). Field order is the wire order.
+#[derive(Serialize)]
+struct JwtHeader<'a> {
+    typ: &'static str,
+    alg: &'static str,
+    kid: &'a str,
+}
+
 #[derive(Serialize)]
 struct Claims {
     iss: String,
@@ -259,8 +272,7 @@ impl ApnsClient {
     pub fn new(cfg: ApnsConfig) -> Result<Self, String> {
         let pem = std::fs::read(&cfg.key_path)
             .map_err(|e| format!("read APNs .p8 at {:?}: {e}", cfg.key_path))?;
-        let encoding_key = EncodingKey::from_ec_pem(&pem)
-            .map_err(|e| format!("parse APNs .p8 (must be EC PKCS#8 PEM): {e}"))?;
+        let signing_key = parse_p8(&pem)?;
         let http = reqwest::Client::builder()
             .http2_prior_knowledge()
             .timeout(HTTP_TIMEOUT)
@@ -268,7 +280,7 @@ impl ApnsClient {
             .map_err(|e| format!("build reqwest http2 client: {e}"))?;
         Ok(Self {
             cfg,
-            encoding_key,
+            signing_key: Arc::new(signing_key),
             http,
             cached_jwt: Arc::new(Mutex::new(None)),
             env_memory: Arc::new(Mutex::new(HashMap::new())),
@@ -357,10 +369,7 @@ impl ApnsClient {
             iss: self.cfg.team_id.clone(),
             iat: now,
         };
-        let mut header = Header::new(Algorithm::ES256);
-        header.kid = Some(self.cfg.key_id.clone());
-        let token = jsonwebtoken::encode(&header, &claims, &self.encoding_key)
-            .map_err(|e| format!("sign apns jwt: {e}"))?;
+        let token = sign_es256(&self.signing_key, &self.cfg.key_id, &claims)?;
         let cached = CachedJwt {
             token: token.clone(),
             expires_at: now + JWT_TTL_SECS,
@@ -368,6 +377,41 @@ impl ApnsClient {
         *self.cached_jwt.lock().await = Some(cached);
         Ok(token)
     }
+}
+
+/// Reads the Apple `.p8` file: an EC P-256 private key as PKCS#8 PEM.
+fn parse_p8(pem: &[u8]) -> Result<EcdsaKeyPair, String> {
+    const WHAT: &str = "parse APNs .p8 (must be EC PKCS#8 PEM)";
+    let der = PrivatePkcs8KeyDer::from_pem_slice(pem).map_err(|e| format!("{WHAT}: {e}"))?;
+    EcdsaKeyPair::from_pkcs8(
+        &ECDSA_P256_SHA256_FIXED_SIGNING,
+        der.secret_pkcs8_der(),
+        &SystemRandom::new(),
+    )
+    .map_err(|e| format!("{WHAT}: {e}"))
+}
+
+/// Compact ES256 JWT (RFC 7515 / 7518): the only token operation the relay
+/// needs. It never parses or verifies a JWT.
+fn sign_es256(key: &EcdsaKeyPair, key_id: &str, claims: &Claims) -> Result<String, String> {
+    let part = |json: serde_json::Result<Vec<u8>>| {
+        json.map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
+            .map_err(|e| format!("encode apns jwt: {e}"))
+    };
+    let header = JwtHeader {
+        typ: "JWT",
+        alg: "ES256",
+        kid: key_id,
+    };
+    let message = format!(
+        "{}.{}",
+        part(serde_json::to_vec(&header))?,
+        part(serde_json::to_vec(claims))?
+    );
+    let signature = key
+        .sign(&SystemRandom::new(), message.as_bytes())
+        .map_err(|e| format!("sign apns jwt: {e}"))?;
+    Ok(format!("{message}.{}", URL_SAFE_NO_PAD.encode(signature)))
 }
 
 fn unix_now() -> u64 {
@@ -389,6 +433,60 @@ fn hex_encode(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A throwaway key generated in the test, wrapped as PEM like Apple's `.p8`.
+    fn test_key_pem() -> String {
+        let der =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+                .unwrap();
+        let body = base64::engine::general_purpose::STANDARD.encode(der.as_ref());
+        let lines: Vec<&str> = body
+            .as_bytes()
+            .chunks(64)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect();
+        format!(
+            "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+            lines.join("\n"),
+            label = "PRIVATE KEY"
+        )
+    }
+
+    #[test]
+    fn provider_token_is_a_verifiable_es256_jwt() {
+        use ring::signature::{KeyPair, UnparsedPublicKey, ECDSA_P256_SHA256_FIXED};
+
+        let key = parse_p8(test_key_pem().as_bytes()).unwrap();
+        let claims = Claims {
+            iss: "TEAMID1234".into(),
+            iat: 1_700_000_000,
+        };
+        let token = sign_es256(&key, "KEYID12345", &claims).unwrap();
+
+        let parts: Vec<&str> = token.split('.').collect();
+        assert_eq!(parts.len(), 3);
+        let decode = |p: &str| URL_SAFE_NO_PAD.decode(p).unwrap();
+        assert_eq!(
+            decode(parts[0]),
+            br#"{"typ":"JWT","alg":"ES256","kid":"KEYID12345"}"#
+        );
+        assert_eq!(
+            decode(parts[1]),
+            br#"{"iss":"TEAMID1234","iat":1700000000}"#
+        );
+        let signature = decode(parts[2]);
+        assert_eq!(signature.len(), 64);
+        let message = format!("{}.{}", parts[0], parts[1]);
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, key.public_key().as_ref())
+            .verify(message.as_bytes(), &signature)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_p8_key_is_refused() {
+        assert!(parse_p8(b"not a key").is_err());
+        assert!(parse_p8(b"").is_err());
+    }
 
     #[test]
     fn auto_mode_tries_production_first_then_sandbox() {

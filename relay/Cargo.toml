@@ -22,7 +22,10 @@ pizzini-relay-channel = { path = "../relay-channel", features = ["tokio-stream"]
 libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa65"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "signal", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls", "json"] }
-jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+# APNs provider token (ES256). Signed directly with `ring`, which rustls already links.
+ring = { version = "0.17", default-features = false, features = ["alloc"] }
+rustls-pki-types = { version = "1", default-features = false, features = ["std"] }
+base64 = { version = "0.22", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Token signature verification: the relay uses the same XEd25519
