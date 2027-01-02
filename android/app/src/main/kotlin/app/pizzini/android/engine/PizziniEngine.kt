@@ -5,6 +5,7 @@ import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.storage.LegacyNames
 import app.pizzini.android.storage.StoredContact
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.trust.Verdict
 import app.pizzini.ffi.ClientOptions
 import app.pizzini.ffi.ClientTiming
 import app.pizzini.ffi.ClientTransport
@@ -835,6 +836,9 @@ class PizziniEngine(
             binarySha256Hex = hex(s.binarySha256),
             verdict = trust.verdict(s.binarySha256),
         )
+        // A build the operator withdrew gets nothing from us but status requests. Anything else, also "unknown" and
+        // "no usable log", only warns, and a later report of such a build lifts the block.
+        m.setOutboundBlocked(ev.relay, r.verdict == Verdict.REVOKED)
         _reports.update { list -> list.filter { it.host != r.host } + r }
         // The relay answers again: whatever it remembered no longer applies.
         _refusals.update { it - r.host }

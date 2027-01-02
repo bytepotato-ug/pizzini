@@ -28,7 +28,7 @@ enum class Verdict {
  * ([TrustAnchors]). There is no network fetch: the app opens no socket of its own (docs/ANDROID-APP.md), so a relay that runs
  * a build newer than this app's log shows as unknown until the app is updated. That is the failure that errs towards distrust.
  */
-class TransparencyLog private constructor(
+class TransparencyLog internal constructor(
     private val relayBuilds: Set<String>,
     private val revoked: Set<String>,
     private val usable: Boolean,
