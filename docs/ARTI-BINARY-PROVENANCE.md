@@ -17,8 +17,11 @@ the migration from embedded C tor to Arti (`docs/ARTI-EVALUATION.md`).
 | TLS | `rustls` 0.23 with the `ring` provider, installed once at start (`crypto-core/src/tor/mod.rs`). No OpenSSL, no aws-lc |
 | Integration | `crypto-core/src/tor/` (runtime, status, circuit retirement) and `crypto-core/src/tor/socks.rs` (SOCKS5 server on a Unix domain socket), C ABI in `crypto-core/src/tor_ffi.rs` |
 
-The Arti code is not vendored and not patched. Two changes to the dependency
-graph were needed, both recorded here so they can be undone:
+Three of the Arti crates (`tor-llcrypto`, `tor-key-forge`, `tor-keymgr`) are
+vendored with an upstream backport since 2027-01-02, item 3 below; the others
+come unpatched from crates.io. The changes to the dependency graph are
+recorded here so they can be undone. The table above and the build hashes
+below describe the build of 2026-12-02, before item 3.
 
 1. **`sysinfo` stand-in** (`third_party/sysinfo`, selected by
    `[patch.crates-io]` in the workspace `Cargo.toml`). `tor-memquota` uses
@@ -30,14 +33,20 @@ graph were needed, both recorded here so they can be undone:
    `third_party/sysinfo/README.md`. Remove it when upstream builds for iOS
    again.
 2. **`slh-dsa` 0.1.0 became 0.2.0-rc.5.** 0.1.0 needs `signature`
-   2.3.0-pre.4, Arti's `rsa` crate needs `signature` below 2.3, and one
+   2.3.0-pre.4, Arti's `rsa` 0.9 needed `signature` below 2.3, and one
    lockfile can hold only one 2.x. 0.2.0-rc.5 uses `signature` 3. It is a
    release candidate. The FIPS 205 verification the transparency log relies
    on is unchanged in behaviour: the OpenSSL known-answer test
    (`crypto-core/tests/vectors/slh-dsa-sha2-128s`) and the tamper and
    wrong-context tests pass on both. Move to the final 0.2.0 when it ships.
+3. **`rsa` 0.9.10 became 0.10.0** (2027-01-02, RUSTSEC-2023-0071). Every
+   published Arti up to 0.49.0 requires `rsa` 0.9, so the three crates that
+   touch it are in `third_party/` as 0.48.0 plus the two merge requests with
+   which Arti itself made the switch. `ssh-key` 0.7 replaces
+   `ssh-key-fork-arti`. Details, and when to remove it:
+   `third_party/ARTI-RSA.md`.
 
-Nothing else in the lockfile changed version: the other 329 packages that
+Nothing else in the lockfile changed version on 2026-12-02: the other 329 packages that
 were in the lockfile before are identical (compared by name and version).
 
 ### SQLite
@@ -116,15 +125,16 @@ shasum -a 256 Cargo.lock
 
 ## Advisories on the new lockfile (`cargo audit`, 2026-12-02)
 
-Three vulnerability advisories and four "unmaintained" notices appear with
-the Arti tree. None is reachable in a way that matters for Pizzini; all seven
-are ignored explicitly and individually in `.github/workflows/ci.yml`, with
+Three vulnerability advisories and four "unmaintained" notices appeared with
+the Arti tree. Two of them, `rsa` and `crypto-bigint`, are fixed since
+2027-01-02 and no longer ignored. None of the other five is reachable in a way
+that matters for Pizzini; they are ignored explicitly and individually in `.github/workflows/ci.yml`, with
 the reason next to them. Re-check them at every Arti bump.
 
-| ID | Crate | What | Why accepted |
+| ID | Crate | What | Why accepted, or how fixed |
 | --- | --- | --- | --- |
-| RUSTSEC-2023-0071 | `rsa` 0.9.10 | Marvin timing attack on RSA decryption and signing, no fixed 0.9 release | The Tor client only verifies relay RSA identity signatures (legacy link keys); it never decrypts or signs with a key an attacker can probe. The fix is in `rsa` 0.10, which Arti 0.48 does not use |
-| RUSTSEC-2026-0387 | `crypto-bigint` 0.5.5 | timing variability in constant-time operations | Pulled in only by `rsa` above, same exposure |
+| RUSTSEC-2023-0071 | `rsa` 0.9.10 | Marvin timing attack on RSA decryption and signing, no fixed 0.9 release | **Fixed 2027-01-02**: `rsa` 0.10.0 through the backport in `third_party/` (item 3 above). It was not reachable before either: the Tor client only verifies relay RSA identity signatures, it never decrypts or signs with an RSA key |
+| RUSTSEC-2026-0387 | `crypto-bigint` 0.5.5 | timing variability in constant-time operations | **Fixed 2027-01-02** with the same change: it came in through `ssh-key-fork-arti` (`p256` 0.13), the graph now has only `crypto-bigint` 0.7 |
 | RUSTSEC-2026-0459 | `libsqlite3-sys` 0.38.2 | CVE in the bundled C SQLite | Linked into host test builds only. The iOS library resolves SQLite against the app's SQLCipher amalgamation. The SQLCipher amalgamation's own SQLite version is outside this change and should be checked against that CVE separately |
 | RUSTSEC-2025-0141, 2026-0543, 2026-0542, 2024-0436 | `bincode`, `chrono`, `humantime`, `paste` | unmaintained | notices only, no vulnerability |
 

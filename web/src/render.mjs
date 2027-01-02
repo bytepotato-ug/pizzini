@@ -215,7 +215,7 @@ ${compareTable(lang, cmpPath)}
 <p class="cta"><a class="btn btn-main" href="${bizPath}">${esc(p.business.cta)}</a></p>`, "sec-biz");
 
   const cant = sec("cannot", p.cant.h, `<p class="sec-intro">${esc(p.cant.intro)}</p>
-<div class="cards3 cards-honest">${p.cant.items.map(([h, t]) => `<article class="card honest"><h3>${esc(h)}</h3><p>${esc(t)}</p></article>`).join("")}</div>
+<div class="cards3 cards-honest">${p.cant.items.map(([h, t]) => `<article class="card honest"><h3>${esc(h)}</h3><p>${inline(t)}</p></article>`).join("")}</div>
 <p class="more"><a href="${secPath}#limits">${esc(p.cant.more)}</a></p>`);
 
   const links = [`${GH}`, `${GHB}/docs/VERIFYING.md`, `${GH}/blob/main/transparency-log.ndjson`, `${GHB}/SECURITY.md`];
@@ -245,7 +245,7 @@ ${p.rows.map(([a, b, c]) => `<tr><th scope="row">${esc(a)}</th><td>${esc(b)}</td
 <p class="note">${esc(p.tradeNote)}</p>`);
   const have = sec("have", p.haveH, list(p.have));
   const miss = sec("missing", p.missH, `<p class="sec-intro">${esc(p.missIntro)}</p>
-<div class="cards3 cards-honest">${p.miss.map(([h, t]) => `<article class="card honest"><h3>${esc(h)}</h3><p>${esc(t)}</p></article>`).join("")}</div>`);
+<div class="cards3 cards-honest">${p.miss.map(([h, t]) => `<article class="card honest"><h3>${esc(h)}</h3><p>${inline(t)}</p></article>`).join("")}</div>`);
   const cta = sec("start", p.ctaH, `<p>${inline(p.cta)}</p>`);
   return [intro, pilot, have, miss, why, cta].join("\n");
 }
