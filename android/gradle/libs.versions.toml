@@ -5,7 +5,7 @@
 agp = "9.5.1"
 # Kotlin 2.4.21 (2026-10-08). AGP 9.5.1 brings Kotlin 2.2.10 as its default; the root build.gradle.kts raises it, because
 # the Compose libraries below are compiled with a newer Kotlin than 2.2.10 can read.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 # AndroidX, all from Google's Maven repository, each at least 8 weeks old on 2026-12-02. Compose 1.12.1 and Material 3 1.4.0 are
 # the versions of compose-bom 2026.09.00 (no BOM is used: every version is spelled out here).
 compose = "1.12.1"
