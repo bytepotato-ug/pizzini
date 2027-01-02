@@ -71,7 +71,10 @@ fun PushSection(graph: AppGraph) {
 
         if (ui.status != PushStatus.OFF) {
             val chosen = ui.distributors.firstOrNull { it.pkg == ui.chosen }
-            chosen?.let { Text(stringResource(R.string.distributor_8ab054, it.label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp)) }
+            chosen?.let {
+                Text(stringResource(R.string.distributor_8ab054, it.label), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+                Text(it.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             val line = when (ui.status) {
                 PushStatus.NO_DISTRIBUTOR -> R.string.no_distributor_app_is_installed_758dd4
                 PushStatus.CHOOSE -> R.string.choose_a_distributor_50025f
@@ -89,8 +92,9 @@ fun PushSection(graph: AppGraph) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            // With several distributors installed the user can pick or switch; the list shows names only.
-            if (ui.distributors.size > 1) {
+            // The user names the distributor, also when only one is installed, and with several can switch. The package name is
+            // shown too: any app can call itself anything.
+            if (ui.distributors.isNotEmpty() && (chosen == null || ui.distributors.size > 1)) {
                 if (ui.status != PushStatus.CHOOSE) Text(stringResource(R.string.choose_a_distributor_50025f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 ui.distributors.forEach { d ->
                     TextButton(
@@ -101,7 +105,12 @@ fun PushSection(graph: AppGraph) {
                         },
                         enabled = d.pkg != ui.chosen,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(d.label) }
+                    ) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(d.label)
+                            Text(d.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
                 confirmError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }

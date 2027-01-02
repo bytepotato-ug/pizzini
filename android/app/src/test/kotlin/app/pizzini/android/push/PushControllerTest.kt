@@ -31,6 +31,28 @@ class PushControllerTest {
         override fun desire(endpoint: String?) { wishes += endpoint }
     }
 
+    /** Push switched on and [ntfy] named by the user, the state most tests start from. */
+    private fun PushController.enableNtfy() {
+        enable()
+        choose(ntfy.pkg)
+    }
+
+    @Test
+    fun aBroadcastThatCannotBeReadOrIsNotOursIsDropped() {
+        val extras = mapOf("token" to "t", "endpoint" to endpointA, "id" to "x".repeat(101))
+        val ok = PushMessage.read({ UnifiedPushProtocol.ACTION_NEW_ENDPOINT }, extras::get)!!
+        assertEquals("t", ok.token)
+        assertEquals(endpointA, ok.endpoint)
+        assertNull("an over long id is ignored", ok.id)
+        var reads = 0
+        assertNull(PushMessage.read({ "com.example.OTHER" }, { reads++; "" }))
+        assertNull(PushMessage.read({ null }, { reads++; "" }))
+        assertEquals("extras of a foreign action are not touched", 0, reads)
+        assertNull(PushMessage.read({ UnifiedPushProtocol.ACTION_MESSAGE }, { throw RuntimeException("bad parcel") }))
+        assertNull(PushMessage.read({ UnifiedPushProtocol.ACTION_MESSAGE }, { throw OutOfMemoryError("huge") }))
+        assertNull(PushMessage.read({ throw RuntimeException("bad intent") }, { "" }))
+    }
+
     private var n = 0
     private fun controller(bus: FakeBus, store: MemStore = MemStore(), sink: FakeSink = FakeSink()) =
         PushController(store, bus, sink, newToken = { "token${++n}" })
@@ -46,11 +68,17 @@ class PushControllerTest {
     }
 
     @Test
-    fun oneDistributorIsChosenAtOnceAndRegisteredWithAFreshToken() {
+    fun theOnlyDistributorIsNotUsedUntilTheUserNamesIt() {
         val bus = FakeBus(listOf(ntfy))
         val store = MemStore()
         val c = controller(bus, store)
         c.enable()
+        c.start()
+        c.retry()
+        assertTrue(bus.calls.isEmpty())
+        assertNull(store.state.distributor)
+        assertEquals(PushStatus.CHOOSE, c.ui.value.status)
+        c.choose(ntfy.pkg)
         assertEquals(listOf("register io.heckel.ntfy token1"), bus.calls)
         assertEquals(PushStatus.WAITING, c.ui.value.status)
         assertEquals("io.heckel.ntfy", store.state.distributor)
@@ -69,13 +97,14 @@ class PushControllerTest {
     }
 
     @Test
-    fun aDistributorInstalledLaterIsPickedUpOnTheNextStart() {
+    fun aDistributorInstalledLaterIsOfferedOnTheNextStart() {
         val bus = FakeBus(emptyList())
         val c = controller(bus)
         c.enable()
         bus.installed = listOf(ntfy)
         c.start()
-        assertEquals(listOf("register io.heckel.ntfy token1"), bus.calls)
+        assertTrue(bus.calls.isEmpty())
+        assertEquals(PushStatus.CHOOSE, c.ui.value.status)
     }
 
     @Test
@@ -84,7 +113,7 @@ class PushControllerTest {
         val sink = FakeSink()
         val store = MemStore()
         val c = controller(bus, store, sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", endpointA, "id7", sender = null)
         assertEquals(listOf<String?>(endpointA), sink.wishes)
         assertTrue("ack sent", bus.calls.contains("ack io.heckel.ntfy token1 id7"))
@@ -99,7 +128,7 @@ class PushControllerTest {
     fun aChangedEndpointIsRegisteredAgain() {
         val sink = FakeSink()
         val c = controller(FakeBus(listOf(ntfy)), sink = sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", endpointA, null, null)
         c.onNewEndpoint("token1", endpointB, null, null)
         assertEquals(listOf<String?>(endpointA, endpointB), sink.wishes)
@@ -111,7 +140,7 @@ class PushControllerTest {
         val bus = FakeBus(listOf(ntfy))
         val sink = FakeSink()
         val c = controller(bus, sink = sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("guess", endpointA, "x", null)
         c.onNewEndpoint(null, endpointA, null, null)
         c.onNewEndpoint("token1", endpointA, "x", sender = "com.evil.app")
@@ -130,7 +159,7 @@ class PushControllerTest {
     fun anEndpointTheRelayWouldRefuseIsNotForwarded() {
         val sink = FakeSink()
         val c = controller(FakeBus(listOf(ntfy)), sink = sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", "http://ntfy.example.org/up", null, null)
         c.onNewEndpoint("token1", "https://a b/c", null, null)
         c.onNewEndpoint("token1", "https://x.example/" + "a".repeat(600), null, null)
@@ -140,7 +169,7 @@ class PushControllerTest {
     @Test
     fun aWakeUpWithoutAnEndpointOrAfterOptOutStartsNothing() {
         val c = controller(FakeBus(listOf(ntfy)))
-        c.enable()
+        c.enableNtfy()
         assertFalse(c.onMessage("token1", null, null))
         c.onNewEndpoint("token1", endpointA, null, null)
         assertTrue(c.onMessage("token1", null, null))
@@ -154,7 +183,7 @@ class PushControllerTest {
         val sink = FakeSink()
         val store = MemStore()
         val c = controller(bus, store, sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", endpointA, null, null)
         c.disable()
         assertTrue(bus.calls.contains("unregister io.heckel.ntfy token1"))
@@ -180,7 +209,7 @@ class PushControllerTest {
         val sink = FakeSink()
         val store = MemStore()
         val c = controller(FakeBus(listOf(ntfy)), store, sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", endpointA, null, null)
         c.onUnregistered("token1", null)
         assertEquals(listOf<String?>(endpointA, null), sink.wishes)
@@ -193,7 +222,7 @@ class PushControllerTest {
     fun aFailedRegistrationShowsTheFailureAndTheRetryUsesANewToken() {
         val bus = FakeBus(listOf(ntfy))
         val c = controller(bus)
-        c.enable()
+        c.enableNtfy()
         c.onRegistrationFailed("token1", null)
         assertEquals(PushStatus.FAILED, c.ui.value.status)
         c.retry()
@@ -204,7 +233,7 @@ class PushControllerTest {
     @Test
     fun aLateFailureForATokenThatAlreadyHasAnEndpointIsIgnored() {
         val c = controller(FakeBus(listOf(ntfy)))
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", endpointA, null, null)
         c.onRegistrationFailed("token1", null)
         assertEquals(PushStatus.ACTIVE, c.ui.value.status)
@@ -236,7 +265,7 @@ class PushControllerTest {
         val bus = FakeBus(listOf(ntfy))
         val sink = FakeSink()
         val c = controller(bus, sink = sink)
-        c.enable()
+        c.enableNtfy()
         c.onNewEndpoint("token1", endpointA, null, null)
         bus.installed = emptyList()
         c.start()
@@ -249,7 +278,7 @@ class PushControllerTest {
         val bus = FakeBus(listOf(ntfy))
         val store = MemStore()
         val first = controller(bus, store)
-        first.enable()
+        first.enableNtfy()
         first.onNewEndpoint("token1", endpointA, null, null)
         val sink = FakeSink()
         val second = controller(bus, store, sink)

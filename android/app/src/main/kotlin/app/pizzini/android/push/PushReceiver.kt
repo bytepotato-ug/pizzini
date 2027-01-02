@@ -13,21 +13,24 @@ import app.pizzini.android.service.WakeSyncService
  * so every intent is untrusted until it proves itself:
  *
  *  1. it must carry the token of our current registration (an unguessable 128 bit value only we and the chosen distributor know),
- *  2. on Android 14 and later the system also names the sending package, which must be the chosen distributor,
+ *  2. on Android 14 and later, a sender that shares its identity is also named by the system, and must then be the chosen
+ *     distributor. A sender that does not share it is not named, so this check is an extra and the token is what counts,
  *  3. the body of a MESSAGE is never read at all: the relay's wake-up is a constant, and nothing a sender could put there changes
  *     what the app does (it connects over Tor and asks the relays). The worst a forged wake-up could do, which needs the token
  *     anyway, is one bounded sync.
+ *
+ * Reading an intent of another app can throw (a broken or hostile extras bundle): such an intent is dropped without a word.
  *
  * Nothing here logs an endpoint or a token.
  */
 class PushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as? PizziniApplication ?: return
-        val action = intent.action ?: return
-        if (action !in HANDLED) return
-        val token = intent.getStringExtra(UnifiedPushProtocol.EXTRA_TOKEN)
-        val endpoint = intent.getStringExtra(UnifiedPushProtocol.EXTRA_ENDPOINT)
-        val id = intent.getStringExtra(UnifiedPushProtocol.EXTRA_ID)?.takeIf { it.length <= 100 }
+        val message = PushMessage.read({ intent.action }, { intent.getStringExtra(it) }) ?: return
+        val action = message.action
+        val token = message.token
+        val endpoint = message.endpoint
+        val id = message.id
         val sender: String? = if (Build.VERSION.SDK_INT >= 34) sentFromPackage else null
         val pending = goAsync()
         app.graph.launchBackground {
@@ -58,13 +61,32 @@ class PushReceiver : BroadcastReceiver() {
             Notifications.newMessage(context)
         }
     }
+}
 
-    private companion object {
-        val HANDLED = setOf(
+/** The parts of a distributor's broadcast that are used. [read] gives null for anything that is not one of ours or can not be read. */
+internal class PushMessage(val action: String, val token: String?, val endpoint: String?, val id: String?) {
+    companion object {
+        private const val MAX_ID_CHARS = 100
+
+        private val HANDLED = setOf(
             UnifiedPushProtocol.ACTION_NEW_ENDPOINT,
             UnifiedPushProtocol.ACTION_REGISTRATION_FAILED,
             UnifiedPushProtocol.ACTION_UNREGISTERED,
             UnifiedPushProtocol.ACTION_MESSAGE,
         )
+
+        fun read(action: () -> String?, extra: (String) -> String?): PushMessage? = try {
+            action()?.takeIf { it in HANDLED }?.let { a ->
+                PushMessage(
+                    a,
+                    extra(UnifiedPushProtocol.EXTRA_TOKEN),
+                    extra(UnifiedPushProtocol.EXTRA_ENDPOINT),
+                    extra(UnifiedPushProtocol.EXTRA_ID)?.takeIf { it.length <= MAX_ID_CHARS },
+                )
+            }
+        } catch (e: Throwable) {
+            // Whatever unparcelling another app's data throws, errors included: the broadcast is not worth a crash.
+            null
+        }
     }
 }
