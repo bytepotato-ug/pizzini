@@ -2021,6 +2021,9 @@ final class ChatStore: NSObject {
     /// die cleanly before iOS suspends us.
     private var relayTeardownWorkItem: DispatchWorkItem?
 
+    /// The app is in the background and the relays are about to be taken down.
+    var relayTeardownPending: Bool { relayTeardownWorkItem != nil }
+
     private func scheduleTorBackgroundStop() {
         torStopWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -2064,6 +2067,7 @@ final class ChatStore: NSObject {
     /// retry tick fire on the OLD client with the new outbox state. Make
     /// the cleanup symmetric and explicit.
     func teardownRelay(keepRetryTimer: Bool = false) {
+        dropRelayRedial()
         for r in relays {
             r.delegate = nil
             r.disconnect()
@@ -2152,6 +2156,8 @@ final class ChatStore: NSObject {
         {
             cancelRelayTeardown()
             pzLog("[pizzini] foreground within grace window — relay socket kept alive")
+            // A wait that ended in the background did not dial again.
+            if listOffers.redialOwed, listOffers.redialWait == nil { redialRelaysAfterHandled() }
             return
         }
 

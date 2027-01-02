@@ -54,6 +54,11 @@ final class OwnListOffers {
     /// Test seams: how a list is stored, and how the relay fleet is rebuilt after a removal.
     var saveList: (SignedDeviceList, Data) -> Bool = { Storage.saveDeviceList($0, for: $1) }
     var restartRelays: ((ChatStore) -> Void)?
+    /// The wait before the relays are dialled again (`redialRelaysAfterHandled`) and its limit.
+    var redialWait: Task<Void, Never>?
+    var redialLimit: TimeInterval = 5
+    /// True from the request to dial again until it happened or the relays were taken down.
+    var redialOwed = false
 
     var removalUntil: Date? {
         if !untilLoaded, SQLiteStorage.shared != nil {
@@ -95,7 +100,36 @@ extension Storage {
 extension ChatStore {
     /// Rebuild the relay fleet so each relay sees the new list in the HELLO and takes route and push token from a removed device.
     @MainActor
-    func restartRelaysAfterRemoval() {
+    func redialRelaysAfterHandled() {
+        dropRelayRedial()
+        // What is still on its way through the old connections must be handled first: a notice to a removed device that a
+        // relay reads after the new HELLO can never be delivered.
+        let answers = relays.filter { $0.state == .connected }.map { $0.beginBarrier(limit: listOffers.redialLimit) }
+        guard !answers.isEmpty else { return redialRelays() }
+        listOffers.redialOwed = true
+        listOffers.redialWait = Task { @MainActor [weak self] in
+            for answer in answers {
+                for await _ in answer {}
+            }
+            // Cancelled: the relays were taken down meanwhile, or a newer wait replaced this one.
+            guard !Task.isCancelled, let self else { return }
+            self.listOffers.redialWait = nil
+            // In the background nothing dials by itself; the return to the foreground does.
+            guard !self.relayTeardownPending else { return }
+            self.redialRelays()
+        }
+    }
+
+    @MainActor
+    func dropRelayRedial() {
+        listOffers.redialWait?.cancel()
+        listOffers.redialWait = nil
+        listOffers.redialOwed = false
+    }
+
+    @MainActor
+    private func redialRelays() {
+        listOffers.redialOwed = false
         if let restart = listOffers.restartRelays { restart(self) } else { connectRelay() }
     }
 

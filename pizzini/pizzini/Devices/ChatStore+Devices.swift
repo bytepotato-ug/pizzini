@@ -815,7 +815,7 @@ extension ChatStore {
             // The HELLO of every relay carries the newest list: a relay that sees it takes route and push token from the removed
             // device. After the session was stored, so the HELLO reads the list just adopted.
             listOffers.openRemovalWindow()
-            restartRelaysAfterRemoval()
+            redialRelaysAfterHandled()
         }
         return stored ? .published : .publishedNotSaved
     }
