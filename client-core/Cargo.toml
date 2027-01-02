@@ -41,7 +41,7 @@ libsignal-protocol = { git = "https://github.com/signalapp/libsignal.git", tag =
 # (repository dalek-cryptography/curve25519-dalek). chacha20poly1305 is already a direct dependency of the relay, hkdf and argon2
 # of crypto-core, x25519-dalek comes with libsignal. The Noise NKpsk0 handshake of the transfer is written on these primitives,
 # like the Swift code that is its specification (TransferChannel.swift, CryptoKit).
-argon2 = { version = "=0.5.3", default-features = false, features = ["alloc"] }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc"] }
 chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
 hkdf = "=0.12.4"
 hmac = "=0.12.1"
