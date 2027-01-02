@@ -25,7 +25,7 @@ What it does:
 1. Open Add contact, paste the card text (a line starting with `pizzini1://`), confirm.
 2. Wait up to a minute (Tor): the contact turns ready. If it does not, remove it and add it again.
 3. Write anything: the echo comes back. Send a photo or file: a confirmation comes back.
-4. Make a group, invite the review contact: it joins, says hello, and echoes group messages.
+4. Make a group, invite the review contact: it joins, says hello, and confirms every group message without repeating its text.
 
 The card is `pizzini1://<identity>@:7777?l=<list key fingerprint>&q=<post-quantum fingerprint>`: the ordinary card of an
 app with a post-quantum identity (PROTOCOL 4.1). Pasting it makes the reviewer's app pin `l` and `q`, so the review contact
@@ -79,9 +79,10 @@ contact's binary sets it. What the decoy protected, and why that does not apply 
    at most 300 contacts, at most 30 new contacts per hour (beyond that the requester gets the decoy, nothing changes), at
    most 50 groups (more invitations are declined), a retention of one hour for a contact whose session never came up, one day
    for one that never wrote and 14 days for one that did, 10 replies per conversation and 120 replies in total per minute,
-   8 replies in flight. A flood can fill the table for a while and lock out a reviewer; that is accepted and watched (section 7).
+   8 replies in flight. When the table is full, the oldest contact that never wrote and is older than ten minutes makes room.
+   A flood can still get in the way of a reviewer for a while; that is accepted and watched (section 7).
 6. **Reflection and loops.** It replies only inside a conversation the other side started, only with text it built itself (a
-   clipped echo of at most 200 characters, control characters removed), never to a text that carries its own notice
+   clipped echo of at most 200 characters, control, format and direction characters removed), never to a text that carries its own notice
    ("Automatic reply from the Pizzini review contact"), never to acknowledgements, reactions, edits or deletes, and a
    redelivered message id is answered once. Two copies of it cannot talk to each other.
 7. **Nothing weakened in the shared code.** `accept_unknown` changes one branch of `handle_bundle_request`. The sealed-sender
@@ -93,8 +94,8 @@ contact's binary sets it. What the decoy protected, and why that does not apply 
 * **Text (1:1)**: `Echo: <text>` then the notice. A reply (quote) is answered like a text.
 * **Files, photos, voice notes (1:1 and group)**: when the transfer is complete, `Received your file "<name>" (<n> bytes).`
   then the notice and "The file was not saved." The bytes are dropped as soon as the name and size are read.
-* **Group**: invitation accepted (when under the limit); three seconds later one greeting; then every text and every file of
-  another member is answered in the group. There is no mention syntax in the protocol, so "mentioned" means "every message".
+* **Group**: invitation accepted (when under the limit, and only from a contact with a session); three seconds later one greeting; then every text and every file of
+  another member is confirmed in the group ("Your message arrived."), a text is not repeated there. There is no mention syntax in the protocol, so "mentioned" means "every message".
   It never creates, renames or invites; it leaves a group that nobody has written to for 14 days.
 * **Everything else** (reactions, edits, deletes, read receipts) is acknowledged and ignored.
 * Replies are English. The group send keeps the protocol's jitter of the apps (25 s) down to 1 s so a reviewer is not left
@@ -139,7 +140,7 @@ the last message if it never wrote, 14 days after the last message otherwise; a 
 ## 8. Tests
 
 * `cargo test -p pizzini-review-contact` (13 tests, among them five end to end tests against two real relay processes): a
-  reviewer with one device pairs, gets the text echo, the file confirmation, joins a group and gets the group echo; the state
+  reviewer with one device pairs, gets the text echo, the file confirmation, joins a group and gets the group confirmation; the state
   survives a restart and holds no rows; the contact limit gives the decoy; the loop guard and the rate limit hold; idle
   conversations are forgotten.
 * `pizzini-review-probe <card> --socks 127.0.0.1:9050` (or built with `--features arti`, embedded Tor, no daemon) is the same
