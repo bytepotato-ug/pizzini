@@ -692,3 +692,96 @@ async fn removing_a_device_revokes_the_chains_issued_to_it_on_both_sides() {
     assert_eq!(state(&a.m, 2), ChainState::Revoked, "the chain issued to the contact's removed device is withdrawn");
     assert_eq!(state(&a.m, 1), ChainState::Active, "the contact's other device keeps its chain");
 }
+
+/// Which chains A holds for B after each commit: `(device 1, device 2)`.
+#[derive(Default)]
+struct ChainHistory(Mutex<Vec<(Option<[u8; 16]>, Option<[u8; 16]>)>>);
+
+struct ChainSink {
+    peer: Vec<u8>,
+    history: Arc<ChainHistory>,
+}
+
+impl pizzini_client_core::state::StateSink for ChainSink {
+    fn commit(&self, _snapshot: Option<&[u8]>, view: &pizzini_client_core::state::StateView) -> bool {
+        // A view names only what changed: what it leaves out is as it was.
+        let mut history = self.history.0.lock().unwrap();
+        let (mut one, mut two) = history.last().copied().unwrap_or_default();
+        if let Some(c) = view.contacts.iter().find(|c| c.identity == self.peer) {
+            one = c.outbound_chain.as_ref().map(|c| c.chain_id);
+        }
+        if let Some(d) = &view.devices {
+            two = d.channels.iter().find(|(i, d, _)| *i == self.peer && *d == 2).and_then(|(_, _, c)| c.outbound_chain.as_ref()).map(|c| c.chain_id);
+        }
+        history.push((one, two));
+        true
+    }
+}
+
+/// An inner envelope of `from` to `to`, on the SEND pipe or on the chain seed frame.
+async fn inject(from: &Peer, to: &Peer, inner: &[u8], seed_frame: bool) {
+    if seed_frame {
+        let id: [u8; 16] = pizzini_client_core::token::mint_chain(1).unwrap().chain_id;
+        let sealed = from.store.lock().unwrap().seal_send(&to.id, &id, inner).unwrap();
+        from.client.fanout_chain_seed(&to.id, 1, &sealed).await;
+    } else {
+        from.m.send_raw_inner_for_test(&to.id, inner).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_contacts_envelope_only_changes_the_channel_of_the_device_that_sent_it() {
+    use pizzini_client_core::envelope::InnerKind;
+    use pizzini_client_core::token::{encode_chain, mint_chain};
+
+    let (_r, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), None);
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), None);
+    pair(&a, &b1).await;
+    let b2 = link_second_device(&b1, &relays, &[&a]).await;
+    eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+    let bid = b1.id.clone();
+    a.ev.wait(60, "A: channel to B2", |e| matches!(e, MessengerEvent::DeviceChannelReady { peer, device: 2 } if *peer == bid).then_some(())).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let history = Arc::new(ChainHistory::default());
+    a.m.set_sink(Arc::new(ChainSink { peer: b1.id.clone(), history: history.clone() }));
+    let latest = || {
+        a.m.flush_state();
+        // The chain of device 1 is read from the messenger itself, the one of device 2 from what it saves.
+        let two = history.0.lock().unwrap().last().and_then(|(_, two)| *two);
+        (a.m.contact(&b1.id).unwrap().outbound_chain.map(|c| c.chain_id), two)
+    };
+
+    for seed_frame in [false, true] {
+        let seed = |chain: &pizzini_client_core::token::Chain| [&[InnerKind::ChainSeedDelivery.byte()][..], &encode_chain(chain)].concat();
+        let first = a.m.contact(&b1.id).unwrap().outbound_chain.unwrap().chain_id;
+        let from_two = mint_chain(16).unwrap();
+        inject(&b2, &a, &seed(&from_two), seed_frame).await;
+        eventually(30, "the chain of device 2 is replaced", || latest().1 == Some(from_two.chain_id)).await;
+        assert_eq!(latest().0, Some(first), "the chain of device 1 stays");
+
+        let from_one = mint_chain(16).unwrap();
+        inject(&b1, &a, &seed(&from_one), seed_frame).await;
+        eventually(30, "the chain of device 1 is replaced", || latest().0 == Some(from_one.chain_id)).await;
+        assert_eq!(latest().1, Some(from_two.chain_id), "the chain of device 2 stays");
+
+        a.ev.log.lock().unwrap().clear();
+        inject(&b2, &a, &[InnerKind::SessionRefresh.byte()], seed_frame).await;
+        let refused = if seed_frame { "chain-seed-frame REJECTED" } else { "sessionRefresh from a device other than 1 ignored" };
+        a.ev.wait(30, "the refresh of device 2 is ignored", |e| matches!(e, MessengerEvent::Diag(d) if d.starts_with(refused)).then_some(())).await;
+        assert!(a.ev.none_within(500, |e| matches!(e, MessengerEvent::SessionRenewed { .. })).await);
+        assert_eq!(latest(), (Some(from_one.chain_id), Some(from_two.chain_id)));
+    }
+
+    // A chain refresh request of device 2 (SEND pipe only, the seed frame carries no requests) resets that channel alone.
+    let before = history.0.lock().unwrap().len();
+    let one = latest().0;
+    inject(&b2, &a, &[InnerKind::ChainRefreshRequest.byte()], false).await;
+    eventually(30, "the channel to device 2 is reset", || {
+        a.m.flush_state();
+        history.0.lock().unwrap()[before..].iter().any(|(_, two)| two.is_none())
+    })
+    .await;
+    assert_eq!(latest().0, one, "the chain of device 1 stays");
+}
