@@ -6,6 +6,8 @@ import app.pizzini.ffi.torStart
 import app.pizzini.ffi.torStatus
 import app.pizzini.ffi.torStop
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 
 data class TorState(val percent: Int, val ready: Boolean, val blocked: Boolean, val label: String)
 
@@ -27,6 +29,12 @@ class ArtiRuntime(private val stateDir: File, private val cacheDir: File, privat
     override fun start() {
         stateDir.mkdirs()
         cacheDir.mkdirs()
+        // The core refuses a socket directory that others can enter. Set the mode here instead of relying on the umask,
+        // also for a directory an older version of the app created.
+        socksSocket.parentFile?.let { dir ->
+            dir.mkdirs()
+            Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------"))
+        }
         require(socksSocket.absolutePath.toByteArray().size <= 100) { "socket path too long: ${socksSocket.absolutePath}" }
         torStart(stateDir.absolutePath, cacheDir.absolutePath, socksSocket.absolutePath)
     }

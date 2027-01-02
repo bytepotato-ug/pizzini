@@ -68,7 +68,11 @@ async fn main() {
 fn arti_connector() -> Arc<dyn Connector> {
     let dir = std::env::temp_dir().join(format!("pizzini-probe-{}", std::process::id()));
     let (state, cache) = (dir.join("state"), dir.join("cache"));
-    std::fs::create_dir_all(&state).and_then(|_| std::fs::create_dir_all(&cache)).expect("temp dirs");
+    // Mode 0700 whatever the umask: the Tor client refuses a socket directory that others can enter.
+    use std::os::unix::fs::DirBuilderExt;
+    let mut private = std::fs::DirBuilder::new();
+    private.mode(0o700);
+    private.create(&dir).and_then(|_| private.create(&state)).and_then(|_| private.create(&cache)).expect("temp dirs");
     let sock = dir.join("s");
     if let Err(e) = pizzini_crypto_core::tor::start(&state, &cache, &sock) {
         eprintln!("could not start the embedded Tor client: {e:?}");
