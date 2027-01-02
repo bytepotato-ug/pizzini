@@ -257,6 +257,78 @@ jobs:
           set -o pipefail
           swift test --package-path . 2>&1 | tee /tmp/swift-test.log
 
+  ios-purchase:
+    # The trial and the purchase, against Apple's local StoreKit test store on
+    # an iPhone simulator. The Mac job can not stand in for it: there the suite
+    # skips itself when the test store returns no products. SKTestSession hangs
+    # on the newer simulator runtimes (measured: 26.4, 26.5, 27.0), so this
+    # takes the oldest runtime of the image, on a simulator nothing ran on
+    # before. A skipped or missing test fails the job.
+    name: iOS trial and purchase flow
+    runs-on: macos-26
+    timeout-minutes: 60
+    needs: cargo-test
+    steps:
+      # Pinned by full SHA (actions/checkout v4.2.2).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Select the newest Xcode on the runner
+        run: |
+          x=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$x" ]; then echo "::error::no Xcode 26 or newer on this runner image"; exit 1; fi
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        with:
+          # arti-client 0.48 needs Rust 1.92 or newer; matches rust-toolchain.toml.
+          toolchain: "1.95.0"
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Set up protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0
+        with:
+          version: "37.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Cache cargo workspace (Apple targets)
+        uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          workspaces: . -> target
+          shared-key: apple-targets
+          save-if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+      - name: Build XCFramework (debug)
+        run: PROFILE=debug ./scripts/build-xcframework.sh
+      - name: Trial, purchase, Ask to Buy and refund
+        run: |
+          set -o pipefail
+          list=$(xcrun simctl list devices available)
+          udid=""
+          for v in $(printf '%s\n' "$list" | grep -oE '^-- iOS [0-9.]+ --$' | grep -oE '[0-9.]+' | sort -V); do
+            udid=$(printf '%s\n' "$list" | sed -n "/^-- iOS ${v} --$/,/^-- /p" | grep -E '^ *iPhone' | head -n 1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' || true)
+            if [ -n "$udid" ]; then break; fi
+          done
+          if [ -z "$udid" ]; then echo "::error::no iPhone simulator on this runner image"; exit 1; fi
+          echo "iOS $v, simulator $udid"
+          log="$RUNNER_TEMP/purchase.log"
+          xcodebuild build-for-testing -project pizzini/pizzini.xcodeproj -scheme pizzini \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build.noindex/purchase \
+            CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 || { grep -E 'error:' "$log" | head -n 20; tail -n 20 "$log"; exit 1; }
+          xcodebuild test-without-building -project pizzini/pizzini.xcodeproj -scheme pizzini \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath build.noindex/purchase \
+            -only-testing:pizziniTests/UnlockStoreKitTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
+          run=$!
+          for _ in $(seq 1 180); do kill -0 "$run" 2>/dev/null || break; sleep 5; done
+          if kill -0 "$run" 2>/dev/null; then
+            kill "$run"; grep -E 'Test |SKTestSession' "$log" | tail -n 30
+            echo "::error::the purchase tests did not finish within 15 minutes"; exit 1
+          fi
+          wait "$run" || { grep -E 'Test |error:|issue|SKTestSession' "$log" | tail -n 40; exit 1; }
+          grep -E 'Test .*(passed|failed|skipped)|Test run with' "$log"
+          for t in trialThenPurchase askToBuyWaitsAndUnlocksOnApproval refundTakesTheUnlockBack; do
+            grep -qE "Test $t\(\) passed" "$log" || { echo "::error::$t did not run"; exit 1; }
+          done
+
   mac-build:
     # The native macOS app (docs/MAC.md): the XCFramework with its macOS slice
     # (Apple silicon and Intel), the app, the Notification Service Extension
