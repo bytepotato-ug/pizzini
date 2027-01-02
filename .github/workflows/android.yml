@@ -37,7 +37,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Install Rust toolchain with the Android targets
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-linux-android,x86_64-linux-android
@@ -84,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain with the Android targets
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-linux-android,x86_64-linux-android
@@ -124,7 +124,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Install Rust toolchain with the Android targets
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-linux-android,x86_64-linux-android
