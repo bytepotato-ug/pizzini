@@ -196,8 +196,9 @@ const found = { app: new Map(), nse: new Map() };
 const ignoredTables = new Set();
 for (const f of stringsdata) {
   let d; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; }
-  const src = d.source;
-  if (!src || !fs.existsSync(src)) continue;                       // output of a deleted source file
+  // Xcode drops a leading /private from paths, node does not: compare the real path.
+  const src = d.source && fs.existsSync(d.source) ? fs.realpathSync(d.source) : null;
+  if (!src) continue;                       // output of a deleted source file
   if (/\/(pizziniTests|pizziniUITests)\//.test(src) || /Tests?\.swift$/.test(src)) continue;
   let target = null;
   if (src.startsWith(NSE_DIR + path.sep)) target = 'nse';
@@ -243,13 +244,17 @@ if (fs.existsSync(TRANSLATIONS)) {
   }
 }
 
-// Info.plist strings: English text is taken from the build settings, so it cannot drift from the project
+// Info.plist strings: English text is taken from the build settings and the iPhone's plist, so it cannot drift from the project
 const pbx = fs.readFileSync(path.join(PROJECT, 'project.pbxproj'), 'utf8');
 const plistEnglish = new Map();                  // plist key -> English text
 for (const m of pbx.matchAll(/INFOPLIST_KEY_(NS\w+UsageDescription)(?:\[[^\]]*\])?\"?\s*=\s*"((?:[^"\\]|\\.)*)";/g)) {
   const text = m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
   if (plistEnglish.has(m[1]) && plistEnglish.get(m[1]) !== text) err(`${m[1]} differs between build configurations`);
   plistEnglish.set(m[1], text);
+}
+const iosPlist = fs.readFileSync(path.join(path.dirname(PROJECT), 'pizzini-Info-iOS.plist'), 'utf8');
+for (const m of iosPlist.matchAll(/<key>(NS\w+UsageDescription)<\/key>\s*<string>([^<]*)<\/string>/g)) {
+  plistEnglish.set(m[1], m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
 }
 if (!plistEnglish.size) err('no INFOPLIST_KEY_NS*UsageDescription found in the project');
 

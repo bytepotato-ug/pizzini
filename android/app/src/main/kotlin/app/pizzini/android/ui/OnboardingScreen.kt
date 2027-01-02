@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pizzini.android.R
+import app.pizzini.android.store.Unlock
 
 /** The fresh install: the welcome screen, or one of the ways to bring an existing account here (a transfer, a link, a backup). */
 @Composable
@@ -56,6 +57,7 @@ fun Onboarding(graph: app.pizzini.android.AppGraph) {
             onLink = { mode = "link" },
             onRestore = { mode = "restore" },
             removedNotice = removed,
+            trial = graph.unlock,
         )
     }
 }
@@ -68,6 +70,7 @@ fun OnboardingScreen(
     onLink: () -> Unit = {},
     onRestore: () -> Unit = {},
     removedNotice: Boolean = false,
+    trial: Unlock? = null,
 ) {
     var working by rememberSaveable { mutableStateOf(false) }
     Column(
@@ -111,7 +114,8 @@ fun OnboardingScreen(
                     onStart()
                 },
                 modifier = Modifier.widthIn(max = 512.dp).fillMaxWidth().heightIn(min = 52.dp),
-            ) { Text(stringResource(R.string.get_started_61e8d4), textAlign = TextAlign.Center) }
+            ) { Text(stringResource(if (trial?.sells == true) R.string.start_3_day_free_trial_626ce5 else R.string.get_started_61e8d4), textAlign = TextAlign.Center) }
+            if (trial?.sells == true) TrialTerms(trial)
             // An account that lives somewhere else: move it here, link this device to it, or restore a backup of it.
             Spacer(Modifier.height(PizziniStyle.section))
             val option = Modifier.widthIn(max = 512.dp).fillMaxWidth().heightIn(min = PizziniStyle.target)

@@ -798,7 +798,8 @@ struct GroupChatView: View {
     /// Returns true only when the send pipeline accepted the recording;
     /// on false the recorder keeps it as a draft (never lost silently).
     private func sendVoiceNote(_ url: URL) -> Bool {
-        guard store.canSendGroupFileNow(groupId: groupID),
+        guard Unlock.shared.requireFullUse(),
+              store.canSendGroupFileNow(groupId: groupID),
               let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
               (try? MetadataStripper.stripped(data, filename: VoiceNote.filename, mimeType: VoiceNote.mime)) != nil,
               store.sendGroupAttachment(
@@ -839,6 +840,8 @@ struct GroupChatView: View {
             }
             return
         }
+        // Trial over and nothing bought: the draft stays, the unlock screen opens.
+        guard Unlock.shared.requireFullUse() else { return }
         if let pending = attachmentDraft {
             store.sendGroupAttachment(
                 groupId: groupID,

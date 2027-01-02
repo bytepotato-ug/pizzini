@@ -937,7 +937,7 @@ reproducible, F-Droid can publish the APK signed with the project's own key,
 which is the strongest result: users get the developer signature and a build
 anyone could redo. Things to verify against F-Droid's scanner before the first
 submission: the JNA AAR and any other prebuilt binary, `antifeatures` for the
-paid-app distribution (the app has no in-app purchases in any flavor), and that no Google
+paid-app distribution (since 2026-12-26 the flavor `play` sells one in-app purchase; the flavor `foss` has no billing library), and that no Google
 Play Services class is in the `fdroid` flavor.
 
 ### 5.3 Google Play and Play App Signing

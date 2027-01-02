@@ -19,7 +19,7 @@ exactly what is below.
 | If notifications are on, the **APNs device token** is stored at the relay (encrypted at rest) so the relay can send a content-free wake-up. It is removed when the person turns notifications off or removes the device. The visible push text is only "New message". | `docs/PROTOCOL.md` 7.10, `PushNotifications.swift` |
 | No analytics, no advertising, no tracking, no crash reporting SDK, no third-party code that sends data. The app does contain open-source libraries (for example libsignal and the Tor client Arti); none of them is analytics, advertising or tracking software. | `Package.swift`, `docs/store/texts/en.json`, section "Your device, locked down" |
 | Two requests go to the open internet without Tor, each without any identifier: Apple's captive portal check and the public transparency log file. | `ClearnetSession.swift`, `CaptivePortalProbe.swift`, `TransparencyLog.swift` |
-| The purchase is handled by Apple; the app has no purchase code that talks to us; the app contains no in-app purchase, no subscription and no StoreKit code. | `Marketing/appstore/einreichung.json`, answer 3.1 |
+| The free trial and the purchase are StoreKit in-app purchases. StoreKit talks to Apple through the system, outside Tor; the app checks the signed transaction on the device and sends nothing about it to a relay or any server of ours. | `Unlock.swift`, FAQ "Free trial and purchase" |
 
 ## Answers
 
@@ -39,7 +39,7 @@ persistent identifier of an account):
 
 **Everything else: not collected.** Specifically, answer "No" or leave unchecked for: Contact Info (name, email, phone,
 address), Health and Fitness, Financial Info, Location, Sensitive Info, Contacts (the contact list is Pizzini's own and stays
-on the device), User Content (see below), Browsing History, Search History, Usage Data, Diagnostics, Purchases, Other Data.
+on the device), User Content (see below), Browsing History, Search History, Usage Data, Diagnostics, Purchases (Apple processes them, we receive and store no purchase data of a person), Other Data.
 
 ### The one judgment call: messages, photos, files, voice messages
 

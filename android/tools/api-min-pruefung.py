@@ -289,8 +289,8 @@ def selbsttest(api_pfad):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--apk", default=os.path.join(ANDROID, "app/build/outputs/apk/release/app-release.apk"))
-    ap.add_argument("--mapping", default=os.path.join(ANDROID, "app/build/outputs/mapping/release/mapping.txt"))
+    ap.add_argument("--apk", default=os.path.join(ANDROID, "app/build/outputs/apk/play/release/app-play-release.apk"))
+    ap.add_argument("--mapping", default=os.path.join(ANDROID, "app/build/outputs/mapping/playRelease/mapping.txt"))
     ap.add_argument("--min", type=int, default=None)
     ap.add_argument("--selbsttest", action="store_true")
     a = ap.parse_args()

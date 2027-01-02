@@ -12,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,6 +80,10 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
     val rollbackNotice by graph.rollbackNotice.collectAsState()
     val lockResetNotice by graph.lockResetNotice.collectAsState()
     val keyMoveNotice by graph.keyMoveNotice.collectAsState()
+    val unlock = graph.unlock
+    LaunchedEffect(Unit) { unlock.beginTrial() }
+    val unlockState by unlock.state.collectAsState()
+    CompositionLocalProvider(LocalUnlock provides unlock) {
     when {
         route == "home" -> HomeScreen(
             engine,
@@ -91,11 +96,11 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             onKeyMoveNoticeSeen = graph::acknowledgeKeyMoveNotice,
             onOpenChat = { push(ChatRoute.of(it)) },
             onOpenHit = { scope, focus -> push(ChatRoute.of(scope, focus)) },
-            onAdd = { push("add") },
+            onAdd = { if (unlock.requireFullUse()) push("add") },
             onMyCard = { push("card") },
             onSettings = { push("settings") },
-            banner = { BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
-            onNewGroup = { push("newgroup") },
+            banner = { UnlockBanner(unlock); BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
+            onNewGroup = { if (unlock.requireFullUse()) push("newgroup") },
         )
         ChatRoute.isChat(route) -> ChatRoute.parse(route).let { (scope, focus) -> ChatScreen(
             engine,
@@ -124,6 +129,9 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
         route == "faq" -> FaqScreen(onBack = ::pop)
         else -> stack = listOf("home")
     }
+    }
+    // Over the current screen, not instead of it: the message being written stays.
+    if (unlockState.presented) UnlockScreen(unlock)
 }
 
 /** Open the system page of this app, where the camera permission can be granted after it was refused for good. */

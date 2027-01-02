@@ -28,6 +28,7 @@ struct OnboardingView: View {
     let onComplete: (_ enableBiometric: Bool) -> Void
 
     @State private var step: Step = .welcome
+    @State private var unlock = Unlock.shared
     @State private var authError: String?
     @State private var authInFlight = false
     @State private var notificationsInFlight = false
@@ -54,13 +55,14 @@ struct OnboardingView: View {
         var id: String { rawValue }
     }
 
-    private enum Step { case welcome, network, icons, notifications, biometric }
+    private enum Step { case welcome, trial, network, icons, notifications, biometric }
 
     var body: some View {
         NavigationStack {
             StepPage {
                 switch step {
                 case .welcome:        welcomeStep
+                case .trial:          UnlockOffer(onSkip: { step = .network })
                 case .network:        networkStep
                 case .icons:          iconsStep
                 case .notifications:  notificationsStep
@@ -82,6 +84,10 @@ struct OnboardingView: View {
         .onReceive(TorController.shared.$bootstrapProgress) { progress in
             torProgress = progress
         }
+        // Trial started or bought on the offer step: straight on.
+        .onChange(of: unlock.allowsFullUse) { _, allowed in
+            if allowed, step == .trial { step = .network }
+        }
         .fullScreenCover(item: $restoreSheet) { sheet in
             switch sheet {
             case .transfer:
@@ -102,6 +108,12 @@ struct OnboardingView: View {
                 )
             }
         }
+    }
+
+    /// The offer comes right after the welcome, unless this Apple Account
+    /// already has a running trial or the purchase.
+    private var afterWelcome: Step {
+        unlock.hasLoaded && unlock.allowsFullUse ? .network : .trial
     }
 
     private var iconsStep: some View {
@@ -246,7 +258,7 @@ struct OnboardingView: View {
             macWelcomeButtons
             #else
             Button {
-                step = .network
+                step = afterWelcome
             } label: {
                 Text("Continue")
                     .font(.headline)
@@ -310,7 +322,7 @@ struct OnboardingView: View {
             DisclosureGroup {
                 VStack(spacing: 4) {
                     Button {
-                        step = .network
+                        step = afterWelcome
                     } label: {
                         Text(verbatim: String(localized: "Use this Mac on its own", comment: "Button on the Mac onboarding screen that starts a separate Pizzini account on this Mac, without an iPhone"))
                             .frame(maxWidth: .infinity)
@@ -434,14 +446,14 @@ struct OnboardingView: View {
 
     private var biometricStep: some View {
         VStack(spacing: PizziniStyle.section) {
-            Image(systemName: "faceid")
+            Image(systemName: Biometry.symbol)
                 .font(.system(size: 72))
                 .foregroundStyle(.tint)
             Text("Lock Pizzini")
                 .font(PizziniStyle.heading)
                 .accessibilityAddTraits(.isHeader)
                 .multilineTextAlignment(.center)
-            Text("Anyone with your unlocked phone can read every message in Pizzini unless you add a second lock. Choose Face ID (recommended — fast, biometric-gated) or set an app passcode you'll type to unlock.")
+            Text(Biometry.named(String(localized: "Anyone with your unlocked phone can read every message in Pizzini unless you add a second lock. Choose Face ID (recommended — fast, biometric-gated) or set an app passcode you'll type to unlock.")))
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -455,7 +467,7 @@ struct OnboardingView: View {
                 Button {
                     enableBiometric()
                 } label: {
-                    Label("Enable Face ID", systemImage: "faceid")
+                    Label(Biometry.named(String(localized: "Enable Face ID")), systemImage: Biometry.symbol)
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding()
@@ -504,7 +516,7 @@ struct OnboardingView: View {
             // we know the user can actually unlock the app — no risk of
             // shipping them out of onboarding into a locked-out state.
             do {
-                try await LockManager.shared.authenticate(reason: String(localized: "Confirm Face ID for Pizzini", comment: "Reason line in the system Face ID prompt during onboarding"))
+                try await LockManager.shared.authenticate(reason: Biometry.named(String(localized: "Confirm Face ID for Pizzini", comment: "Reason line in the system Face ID prompt during onboarding")))
                 onComplete(true)
             } catch LockManager.AuthError.cancelled {
                 // User dismissed the system prompt — stay on this step

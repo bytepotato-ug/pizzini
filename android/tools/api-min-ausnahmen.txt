@@ -9,7 +9,7 @@ app.pizzini.android.push.AndroidDistributorBus.distributors -> android.content.p
 app.pizzini.android.push.AndroidDistributorBus.send -> android.app.BroadcastOptions  # if (SDK_INT >= 34), AndroidDistributorBus.kt:60
 app.pizzini.android.push.AndroidDistributorBus.send -> android.content.Context.sendBroadcast(Landroid/content/Intent;Ljava/lang/String;Landroid/os/Bundle;)V  # if (SDK_INT >= 34), AndroidDistributorBus.kt:60
 app.pizzini.android.push.PushReceiver.onReceive -> android.content.BroadcastReceiver.getSentFromPackage  # if (SDK_INT >= 34), PushReceiver.kt:31
-app.pizzini.android.security.KeystoreKeyWrapper.key -> android.security.keystore.KeyInfo.getSecurityLevel  # if (SDK_INT >= S), KeyWrapper.kt:163
+app.pizzini.android.security.KeystoreKeyWrapper.protection -> android.security.keystore.KeyInfo.getSecurityLevel  # if (SDK_INT >= S), KeyWrapper.kt:176
 
 # UniFFI-Bindings (core/build/rust/kotlin/app/pizzini/ffi/pizzini_ffi.kt:3999): JavaLangRefCleaner nur nach
 # Class.forName("java.lang.ref.Cleaner"), sonst UniffiJnaCleaner. Läuft am S10 (Android 12) seit 0.1.x.

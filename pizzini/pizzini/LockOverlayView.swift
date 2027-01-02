@@ -142,7 +142,7 @@ struct LockOverlayView: View {
     }
 
     private var primaryButtonSymbol: String {
-        passcodeOnly ? "key.fill" : "faceid"
+        passcodeOnly ? "key.fill" : Biometry.symbol
     }
 
     // MARK: - Actions

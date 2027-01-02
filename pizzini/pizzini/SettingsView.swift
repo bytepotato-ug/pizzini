@@ -30,7 +30,7 @@ struct SettingsView: View {
     /// which was wrong.
     private var appLockSummary: String {
         if store.state.biometricLockEnabled {
-            return String(localized: "Face ID", comment: "Trailing value of the App lock row in Settings when Face ID unlock is enabled")
+            return Biometry.named(String(localized: "Face ID", comment: "Trailing value of the App lock row in Settings when Face ID unlock is enabled"))
         }
         if passcodeSet {
             return String(localized: "App passcode")
@@ -40,6 +40,8 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            UnlockSettingsSection()
+
             Section {
                 NavigationLink {
                     RelayHostScreen(store: store)
@@ -63,7 +65,7 @@ struct SettingsView: View {
                     SecuritySettingsView(store: store)
                 } label: {
                     SettingsRow(
-                        icon: "faceid",
+                        icon: Biometry.symbol,
                         title: "App lock",
                         value: appLockSummary,
                     )

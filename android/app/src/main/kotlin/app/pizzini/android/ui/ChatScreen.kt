@@ -145,7 +145,8 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     var attachMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    VoiceNoteBinding(onSend = vm::sendVoice)
+    val unlock = LocalUnlock.current
+    VoiceNoteBinding(onSend = { unlock.requireFullUse() && vm.sendVoice(it) })
     val voice by VoiceNotes.ui.collectAsState()
 
     // The picked file is read, checked and cleaned off the main thread; the user is asked only when something needs saying.
@@ -291,7 +292,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (banner !is Banner.Edit && !voice.recording && voiceDraft == null) {
                     val attachLabel = stringResource(R.string.attach_a_file_21298c)
-                    ToolbarAction(R.drawable.ic_plus, attachLabel) { attachMenu = true }
+                    ToolbarAction(R.drawable.ic_plus, attachLabel) { if (unlock.requireFullUse()) attachMenu = true }
                 }
                 if (voice.recording) {
                     RecordingStrip(voice, Modifier.weight(1f))
@@ -315,7 +316,8 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                     MicButton()
                 } else if (voiceDraft == null) {
                     FilledIconButton(
-                        onClick = { vm.send(draft) { draft = "" } },
+                        // An edit is always possible; a new message needs the trial or the purchase, and the draft stays.
+                        onClick = { if (banner is Banner.Edit || unlock.requireFullUse()) vm.send(draft) { draft = "" } },
                         enabled = draft.isNotBlank(),
                         modifier = Modifier.size(PizziniStyle.target),
                     ) {

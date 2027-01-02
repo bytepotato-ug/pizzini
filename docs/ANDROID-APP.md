@@ -293,6 +293,21 @@ use `java.net.Socket`, `ServerSocket`, `InetSocketAddress` and `android.net.nsd`
 is tested and that the network is Wi-Fi or Ethernet without a VPN. They move bytes the core has already encrypted (Noise NKpsk0 with
 the code of the QR); they never touch the internet, a relay or Tor. No new permission or dependency.
 
+## Purchase
+
+Two product flavors (`android/app/build.gradle.kts`, dimension `store`):
+
+- `play`: the build for Google Play. Contains Play Billing and the permission `com.android.vending.BILLING`.
+- `foss` (default): the same app without the billing library. It locks nothing and shows no offer.
+
+The trial lasts 3 days (`store/Unlock.kt`, `UnlockRules`). It starts with the button on the welcome screen. One number is stored for it (`trialStart` in the preferences `pizzini.ui`); a wipe removes it with everything else. Reinstalling therefore starts a new trial. That is accepted: preventing it would need a device identifier.
+
+The purchase is the one-time product `unlock`. Google Play keeps it with the Google account; the app asks Play at every start and on every return to the foreground, so a refund takes effect too.
+
+Without trial or purchase these are locked: sending messages, voice messages and files, adding contacts, creating groups. Receiving, reading, backup, transfer, the app lock and every way of deleting always work. Until Play has answered once, nothing is locked.
+
+The billing library brings Google's transport library, which would send usage metrics. Its services and receivers are removed from the merged manifest (`app/src/play/AndroidManifest.xml`).
+
 ## FAQ (Settings, FAQ)
 
 `ui/Faq.kt` (model, text splitter) and `ui/FaqScreen.kt` (screen) port `FAQView.swift`: same questions, order and groups, a Basics/Advanced

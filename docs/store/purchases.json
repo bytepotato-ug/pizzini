@@ -1,0 +1,198 @@
+{
+ "trial": {
+  "en": [
+   "3-Day Free Trial",
+   "All features for 3 days, then purchase needed."
+  ],
+  "cs": [
+   "Vyzkoušení na 3 dny zdarma",
+   "3 dny všechny funkce, poté je nutný nákup."
+  ],
+  "da": [
+   "Prøv gratis i 3 dage",
+   "Alle funktioner i 3 dage, derefter kræves køb."
+  ],
+  "de": [
+   "3 Tage gratis testen",
+   "3 Tage alle Funktionen, danach Kauf nötig."
+  ],
+  "el": [
+   "Δωρεάν δοκιμή 3 ημερών",
+   "Όλες οι λειτουργίες 3 ημέρες, μετά απαιτείται αγορά."
+  ],
+  "es": [
+   "Prueba gratuita de 3 días",
+   "Todas las funciones 3 días; luego, compra necesaria."
+  ],
+  "fi": [
+   "3 päivän ilmainen kokeilu",
+   "Kaikki ominaisuudet 3 päivää, sen jälkeen osto."
+  ],
+  "fr": [
+   "Essai gratuit de 3 jours",
+   "Toutes les fonctions 3 jours, puis achat requis."
+  ],
+  "hr": [
+   "Besplatno probno razdoblje 3 dana",
+   "Sve funkcije 3 dana, zatim je potrebna kupnja."
+  ],
+  "hu": [
+   "3 napos ingyenes próba",
+   "3 napig minden funkció, utána vásárlás szükséges."
+  ],
+  "it": [
+   "Prova gratuita di 3 giorni",
+   "Tutte le funzioni per 3 giorni, poi serve l’acquisto."
+  ],
+  "ja": [
+   "3日間無料トライアル",
+   "3日間すべての機能を利用可能。その後は購入が必要です。"
+  ],
+  "ko": [
+   "3일 무료 체험",
+   "3일간 모든 기능 사용, 이후 구입 필요."
+  ],
+  "nb": [
+   "Prøv gratis i 3 dager",
+   "Alle funksjoner i 3 dager, deretter kreves kjøp."
+  ],
+  "nl": [
+   "3 dagen gratis proberen",
+   "Alle functies 3 dagen, daarna aankoop nodig."
+  ],
+  "pl": [
+   "Bezpłatny okres próbny: 3 dni",
+   "Wszystkie funkcje przez 3 dni, potem zakup."
+  ],
+  "pt-PT": [
+   "Avaliação gratuita de 3 dias",
+   "Tudo durante 3 dias; depois, é necessária a compra."
+  ],
+  "ro": [
+   "Probă gratuită de 3 zile",
+   "Toate funcțiile 3 zile, apoi e nevoie de achiziție."
+  ],
+  "sk": [
+   "Vyskúšanie na 3 dni zadarmo",
+   "3 dni všetky funkcie, potom je potrebný nákup."
+  ],
+  "sl": [
+   "3-dnevni brezplačni preizkus",
+   "Vse funkcije 3 dni, nato je potreben nakup."
+  ],
+  "sv": [
+   "Prova gratis i 3 dagar",
+   "Alla funktioner i 3 dagar, sedan krävs köp."
+  ],
+  "tr": [
+   "3 Günlük Ücretsiz Deneme",
+   "3 gün tüm özellikler, ardından satın alma gerekir."
+  ],
+  "uk": [
+   "Безкоштовний пробний період 3 дні",
+   "Усі функції на 3 дні, потім потрібна покупка."
+  ],
+  "zh-Hant": [
+   "免費試用 3 天",
+   "3 天內可使用所有功能，之後需購買。"
+  ]
+ },
+ "unlock": {
+  "en": [
+   "Pizzini: Full version",
+   "Pay once, use it for good. No subscription."
+  ],
+  "cs": [
+   "Pizzini: Plná verze",
+   "Jedna platba, trvalé používání. Bez předplatného."
+  ],
+  "da": [
+   "Pizzini: Fuld version",
+   "Betal én gang, og brug den for altid. Intet abonnement."
+  ],
+  "de": [
+   "Pizzini: Vollversion",
+   "Einmal zahlen, dauerhaft nutzen. Kein Abo."
+  ],
+  "el": [
+   "Pizzini: Πλήρης έκδοση",
+   "Μία πληρωμή, για πάντα. Χωρίς συνδρομή."
+  ],
+  "es": [
+   "Pizzini: Versión completa",
+   "Paga una vez y úsala para siempre. Sin suscripción."
+  ],
+  "fi": [
+   "Pizzini: Täysversio",
+   "Maksa kerran, käytä pysyvästi. Ei tilausta."
+  ],
+  "fr": [
+   "Pizzini: Version complète",
+   "Payez une fois, gardez-le. Sans abonnement."
+  ],
+  "hr": [
+   "Pizzini: Puna verzija",
+   "Platite jednom i koristite trajno. Bez pretplate."
+  ],
+  "hu": [
+   "Pizzini: Teljes verzió",
+   "Egyszeri fizetés, végleges használat. Nem előfizetés."
+  ],
+  "it": [
+   "Pizzini: Versione completa",
+   "Paghi una volta, la usi per sempre. Niente abbonamento."
+  ],
+  "ja": [
+   "Pizzini: フルバージョン",
+   "支払いは一度だけで、ずっと使えます。サブスクリプションはありません。"
+  ],
+  "ko": [
+   "Pizzini: 정식 버전",
+   "한 번만 결제하고 계속 사용하세요. 구독은 없어요."
+  ],
+  "nb": [
+   "Pizzini: Fullversjon",
+   "Betal én gang, bruk den for alltid. Uten abonnement."
+  ],
+  "nl": [
+   "Pizzini: Volledige versie",
+   "Eén keer betalen, blijvend gebruiken. Geen abonnement."
+  ],
+  "pl": [
+   "Pizzini: Pełna wersja",
+   "Płacisz raz i korzystasz na stałe. Bez subskrypcji."
+  ],
+  "pt-PT": [
+   "Pizzini: Versão completa",
+   "Pague uma vez e use para sempre. Sem subscrição."
+  ],
+  "ro": [
+   "Pizzini: Versiunea completă",
+   "O singură plată, pentru totdeauna. Fără abonament."
+  ],
+  "sk": [
+   "Pizzini: Plná verzia",
+   "Zaplatíte raz a používate natrvalo. Bez predplatného."
+  ],
+  "sl": [
+   "Pizzini: Polna različica",
+   "Plačate enkrat, uporabljate trajno. Brez naročnine."
+  ],
+  "sv": [
+   "Pizzini: Fullversion",
+   "Betala en gång, använd för alltid. Ingen prenumeration."
+  ],
+  "tr": [
+   "Pizzini: Tam sürüm",
+   "Bir kez ödeyin, hep kullanın. Abonelik yok."
+  ],
+  "uk": [
+   "Pizzini: Повна версія",
+   "Платите один раз і користуєтеся постійно. Без підписки."
+  ],
+  "zh-Hant": [
+   "Pizzini: 完整版",
+   "一次付費，永久使用。無需訂閱。"
+  ]
+ }
+}

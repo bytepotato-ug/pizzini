@@ -136,13 +136,13 @@ struct ContactsListView: View {
                     titleVisibility: .visible,
                 ) {
                     #if os(iOS)
-                    Button { showScanner = true } label: { Text("Scan their QR") }
+                    Button { if Unlock.shared.requireFullUse() { showScanner = true } } label: { Text("Scan their QR") }
                     #endif
                     Button {
                         handlePasteFromClipboard()
                     } label: { Text("Paste from clipboard") }
                     Button {
-                        showNewGroupSheet = true
+                        if Unlock.shared.requireFullUse() { showNewGroupSheet = true }
                     } label: { Text("New group…") }
                         .disabled(store.state.contacts.isEmpty)
                     Button("Cancel", role: .cancel) {}
@@ -342,7 +342,7 @@ struct ContactsListView: View {
                 VStack(spacing: 10) {
                     #if os(iOS)
                     Button {
-                        showScanner = true
+                        if Unlock.shared.requireFullUse() { showScanner = true }
                     } label: {
                         Label("Scan a QR", systemImage: "qrcode.viewfinder")
                             .fixedSize(horizontal: false, vertical: true)
@@ -647,6 +647,8 @@ struct ContactsListView: View {
     // the same single paste-banner under iOS's privacy model — they
     // share one underlying read, not one banner each.
     private func handlePasteFromClipboard() {
+        // Before the clipboard is read, so a blocked tap shows no paste banner.
+        guard Unlock.shared.requireFullUse() else { return }
         // Entry log — fires on every tap, so the QA capture
         // unambiguously shows the button DID register. A tap that
         // never produces this line means the gesture didn't reach

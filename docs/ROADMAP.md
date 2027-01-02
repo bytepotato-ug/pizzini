@@ -160,9 +160,9 @@ Started 2026-12-01. Done: items 1 to 4 (item 3 as a decision, see
 
 ## Open decisions for Daniel
 
-1. Business model: the app is a paid app at 99 EUR (one purchase, no in-app
-   purchase, no subscription) at Apple and Google Play. Open: whether to offer
-   free builds via F-Droid.
+1. Business model, decided 2026-12-26: free download, 3 days with everything,
+   then one in-app purchase at 1.99 EUR, no subscription, at Apple and Google
+   Play. Open: whether to offer free builds via F-Droid (flavor `foss`).
 2. Name: "pizzini" are the coded notes of a Mafia boss. Memorable, but a press
    and app-review risk for a messenger that wants to be taken seriously.
 3. Restart of operations at all (Phase 0, step 3 costs three small servers).

@@ -210,6 +210,7 @@ enum FAQCategory: String, CaseIterable, Identifiable, Sendable {
 /// by deep links and only appear under the Advanced toggle.
 enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     // ── Existing cases (deep-link stable) ─────────────────────────
+    case purchase
     case encryption
     case relayVisibility
     case runYourOwnRelay
@@ -242,7 +243,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var category: FAQCategory {
         switch self {
-        case .encryption, .noPhoneNumbers, .qrCode, .cryptoPrimitives:
+        case .purchase, .encryption, .noPhoneNumbers, .qrCode, .cryptoPrimitives:
             return .gettingStarted
         case .pushNotifications, .screenCapture, .wipingData, .messageActions:
             return .privacyBasics
@@ -274,6 +275,7 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
+        case .purchase:          return String(localized: "Free trial and purchase", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .encryption:        return String(localized: "How Pizzini encrypts your messages", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .noPhoneNumbers:    return String(localized: "Why no phone numbers", comment: "Title of an FAQ section in Settings, Help, FAQ")
         case .qrCode:            return String(localized: "What's in your QR code", comment: "Title of an FAQ section in Settings, Help, FAQ")
@@ -307,6 +309,34 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     /// content lives in `advancedBody` instead.
     var body: String {
         switch self {
+        case .purchase:
+            return String(localized: """
+            Pizzini is free to download. The free trial gives you \
+            everything for 3 days. It ends by itself and costs nothing. \
+            After that, a single purchase unlocks Pizzini for good. There \
+            is no subscription.
+
+            Without the purchase, these are locked after the trial:
+
+            • Sending messages, voice messages and files.
+            • Adding contacts.
+            • Creating groups.
+
+            These always work: receiving and reading messages, backup \
+            and transfer, the app lock, the duress passcode and deleting \
+            everything.
+
+            The App Store handles the trial and the purchase with your \
+            Apple Account, outside Tor. Apple therefore knows that you \
+            have Pizzini, as with every app from the App Store. No \
+            message, contact or Pizzini ID is part of that, and our \
+            relays learn nothing about your purchase.
+
+            One purchase covers iPhone, iPad and Mac with the same Apple \
+            Account. On Android, Pizzini is bought separately through \
+            Google Play.
+            """, comment: "Answer text of the FAQ section titled Free trial and purchase in Settings, Help, FAQ. Basics text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
+
         case .encryption:
             return String(localized: """
             Every message is end-to-end encrypted. Only you and the \
@@ -964,9 +994,8 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
         case .notYetShipped:
             return String(localized: """
-            Pizzini is in private beta. The protocol surface, storage \
-            layer, and relay fleet are feature-complete. Honest open \
-            items:
+            The protocol surface, storage layer, and relay fleet are \
+            feature-complete. Honest open items:
 
             • Independent review. The complete source code of the app and \
             the relays is public under AGPL-3.0, and no independent audit \
@@ -1496,7 +1525,8 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             """, comment: "Answer text of the FAQ section titled What Pizzini doesn't defend against in Settings, Help, FAQ. Advanced detail text. Paragraphs are separated by blank lines and lines starting with a bullet character are list items. Keep the same structure")
 
         // Sections with no advanced-only detail.
-        case .noPhoneNumbers,
+        case .purchase,
+             .noPhoneNumbers,
              .wipingData,
              .messageActions,
              .mediaStripping,

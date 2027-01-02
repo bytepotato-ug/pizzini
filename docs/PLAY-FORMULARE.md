@@ -23,7 +23,7 @@ Each answer is backed by the Android code or `docs/ANDROID-APP.md`.
 | Privacy policy | `https://pizzini.app/privacy/` (with the trailing slash, without it the server answers 308; must show the real policy; on 2026-12-09 it still redirected to the repository page) |
 | App access | "All functionality is available without special access." Instructions field (under 1000 characters): "No account or login exists. The first start sets up Tor, about 30 to 60 seconds. Chatting normally needs two devices, so we run an always-on automatic contact: tap Add contact, paste this card text exactly: pizzini1://05d2521514319909f42f12cb1f2b08c0e36b8e3e18c1c7f6262dc3f26e97e96f43@:7777?l=396785ba326d418d928eb9e5f162dec4&q=4dd5acaba545725080c42dca0432bd4e53e9d662ece1ba12dfb102efa73c8399 and wait up to a minute. Then write anything (echo), send a photo or file (confirmation), or create a group and invite it (it joins and echoes). If nothing arrives within two minutes remove the contact and add it again. Nothing sent there is stored." Source and behaviour of the contact: `docs/REVIEW-CONTACT.md`; it is checked from outside with `pizzini-review-probe` |
 | Ads | No, the app does not contain ads |
-| Content rating (IARC) | Category "Communication, Social Networking" (the closest entry offered). Violence: no. Sexuality: no. Language: no. Controlled substances: no. Gambling: no. **Users can interact or exchange content: yes. Shares user location: no.** Digital purchases: no. Unrestricted internet access: no. Expect an age rating of about 12+ from the user interaction answer |
+| Content rating (IARC) | Category "Communication, Social Networking" (the closest entry offered). Violence: no. Sexuality: no. Language: no. Controlled substances: no. Gambling: no. **Users can interact or exchange content: yes. Shares user location: no.** **Digital purchases: yes** (one purchase that unlocks the app). Unrestricted internet access: no. Expect an age rating of about 12+ from the user interaction answer |
 | Target audience | **18 and over** only (the house standard for security tools; the store text addresses professionals) |
 | Data safety | Already set by the script from `docs/store/play-data-safety.csv`; read it back in the console. Answers: collects data: **yes**; all collected data encrypted in transit: **yes**; account creation: none; data deletion: "no, data is deleted automatically"; collected **User IDs** (the peer ID: required, app functionality, not shared, not ephemeral) and **Device or other IDs** (the UnifiedPush endpoint: optional, app functionality, not shared, not ephemeral). Not collected: everything else. Messages, photos, files and voice notes are end-to-end encrypted and unreadable for us, which Google treats as not collected; if you want the cautious label, also tick **Other in-app messages**, **Photos**, **Videos**, **Voice or sound recordings** and **Files and docs** as collected, not shared, optional, app functionality, and regenerate the CSV (`tools/store/play-data-safety.py`) |
 | Government apps | No |
@@ -38,12 +38,12 @@ Each answer is backed by the Android code or `docs/ANDROID-APP.md`.
 
 ## Pricing
 
-Paid app, 99.00 EUR, already set (see `docs/STORE-LISTING.md`, "Play prices"); the per-country rows for the euro countries
-still have to be set to 99.00 EUR by hand where they show 99.99.
+Free download (final once published). One-time product `unlock`, 1.99 EUR (`docs/STORE-LISTING.md`, "Play prices"). The 3-day trial
+runs in the app, Google Play has none for one-time products.
 
 ## One thing to settle before release (found while preparing)
 
-**The Android versionName is 0.1.0.** Release as 1.0 only if the audit status and the feature list in the store text hold
+**The Android versionName is 1.0 since 2026-12-26.** Release it only if the audit status and the feature list in the store text hold
 (the text says "Available in 24 languages"; voice messages, the app passcode and the duress passcode exist in the Android app
 since 2026-12-12, check each again against the release build). The Play description is the Apple one with two bullets swapped
 (key protection and received files, `docs/store/play-android-bullets.json`), because on Android a picture shows a small

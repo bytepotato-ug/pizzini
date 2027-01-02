@@ -941,7 +941,8 @@ struct ChatView: View {
     /// when the send pipeline accepted it; on false the recorder keeps the
     /// recording as a draft, so a voice message is never lost silently.
     private func sendVoiceNote(_ url: URL) -> Bool {
-        guard let contact, store.canSendFileNow(to: contact),
+        guard Unlock.shared.requireFullUse(),
+              let contact, store.canSendFileNow(to: contact),
               let data = try? Data(contentsOf: url, options: [.mappedIfSafe]),
               // Fail closed here, while the recording can still be kept.
               (try? MetadataStripper.stripped(data, filename: VoiceNote.filename, mimeType: VoiceNote.mime)) != nil,
@@ -1170,6 +1171,8 @@ struct ChatView: View {
             }
             return
         }
+        // Trial over and nothing bought: the draft stays, the unlock screen opens.
+        guard Unlock.shared.requireFullUse() else { return }
         if let pending = attachmentDraft {
             store.sendFile(pending.url, to: contact, caption: captionText)
             AttachmentStaging.remove(pending.url)

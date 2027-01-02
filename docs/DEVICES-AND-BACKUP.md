@@ -59,7 +59,8 @@ Where the implementation differs from, or adds to, the design text below:
 8. **Backup reminder** is an in-app banner plus the setting; Pizzini sends no
    notification for it.
 9. `NSBonjourServices` is an array and cannot be written as an `INFOPLIST_KEY_*`
-   build setting; it lives in `pizzini/pizzini-Info-Bonjour.plist`, merged into the
+   build setting; it lives in `pizzini/pizzini-Info-Bonjour.plist` (Mac) and
+   `pizzini/pizzini-Info-iOS.plist` (iPhone, iPad), merged into the
    generated Info.plist. `NSLocalNetworkUsageDescription` is an `INFOPLIST_KEY`.
 10. **A connection that drops after everything was sent is "outcome unknown", not
     a failure** (PROTOCOL.md 21.3, rules 4 and 5). The old phone stays offline

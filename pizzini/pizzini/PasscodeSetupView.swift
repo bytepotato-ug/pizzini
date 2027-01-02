@@ -137,7 +137,7 @@ struct PasscodeSetupView: View {
     private var footerText: String {
         switch mode {
         case .real:
-            return String(localized: "At least \(AppPasscode.minLength) characters. You'll be asked for this passcode whenever Face ID isn't used to unlock Pizzini.", comment: "Footer on the screen where the user sets the app passcode. The placeholder is the minimum length")
+            return Biometry.named(String(localized: "At least \(AppPasscode.minLength) characters. You'll be asked for this passcode whenever Face ID isn't used to unlock Pizzini.", comment: "Footer on the screen where the user sets the app passcode. The placeholder is the minimum length"))
         case .duress:
             return String(localized: "At least \(AppPasscode.minLength) characters. If you ever enter this passcode at the lock screen, Pizzini wipes every message, contact, and key, and re-opens to an empty state. Choose something memorable but distinct from your real passcode.", comment: "Footer on the screen where the user sets the duress passcode. The placeholder is the minimum length")
         }

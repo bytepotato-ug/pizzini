@@ -166,6 +166,10 @@ final class ChatStore: NSObject {
     /// — there's no out-of-module consumer).
     var outbox: OutboxStore
     private(set) var initError: String?
+    #if DEBUG
+    /// The screenshot copy of the Mac app is unprovisioned and has no storage; its content is made up anyway (`StoreShots`).
+    func clearInitErrorForShots() { initError = nil }
+    #endif
 
     /// True when `Storage.bootstrap()` failed because no derivable key
     /// can decrypt the on-disk database, OR a cold-load query against

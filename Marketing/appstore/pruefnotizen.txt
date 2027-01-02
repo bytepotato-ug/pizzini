@@ -4,7 +4,7 @@ HOW TO TEST (no account, no login, no demo credentials needed)
 2. Notifications step: tap Continue, then Allow or Don't Allow in the system prompt. The app works either way. Lock step: choose Face ID or an app passcode (required once).
 3. One device is enough: a review contact. Pizzini has no accounts, so we run an always-on automatic contact. Tap + on the main screen, "Paste contact from clipboard" (or paste into the field), and paste this card exactly as written (it is public):
 pizzini1://05d2521514319909f42f12cb1f2b08c0e36b8e3e18c1c7f6262dc3f26e97e96f43@:7777?l=396785ba326d418d928eb9e5f162dec4&q=4dd5acaba545725080c42dca0432bd4e53e9d662ece1ba12dfb102efa73c8399
-Wait up to a minute (the traffic goes through Tor) until the contact is ready, then write anything: the echo arrives, marked as an automatic reply. If nothing arrives within two minutes, remove the contact and add it again. Send a photo, file or voice message: a confirmation with name and size arrives. Create a group (New group), invite the review contact, write in the group: it joins, says hello and echoes. Nothing sent there is stored. Two real devices work as well: show "My code" on one, scan it on the other, then the other way round.
+Wait up to a minute (the traffic goes through Tor) until the contact is ready, then write anything: the echo arrives, marked as an automatic reply. If nothing arrives within two minutes, remove the contact and add it again. Send a photo, file or voice message: a confirmation with name and size arrives. Create a group (New group), invite the review contact, write in the group: it joins, says hello and echoes. Nothing sent there is stored. Two real devices work as well: each scans the other's "My code".
 
 FEATURES IN VERSION 1.0 (all of them)
 - One-to-one chats with delivery ticks, reply, reaction, edit, delete for everyone, read receipts switchable per chat, search.
@@ -15,14 +15,19 @@ FEATURES IN VERSION 1.0 (all of them)
 - Linked devices (Settings, Linked devices): link an iPad or Mac to an iPhone over the local network; transfer to a new phone; encrypted backup file.
 - Settings, relay information: relay list, transparency log of relay releases, in-app FAQ.
 
-PURCHASE
-Pizzini is a paid app (one purchase, price in App Store Connect). The same purchase covers iPhone, iPad and Mac. There are no in-app purchases, no subscription and no ads.
+PURCHASE (guideline 3.1.1, free trial without a subscription)
+Free download, two non-consumable in-app purchases submitted with this version:
+- "3-day Trial" (com.bytepotato.pizzini.trial, price tier 0): everything for 3 days.
+- "Pizzini Unlock" (com.bytepotato.pizzini.unlock): the one-time purchase that keeps everything usable.
+Where: second onboarding screen, later Settings, "Full version". The screen names the length, what is locked afterwards and the price before the trial starts. "Not now" goes on without it.
+Without trial or purchase, receiving, reading, backup, transfer and deleting work; Send, adding a contact and New group open the offer. For step 3 please start the free trial or buy first.
+"Restore purchase" is on the same screen. One purchase covers iPhone, iPad and Mac. No subscription, no ads.
 
 PERMISSIONS (each is requested at the moment of first use)
 Camera: scan a contact's QR code. Microphone: voice messages. Face ID: app lock. Local network: only while linking or transferring devices directly between two of your own devices. Notifications: a content-free wake-up; the visible text is only "New message" and no names or text leave the device.
 
 NETWORK
-All messages travel through the Tor network to onion-service relays; the relays only forward sealed messages. First connection after install needs Tor to be reachable. If the progress bar stalls on a restricted network, switch to another network (for example cellular) and reopen the app.
-Push notifications are not required for the app to function.
+All messages travel through Tor to onion-service relays that only forward sealed messages. If the progress bar stalls on a restricted network, switch to another one (for example cellular) and reopen the app.
+Push is not required.
 
 macOS: same bundle ID and same purchase. The Mac app has no camera and no QR scanner (contacts are added by pasting a contact card); it can also be linked to an iPhone (Settings, Linked devices on the iPhone).

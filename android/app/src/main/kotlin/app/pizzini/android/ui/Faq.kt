@@ -24,6 +24,7 @@ enum class FaqCategory(val title: Int) {
  * and shows only while "Advanced" is chosen; [advanced] is the extra detail under "More detail".
  */
 enum class FaqSection(val category: FaqCategory, val advancedOnly: Boolean, val title: Int, val body: Int?, val advanced: Int?) {
+    purchase(FaqCategory.GETTING_STARTED, false, R.string.free_trial_and_purchase_3452ec, R.string.pizzini_from_google_play_is_free_8a9af9, null),
     encryption(FaqCategory.GETTING_STARTED, false, R.string.how_pizzini_encrypts_your_7098d6, R.string.every_message_is_end_to_end_5a18ab, R.string.key_exchange_uses_pqxdh_4a73f8),
     qrCode(FaqCategory.GETTING_STARTED, false, R.string.what_s_in_your_qr_code_11d260, R.string.your_qr_code_encodes_your_random_e78ccf, R.string.the_text_is_a_pizzini1_link_the_df5955),
     noPhoneNumbers(FaqCategory.GETTING_STARTED, false, R.string.why_no_phone_numbers_a2c5b8, R.string.pizzini_doesn_t_ask_for_a_phone_544f8c, null),
@@ -46,7 +47,7 @@ enum class FaqSection(val category: FaqCategory, val advancedOnly: Boolean, val 
     duressPasscode(FaqCategory.SAFETY_FEATURES, false, R.string.the_duress_passcode_silent_wipe_d2a48b, R.string.the_duress_passcode_is_a_second_42a4e5, R.string.what_the_duress_wipe_touches_in_654e93),
     backupAndTransfer(FaqCategory.SAFETY_FEATURES, false, R.string.new_phone_and_backups_f1a28b, R.string.there_are_two_ways_to_bring_512301, R.string.transfer_channel_the_new_phone_d57315),
     linkedDevices(FaqCategory.SAFETY_FEATURES, false, R.string.using_pizzini_on_more_than_one_eb5c7e, R.string.you_can_use_one_pizzini_account_355e81, R.string.every_device_has_its_own_device_a21a33),
-    notYetShipped(FaqCategory.KNOWN_LIMITS, false, R.string.what_pizzini_doesn_t_do_yet_bdd543, R.string.pizzini_is_in_private_beta_the_4a1f66, null),
+    notYetShipped(FaqCategory.KNOWN_LIMITS, false, R.string.what_pizzini_doesn_t_do_yet_bdd543, R.string.the_protocol_surface_storage_48fdc6, null),
     threatModelLimits(FaqCategory.KNOWN_LIMITS, true, R.string.what_pizzini_doesn_t_defend_5d8a66, null, R.string.the_threat_model_assumes_a_680b4d);
 
     val key: String get() = name

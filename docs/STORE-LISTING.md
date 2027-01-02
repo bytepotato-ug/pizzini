@@ -8,8 +8,8 @@ source); this table is the English summary.
 
 | Store | Entry | Price |
 |---|---|---|
-| App Store | app 6844949173, SKU `pizzini`, iOS and macOS 1.0, primary language English (U.S.) | paid app, 99.00 EUR (base territory Germany); one purchase covers iPhone, iPad and Mac (same bundle ID) |
-| Google Play | app 4975993663475665913, `com.bytepotato.pizzini`, default language en-US | paid app (cannot become paid later once published free); see "Play prices" |
+| App Store | app 6844949173, SKU `pizzini`, iOS and macOS 1.0, primary language English (U.S.) | free download; in-app purchases `com.bytepotato.pizzini.trial` ("3-day Trial", free, non-consumable) and `com.bytepotato.pizzini.unlock` (non-consumable, 1.99 EUR, base territory Germany); one purchase covers iPhone, iPad and Mac (same bundle ID) |
+| Google Play | app 4975993663475665913, `com.bytepotato.pizzini`, default language en-US | free download (final: a free app cannot become a paid one again); one-time product `unlock`, 1.99 EUR; the 3 days run in the app; see "Play prices" |
 
 Upload and read back:
 
@@ -24,11 +24,8 @@ Upload and read back:
 
 ### Play prices
 
-Play has no API for the price of a paid app. A bulk price in Play Console is a net price and gets
-rounded ("99" became 119.99 EUR in Germany); the bulk was therefore set to 83.19 EUR net, which gives
-99.99 EUR in most euro countries and converted prices elsewhere. Each euro country then has to be set to
-99.00 EUR by hand in its row (Germany done 2026-12-09); the row editor only opens while the browser is
-visible.
+The one-time product `unlock` is set through the Android Publisher API: 1.99 EUR including tax in every euro country, converted
+prices elsewhere.
 
 | Field | Limit | Text | Length |
 |---|---:|---|---:|

@@ -5,7 +5,7 @@
 #   bash android/tools/play-hochladen.sh
 #   NUR_PRUEFEN=1   upload and let Google validate, then discard the edit
 #   ENTWURF=0       create the release as completed (only once the app was ever published; default: draft)
-#   OHNE_BAU=1      take the existing app/build/outputs/bundle/release/app-release.aab
+#   OHNE_BAU=1      take the existing app/build/outputs/bundle/playRelease/app-play-release.aab
 #   PIZZINI_ALLOW_UNVERIFIED_BUILD=1   upload even when no successful CI run of this commit offers hashes to compare with
 # The upload goes through the one host that holds the service account key (ONE Keyhatch approval). Host and paths are
 # deployment details and come from the environment, nothing of them is committed:
@@ -18,7 +18,7 @@ REPO="$(cd "$ANDROID/.." && pwd)"
 # shellcheck source=release-checks.sh
 source "$HIER/release-checks.sh"
 NUR_PRUEFEN="${NUR_PRUEFEN:-0}"
-AAB="$ANDROID/app/build/outputs/bundle/release/app-release.aab"
+AAB="$ANDROID/app/build/outputs/bundle/playRelease/app-play-release.aab"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO/target}"
@@ -41,7 +41,7 @@ fi
 
 if [ "${OHNE_BAU:-0}" != 1 ]; then
   echo "▸ Building the bundle (Rust release, R8)"
-  (cd "$ANDROID" && ./gradlew -q -PrustProfile=release :app:bundleRelease)
+  (cd "$ANDROID" && ./gradlew -q -PrustProfile=release :app:bundlePlayRelease)
 fi
 [ -f "$AAB" ] || { echo "No bundle at $AAB" >&2; exit 1; }
 
@@ -70,11 +70,11 @@ echo "  $(du -h "$AAB" | cut -f1), signed"
 # No platform call above minSdk from our own code (Unfog 1.1.0 crashed on Android 12 at ByteArrayOutputStream.toString(Charset)).
 echo "▸ Checking API level"
 python3 "$ANDROID/tools/api-min-pruefung.py" --apk "$AAB" \
-  --mapping "$ANDROID/app/build/outputs/mapping/release/mapping.txt" || { echo "API level check failed, nothing uploaded" >&2; exit 1; }
+  --mapping "$ANDROID/app/build/outputs/mapping/playRelease/mapping.txt" || { echo "API level check failed, nothing uploaded" >&2; exit 1; }
 
 PAKET="$(mktemp -d)"; trap 'rm -rf "$PAKET"' EXIT
 cp "$AAB" "$PAKET/app.aab"; cp "$HIER/play-release.mjs" "$HIER/versionshinweise.json" "$PAKET/"
-MAPPING="$ANDROID/app/build/outputs/mapping/release/mapping.txt"
+MAPPING="$ANDROID/app/build/outputs/mapping/playRelease/mapping.txt"
 # Gradle reuses an up-to-date R8 result for the bundle, so the mapping file can be older than this run and still belong to
 # exactly this bundle. Missing mapping with R8 on is an error: Play cannot take it later for an uploaded version.
 if [ -f "$MAPPING" ]; then cp "$MAPPING" "$PAKET/mapping.txt"; echo "  with the R8 mapping file"; else echo "R8 mapping file missing" >&2; exit 1; fi

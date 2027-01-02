@@ -14,7 +14,7 @@ struct pizziniApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
         }
     }
 }
@@ -32,7 +32,7 @@ struct pizziniApp: App {
         // there is one window and one store. State restoration is off: a
         // restored window would come back on the chat that was open.
         WindowGroup(String("Pizzini"), id: MacWindows.mainWindowID) {
-            ContentView()
+            RootView()
                 .frame(minWidth: 780, minHeight: 520)
         }
         .defaultSize(width: 1060, height: 720)
@@ -69,3 +69,14 @@ struct MacSettingsRoot: View {
     }
 }
 #endif
+
+/// `ContentView`, or in Debug builds a screen for the store screenshots.
+private struct RootView: View {
+    var body: some View {
+        #if DEBUG
+        if let screen = StoreShots.screen { StoreShots.root(screen) } else { ContentView() }
+        #else
+        ContentView()
+        #endif
+    }
+}

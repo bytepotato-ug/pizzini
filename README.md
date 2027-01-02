@@ -118,7 +118,7 @@ Regenerate the XCFramework whenever the Rust FFI changes; Xcode will pick up the
 
 ## Status
 
-Pizzini is in pre-audit private beta. The protocol surface, storage layer, and relay fleet are feature-complete. The public release requires the independent audit and verified build evidence described in the [release checklist](RELEASE-CHECKLIST.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md); how to verify a release is in [docs/VERIFYING.md](docs/VERIFYING.md); what is and is not protected is in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
+Pizzini is at version 1.0. The protocol surface, storage layer, and relay fleet are feature-complete. An independent external security audit has not taken place yet; it stays an open item of the [release checklist](RELEASE-CHECKLIST.md). The store builds are free to try for 3 days and are then unlocked with one purchase; builds from this source lock nothing on Android (flavor `foss`). Report vulnerabilities as described in [SECURITY.md](SECURITY.md); how to verify a release is in [docs/VERIFYING.md](docs/VERIFYING.md); what is and is not protected is in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 Shipping today:
 
