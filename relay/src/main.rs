@@ -126,6 +126,8 @@ mod encrypted_file;
 mod out_queue;
 mod persist;
 mod persist_health;
+#[cfg(test)]
+mod provenance;
 mod pending_store;
 mod pq_pin_store;
 mod pq_verify;

@@ -32,6 +32,9 @@
 // absolute paths — those would diverge between builds of the same commit
 // and break reproducibility.
 
+#[path = "src/provenance.rs"]
+mod provenance_rules;
+
 const UNKNOWN: &str = "unknown";
 
 fn main() {
@@ -41,7 +44,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=GIT_SHA");
     println!("cargo:rerun-if-env-changed=GIT_DIRTY");
 
-    let git_sha = provenance("GIT_SHA");
+    println!("cargo:rerun-if-changed=src/provenance.rs");
+    let git_sha = match provenance_rules::git_sha(std::env::var("GIT_SHA").ok().as_deref()) {
+        Ok(sha) => sha,
+        Err(why) => panic!("{why}"),
+    };
     let git_dirty = normalize_dirty(provenance("GIT_DIRTY"));
 
     println!("cargo:rustc-env=PIZZINI_GIT_SHA={git_sha}");

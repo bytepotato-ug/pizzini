@@ -75,7 +75,7 @@ pub async fn connect<S>(mut stream: S, pinned: &PinnedKey) -> io::Result<Channel
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (hs, msg1) = client_start(pinned, &ClientRandom::fresh()).map_err(bad)?;
+    let (hs, msg1) = client_start(pinned, &ClientRandom::try_fresh().map_err(bad)?).map_err(bad)?;
     stream.write_all(&msg1).await?;
     stream.flush().await?;
     let mut msg2 = vec![0u8; MSG2_LEN];
@@ -93,7 +93,7 @@ where
 {
     let mut msg1 = vec![0u8; MSG1_LEN];
     stream.read_exact(&mut msg1).await?;
-    let (msg2, session, key_id) = server_accept(keys, &msg1, &ServerRandom::fresh()).map_err(bad)?;
+    let (msg2, session, key_id) = server_accept(keys, &msg1, &ServerRandom::try_fresh().map_err(bad)?).map_err(bad)?;
     stream.write_all(&msg2).await?;
     stream.flush().await?;
     let binding = session.binding();
