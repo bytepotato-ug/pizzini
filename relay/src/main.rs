@@ -1276,7 +1276,10 @@ async fn main() -> std::io::Result<()> {
                     pizzini_relay_channel::hex(&k.public().fingerprint()),
                 );
             }
-            println!("  post-quantum channel: plain connections {}", if require { "REFUSED" } else { "accepted (old apps)" });
+            println!(
+                "  post-quantum channel: plain connections {}",
+                if require { "REFUSED, HELLO v5 required" } else { "accepted (old apps)" }
+            );
         }
         Arc::new(ChannelConfig { keys, require })
     };
@@ -1982,6 +1985,15 @@ async fn handshake(
             None
         }
     };
+    // A relay that requires the channel takes only HELLO v5: v3 and v4 name no
+    // channel, so their bytes, seen at one relay, would be good inside a channel
+    // of this one. Only a peer that proved its identity key is told, and this
+    // stands before the pin check, whose notice would suggest that waiting helps.
+    if channel.require && proven_fingerprint.is_none() {
+        eprintln!("[{peer_addr}] HELLO v{} refused: this relay requires v5", parsed_hello.version);
+        send_refusal(&mut writer, REFUSED_V5_REQUIRED, 0).await;
+        return Err(invalid("HELLO refused: this relay requires v5"));
+    }
     // A HELLO that the post-quantum pin refuses (v3 or v4 for a pinned peer, v5 with another `F`) is refused HERE, before device admission, so that the
     // client gets the notice of 7.14.5a (the device-auth refusal is silent). Read only: nothing is committed.
     {
@@ -3544,6 +3556,9 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
 }
 
 /// Flush the post-quantum pin store and age out records unseen for 90 days.
+/// Reason of the refusal notice (frame 14) of a relay that takes only HELLO v5.
+const REFUSED_V5_REQUIRED: u8 = 4;
+
 /// The refusal notice of docs/PROTOCOL.md 7.14.5a: frame 14, `u8 reason`, `u8 days`, then a short pause so that a channel's pump
 /// has sealed and written it before the connection is dropped. Best effort: the close follows either way.
 async fn send_refusal(writer: &mut (impl AsyncWriteExt + Unpin), reason: u8, days: u8) {

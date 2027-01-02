@@ -26,6 +26,11 @@
 //!    together with a newer list, signed by the pinned list key, that names it.
 //! 3. If the peer has no pinned list: device 1 is pinned trust on first use (a different
 //!    key for it is refused), every other device is refused (it can only exist with a list).
+//!    A pin made into an empty slot without a list is **provisional**: the first valid
+//!    list that names another key for device 1 replaces it, and device 1 counts as
+//!    removed (its route and push target go). Every other pin stays firm, so pins
+//!    stored before this mark existed are not weakened. The limit is the same as for
+//!    every first sight: whoever shows the first valid list wins.
 //!
 //! A HELLO v3 (no device key) is refused for a peer whose device 1 has a pinned key:
 //! otherwise the version byte would be a way around all of this.
@@ -72,6 +77,8 @@ pub struct PeerAuth {
     pub last_seen: u64,
     /// On how many distinct days the relay has seen this identity (see `standing`).
     pub seen: Seen,
+    /// Device 1's key was pinned without any list: the first list may replace it.
+    pub provisional: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -124,6 +131,8 @@ struct DocEntry {
     last_day: u32,
     #[serde(default)]
     days: u16,
+    #[serde(default)]
+    provisional: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -268,17 +277,25 @@ impl DeviceAuthStore {
         // Work on a copy: nothing is stored unless the HELLO is admitted.
         let mut rec = self.peers.get(peer_id).cloned().unwrap_or_default();
         let mut removed = Vec::new();
+        let first_pin = rec.list.is_none() && rec.keys[0].is_none();
 
         if let Some(l) = list {
             match &rec.list {
                 None => {
                     // First list for this peer (trust on first use). One that contradicts a
                     // device key already pinned for the peer is not adopted: whoever pinned
-                    // that key first is the device the account has used so far.
+                    // that key first is the device the account has used so far. A
+                    // provisional pin gives way instead.
                     let contradicts = l.body.entries.iter().any(|e| {
                         matches!(&rec.keys[(e.id - 1) as usize], Some(k) if *k != e.device_pub)
                     });
-                    if !contradicts {
+                    if contradicts && rec.provisional {
+                        // Only device 1 can have a pin without a list.
+                        rec.keys = Default::default();
+                        removed.push(1);
+                    }
+                    if !contradicts || rec.provisional {
+                        rec.provisional = false;
                         rec.list = Some(PinnedList {
                         list_pub: l.body.list_pub.clone(),
                         counter: l.body.counter,
@@ -292,6 +309,7 @@ impl DeviceAuthStore {
                             removed.push(*id);
                         }
                     }
+                    rec.provisional = false;
                     rec.list = Some(PinnedList {
                         list_pub: l.body.list_pub.clone(),
                         counter: l.body.counter,
@@ -323,6 +341,9 @@ impl DeviceAuthStore {
         }
         // Admitted: pin the device key (a list that names it is the authority for a change).
         rec.keys[slot] = Some(device_pub.to_vec());
+        if first_pin && rec.list.is_none() {
+            rec.provisional = true;
+        }
         // Keys of devices the list no longer names are forgotten.
         if let Some(p) = &rec.list {
             for (i, k) in rec.keys.iter_mut().enumerate() {
@@ -389,6 +410,7 @@ impl DeviceAuthStore {
                     first_seen: a.seen.first,
                     last_day: a.seen.last_day,
                     days: a.seen.days,
+                    provisional: a.provisional,
                 },
             );
         }
@@ -443,7 +465,7 @@ fn decode_entry(e: DocEntry) -> Option<PeerAuth> {
     } else {
         Seen { first: e.first_seen, last_day: e.last_day, days: e.days }
     };
-    let mut a = PeerAuth { last_seen: e.last_seen, seen, ..PeerAuth::default() };
+    let mut a = PeerAuth { last_seen: e.last_seen, seen, provisional: e.provisional, ..PeerAuth::default() };
     if let Some(lp) = e.list_pub {
         let list_pub = encrypted_file::hex_decode(&lp)?;
         if e.devices.is_empty() || e.devices.len() > MAX_DEVICES as usize {
@@ -537,8 +559,10 @@ mod tests {
     fn a_first_list_cannot_contradict_a_pinned_device_key() {
         let (a, mut st) = (acct(), DeviceAuthStore::in_memory());
         let id = a.id_bytes();
-        // Device 1 is pinned without a list. A list naming another key for it is not adopted.
+        // Device 1 is pinned without a list, firmly (a pin made before pins could be
+        // provisional). A list naming another key for it is not adopted.
         st.admit_v4(&id, 1, &a.dev(1), None, 1).unwrap();
+        st.peers.get_mut(&id).unwrap().provisional = false;
         let mut thief = acct();
         thief.id = IdentityKeyPair::try_from(a.id.serialize().as_ref()).unwrap();
         let forged = thief.signed(&[1], 7);
@@ -546,6 +570,81 @@ mod tests {
         assert!(st.peer(&id).unwrap().list.is_none());
         // Without a list only device 1 gets in.
         assert_eq!(st.admit_v4(&id, 2, &a.dev(2), None, 3).unwrap_err(), Refusal::NeedsList);
+    }
+
+    /// An account whose device 1 key was pinned by someone without a list
+    /// (it holds the identity key, not the account's list key).
+    fn intruder(a: &Acct) -> Acct {
+        let mut x = acct();
+        x.id = IdentityKeyPair::try_from(a.id.serialize().as_ref()).unwrap();
+        x
+    }
+
+    #[test]
+    fn a_provisional_pin_is_replaced_by_the_first_list_and_the_intruder_stays_out() {
+        let (a, mut st) = (acct(), DeviceAuthStore::in_memory());
+        let (x, id) = (intruder(&a), a.id_bytes());
+        assert!(st.admit_v4(&id, 1, &x.dev(1), None, 1).unwrap().removed_devices.is_empty());
+        assert!(st.peer(&id).unwrap().provisional);
+        // The intruder again, and the pin stays provisional.
+        st.admit_v4(&id, 1, &x.dev(1), None, 2).unwrap();
+        assert!(st.peer(&id).unwrap().provisional);
+        let real = st.admit_v4(&id, 1, &a.dev(1), Some(&a.signed(&[1], 7)), 3).unwrap();
+        assert_eq!(real.removed_devices, vec![1]);
+        let rec = st.peer(&id).unwrap();
+        assert!(!rec.provisional && rec.list.is_some());
+        assert_eq!(rec.keys[0], Some(a.dev(1)));
+        assert_eq!(st.admit_v4(&id, 1, &x.dev(1), None, 4).unwrap_err(), Refusal::WrongDeviceKey);
+        assert_eq!(st.admit_v4(&id, 1, &x.dev(1), Some(&x.signed(&[1], 9)), 5).unwrap_err(), Refusal::WrongDeviceKey);
+    }
+
+    #[test]
+    fn a_list_that_agrees_with_a_provisional_pin_removes_nothing() {
+        let (a, mut st) = (acct(), DeviceAuthStore::in_memory());
+        let id = a.id_bytes();
+        st.admit_v4(&id, 1, &a.dev(1), None, 1).unwrap();
+        let admitted = st.admit_v4(&id, 1, &a.dev(1), Some(&a.signed(&[1, 2], 1)), 2).unwrap();
+        assert!(admitted.removed_devices.is_empty());
+        assert!(!st.peer(&id).unwrap().provisional);
+        // A pin that comes with its list is never provisional.
+        let mut st = DeviceAuthStore::in_memory();
+        st.admit_v4(&id, 1, &a.dev(1), Some(&a.signed(&[1], 1)), 1).unwrap();
+        assert!(!st.peer(&id).unwrap().provisional);
+    }
+
+    /// Not a protection: whoever shows the first valid list wins, also against
+    /// a genuine device whose pin is still provisional.
+    #[test]
+    fn a_listless_genuine_pin_can_be_displaced_by_a_list_with_another_list_key() {
+        let (a, mut st) = (acct(), DeviceAuthStore::in_memory());
+        let (x, id) = (intruder(&a), a.id_bytes());
+        st.admit_v4(&id, 1, &a.dev(1), None, 1).unwrap();
+        st.admit_v4(&id, 1, &x.dev(1), Some(&x.signed(&[1], 1)), 2).unwrap();
+        assert_eq!(st.admit_v4(&id, 1, &a.dev(1), None, 3).unwrap_err(), Refusal::WrongDeviceKey);
+    }
+
+    #[test]
+    fn the_provisional_mark_survives_a_restart_and_old_records_are_firm() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = acct();
+        let now = encrypted_file::unix_now();
+        {
+            let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+            st.admit_v4(&a.id_bytes(), 1, &a.dev(1), None, now).unwrap();
+            st.flush().unwrap();
+        }
+        let st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert!(st.peer(&a.id_bytes()).unwrap().provisional);
+        // A record without the field, as the release before wrote it.
+        let old = format!(
+            "{{\"version\":1,\"peers\":{{\"{}\":{{\"list_pub\":null,\"counter\":0,\"devices\":[],\"keys\":[[1,\"{}\"]],\"last_seen\":{now}}}}}}}",
+            encrypted_file::hex_encode(&a.id_bytes()),
+            encrypted_file::hex_encode(&a.dev(1)),
+        );
+        let sealed = encrypted_file::encrypt_with_aad(&st.key, old.as_bytes(), AAD).unwrap();
+        encrypted_file::write_atomic(&dir.path().join(FILE_NAME), &sealed).unwrap();
+        let st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
+        assert!(!st.peer(&a.id_bytes()).unwrap().provisional);
     }
 
     fn put(st: &mut DeviceAuthStore, key: u64, last_seen: u64, days: u16) {

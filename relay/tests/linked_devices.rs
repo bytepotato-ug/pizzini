@@ -1267,6 +1267,24 @@ fn a_removed_device_cannot_take_over_a_route() {
     assert_eq!(b1.barrier()[0], T_STATUS_RESPONSE);
 }
 
+/// A device key pinned without a list gives way to the first list that names
+/// another key for device 1, and the connection made with it is ended.
+#[test]
+fn the_first_list_ends_a_connection_pinned_without_one() {
+    let relay = Relay::start();
+    let b = Identity::new();
+    let mut rng = rand::rngs::OsRng.unwrap_err();
+    let other_dev = KeyPair::generate(&mut rng);
+    let listless = || b.hello_v4_full(1, &other_dev, &[], b"pizzini.hello.v4", 1, now_secs(), rand::random());
+
+    let mut early = online(&relay, &listless());
+    let l1 = b.list(&[1], 1000);
+    let mut real = online(&relay, &b.hello_v4_list(1, &l1));
+    assert!(early.is_closed(), "the connection under the replaced key is ended");
+    assert_eq!(real.barrier()[0], T_STATUS_RESPONSE);
+    assert!(Client::open(&relay, &listless()).is_closed(), "the replaced key stays out");
+}
+
 /// Device 2 is removed by a newer list. Its old HELLO (old list, its old key) is refused,
 /// an older list cannot bring it back, and its live connection is dropped.
 #[test]
