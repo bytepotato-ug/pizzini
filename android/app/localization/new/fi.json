@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Jokin meni vikaan taustalla. Sulje Pizzini ja avaa se uudelleen.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Pizzinin ilmoitukset ovat pois päältä, joten et saa tietoa uusista viesteistä.",
   "Open notification settings": "Avaa ilmoitusasetukset",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini ei juuri nyt huomaa, jos vanhempi kopio sen tiedoista palautetaan. Tarkista, että puhelimessa on vapaata tilaa."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini ei juuri nyt huomaa, jos vanhempi kopio sen tiedoista palautetaan. Tarkista, että puhelimessa on vapaata tilaa.",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini ei voinut lukea tähän puhelimeen tallennettuja tietojaan.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "Tallennetut tiedot ovat Pizzinin uudemmasta versiosta. Päivitä sovellus.",
+  "A security check failed, so this was not accepted.": "Turvatarkistus epäonnistui, joten tätä ei hyväksytty.",
+  "That didn’t work. Please try again.": "Se ei onnistunut. Yritä uudelleen."
 }

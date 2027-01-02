@@ -2,6 +2,8 @@ package app.pizzini.android
 
 import android.app.Application
 import android.content.Context
+import app.pizzini.android.engine.ErrorKind
+import app.pizzini.android.engine.errorKind
 import app.pizzini.android.engine.Failures
 import app.pizzini.android.engine.ArtiRuntime
 import app.pizzini.android.voice.VoiceNotes
@@ -98,7 +100,7 @@ sealed interface Phase {
     data object LockedNeedsCredential : Phase
 
     /** Stored data does not open. The app never replaces it with a new identity by itself. */
-    data class Failed(val reason: String) : Phase
+    data class Failed(val reason: ErrorKind) : Phase
 
     data class Ready(val engine: PizziniEngine) : Phase
 }
@@ -352,9 +354,9 @@ class AppGraph(private val app: Application) {
         } catch (e: KeyUnavailableException) {
             _phase.value = if (e.reason == KeyUnavailableReason.UNLOCK_WITH_CREDENTIAL) Phase.LockedNeedsCredential else Phase.Locked
         } catch (e: StorageCorruptException) {
-            _phase.value = Phase.Failed(e.message ?: "storage")
+            _phase.value = Phase.Failed(errorKind(e))
         } catch (e: Exception) {
-            _phase.value = Phase.Failed(e.javaClass.simpleName)
+            _phase.value = Phase.Failed(errorKind(e))
         }
     }
 
@@ -396,7 +398,7 @@ class AppGraph(private val app: Application) {
                     attachPush(engine, s)
                     watchRemoval(engine)
                 } catch (e: Exception) {
-                    _phase.value = Phase.Failed(e.javaClass.simpleName)
+                    _phase.value = Phase.Failed(errorKind(e))
                 }
             }
             onVisibilityOrStayChanged()
@@ -715,7 +717,7 @@ class AppGraph(private val app: Application) {
                     prefs.edit().putString(KEY_POST_IMPORT, kind).putBoolean(KEY_AFTER_IMPORT_DONE, false).apply()
                     _phase.value = Phase.Loading
                 } catch (e: Exception) {
-                    _phase.value = Phase.Failed(e.javaClass.simpleName)
+                    _phase.value = Phase.Failed(errorKind(e))
                 }
             }
             if (phase.value is Phase.Loading) load()

@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "バックグラウンドで問題が発生しました。Pizziniを閉じて、もう一度開いてください。",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Pizziniの通知がオフのため、新しいメッセージは通知されません。",
   "Open notification settings": "通知設定を開く",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "現在、Pizziniの古いデータが書き戻されても検出できません。スマートフォンの空き容量を確認してください。"
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "現在、Pizziniの古いデータが書き戻されても検出できません。スマートフォンの空き容量を確認してください。",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizziniはこのスマートフォンに保存されたデータを読み取れませんでした。",
+  "The saved data is from a newer version of Pizzini. Update the app.": "保存されたデータは新しいバージョンのPizziniのものです。アプリを更新してください。",
+  "A security check failed, so this was not accepted.": "セキュリティ確認に失敗したため、受け付けませんでした。",
+  "That didn’t work. Please try again.": "うまくいきませんでした。もう一度お試しください。"
 }

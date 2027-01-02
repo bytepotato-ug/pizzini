@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.pizzini.android.trust.Verdict
+import app.pizzini.android.engine.ErrorKind
 import app.pizzini.android.engine.ActionResultUi
 import app.pizzini.android.engine.AddResult
 import app.pizzini.android.engine.ChatRow
@@ -371,7 +372,7 @@ sealed interface AddState {
     data object NotACard : AddState
     data object OwnCard : AddState
     data object Blocked : AddState
-    data class Failed(val message: String) : AddState
+    data class Failed(val kind: ErrorKind) : AddState
 }
 
 /** The card path: a scanned or pasted text becomes a contact (or a clear refusal). */
@@ -398,7 +399,7 @@ class AddContactViewModel(private val messaging: Messaging) : ViewModel() {
                 AddResult.NotACard -> AddState.NotACard
                 AddResult.OwnCard -> AddState.OwnCard
                 AddResult.Blocked -> AddState.Blocked
-                is AddResult.Failed -> AddState.Failed(r.message)
+                is AddResult.Failed -> AddState.Failed(r.kind)
             }
         }
     }

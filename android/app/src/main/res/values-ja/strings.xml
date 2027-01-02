@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"新しいリカバリキーでは、以前に作成したバックアップを開けません。それらは古いキーでロックされたままなので、必要な間は古いキーを保管してください。"</string>
     <string name="a_new_secure_session_from_this_ddf582">"この連絡先からの新しい安全なセッションは保留中です。決定するまで、新しいメッセージは待機します。"</string>
     <string name="a_received_file_is_stored_203283">"受信したファイルは、端末が受信を確認する前、届いた瞬間にPizzini内で暗号化して保存されます。ファイルが自動で開くことはありません。\n\n画像は、チャット内に小さなサムネイルとして表示されます。Pizziniは、16 MB以下の画像に限って、Androidの画像デコーダーを使って自分で画像をデコードし、最大512ピクセルに縮小し、サムネイルはメモリ上にだけ保持します。それ以外のファイルは、名前とサイズを表示します。このバージョンには、サムネイルをオフにするスイッチはありません。\n\nファイルをタップすると、名前、サイズ、警告があればその内容を表示するダイアログが開きます。操作は「コピーを保存」の1つだけで、Androidのファイルピッカーで選んだ場所に、復号したバイト列を書き込みます。Pizziniが自分からファイルを別のアプリに渡すことはなく、ファイルプロバイダーもないので、他のアプリがPizziniにファイルを要求することはできません。\n\nここまで慎重にする理由：Pegasus（2021年）のような攻撃は、メッセンジャーが細工された画像をプレビューした瞬間に端末を乗っ取り、被害者は何もタップしていませんでした。受信したバイト列を解析するコードは、どれも攻撃されうる部分です。サムネイルは、Pizziniが受信したバイト列をデコードする唯一の場所で、利便性のために、その防御の一部を譲っています。iPhone版は、この理由で、プレビューを初期設定でオフにしています。"</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"セキュリティ確認に失敗したため、受け付けませんでした。"</string>
     <string name="accept_new_session_555e4c">"新しいセッションを承諾"</string>
     <string name="add_9fd728">"追加"</string>
     <string name="add_contact_a02ce0">"連絡先を追加"</string>
@@ -327,6 +328,7 @@
     <string name="pizzini_cant_currently_notice_if_d2485b">"現在、Pizziniの古いデータが書き戻されても検出できません。スマートフォンの空き容量を確認してください。"</string>
     <string name="pizzini_contact_qr_e1977d">"Pizziniの連絡先QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizziniを起動できませんでした"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizziniはこのスマートフォンに保存されたデータを読み取れませんでした。"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizziniは、電話番号を求めません。サインアップもアカウントも、中央のディレクトリもありません。\n\nあなたのアイデンティティは、iPhone上で生成されるランダムなIDです。友人とは、直接会って互いのQRコードを読み取ることで共有します。ペアリングの流れはこれだけです。\n\nこれによって得られるもの:\n\n• 通信事業者に対して開示を求められるものがありません。\n• アカウントに対するSIMスワップ攻撃は成立しません。転送先を変更できる番号がないからです。\n• 再利用された電話番号が、他人のチャットを引き継ぐこともありません。\n\nチャットが使えるようになるには、双方が互いを読み取る必要があります。片方だけの読み取りでは、セッションは成立しません。"</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Android版Pizziniには、削除の方法が2つあります。\n\n• 全員に対して削除（自分のメッセージを長押し）：相手の端末にも、そのメッセージを削除するよう依頼します。何ができて何ができないかは、「ボイスメッセージ、返信、リアクション、編集」を参照してください。\n• アイデンティティをリセット（「設定」の一番下）：新しい鍵ペアを生成し、連絡先、チャット、グループ、ファイル、暗号化されたデータベース、それを守る鍵まで、すべてを消去します。やり取りしていた全員が、あなたをもう一度スキャンする必要があります。\n\nこのバージョンには、個別のチャットや連絡先を削除する機能も、「自分のみ削除」もありません。メインの端末で削除したリンク済みの端末は、次に接続したときに自分で消去します。\n\nどれも元に戻せません。「削除の取り消し」はありません。自分で保存したバックアップファイルは、リセットしても変更されません。その内容を残したい間だけ保管してください。"</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"</string>
@@ -462,6 +464,7 @@
     <string name="starting_tor_0b3bc8">"Torを起動中…"</string>
     <string name="stay_reachable_c22550">"常に受信可能"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"中止、これは自分の端末ではありません"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"うまくいきませんでした。もう一度お試しください。"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Pizziniのコードではありません。新しい端末で「メインの端末とリンク」を選び、表示されたコードを読み取ってください。"</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"これはPizziniの転送コードではありません。新しい端末で「古い端末から転送」を選び、表示されるコードを読み取ってください。"</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"現在のパスコードではありません。"</string>
@@ -511,6 +514,7 @@
     <string name="the_safety_number_with_this_935295">"この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。確認するには、もう一度相手と見比べてください。"</string>
     <string name="the_safety_number_with_this_a47562">"新しいコードを読み取ったため、この連絡先との安全番号が変わりました。確認するには、相手ともう一度照合してください。"</string>
     <string name="the_safety_number_with_this_bab18b">"この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。"</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"保存されたデータは新しいバージョンのPizziniのものです。アプリを更新してください。"</string>
     <string name="the_secure_session_was_renewed_80a521">"セキュアなセッションを更新しました。直前に送られたメッセージが欠けている可能性があります。安全番号は変わっていません。"</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"センサーの指紋に関する警告"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"テキストは `pizzini1://` リンクで、16進数の33バイトのアイデンティティ鍵、`@`、空のホストとポートが続き、そのあとに任意のフィールドとして `l`（端末リスト鍵の16バイトのフィンガープリント）と `q`（32バイトの耐量子フィンガープリント）が付きます。ホストは常に空なので、読み取った側の端末は自分が持つ信頼済みリレー群を使います。カードが、読み取った人を特定のリレーに固定することはありません。固定すると、その人の匿名集合が狭くなってしまうためです。"</string>

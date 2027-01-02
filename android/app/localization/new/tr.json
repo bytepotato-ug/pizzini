@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Arka planda bir sorun oluştu. Pizzini’yi kapatıp yeniden açın.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Pizzini bildirimleri kapalı, bu yüzden yeni mesajlardan haberiniz olmayacak.",
   "Open notification settings": "Bildirim ayarlarını aç",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini şu anda verilerinin eski bir kopyası geri yüklenirse bunu fark edemiyor. Telefonda boş alan olduğundan emin olun."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini şu anda verilerinin eski bir kopyası geri yüklenirse bunu fark edemiyor. Telefonda boş alan olduğundan emin olun.",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini bu telefonda kayıtlı verilerini okuyamadı.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "Kayıtlı veriler Pizzini’nin daha yeni bir sürümünden. Uygulamayı güncelleyin.",
+  "A security check failed, so this was not accepted.": "Bir güvenlik denetimi başarısız oldu, bu yüzden kabul edilmedi.",
+  "That didn’t work. Please try again.": "Olmadı. Lütfen yeniden deneyin."
 }

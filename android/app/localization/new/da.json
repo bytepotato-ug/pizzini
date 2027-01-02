@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Noget gik galt i baggrunden. Luk Pizzini, og åbn det igen.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Notifikationer er slået fra for Pizzini, så du får ikke besked om nye meddelelser.",
   "Open notification settings": "Åbn indstillinger for notifikationer",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini kan lige nu ikke opdage, hvis en ældre kopi af dens data lægges tilbage. Tjek, at telefonen har ledig plads."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini kan lige nu ikke opdage, hvis en ældre kopi af dens data lægges tilbage. Tjek, at telefonen har ledig plads.",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini kunne ikke læse sine gemte data på denne telefon.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "De gemte data er fra en nyere version af Pizzini. Opdater appen.",
+  "A security check failed, so this was not accepted.": "Et sikkerhedstjek mislykkedes, så dette blev ikke accepteret.",
+  "That didn’t work. Please try again.": "Det virkede ikke. Prøv igen."
 }

@@ -1114,7 +1114,7 @@ class PizziniEngine(
             AddResult.Added(peerHex)
         } catch (e: PizziniException) {
             // `MessengerError::Blocked`: the identity is a blocked contact (the meta above exists already, so nothing was invented).
-            if ("blocked" in e.message.orEmpty()) AddResult.Blocked else AddResult.Failed(e.message ?: "failed")
+            if ("blocked" in e.message.orEmpty()) AddResult.Blocked else AddResult.Failed(errorKind(e))
         }
     }
 

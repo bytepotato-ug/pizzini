@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Ceva nu a mers bine în fundal. Închide Pizzini și deschide-l din nou.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Notificările pentru Pizzini sunt dezactivate, așa că nu vei afla de mesajele noi.",
   "Open notification settings": "Deschide setările de notificări",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini nu poate observa acum dacă este pusă la loc o copie mai veche a datelor sale. Verifică dacă telefonul are spațiu liber."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini nu poate observa acum dacă este pusă la loc o copie mai veche a datelor sale. Verifică dacă telefonul are spațiu liber.",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini nu a putut citi datele salvate pe acest telefon.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "Datele salvate provin dintr-o versiune mai nouă de Pizzini. Actualizează aplicația.",
+  "A security check failed, so this was not accepted.": "O verificare de securitate a eșuat, așa că nu a fost acceptat.",
+  "That didn’t work. Please try again.": "Nu a funcționat. Încearcă din nou."
 }

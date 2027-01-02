@@ -54,7 +54,7 @@ fun PizziniApp(graph: AppGraph) {
                     Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
                 }
             }
-            is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), p.reason) {
+            is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), stringResource(errorText(p.reason))) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
             }

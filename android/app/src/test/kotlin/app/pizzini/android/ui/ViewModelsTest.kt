@@ -229,11 +229,11 @@ class ViewModelsTest {
         advanceUntilIdle()
         assertEquals(AddState.OwnCard, vm.state.value)
 
-        m.addResult = AddResult.Failed("boom")
+        m.addResult = AddResult.Failed(app.pizzini.android.engine.ErrorKind.GENERAL)
         vm.reset()
         vm.submit("x", "")
         advanceUntilIdle()
-        assertEquals(AddState.Failed("boom"), vm.state.value)
+        assertEquals(AddState.Failed(app.pizzini.android.engine.ErrorKind.GENERAL), vm.state.value)
     }
 
     @Test

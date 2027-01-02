@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Κάτι πήγε στραβά στο παρασκήνιο. Κλείστε το Pizzini και ανοίξτε το ξανά.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Οι ειδοποιήσεις του Pizzini είναι απενεργοποιημένες, οπότε δεν θα ενημερώνεστε για νέα μηνύματα.",
   "Open notification settings": "Άνοιγμα ρυθμίσεων ειδοποιήσεων",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Το Pizzini δεν μπορεί αυτή τη στιγμή να εντοπίσει αν επαναφερθεί παλαιότερο αντίγραφο των δεδομένων του. Ελέγξτε ότι το τηλέφωνο έχει ελεύθερο χώρο."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Το Pizzini δεν μπορεί αυτή τη στιγμή να εντοπίσει αν επαναφερθεί παλαιότερο αντίγραφο των δεδομένων του. Ελέγξτε ότι το τηλέφωνο έχει ελεύθερο χώρο.",
+  "Pizzini couldn’t read its saved data on this phone.": "Το Pizzini δεν μπόρεσε να διαβάσει τα αποθηκευμένα δεδομένα του σε αυτό το τηλέφωνο.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "Τα αποθηκευμένα δεδομένα προέρχονται από νεότερη έκδοση του Pizzini. Ενημερώστε την εφαρμογή.",
+  "A security check failed, so this was not accepted.": "Ένας έλεγχος ασφαλείας απέτυχε, γι’ αυτό δεν έγινε αποδεκτό.",
+  "That didn’t work. Please try again.": "Αυτό δεν λειτούργησε. Δοκιμάστε ξανά."
 }

@@ -188,7 +188,7 @@ sealed interface AddResult {
     /** The card is of a contact the user blocked (`MessengerError::Blocked`): unblock first. */
     data object Blocked : AddResult
     data object NotACard : AddResult
-    data class Failed(val message: String) : AddResult
+    data class Failed(val kind: ErrorKind) : AddResult
 }
 
 sealed interface SendResultUi {

@@ -37,7 +37,9 @@ class PushReceiver : BroadcastReceiver() {
             try {
                 // A cold start: the process was created for this broadcast. Wait (briefly: goAsync allows about ten seconds)
                 // for the sealed storage and the engine; if the phone is still locked after a restart, the Keystore is closed
-                // and the intent is dropped (the next wake-up, after unlock, works).
+                // and the intent is dropped (the next wake-up, after unlock, works). Dropping is
+                // deliberate: without the open storage the token can not be checked, and acting on an unchecked message would let
+                // any app on the phone make this one notify.
                 val c = app.graph.awaitPush(8_000) ?: return@launchBackground
                 when (action) {
                     UnifiedPushProtocol.ACTION_NEW_ENDPOINT -> c.onNewEndpoint(token, endpoint, id, sender)

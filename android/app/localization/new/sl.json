@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "V ozadju je šlo nekaj narobe. Zaprite Pizzini in ga znova odprite.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Obvestila za Pizzini so izklopljena, zato za nova sporočila ne boste izvedeli.",
   "Open notification settings": "Odpri nastavitve obvestil",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini trenutno ne more zaznati, če se obnovi starejša kopija njegovih podatkov. Preverite, ali ima telefon kaj prostora."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini trenutno ne more zaznati, če se obnovi starejša kopija njegovih podatkov. Preverite, ali ima telefon kaj prostora.",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini ni mogel prebrati podatkov, shranjenih v tem telefonu.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "Shranjeni podatki so iz novejše različice Pizzinija. Posodobite aplikacijo.",
+  "A security check failed, so this was not accepted.": "Varnostno preverjanje ni uspelo, zato to ni bilo sprejeto.",
+  "That didn’t work. Please try again.": "To ni uspelo. Poskusite znova."
 }

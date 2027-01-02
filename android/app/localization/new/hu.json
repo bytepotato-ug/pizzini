@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Valami hiba történt a háttérben. Zárd be a Pizzinit, majd nyisd meg újra.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "A Pizzini értesítései ki vannak kapcsolva, ezért nem fogsz értesülni az új üzenetekről.",
   "Open notification settings": "Értesítési beállítások megnyitása",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "A Pizzini most nem venné észre, ha az adatainak egy régebbi másolatát állítanák vissza. Ellenőrizd, hogy van-e szabad hely a telefonon."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "A Pizzini most nem venné észre, ha az adatainak egy régebbi másolatát állítanák vissza. Ellenőrizd, hogy van-e szabad hely a telefonon.",
+  "Pizzini couldn’t read its saved data on this phone.": "A Pizzini nem tudta beolvasni a telefonon mentett adatait.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "A mentett adatok a Pizzini újabb verziójából származnak. Frissítsd az alkalmazást.",
+  "A security check failed, so this was not accepted.": "Egy biztonsági ellenőrzés nem sikerült, ezért ez nem lett elfogadva.",
+  "That didn’t work. Please try again.": "Ez nem sikerült. Próbáld újra."
 }

@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "Qualcosa è andato storto in background. Chiudi Pizzini e riaprilo.",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Le notifiche di Pizzini sono disattivate: non saprai dei nuovi messaggi.",
   "Open notification settings": "Apri le impostazioni di notifica",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Al momento Pizzini non può accorgersi se viene ripristinata una copia più vecchia dei suoi dati. Controlla che il telefono abbia spazio libero."
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Al momento Pizzini non può accorgersi se viene ripristinata una copia più vecchia dei suoi dati. Controlla che il telefono abbia spazio libero.",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini non è riuscito a leggere i dati salvati su questo telefono.",
+  "The saved data is from a newer version of Pizzini. Update the app.": "I dati salvati provengono da una versione più recente di Pizzini. Aggiorna l’app.",
+  "A security check failed, so this was not accepted.": "Un controllo di sicurezza non è riuscito, quindi non è stato accettato.",
+  "That didn’t work. Please try again.": "Non ha funzionato. Riprova."
 }

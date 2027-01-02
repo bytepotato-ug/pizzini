@@ -642,6 +642,10 @@
     "Something went wrong in the background. Close Pizzini and open it again.": "Calm notice on the chat list when background work of the app failed.",
     "Notifications are off for Pizzini, so you won’t be told about new messages.": "Settings screen, under an option that relies on notifications, while Android blocks the app's notifications.",
     "Open notification settings": "Button that opens the system notification settings of the app.",
-    "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Warning on the chat list while the rollback protection can not be written."
+    "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Warning on the chat list while the rollback protection can not be written.",
+    "Pizzini couldn’t read its saved data on this phone.": "Error message: the local database cannot be opened.",
+    "The saved data is from a newer version of Pizzini. Update the app.": "Error message: the database was written by a newer app version.",
+    "A security check failed, so this was not accepted.": "Error message: a signature or pairing check of the core rejected something.",
+    "That didn’t work. Please try again.": "General error message."
   }
 }

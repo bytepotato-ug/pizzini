@@ -100,5 +100,9 @@
   "Something went wrong in the background. Close Pizzini and open it again.": "背景作業發生問題。請關閉 Pizzini 後重新開啟。",
   "Notifications are off for Pizzini, so you won’t be told about new messages.": "Pizzini 的通知已關閉，因此不會告知你有新訊息。",
   "Open notification settings": "開啟通知設定",
-  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini 目前無法察覺資料是否被換回較舊的副本。請確認手機還有可用儲存空間。"
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini 目前無法察覺資料是否被換回較舊的副本。請確認手機還有可用儲存空間。",
+  "Pizzini couldn’t read its saved data on this phone.": "Pizzini 無法讀取儲存在這支手機上的資料。",
+  "The saved data is from a newer version of Pizzini. Update the app.": "儲存的資料來自較新版本的 Pizzini。請更新應用程式。",
+  "A security check failed, so this was not accepted.": "安全檢查未通過，因此未接受。",
+  "That didn’t work. Please try again.": "操作未成功，請再試一次。"
 }

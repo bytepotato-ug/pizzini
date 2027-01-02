@@ -1,5 +1,6 @@
 package app.pizzini.android.ui
 
+import android.provider.DocumentsContract
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -679,13 +680,17 @@ private fun FileDialog(row: ChatRow.Message, vm: ChatViewModel, onDismiss: () ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                try {
-                    val data = vm.attachmentBytes(row.rowId) ?: return@withContext false
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(data) } != null
+                val discard = { DocumentsContract.deleteDocument(context.contentResolver, uri); Unit }
+                val data = try {
+                    vm.attachmentBytes(row.rowId)
                 } catch (e: java.io.IOException) {
+                    null
+                }
+                if (data == null) {
+                    runCatching(discard)
                     false
-                } catch (e: SecurityException) {
-                    false
+                } else {
+                    writeOrDiscard({ context.contentResolver.openOutputStream(uri) }, data, discard)
                 }
             }
             if (ok) onDismiss() else failed = true
