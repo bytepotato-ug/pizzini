@@ -1095,7 +1095,7 @@ class PizziniEngine(
             lastAttempt[peerHex] = clock()
         }
         return try {
-            val added = m.addContactCard(cardText.trim(), inPerson)
+            val added = m.addNamedContactCard(cardText.trim(), name.trim(), inPerson)
             // The core reports `alreadyPaired` for every known contact; only a scan in person may go on to replace pins.
             if (added.alreadyPaired && !inPerson) {
                 // A pasted card for a contact the user has: the core repeated the bundle request and nothing else. The name and
