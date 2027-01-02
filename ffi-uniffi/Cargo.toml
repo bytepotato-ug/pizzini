@@ -36,7 +36,7 @@ rand = "0.9"
 # runs android/uniffi-bindgen, which pins the same version and has its own
 # lockfile (its askama dependency drags in the unmaintained `basic-toml`, an
 # advisory the root lockfile and its `cargo audit --deny warnings` must not see).
-uniffi = { version = "=0.32.2", default-features = false }
+uniffi = { version = "=0.33.0", default-features = false }
 # Secret-bearing inputs (passphrases) are scrubbed when dropped, as in crypto-core.
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # Ed25519 (RFC 8032) verify for the transparency log. Already in Cargo.lock
