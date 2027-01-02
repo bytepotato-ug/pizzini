@@ -18,6 +18,26 @@ updates:
     groups:
       rust-minor-and-patch:
         update-types: [minor, patch]
+    # Version proposals that can not pass on their own, moved by hand instead.
+    # Security updates still arrive: an ignore with update-types covers
+    # version updates only.
+    ignore:
+      # Arti and its tor-* crates only move as one set, together with the
+      # patched copies under third_party/ (third_party/ARTI-RSA.md).
+      - dependency-name: "arti-client"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "tor-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # sha2, hmac and hkdf share the traits of one digest generation.
+      - dependency-name: "sha2"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "hmac"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "hkdf"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # The same version as android/uniffi-bindgen, which has its own lockfile.
+      - dependency-name: "uniffi"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
 
   # The UniFFI binding generator is its own workspace with its own lockfile.
   - package-ecosystem: cargo
@@ -28,6 +48,10 @@ updates:
     cooldown:
       default-days: 28
     open-pull-requests-limit: 3
+    ignore:
+      # Has to match the uniffi of the main workspace.
+      - dependency-name: "uniffi"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
 
   # Android: version catalog, plugins and the Gradle wrapper. A proposal must
   # also refresh android/gradle/verification-metadata.xml before it can merge.
@@ -39,6 +63,10 @@ updates:
     cooldown:
       default-days: 28
     open-pull-requests-limit: 5
+    groups:
+      # One version for the compiler plugin and the Compose compiler.
+      kotlin:
+        patterns: ["org.jetbrains.kotlin:*", "org.jetbrains.kotlin.*"]
 
   # Dependabot rewrites a pinned commit SHA and its version comment together
   # and also proposes the move off tag references.
