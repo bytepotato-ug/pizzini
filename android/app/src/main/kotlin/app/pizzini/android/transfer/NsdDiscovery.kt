@@ -5,9 +5,31 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Which of the names seen on the network to try next. The exact name of the transfer comes first. Android renames a service
+ * whose name is taken to "name (2)", so those count too, but only once the exact one had its chance; a candidate that was tried
+ * is passed over while another one is left.
+ */
+class CandidatePicker(private val name: String) {
+    private val attempts = HashMap<String, Int>()
+
+    fun matches(candidate: String) = candidate == name || candidate.startsWith("$name (")
+
+    fun next(seen: Collection<String>, exactOnly: Boolean): String? {
+        if (exactOnly) return seen.firstOrNull { it == name && it !in attempts }
+        return seen.filter(::matches).minWithOrNull(compareBy<String>({ attempts[it] ?: 0 }, { it != name }, { it }))
+    }
+
+    fun tried(candidate: String) {
+        attempts[candidate] = (attempts[candidate] ?: 0) + 1
+    }
+}
 
 /**
  * Network service discovery for the local transfer: the second file of the app that may use `android.net.nsd`
@@ -16,6 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class NsdDiscovery(context: Context) : Discovery {
     private val nsd: NsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val pickers = ConcurrentHashMap<String, CandidatePicker>()
 
     override fun publish(name: String, port: Int): Discovery.Withdrawal {
         val info = NsdServiceInfo().apply {
@@ -46,56 +69,67 @@ class NsdDiscovery(context: Context) : Discovery {
     }
 
     override fun find(name: String, timeoutMs: Long): Discovery.Endpoint? {
-        val found = CountDownLatch(1)
-        val result = AtomicReference<Discovery.Endpoint?>(null)
-        val resolving = java.util.concurrent.atomic.AtomicBoolean(false)
+        val picker = pickers.getOrPut(name) { CandidatePicker(name) }
+        val seen = ConcurrentHashMap<String, NsdServiceInfo>()
+        val startFailed = AtomicBoolean(false)
         val discovery = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                found.countDown()
+                startFailed.set(true)
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onDiscoveryStopped(serviceType: String) {}
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                // Android adds " (2)" to a name that is taken; the name of a transfer is fresh every time, so a prefix is enough.
-                val n = serviceInfo.serviceName
-                if (n != name && !n.startsWith("$name (")) return
-                if (!resolving.compareAndSet(false, true)) return
-                @Suppress("DEPRECATION")
-                nsd.resolveService(
-                    serviceInfo,
-                    object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                            resolving.set(false)
-                        }
-
-                        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                            @Suppress("DEPRECATION")
-                            val host = serviceInfo.host?.hostAddress
-                            if (host != null) {
-                                result.set(Discovery.Endpoint(host.substringBefore('%'), serviceInfo.port))
-                                found.countDown()
-                            } else {
-                                resolving.set(false)
-                            }
-                        }
-                    },
-                )
+                if (picker.matches(serviceInfo.serviceName)) seen[serviceInfo.serviceName] = serviceInfo
             }
         }
         nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
         try {
-            found.await(timeoutMs, TimeUnit.MILLISECONDS)
+            val start = System.nanoTime()
+            fun elapsed() = (System.nanoTime() - start) / 1_000_000L
+            while (elapsed() < timeoutMs && !startFailed.get()) {
+                val next = picker.next(seen.keys, exactOnly = elapsed() < EXACT_NAME_FIRST_MS)
+                if (next != null) {
+                    picker.tried(next)
+                    resolve(seen.getValue(next), (timeoutMs - elapsed()).coerceAtMost(RESOLVE_MS))?.let { return it }
+                }
+                Thread.sleep(100)
+            }
         } finally {
             runCatching { nsd.stopServiceDiscovery(discovery) }
         }
+        return null
+    }
+
+    private fun resolve(info: NsdServiceInfo, timeoutMs: Long): Discovery.Endpoint? {
+        val done = CountDownLatch(1)
+        val result = AtomicReference<Discovery.Endpoint?>(null)
+        @Suppress("DEPRECATION")
+        nsd.resolveService(
+            info,
+            object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    done.countDown()
+                }
+
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                    @Suppress("DEPRECATION")
+                    val host = serviceInfo.host?.hostAddress
+                    if (host != null) result.set(Discovery.Endpoint(host.substringBefore('%'), serviceInfo.port))
+                    done.countDown()
+                }
+            },
+        )
+        done.await(timeoutMs, TimeUnit.MILLISECONDS)
         return result.get()
     }
 
     companion object {
         const val SERVICE_TYPE = "_pizzini-xfer._tcp."
+        private const val EXACT_NAME_FIRST_MS = 2_000L
+        private const val RESOLVE_MS = 5_000L
     }
 }
 
@@ -108,4 +142,12 @@ class AndroidNetworkPolicy(context: Context) : NetworkPolicy {
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
+
+    private fun linkAddresses() = cm.getLinkProperties(cm.activeNetwork)?.linkAddresses.orEmpty()
+
+    /** The IPv4 address when there is one: it is what the name service of the other phone resolves to. */
+    override fun localBindHost(): String? =
+        linkAddresses().let { all -> all.firstOrNull { it.address.address.size == 4 } ?: all.firstOrNull() }?.address?.hostAddress
+
+    override fun isSameSubnet(raw: ByteArray): Boolean = sameSubnet(linkAddresses().map { LinkPrefix(it.address.address, it.prefixLength) }, raw)
 }
