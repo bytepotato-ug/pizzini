@@ -1,7 +1,7 @@
 //! Persistent push-token store.
 //!
 //! The relay's primary trust posture is "minimise forensic surface" —
-//! several in-memory maps (`routes`, `verify_keys`, `replays`,
+//! several in-memory maps (`routes`, `replays`,
 //! `hello_replays`) are still deliberately wiped on restart. Push
 //! tokens are one of two places where that posture costs the user
 //! something tangible: when the relay restarts, every paired device

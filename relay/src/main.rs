@@ -27,8 +27,8 @@
 //!   u8  protocol_version       (= 2; v1 clients are rejected)
 //!   u16 peer_id_len + peer_id_bytes
 //!   u16 verify_key_len + verify_key_bytes  (33 B; libsignal PublicKey
-//!                                            serialize() — recipient's
-//!                                            delivery-token verify key)
+//!                                            serialize(); signed as part of
+//!                                            the HELLO, not kept)
 //!
 //! SEND  (type = 2) — bidirectional. The payload is a sealed-sender
 //!                    envelope; the relay never sees from_id, message
@@ -333,8 +333,7 @@ const FRAME_RATE_REFILL_PER_SEC: f64 = 64.0;
 /// Protocol v3 adds the F-203 HELLO possession proof. The added fields
 /// (timestamp, nonce, signature) prevent a network-positioned attacker
 /// from squatting another peer's `peer_id` to drain that peer's queued
-/// mail or DoS third-party token-bearing SENDs by registering a wrong
-/// verify_key.
+/// mail or DoS third-party token-bearing SENDs.
 const PROTOCOL_VERSION: u8 = 3;
 /// Protocol v4 adds linked devices: HELLO carries a device id (inside the
 /// signed bytes, under its own tag) and every per-recipient piece of relay
@@ -784,43 +783,6 @@ struct ChannelConfig {
     /// Refuse legacy (plain) connections. Off until the operator decides that old apps are cut off.
     require: bool,
 }
-/// Per-recipient delivery-token verify key. Populated by the
-/// recipient's HELLO and refreshed on every successful
-/// `check_delivery_token` lookup. The value's `Instant` is the last
-/// time we touched the entry; the periodic GC prunes anything older
-/// than `VERIFY_KEY_TTL`.
-///
-/// Why time-based instead of remove-on-disconnect (the F-204 fix
-/// before fix-review): a SEND aimed at a recently-disconnected peer
-/// still needs the recipient's verify_key to pass `check_delivery_token`
-/// — otherwise the frame is dropped before reaching `enqueue_pending`,
-/// breaking the offline-message-delivery feature. Time-based GC
-/// preserves the verify_key for the full token TTL window AND bounds
-/// memory + linkability the same way: an attacker padding peer_ids
-/// gets entries that age out in `VERIFY_KEY_TTL`. N-002.
-type VerifyKeys = Arc<Mutex<HashMap<PeerId, (Vec<u8>, Instant)>>>;
-/// How long a verify_key entry lives without being touched. v1
-/// delivery tokens are gone, but verify_keys are still used for the
-/// sealed-sender `SenderCertificate` validation in libsignal and for
-/// matching BUNDLE_REQUEST → BUNDLE_RESPONSE. 30 days matches the
-/// previous baseline.
-const VERIFY_KEY_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// How often the GC walks the verify_keys table.
-const VERIFY_KEY_GC_INTERVAL: Duration = Duration::from_secs(60 * 60);
-/// PZ-M7: hard cardinality cap on the verify_keys table. Until now it was
-/// bounded only by `VERIFY_KEY_TTL` (30 days), so a sustained flood of
-/// fabricated identities — each landing one signed HELLO — could pile up
-/// entries that linger for a month. At the cap we refuse to register a
-/// *new* identity's verify_key (the HELLO still succeeds for online
-/// routing; only the persistent offline-delivery registration is
-/// deferred) but never evict an existing one: evicting would break the
-/// N-002 guarantee that a peer disconnected for under `VERIFY_KEY_TTL`
-/// keeps its key so inbound SENDs can still be queued. Same fail-closed
-/// shape as the `chain_seed_rate` / `PendingStore` distinct-key caps.
-/// 100k entries are a few MB: far more than the identities an honest relay
-/// sees (a handful to a few thousand), and the memory an attacker can make
-/// the process hold with fabricated identities stays small.
-const MAX_VERIFY_KEYS: usize = 100_000;
 type ChainValidators = Arc<Mutex<chain_validator_store::ChainValidatorStore>>;
 /// HELLO replay set: (peer_id, nonce) keys. Lookup runs on every
 /// HELLO (not every SEND), so the table stays in-memory and cheap.
@@ -849,19 +811,6 @@ const MAX_HELLO_REPLAYS: usize = 100_000;
 /// peer's own oldest entry is evicted, so one identity can only displace
 /// itself and a flood that wants to reach the global cap needs many identities.
 const MAX_HELLO_REPLAYS_PER_PEER: usize = 16;
-
-/// PZ-M7: admission rule shared by the two age-only anti-abuse tables
-/// (`verify_keys`, `hello_replays`). A key already present is always
-/// admitted (it is a refresh/update, not growth); a *new* key is
-/// admitted only while the table is below `cap`. At capacity the new key
-/// is refused rather than evicting an existing one — see the per-table
-/// constants for why eviction is the wrong call in each case. Pure +
-/// inlined so the boundary is one tested expression, not duplicated at
-/// each call site.
-#[inline]
-fn admits_new_soft_state(is_known: bool, current_len: usize, cap: usize) -> bool {
-    is_known || current_len < cap
-}
 
 /// SEND dedupe table: blake3 hash of sealed_ciphertext → Instant.
 /// Keyed under the HELLO-authenticated sender, so two distinct
@@ -1425,7 +1374,6 @@ async fn main() -> std::io::Result<()> {
         pending_store_inst.peers_with_queues(),
     );
     let pending: Pending = Arc::new(Mutex::new(pending_store_inst));
-    let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
     let hello_replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
     // SEND dedupe across client reconnects. In-memory only; a
     // process bounce wipes the table, which is fine — a SEND that
@@ -1534,7 +1482,6 @@ async fn main() -> std::io::Result<()> {
     spawn_pending_gc(pending.clone());
     spawn_chain_validator_gc(chain_validators.clone());
     spawn_hello_replay_gc(hello_replays.clone());
-    spawn_verify_keys_gc(verify_keys.clone());
     spawn_push_tokens_gc(push_tokens.clone());
     spawn_bundle_req_rate_gc(bundle_req_rate.clone());
     spawn_chain_seed_rate_gc(chain_seed_rate.clone());
@@ -1634,7 +1581,6 @@ async fn main() -> std::io::Result<()> {
                 let routes = routes.clone();
                 let push_tokens = push_tokens.clone();
                 let pending = pending.clone();
-                let verify_keys = verify_keys.clone();
                 let chain_validators_h = chain_validators.clone();
                 let hello_replays = hello_replays.clone();
                 let bundle_req_rate_h = bundle_req_rate.clone();
@@ -1658,7 +1604,6 @@ async fn main() -> std::io::Result<()> {
                         routes,
                         push_tokens,
                         pending,
-                        verify_keys,
                         chain_validators_h,
                         hello_replays,
                         bundle_req_rate_h,
@@ -1693,7 +1638,7 @@ async fn main() -> std::io::Result<()> {
 ///   anything else   → `404 not found`
 ///
 /// PZ-M4 + PRIVACY: this used to take five hot-path locks per request
-/// (routes, pending, push_tokens, verify_keys, chain_validators) and
+/// (routes, pending, push_tokens, chain validators and one more) and
 /// return their counts. Two problems with that:
 ///   - Lock contention. The relay's hot paths (frame dispatch, token
 ///     validation, offline-queue mutation) compete for those same
@@ -1701,7 +1646,7 @@ async fn main() -> std::io::Result<()> {
 ///     each. A monitoring agent polling /healthz at any meaningful
 ///     frequency could DoS legitimate traffic.
 ///   - User-population leak. `connections`, `pending_frames`,
-///     `push_tokens`, `verify_keys`, `chain_validators` together
+///     `push_tokens`, `chain_validators` together
 ///     publish live deployment scale + activity to anyone who can
 ///     reach the health bind. The health endpoint is loopback-only by
 ///     default, but the leak is unnecessary either way — liveness
@@ -2015,7 +1960,7 @@ async fn handshake(
         e
     })?;
     // F-203: verify the possession proof BEFORE writing anything to the
-    // global routes / verify_keys tables. A failure here means the
+    // routing table. A failure here means the
     // HELLO came from someone who doesn't hold the IdentityKey private
     // half — typically a network attacker squatting another peer's
     // peer_id to drain queued mail or DoS token verification.
@@ -2113,7 +2058,6 @@ async fn handle_connection(
     routes: Routes,
     push_tokens: PushTokens,
     pending: Pending,
-    verify_keys: VerifyKeys,
     chain_validators: ChainValidators,
     hello_replays: HelloReplays,
     bundle_req_rate: BundleReqRate,
@@ -2151,7 +2095,6 @@ async fn handle_connection(
     };
     let Handshaken { mut reader, mut writer, hello: parsed_hello, removed_devices, tier } = hs;
     let peer_id = parsed_hello.peer_id;
-    let verify_key = parsed_hello.verify_key;
     // The version of the connection is the layout of its addressed frames: a v5 connection addresses like v4.
     let version = parsed_hello.version.min(PROTOCOL_VERSION_V4);
     let device = parsed_hello.device_id;
@@ -2184,33 +2127,9 @@ async fn handle_connection(
         let _ = push_tokens.lock().await.remove(&k);
     }
     let peer_hex = hex(&peer_id);
-    // Register / overwrite the recipient's verify key. Token-bearing
-    // SENDs/ACKs to this peer get verified against the latest entry,
-    // so a peer rotating its identity wipes any older stash without a
-    // separate revocation flow. The `Instant` is the GC's last-touched
-    // marker; refreshed on every successful check_delivery_token
-    // lookup so a peer with active inbound traffic stays cached even
-    // when offline themselves.
-    {
-        let mut vk = verify_keys.lock().await;
-        // PZ-M7: refuse a brand-new identity once the table is full,
-        // rather than evicting an existing recipient (which would break
-        // N-002 offline delivery). An already-known peer always refreshes.
-        let is_known = vk.contains_key(&peer_id);
-        if admits_new_soft_state(is_known, vk.len(), MAX_VERIFY_KEYS) {
-            vk.insert(peer_id.clone(), (verify_key, Instant::now()));
-        } else {
-            dev_peer_elog!(
-                "[{peer_addr}] verify-key table at cap ({MAX_VERIFY_KEYS}); refusing new \
-                 identity {} — online routing still works, offline-delivery registration \
-                 deferred until TTL frees a slot",
-                short_hex(&peer_id),
-            );
-        }
-    }
     // Peer-id-bearing lines go through `dev_peer_log!`, which prints only
     // with `PIZZINI_RELAY_DIAG` set.
-    dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified, verify key registered)", short_hex(&peer_id));
+    dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified)", short_hex(&peer_id));
 
     // The standing of the identity at the time of its HELLO decides which share
     // of the outbound budget the connection counts against.
@@ -2292,16 +2211,6 @@ async fn handle_connection(
             map.remove(&route_key);
         }
     }
-    // N-002: verify_keys[peer_id] is NOT eagerly removed on disconnect.
-    // The pre-fix-review F-204 patch did that, which broke offline
-    // delivery — incoming SENDs to a recently-disconnected peer rely
-    // on `check_delivery_token` finding the recipient's verify_key,
-    // and a missing key dropped the frame BEFORE `enqueue_pending`
-    // could queue it. Verify_keys lifetime is now governed by
-    // `spawn_verify_keys_gc`, which prunes entries unused for
-    // `VERIFY_KEY_TTL` (= token TTL = 30d). This bounds memory and
-    // post-mortem linkability the same way (entries age out) without
-    // breaking delivery to peers in their first 30d of disconnect.
     // The pump is asked to stop, not aborted: one that holds frames taken out
     // of the offline queue must put the ones the connection did not take back
     // first. The wait is bounded; the pump only waits for short locks.
@@ -3138,10 +3047,7 @@ async fn read_loop(
                     // that said HELLO v4 or v5 here, or registered a chain. An
                     // honest counterpart that wants to be reached on this relay
                     // has done that, and the seed also goes out through the
-                    // other relays. The table of verify keys is not a mark of
-                    // that: it is never read, and it refuses new identities once
-                    // full, which is what an attacker with many identities makes
-                    // it do.
+                    // other relays.
                     if !recipient_known(&to_key, device_auth, chain_validators).await {
                         conns.stats.seeds_dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         continue;
@@ -3777,11 +3683,7 @@ fn spawn_chain_validator_gc(validators: ChainValidators) {
     });
 }
 
-/// N-002: prune verify_keys entries unused for `VERIFY_KEY_TTL`. Bounds
-/// memory growth (the F-204 concern) and post-mortem linkability (a
-/// memory dump reveals only peers active in the last `VERIFY_KEY_TTL`)
-/// without breaking offline-message delivery for recently-disconnected
-/// recipients.
+/// The instant `window` ago, for the sweeps of the in-memory tables.
 fn instant_cutoff(window: Duration) -> Instant {
     // Bare `Instant::now() - window` PANICS on underflow when host
     // uptime < window. tokio intervals fire their first tick
@@ -3789,23 +3691,6 @@ fn instant_cutoff(window: Duration) -> Instant {
     // abort on its first run on any freshly-booted relay — and die
     // silently, leaving its table unpruned. Clamp to now instead.
     Instant::now().checked_sub(window).unwrap_or_else(Instant::now)
-}
-
-fn spawn_verify_keys_gc(verify_keys: VerifyKeys) {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(VERIFY_KEY_GC_INTERVAL);
-        loop {
-            tick.tick().await;
-            let cutoff = instant_cutoff(VERIFY_KEY_TTL);
-            let mut table = verify_keys.lock().await;
-            let before = table.len();
-            table.retain(|_, (_, last_touched)| *last_touched > cutoff);
-            let after = table.len();
-            if before != after {
-                println!("verify-keys GC: pruned {} → {after}", before - after);
-            }
-        }
-    });
 }
 
 /// Build the hashcash challenge bound to recipient, requester and hour.
@@ -5693,7 +5578,7 @@ mod tests {
 
     #[test]
     fn instant_cutoff_clamps_oversized_window_without_panic() {
-        // Regression: bare `Instant::now() - VERIFY_KEY_TTL` PANICS when
+        // Regression: bare `Instant::now() - window` PANICS when
         // host uptime is below the window (the common fresh-boot case),
         // which killed the GC tasks on their first tick. `instant_cutoff`
         // must clamp instead of panic — for any window, up to absurd.
@@ -6676,43 +6561,6 @@ mod tests {
         assert_ne!(good, *bad.as_bytes());
     }
 
-    // ─── N-002 verify_keys lifetime ───────────────────────────────────────
-
-    /// N-002: the periodic GC prunes verify_keys entries unused for
-    /// `VERIFY_KEY_TTL`. Simulates an old entry by inserting with
-    /// last_touched = `now - VERIFY_KEY_TTL - 1s`.
-    #[tokio::test]
-    async fn n002_verify_keys_gc_prunes_stale_entries() {
-        let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
-        let stale_pid = vec![0xAAu8; 33];
-        let fresh_pid = vec![0xBBu8; 33];
-        // Stale entry: simulate "30d + 1s ago".
-        let stale_ts = Instant::now()
-            .checked_sub(VERIFY_KEY_TTL + Duration::from_secs(1))
-            .expect("clock arithmetic");
-        verify_keys
-            .lock()
-            .await
-            .insert(stale_pid.clone(), (vec![1u8; 33], stale_ts));
-        verify_keys
-            .lock()
-            .await
-            .insert(fresh_pid.clone(), (vec![2u8; 33], Instant::now()));
-        // Run the GC loop body inline (the real spawn is on a 1h
-        // tick; we just want to test the retain logic).
-        {
-            let cutoff = Instant::now() - VERIFY_KEY_TTL;
-            let mut table = verify_keys.lock().await;
-            table.retain(|_, (_, last_touched)| *last_touched > cutoff);
-        }
-        let table = verify_keys.lock().await;
-        assert!(!table.contains_key(&stale_pid), "stale entry must be GC'd");
-        assert!(
-            table.contains_key(&fresh_pid),
-            "fresh entry must survive GC"
-        );
-    }
-
     /// Attack on the old design: one requester spent the recipient's whole
     /// hourly budget and blocked everybody. Now it only blocks itself.
     #[test]
@@ -7430,22 +7278,6 @@ mod tests {
             rl.throttle(after_idle) > Duration::ZERO,
             "the 5th post-idle frame exceeds the capped burst and throttles",
         );
-    }
-
-    #[test]
-    fn pzm7_soft_state_admission_refuses_new_at_cap_keeps_known() {
-        // PZ-M7 boundary shared by the verify_keys + hello_replays caps.
-        // Below cap: a new key is admitted.
-        assert!(admits_new_soft_state(false, 0, 4), "new key admitted when empty");
-        assert!(admits_new_soft_state(false, 3, 4), "new key admitted just under cap");
-        // At or over cap: a NEW key is refused (fail-closed).
-        assert!(!admits_new_soft_state(false, 4, 4), "new key refused at cap");
-        assert!(!admits_new_soft_state(false, 99, 4), "new key refused over cap");
-        // A KNOWN key is ALWAYS admitted — it is a refresh, not growth —
-        // so an existing recipient's verify_key is never evicted/refused
-        // even at the cap (preserves the N-002 offline-delivery guarantee).
-        assert!(admits_new_soft_state(true, 4, 4), "known key refreshes at cap");
-        assert!(admits_new_soft_state(true, 99, 4), "known key refreshes over cap");
     }
 
     // =================================================================

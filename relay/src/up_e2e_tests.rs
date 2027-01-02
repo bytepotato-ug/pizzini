@@ -157,7 +157,6 @@ impl Harness {
             )
             .unwrap(),
         ));
-        let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
         let hello_replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let send_dedupes: SendDedupes = Arc::new(Mutex::new(HashMap::new()));
         let bundle_req_rate: BundleReqRate =
@@ -189,7 +188,6 @@ impl Harness {
                     r.clone(),
                     pt.clone(),
                     pending.clone(),
-                    verify_keys.clone(),
                     chain_validators.clone(),
                     hello_replays.clone(),
                     bundle_req_rate.clone(),
@@ -204,11 +202,11 @@ impl Harness {
                     out_pool.clone(),
                     conns.clone(),
                 );
-                let admitted = args.16.admit_unbound();
+                let admitted = args.15.admit_unbound();
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, args.13, args.14, args.15, args.16, admitted, false, peer,
+                        args.11, args.12, args.13, args.14, args.15, admitted, false, peer,
                     )
                     .await;
                 });
