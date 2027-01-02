@@ -51,7 +51,7 @@ uuid = { version = "1", default-features = false }
 # stretch a Secure-Enclave-unwrapped 32-byte seed into the database
 # key — CryptoKit doesn't ship Argon2 and we don't want a parallel
 # Swift implementation drifting from the Rust one.
-argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 # F-CP-01: scrub secret-bearing buffers (serialized identity keypair, the
 # full serialized store, derived signing-key material) before their heap
 # storage is released, instead of leaving plaintext key bytes in freed
