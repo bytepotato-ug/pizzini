@@ -228,23 +228,27 @@ extension ChatStore {
     // MARK: - Persisting a result
 
     @MainActor
-    func persistActionResult(_ result: MessageActionResult, contactAt idx: Int) {
+    @discardableResult
+    func persistActionResult(_ result: MessageActionResult, contactAt idx: Int) -> Bool {
         guard result.outcome == .applied, let rowId = result.changedRowId,
               let row = state.contacts[idx].log.first(where: { $0.id == rowId })
-        else { return }
+        else { return true }
         // Row and reactions in one transaction: a tombstone never sits
         // next to the reactions it just cleared.
-        Storage.updateMessageAndReactions(contactId: state.contacts[idx].id, row)
+        let saved = Storage.updateMessageAndReactions(contactId: state.contacts[idx].id, row)
         if let gone = result.removedAttachment { eraseAttachmentFile(of: gone) }
+        return saved
     }
 
     @MainActor
-    func persistActionResult(_ result: MessageActionResult, groupAt gIdx: Int) {
+    @discardableResult
+    func persistActionResult(_ result: MessageActionResult, groupAt gIdx: Int) -> Bool {
         guard result.outcome == .applied, let rowId = result.changedRowId,
               let row = state.groups[gIdx].log.first(where: { $0.id == rowId })
-        else { return }
-        Storage.updateMessageAndReactions(groupId: state.groups[gIdx].id, row)
+        else { return true }
+        let saved = Storage.updateMessageAndReactions(groupId: state.groups[gIdx].id, row)
         if let gone = result.removedAttachment { eraseAttachmentFile(of: gone) }
+        return saved
     }
 
     // MARK: - Can a file go out right now?
@@ -292,7 +296,8 @@ extension ChatStore {
     // MARK: - Action ledger
 
     @MainActor
-    func persistLedger() {
+    @discardableResult
+    func persistLedger() -> Bool {
         Storage.saveActionLedger(actionLedger)
     }
 
@@ -363,8 +368,11 @@ extension ChatStore {
     func deleteForMe(_ row: PersistedMessage, contact: Contact) {
         guard let idx = contactIndex(of: contact) else { return }
         guard let pos = state.contacts[idx].log.firstIndex(where: { $0.id == row.id }) else { return }
+        guard Storage.deleteMessage(id: state.contacts[idx].log[pos].id) else {
+            appendSystem(Self.notDeletedText(), to: idx)
+            return
+        }
         let removed = state.contacts[idx].log.remove(at: pos)
-        Storage.deleteMessage(id: removed.id)
         if let a = removed.attachment { eraseAttachmentFile(of: a) }
         // Our other devices drop the same message.
         if let ref = MessageActionRules.referenceId(of: removed) {
@@ -377,8 +385,11 @@ extension ChatStore {
         guard let gIdx = groupIndex(forId: groupId),
               let pos = state.groups[gIdx].log.firstIndex(where: { $0.id == row.id })
         else { return }
+        guard Storage.deleteMessage(id: state.groups[gIdx].log[pos].id) else {
+            appendGroupSystem(groupAt: gIdx, Self.notDeletedText())
+            return
+        }
         let removed = state.groups[gIdx].log.remove(at: pos)
-        Storage.deleteMessage(id: removed.id)
         if let a = removed.attachment { eraseAttachmentFile(of: a) }
         if let ref = MessageActionRules.referenceId(of: removed) {
             sendAccountSync(.messageRemoved(scope: state.groups[gIdx].id, reference: ref))
@@ -426,11 +437,13 @@ extension ChatStore {
         if outcome.result.outcome != .applied {
             pzLog("[pizzini] message action from \(short(peer)) ignored: \(outcome.result.outcome)")
         }
-        persistActionResult(outcome.result, contactAt: idx)
-        if outcome.ledgerChanged { persistLedger() }
-        // Always acknowledged: the acknowledgement must not reveal whether
-        // the target is here, was applied, or was only remembered.
-        emitAck(for: ackId, toPeer: peer, via: client)
+        var saved = persistActionResult(outcome.result, contactAt: idx)
+        if outcome.ledgerChanged { saved = persistLedger() && saved }
+        saved = persistSession() && saved
+        // Acknowledged once stored, whatever the action did: the
+        // acknowledgement must not reveal whether the target is here, was
+        // applied, or was only remembered.
+        if saved { emitAck(for: ackId, toPeer: peer, via: client) }
     }
 
     // MARK: - Groups: sending

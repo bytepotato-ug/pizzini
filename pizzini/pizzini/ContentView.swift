@@ -199,6 +199,8 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: AppLifecycle.didActivate)) { _ in
             lockManager.handleDidActivate()
+            // Write again what a failed write left only in memory.
+            store.retryFailedWritesIfNeeded()
             // PZ-M13: the device is necessarily unlocked when a scene
             // activates (cold launch or resume), so the Keychain is
             // accessible — finish any duress wipe whose key erase could
@@ -425,6 +427,9 @@ struct ContentView: View {
                 }
                 if store.keychainWriteFailing {
                     keychainFailureBanner
+                }
+                if store.storageWriteFailing {
+                    storageFailureBanner
                 }
                 UnlockBanner()
                 if integrity.isCompromised {
@@ -771,6 +776,30 @@ struct ContentView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.red)
+    }
+
+    /// Shown while the database takes no writes (a full disk, a damaged file).
+    private var storageFailureBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .foregroundStyle(.white)
+                .imageScale(.large)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Messages aren't being saved")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Pizzini can't write to its storage. Free up some space. Messages received now may be lost if the app closes.")
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.70, green: 0.05, blue: 0.05))
     }
 
     /// F-602: persistent banner shown above the nav bar when ChatStore

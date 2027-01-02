@@ -573,10 +573,13 @@ extension ChatStore {
     func deleteGroupChat(groupId: Data) {
         guard let gIdx = groupIndex(forId: groupId) else { return }
         let clearedAt = Date()
+        guard Storage.deleteAllGroupMessages(groupId: groupId) else {
+            appendGroupSystem(groupAt: gIdx, Self.notDeletedText())
+            return
+        }
         state.groups[gIdx].log.removeAll()
         state.groups[gIdx].lastMessageAt = nil
         state.groups[gIdx].lastSeenAt = clearedAt
-        Storage.deleteAllGroupMessages(groupId: groupId)
         Storage.upsertGroup(state.groups[gIdx])
         sendAccountSync(.chatCleared(scope: groupId), at: clearedAt)
     }
@@ -595,7 +598,6 @@ extension ChatStore {
     @discardableResult
     func leaveGroup(groupId: Data, syncToSiblings: Bool = true) -> Bool {
         guard let gIdx = groupIndex(forId: groupId) else { return false }
-        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .left)) }
         // Best-effort rotation before we drop the group. If we have
         // no chain yet (never sent a message) the rotation is a
         // no-op.
@@ -603,10 +605,15 @@ extension ChatStore {
             rotateMyGroupChain(groupId: groupId)
         }
         // Re-lookup; rotateMyGroupChain may have mutated the array.
-        guard let gIdx2 = groupIndex(forId: groupId) else { return true }
-        state.groups.remove(at: gIdx2)
-        forgetActionLedger(scope: groupId)
-        Storage.deleteGroup(id: groupId)
+        if let gIdx2 = groupIndex(forId: groupId) {
+            guard Storage.deleteGroup(id: groupId) else {
+                appendGroupSystem(groupAt: gIdx2, Self.notDeletedText())
+                return false
+            }
+            state.groups.remove(at: gIdx2)
+            forgetActionLedger(scope: groupId)
+        }
+        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .left)) }
         return true
     }
 

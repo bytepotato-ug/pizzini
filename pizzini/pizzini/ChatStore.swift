@@ -277,6 +277,9 @@ final class ChatStore: NSObject {
     /// next outbound encrypt will reuse a counter the peer has already
     /// consumed. Cleared the next time persistSession succeeds.
     private(set) var keychainWriteFailing: Bool = false
+
+    /// A write to the database failed and none has succeeded since. Drives a banner.
+    var storageWriteFailing: Bool { StorageHealth.shared.failing }
     var myCard: ContactCard? {
         guard let myId = myIdentityPublicCached else { return nil }
         // Privacy-narrowing: refuse to encode a BYO custom relay
@@ -3708,10 +3711,13 @@ final class ChatStore: NSObject {
     func deleteChat(_ contact: Contact) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
         let clearedAt = Date()
+        guard Storage.deleteAllContactMessages(contactId: state.contacts[idx].id) else {
+            appendSystem(Self.notDeletedText(), to: idx)
+            return
+        }
         state.contacts[idx].log.removeAll()
         state.contacts[idx].lastMessageAt = nil
         state.contacts[idx].lastSeenAt = clearedAt
-        Storage.deleteAllContactMessages(contactId: state.contacts[idx].id)
         Storage.upsertContact(state.contacts[idx])
         refreshAppBadge()
         sendAccountSync(.chatCleared(scope: contact.identityPub), at: clearedAt)
@@ -3719,6 +3725,10 @@ final class ChatStore: NSObject {
 
     func deleteContact(_ contact: Contact, syncToSiblings: Bool = true) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
+        guard Storage.deleteContact(id: state.contacts[idx].id) else {
+            appendSystem(Self.notDeletedText(), to: idx)
+            return
+        }
         if syncToSiblings { sendAccountSync(.contactRemoved(identity: contact.identityPub)) }
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
@@ -3735,7 +3745,6 @@ final class ChatStore: NSObject {
         devices.lists[contact.identityPub] = nil
         for key in devices.channels.keys where key.identity == contact.identityPub { devices.channels[key] = nil }
         Storage.deleteDeviceState(identity: contact.identityPub)
-        Storage.deleteContact(id: contact.id)
         persistSession()
         refreshAppBadge()
     }
@@ -3743,10 +3752,13 @@ final class ChatStore: NSObject {
     func deleteAllChats() {
         let now = Date()
         for i in state.contacts.indices {
+            guard Storage.deleteAllContactMessages(contactId: state.contacts[i].id) else {
+                appendSystem(Self.notDeletedText(), to: i)
+                continue
+            }
             state.contacts[i].log.removeAll()
             state.contacts[i].lastMessageAt = nil
             state.contacts[i].lastSeenAt = now
-            Storage.deleteAllContactMessages(contactId: state.contacts[i].id)
             Storage.upsertContact(state.contacts[i])
             sendAccountSync(.chatCleared(scope: state.contacts[i].identityPub), at: now)
         }
@@ -3846,9 +3858,10 @@ final class ChatStore: NSObject {
     /// blocking removes the contact row, so an unblock is "stop
     /// dropping at the gate" not "restore the relationship".
     func unblockIdentity(_ identityPub: Data, syncToSiblings: Bool = true) {
+        // Stored first: a block that cannot be lifted on disk stays in force.
+        guard Storage.unblockIdentity(identityPub) else { return }
         if syncToSiblings { sendAccountSync(.blockChanged(identity: identityPub, blocked: false)) }
         state.blockedIdentities.removeAll { $0 == identityPub }
-        Storage.unblockIdentity(identityPub)
     }
 
     /// True iff this peer's identityPub is on the block list. Hot
@@ -4647,11 +4660,38 @@ final class ChatStore: NSObject {
     /// hot path. Writes the new message row, the contact row (which
     /// the caller typically bumped — lastMessageAt, sessionEstablished,
     /// etc.), the libsignal blob, and the badge.
-    func persistContactSliceAndAppended(_ msg: PersistedMessage, at idx: Int) {
-        Storage.appendContactMessage(contactId: state.contacts[idx].id, msg)
-        Storage.upsertContact(state.contacts[idx])
-        persistSession()
+    ///
+    /// True only when all of it is stored. A received message is acknowledged
+    /// to its sender only then.
+    @discardableResult
+    func persistContactSliceAndAppended(_ msg: PersistedMessage, at idx: Int) -> Bool {
+        let row = Storage.appendContactMessage(contactId: state.contacts[idx].id, msg)
+        let contact = Storage.upsertContact(state.contacts[idx])
+        let ratchet = persistSession()
         refreshAppBadge()
+        guard row, contact, ratchet else { return false }
+        retryFailedWritesIfNeeded()
+        return true
+    }
+
+    /// Write again what a failed write left only in memory.
+    func retryFailedWritesIfNeeded() {
+        let health = StorageHealth.shared
+        guard health.needsFullPersist, !awaitingStorage, initError == nil else { return }
+        health.needsFullPersist = false
+        var saved = Storage.persist(appState: state)
+        saved = persistSession() && saved
+        saved = Storage.batchUpsertOutboxEntries(Array(outbox.entries.values)) && saved
+        saved = Storage.saveActionLedger(actionLedger) && saved
+        for (key, channel) in devices.channels {
+            saved = Storage.saveDeviceChannel(channel, key: key) && saved
+        }
+        if !saved { health.needsFullPersist = true }
+    }
+
+    /// The line shown when a deletion could not be stored. Nothing was removed.
+    static func notDeletedText() -> String {
+        String(localized: "Couldn't delete that. Storage is full or not working.", comment: "System line shown inside a chat when the user deleted a message or a chat but the app could not write the change to its database, so nothing was removed")
     }
 
     /// Persist *only* the libsignal session blob — used after every
@@ -5472,11 +5512,12 @@ extension ChatStore: RelayClientDelegate {
         maybeFireBackgroundHaptic(
             forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
         )
-        self.persistContactSliceAndAppended(entry, at: idx)
+        let saved = self.persistContactSliceAndAppended(entry, at: idx)
         // An edit or delete that overtook this message is applied now.
         applyPendingActions(forNewRowId: entry.id, contactAt: idx)
-        // Emit an ACK so the sender's outbox (Phase 4) can flip ✓→✓✓.
-        self.emitAck(for: ackId, toPeer: state.contacts[idx].identityPub, via: client)
+        // Emit an ACK so the sender's outbox (Phase 4) can flip ✓→✓✓, but
+        // not for a message that a restart would lose.
+        if saved { self.emitAck(for: ackId, toPeer: state.contacts[idx].identityPub, via: client) }
     }
 
     @MainActor
@@ -5504,6 +5545,7 @@ extension ChatStore: RelayClientDelegate {
             return
         }
         let outcome = reassembler.feed(envelope: envelope, fromPeer: peer)
+        var saved: Bool?
         switch outcome {
         case .progress:
             // Mid-attachment — quiet. Sender will see ✓✓ for each
@@ -5543,7 +5585,7 @@ extension ChatStore: RelayClientDelegate {
             state.contacts[idx].lastMessageAt = row.timestamp
             state.contacts[idx].sessionEstablished = true
             maybeServePendingChain(forContactAt: idx)
-            persistContactSliceAndAppended(row, at: idx)
+            saved = persistContactSliceAndAppended(row, at: idx)
             applyPendingActions(forNewRowId: row.id, contactAt: idx)
             maybeFireBackgroundHaptic(
                 forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
@@ -5559,7 +5601,8 @@ extension ChatStore: RelayClientDelegate {
         // are handled by libsignal's seal_receive (this handler isn't
         // even called for ratchet-level dups; the upstream
         // `received.isDuplicate` branch re-emits the ACK there).
-        emitAck(for: ackId, toPeer: peer, via: client)
+        // Without a stored row or ratchet there is no ACK.
+        if saved ?? persistSession() { emitAck(for: ackId, toPeer: peer, via: client) }
     }
 
     /// Convert a sandbox-rooted URL to its relative path under

@@ -196,6 +196,7 @@ enum Storage {
     /// `ChatStore.init`, making it early-return into unrecoverable
     /// mode. Called from `SQLiteStorage._resetForTesting`.
     static func _resetStaticsForTesting() {
+        StorageHealth.shared.reset()
         unrecoverableKeyMaterialFailure = false
         dataNewerThanApp = false
         lastColdLoadError = nil
@@ -275,6 +276,7 @@ enum Storage {
         do {
             let blob = try session.serialize()
             try store.saveDeviceStore(blob)
+            StorageHealth.shared.note(true)
             #if DEBUG
             // F-STO-02: DEBUG-only. Record a one-way fingerprint of the last
             // durable write so the next launch's loadOrCreateSession can
@@ -288,8 +290,31 @@ enum Storage {
             return true
         } catch {
             pzLog("[pizzini.storage] device_store UPSERT failed: \(error)")
+            StorageHealth.shared.note(false)
             throw StorageError.databaseWriteFailed(detail: "\(error)")
         }
+    }
+
+    // MARK: - Write health
+
+    /// True from a failed write until the next one that succeeds.
+    static var writeFailing: Bool { StorageHealth.shared.failing }
+
+    /// Run one write. True only when it is stored; the outcome is recorded
+    /// in `StorageHealth` either way.
+    @discardableResult
+    static func write(_ what: String, _ body: (SQLiteStorage) throws -> Void) -> Bool {
+        var saved = false
+        if let store = SQLiteStorage.shared {
+            do {
+                try body(store)
+                saved = true
+            } catch {
+                pzLog("[pizzini.storage] \(what) failed: \(error)")
+            }
+        }
+        StorageHealth.shared.note(saved)
+        return saved
     }
 
     // MARK: - Settings + Contacts + Groups (non-message graph)
@@ -316,10 +341,12 @@ enum Storage {
     /// underlying storage shape is already production.
     @discardableResult
     static func persist(appState state: AppState) -> Bool {
-        guard let store = SQLiteStorage.shared else { return false }
-        do {
+        write("persist(appState:)") { store in
             try store.db.transaction { _ in
                 try store.upsertSettings(state)
+                for blocked in state.blockedIdentities {
+                    try store.upsertBlockedIdentity(blocked)
+                }
                 for c in state.contacts {
                     try store.upsertContact(c)
                     // Replay messages: UPSERT each row. SQLite's
@@ -338,10 +365,6 @@ enum Storage {
                     }
                 }
             }
-            return true
-        } catch {
-            pzLog("[pizzini.storage] persist(appState:) failed: \(error)")
-            return false
         }
     }
 
@@ -349,62 +372,53 @@ enum Storage {
     /// UX prefs). Use this instead of `persist(appState:)` when only
     /// settings-level fields changed — saves the contact + group
     /// table sweep.
-    static func upsertSettings(_ s: AppState) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.upsertSettings(s) }
-        catch { pzLog("[pizzini.storage] upsertSettings failed: \(error)") }
+    @discardableResult
+    static func upsertSettings(_ s: AppState) -> Bool {
+        write("upsertSettings") { store in try store.upsertSettings(s) }
     }
 
-    static func upsertContact(_ c: Contact) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.upsertContact(c) }
-        catch { pzLog("[pizzini.storage] upsertContact failed: \(error)") }
+    @discardableResult
+    static func upsertContact(_ c: Contact) -> Bool {
+        write("upsertContact") { store in try store.upsertContact(c) }
     }
 
-    static func deleteContact(id: UUID) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteContact(id: id) }
-        catch { pzLog("[pizzini.storage] deleteContact failed: \(error)") }
+    @discardableResult
+    static func deleteContact(id: UUID) -> Bool {
+        write("deleteContact") { store in try store.deleteContact(id: id) }
     }
 
-    static func upsertGroup(_ g: ChatGroup) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.upsertGroup(g) }
-        catch { pzLog("[pizzini.storage] upsertGroup failed: \(error)") }
+    @discardableResult
+    static func upsertGroup(_ g: ChatGroup) -> Bool {
+        write("upsertGroup") { store in try store.upsertGroup(g) }
     }
 
-    static func deleteGroup(id: Data) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteGroup(id: id) }
-        catch { pzLog("[pizzini.storage] deleteGroup failed: \(error)") }
+    @discardableResult
+    static func deleteGroup(id: Data) -> Bool {
+        write("deleteGroup") { store in try store.deleteGroup(id: id) }
     }
 
     // MARK: - Messages (per-row)
 
-    static func appendContactMessage(contactId: UUID, _ m: PersistedMessage) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.appendContactMessage(contactId: contactId, m) }
-        catch { pzLog("[pizzini.storage] appendContactMessage failed: \(error)") }
+    @discardableResult
+    static func appendContactMessage(contactId: UUID, _ m: PersistedMessage) -> Bool {
+        write("appendContactMessage") { store in try store.appendContactMessage(contactId: contactId, m) }
     }
 
-    static func updateContactMessage(contactId: UUID, _ m: PersistedMessage) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.updateContactMessage(contactId: contactId, m) }
-        catch { pzLog("[pizzini.storage] updateContactMessage failed: \(error)") }
+    @discardableResult
+    static func updateContactMessage(contactId: UUID, _ m: PersistedMessage) -> Bool {
+        write("updateContactMessage") { store in try store.updateContactMessage(contactId: contactId, m) }
     }
 
     /// Replace the stored reactions of one message row (1:1 or group).
-    static func setReactions(messageRowId: UUID, _ reactions: [MessageReaction]) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.setReactions(messageRowId: messageRowId, reactions) }
-        catch { pzLog("[pizzini.storage] setReactions failed: \(error)") }
+    @discardableResult
+    static func setReactions(messageRowId: UUID, _ reactions: [MessageReaction]) -> Bool {
+        write("setReactions") { store in try store.setReactions(messageRowId: messageRowId, reactions) }
     }
 
     /// Update one message row and its reactions in a single transaction.
-    static func updateMessageAndReactions(contactId: UUID? = nil, groupId: Data? = nil, _ m: PersistedMessage) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.updateMessageAndReactions(contactId: contactId, groupId: groupId, m) }
-        catch { pzLog("[pizzini.storage] updateMessageAndReactions failed: \(error)") }
+    @discardableResult
+    static func updateMessageAndReactions(contactId: UUID? = nil, groupId: Data? = nil, _ m: PersistedMessage) -> Bool {
+        write("updateMessageAndReactions") { store in try store.updateMessageAndReactions(contactId: contactId, groupId: groupId, m) }
     }
 
     static func loadActionLedger() -> MessageActionLedger {
@@ -416,63 +430,54 @@ enum Storage {
         }
     }
 
-    static func saveActionLedger(_ ledger: MessageActionLedger) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.saveActionLedger(ledger) }
-        catch { pzLog("[pizzini.storage] saveActionLedger failed: \(error)") }
+    @discardableResult
+    static func saveActionLedger(_ ledger: MessageActionLedger) -> Bool {
+        write("saveActionLedger") { store in try store.saveActionLedger(ledger) }
     }
 
     /// Remove one message row for good (local "Delete for me").
-    static func deleteMessage(id: UUID) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteMessage(id: id) }
-        catch { pzLog("[pizzini.storage] deleteMessage failed: \(error)") }
+    @discardableResult
+    static func deleteMessage(id: UUID) -> Bool {
+        write("deleteMessage") { store in try store.deleteMessage(id: id) }
     }
 
-    static func deleteAllContactMessages(contactId: UUID) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteAllContactMessages(contactId: contactId) }
-        catch { pzLog("[pizzini.storage] deleteAllContactMessages failed: \(error)") }
+    @discardableResult
+    static func deleteAllContactMessages(contactId: UUID) -> Bool {
+        write("deleteAllContactMessages") { store in try store.deleteAllContactMessages(contactId: contactId) }
     }
 
-    static func appendGroupMessage(groupId: Data, _ m: PersistedMessage) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.appendGroupMessage(groupId: groupId, m) }
-        catch { pzLog("[pizzini.storage] appendGroupMessage failed: \(error)") }
+    @discardableResult
+    static func appendGroupMessage(groupId: Data, _ m: PersistedMessage) -> Bool {
+        write("appendGroupMessage") { store in try store.appendGroupMessage(groupId: groupId, m) }
     }
 
-    static func updateGroupMessage(groupId: Data, _ m: PersistedMessage) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.updateGroupMessage(groupId: groupId, m) }
-        catch { pzLog("[pizzini.storage] updateGroupMessage failed: \(error)") }
+    @discardableResult
+    static func updateGroupMessage(groupId: Data, _ m: PersistedMessage) -> Bool {
+        write("updateGroupMessage") { store in try store.updateGroupMessage(groupId: groupId, m) }
     }
 
-    static func deleteAllGroupMessages(groupId: Data) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteAllGroupMessages(groupId: groupId) }
-        catch { pzLog("[pizzini.storage] deleteAllGroupMessages failed: \(error)") }
+    @discardableResult
+    static func deleteAllGroupMessages(groupId: Data) -> Bool {
+        write("deleteAllGroupMessages") { store in try store.deleteAllGroupMessages(groupId: groupId) }
     }
 
     // MARK: - Block list
 
-    static func blockIdentity(_ identityPub: Data) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.upsertBlockedIdentity(identityPub) }
-        catch { pzLog("[pizzini.storage] blockIdentity failed: \(error)") }
+    @discardableResult
+    static func blockIdentity(_ identityPub: Data) -> Bool {
+        write("blockIdentity") { store in try store.upsertBlockedIdentity(identityPub) }
     }
 
-    static func unblockIdentity(_ identityPub: Data) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.removeBlockedIdentity(identityPub) }
-        catch { pzLog("[pizzini.storage] unblockIdentity failed: \(error)") }
+    @discardableResult
+    static func unblockIdentity(_ identityPub: Data) -> Bool {
+        write("unblockIdentity") { store in try store.removeBlockedIdentity(identityPub) }
     }
 
     // MARK: - Outbox (per-row)
 
-    static func upsertOutboxEntry(_ e: OutboxEntry) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.upsertOutboxEntry(e) }
-        catch { pzLog("[pizzini.storage] upsertOutboxEntry failed: \(error)") }
+    @discardableResult
+    static func upsertOutboxEntry(_ e: OutboxEntry) -> Bool {
+        write("upsertOutboxEntry") { store in try store.upsertOutboxEntry(e) }
     }
 
     /// Batched outbox upsert under one BEGIN IMMEDIATE / COMMIT.
@@ -484,30 +489,26 @@ enum Storage {
     /// legs of a group send are persisted or none are. That's a
     /// strictly stronger guarantee than the per-row writes it
     /// replaces.
-    static func batchUpsertOutboxEntries(_ entries: [OutboxEntry]) {
-        guard let store = SQLiteStorage.shared else { return }
-        guard !entries.isEmpty else { return }
-        do {
+    @discardableResult
+    static func batchUpsertOutboxEntries(_ entries: [OutboxEntry]) -> Bool {
+        guard !entries.isEmpty else { return true }
+        return write("batchUpsertOutboxEntries") { store in
             try store.transaction { _ in
                 for e in entries {
                     try store.upsertOutboxEntry(e)
                 }
             }
-        } catch {
-            pzLog("[pizzini.storage] batchUpsertOutboxEntries failed: \(error)")
         }
     }
 
-    static func deleteOutboxEntry(messageId: Data) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteOutboxEntry(messageId: messageId) }
-        catch { pzLog("[pizzini.storage] deleteOutboxEntry failed: \(error)") }
+    @discardableResult
+    static func deleteOutboxEntry(messageId: Data) -> Bool {
+        write("deleteOutboxEntry") { store in try store.deleteOutboxEntry(messageId: messageId) }
     }
 
-    static func clearOutbox() {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.clearOutbox() }
-        catch { pzLog("[pizzini.storage] clearOutbox failed: \(error)") }
+    @discardableResult
+    static func clearOutbox() -> Bool {
+        write("clearOutbox") { store in try store.clearOutbox() }
     }
 
     // MARK: - Reset
