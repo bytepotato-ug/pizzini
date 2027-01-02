@@ -132,6 +132,8 @@ impl BundleReqRateStore {
         let path = state_dir.join(FILE_NAME);
         let key_path = state_dir.join(KEY_FILE_NAME);
 
+        encrypted_file::tidy(&path);
+        encrypted_file::tidy(&key_path);
         let key = encrypted_file::load_or_create_key(&key_path, "bundle-req-rate")?;
 
         let mut migrated = false;

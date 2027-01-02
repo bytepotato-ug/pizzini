@@ -245,6 +245,8 @@ impl PushTokenStore {
         let tokens_path = state_dir.join(TOKENS_FILE_NAME);
         let key_path = state_dir.join(KEY_FILE_NAME);
 
+        encrypted_file::tidy(&tokens_path);
+        encrypted_file::tidy(&key_path);
         let key = encrypted_file::load_or_create_key(&key_path, "push-token")?;
 
         let mut migrated = false;

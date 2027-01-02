@@ -161,6 +161,8 @@ impl DeviceAuthStore {
         fs::create_dir_all(state_dir)?;
         encrypted_file::restrict_permissions(state_dir, 0o700);
         let path = state_dir.join(FILE_NAME);
+        encrypted_file::tidy(&state_dir.join(FILE_NAME));
+        encrypted_file::tidy(&state_dir.join(KEY_FILE_NAME));
         let key = encrypted_file::load_or_create_key(&state_dir.join(KEY_FILE_NAME), "device-auth")?;
         let max_peers = standing::max_peers_from_env();
         let mut peers = HashMap::new();

@@ -443,7 +443,7 @@ impl Journal {
             (std::mem::take(&mut q.buf), q.last_seq)
         };
         let result = (|| {
-            let mut f = fs::OpenOptions::new().create(true).append(true).open(&file.path)?;
+            let mut f = journal_options().open(&file.path)?;
             if let Some(len) = file.repair_len {
                 f.set_len(len)?;
                 file.repair_len = None;
@@ -481,6 +481,18 @@ impl Journal {
             }
         }
     }
+}
+
+/// Append, and create with mode 0600.
+fn journal_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
 }
 
 /// Proof that a mutation is queued in the journal. `wait` returns once it is
@@ -570,6 +582,9 @@ impl ChainValidatorStore {
         encrypted_file::restrict_permissions(state_dir, 0o700);
         let path = state_dir.join(FILE_NAME);
         let key_path = state_dir.join(KEY_FILE_NAME);
+        for file in [&path, &key_path, &state_dir.join(JOURNAL_FILE_NAME)] {
+            encrypted_file::tidy(file);
+        }
         let key = encrypted_file::load_or_create_key(&key_path, "chain-validator")?;
 
         let mut legacy = false;
@@ -1290,10 +1305,7 @@ impl ChainValidatorStore {
         if self.journal_path.exists() {
             return Ok(());
         }
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.journal_path)?;
+        journal_options().open(&self.journal_path)?;
         encrypted_file::restrict_permissions(&self.journal_path, 0o600);
         if let Some(parent) = self.journal_path.parent() {
             if !parent.as_os_str().is_empty() {

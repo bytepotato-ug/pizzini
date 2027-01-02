@@ -554,6 +554,8 @@ impl PendingStore {
         let pending_path = state_dir.join(PENDING_FILE_NAME);
         let key_path = state_dir.join(KEY_FILE_NAME);
 
+        encrypted_file::tidy(&pending_path);
+        encrypted_file::tidy(&key_path);
         let key = encrypted_file::load_or_create_key(&key_path, "pending-queue")?;
 
         let mut migrated = false;
