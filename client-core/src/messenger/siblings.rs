@@ -10,6 +10,10 @@ use crate::actions::{self, Attachment as RowAttachment, Outcome, RowKind, Scope,
 use crate::attachment::{FeedResult, FileChunkEnvelope};
 use crate::devices::sync::{self, StampPlan};
 use crate::envelope::{AccountChange, AccountSync, ContactState, ReadSync, SentTranscript};
+
+/// How a contact's identity reached the device, as `contactAdded` carries it (2 is unknown, never sent from here).
+const SOURCE_SCANNED: u8 = 0;
+const SOURCE_PASTED: u8 = 1;
 use pizzini_crypto_core::SealReceived;
 
 /// The system row of a contact that came from another device of the account (the same words on every platform).
@@ -345,6 +349,22 @@ impl Messenger {
             self.emit(MessengerEvent::AccountSynced { change: sync_msg.change }).await;
         }
         self.changed();
+    }
+
+    /// Tell our other devices about a contact the user just added here. One they told us about goes through
+    /// `add_contact_from_sibling` and is not announced again.
+    pub(super) async fn sync_contact_added(&self, identity: &[u8], in_person: bool) {
+        let Some(contact) = self.contact(identity) else { return };
+        let list = self.device_list_wire(identity).filter(|l| l.len() <= AccountSync::MAX_LIST_BYTES).unwrap_or_default();
+        self.send_account_sync(AccountChange::ContactAdded {
+            identity: identity.to_vec(),
+            source: if in_person { SOURCE_SCANNED } else { SOURCE_PASTED },
+            added_at_millis: ((self.now() * 1000.0) as u64).max(1),
+            // A receiver refuses a longer name, and with it the whole contact.
+            name: contact.display_name.char_indices().take_while(|(i, c)| i + c.len_utf8() <= AccountSync::MAX_NAME_BYTES).map(|(_, c)| c).collect(),
+            device_list: list,
+        })
+        .await;
     }
 
     /// A contact added on the other device: the same contact here, with its own sessions (every device has its own, 11.9). The

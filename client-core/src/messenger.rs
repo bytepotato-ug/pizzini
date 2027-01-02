@@ -941,6 +941,19 @@ impl Messenger {
         list_fingerprint: Option<[u8; 16]>,
         in_person: bool,
     ) -> Result<AddOutcome, MessengerError> {
+        self.add_named_contact(identity, "", pq_fingerprint, list_fingerprint, in_person).await
+    }
+
+    /// `add_contact_with_card` with the name the user gave the contact. A new contact gets it, and our other devices learn
+    /// the contact with it (`syncContactAdded`). An existing contact keeps its name and nothing is sent to them.
+    pub async fn add_named_contact(
+        &self,
+        identity: &[u8],
+        name: &str,
+        pq_fingerprint: Option<[u8; 32]>,
+        list_fingerprint: Option<[u8; 16]>,
+        in_person: bool,
+    ) -> Result<AddOutcome, MessengerError> {
         if !is_identity(identity) || identity == self.0.own.as_slice() {
             return Err(MessengerError::BadIdentity);
         }
@@ -964,12 +977,18 @@ impl Messenger {
         }
         if new {
             self.st().contacts.entry(identity.to_vec()).or_insert_with(|| Contact::new(identity.to_vec()));
+            if !name.trim().is_empty() {
+                self.set_display_name(identity, name.trim());
+            }
             if !self.persist() {
                 return Err(MessengerError::PersistFailed);
             }
         }
         self.changed();
         self.request_bundle(identity).await;
+        if new {
+            self.sync_contact_added(identity, in_person).await;
+        }
         Ok(AddOutcome { kind: if new { AddKind::Added } else { AddKind::AlreadyPaired }, pq_pin_replaced })
     }
 
