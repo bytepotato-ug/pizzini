@@ -131,6 +131,22 @@ struct RelayRedialWaitTests {
         try await wait { counter.restarts == 1 }
     }
 
+    @Test("the change to protocol version 4 waits for the relay as well")
+    func protocolChange() async throws {
+        let main = try mainDevice()
+        let relay = try HeldStatusRelay()
+        defer { relay.stop() }
+        let (store, client, counter) = try await connectedStore(relay, store: main)
+        defer { client.disconnect() }
+        store.relayDescriptors = [RelayDescriptor(label: "Relay Test", host: "127.0.0.1", port: relay.port)]
+        store.reconnectIfProtocolChanged()
+        try await wait { relay.statusRequests == 1 }
+        try await settle()
+        #expect(counter.restarts == 0)
+        relay.answer()
+        try await wait { counter.restarts == 1 }
+    }
+
     @Test("a relay that does not answer holds the redial only up to the limit")
     func silentRelay() async throws {
         let relay = try HeldStatusRelay()

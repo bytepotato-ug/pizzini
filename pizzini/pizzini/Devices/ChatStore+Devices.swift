@@ -599,7 +599,7 @@ extension ChatStore {
     @MainActor
     func reconnectIfProtocolChanged() {
         guard needsRelayProtocolV4, readyRelays.contains(where: { $0.wireVersion == 3 }) else { return }
-        connectRelay()
+        redialRelaysAfterHandled()
     }
 
     static func defaultDeviceName(_ id: UInt8) -> String {
