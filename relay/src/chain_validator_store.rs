@@ -1001,10 +1001,8 @@ impl ChainValidatorStore {
         }
     }
 
-    /// Validate a presentation. On `Accepted`, the state is advanced
-    /// AND persisted atomically (write-then-rename) so a crash mid-
-    /// validation can never leave the on-disk state ahead of the
-    /// in-memory state.
+    /// Validate a presentation. On `Accepted`, the state is advanced and the
+    /// advance is on disk (a journal record) before this returns.
     /// Validate against the primary device's chains. Production code goes
     /// through `validate_for`; kept for tests.
     #[cfg(test)]

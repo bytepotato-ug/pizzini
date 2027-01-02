@@ -1519,15 +1519,10 @@ async fn main() -> std::io::Result<()> {
 
     spawn_stats(conns.clone(), pending.clone(), chain_validators.clone(), device_auth.clone(), pq_pins.clone(), push_tokens.clone(), senders.stats.clone());
 
-    // Graceful-shutdown signal. SIGINT (Ctrl-C) and SIGTERM (systemd
-    // `systemctl stop`) both end the accept loop and let spawned
-    // per-connection tasks drain naturally as their clients close
-    // sockets. Previous behaviour was `loop { accept }` with no
-    // signal handling — `systemctl stop` waited the full
-    // `TimeoutStopSec` and then SIGKILLed, losing whatever frames
-    // were in flight. New shape: select between accept and signal;
-    // signal-side branch breaks the loop, the function returns, and
-    // tokio's runtime drop waits for in-flight tasks to finish.
+    // SIGINT (Ctrl-C) and SIGTERM (`systemctl stop`) end the accept loop.
+    // The function then returns and the runtime drops every task where it
+    // stands, open connections included; a store that has unwritten changes
+    // writes them when it is dropped.
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     // Registered once: a signal that arrives while the loop pauses after a
     // failed accept is still seen on the next turn.
@@ -3183,12 +3178,10 @@ fn clamp_ttl(ttl_seconds: u32) -> Duration {
 /// installed. Forwards every non-expired queued frame to their writer
 /// task in arrival order, then drops the (now-empty) queue entry.
 ///
-/// `PendingStore::drain` removes the peer's queue from the store AND
-/// atomically persists the new (queue-removed) state before returning
-/// the live frames — so even if the writer task drops mid-loop and
-/// we discard the remaining entries, the disk reflects a "delivered"
-/// queue state. A subsequent relay restart will NOT re-deliver the
-/// same frames to the same peer.
+/// `PendingStore::drain` removes the peer's queue in memory; the flush task
+/// writes that to disk afterwards, so a crash in between delivers the frames
+/// once more (clients drop the duplicates). Frames the connection does not
+/// take are put back.
 ///
 /// Expired frames are filtered out inside `drain`; this loop only
 /// sees live entries.
@@ -3260,12 +3253,7 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
         match store.drain(route_key) {
             Ok(q) => q,
             Err(_) => {
-                // Reported by `persist_health`.
-                // The in-memory state may still hold the queue (drain
-                // returns Err only on the post-persist path). Return
-                // empty here rather than partially forward; the
-                // recipient will retry on their next HELLO. Cleaner
-                // than risking a half-drained state on disk.
+                // Forward nothing; the next HELLO tries again.
                 return DrainOutcome::Empty;
             }
         }
@@ -3296,8 +3284,8 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
         match store.restore_front(route_key, queue, out.tier()) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} queued frames did not fit back into the offline queue"),
-            // Reported by `persist_health`.
-                Err(_) => {}
+            // `restore_front` writes nothing; the flush task does.
+            Err(_) => {}
         }
     }
     dev_peer_log!(
@@ -3350,8 +3338,8 @@ async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes,
         match store.restore_front(route_key, queue, tier) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} unwritten frames did not fit back into the offline queue"),
-            // Reported by `persist_health`.
-                Err(_) => {}
+            // `restore_front` writes nothing; the flush task does.
+            Err(_) => {}
         }
     }
     if let Some(route) = routes.lock().await.get(route_key) {
@@ -3645,7 +3633,7 @@ async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
     match persist::blocking(|| store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL)) {
         Ok(n) => println!("{}", chain_gc_line(n, store.len(), store.count_by_version(), store.evicted())),
         // Reported by `persist_health`.
-                Err(_) => {}
+        Err(_) => {}
     }
     store.evicted()
 }
