@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Toegevoegd op %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"toegevoegd door een andere beheerder, niet persoonlijk geverifieerd"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"toegevoegd door %1$s, niet persoonlijk geverifieerd"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Toegevoegd vanaf je andere apparaat. Hier niet geverifieerd."</string>
     <string name="admin_8c6976">"beheerder"</string>
     <string name="advanced_9f088d">"Geavanceerd"</string>
     <string name="after_15_minutes_a93357">"Na 15 minuten"</string>

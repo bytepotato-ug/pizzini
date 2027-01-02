@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"新增於 %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"由另一位管理員加入，尚未當面驗證"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"由 %1$s 加入，尚未當面驗證"</string>
+    <string name="added_from_your_other_device_not_50fc00">"從你的另一部裝置加入。尚未在此裝置上驗證。"</string>
     <string name="admin_8c6976">"管理員"</string>
     <string name="advanced_9f088d">"進階"</string>
     <string name="after_15_minutes_a93357">"15 分鐘後"</string>

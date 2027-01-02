@@ -125,7 +125,10 @@ class PizziniEngine(
     private val lock = Any()
     private val flushLock = Any()
 
-    private class Meta(var name: String, val added: Long, var readUpTo: Long, var source: Int = 0, var verifiedAt: Long = 0L)
+    private class Meta(var name: String, val added: Long, var readUpTo: Long, var source: Int = 0, var verifiedAt: Long = 0L) {
+        /** The core brought this contact and this app never saved anything about it. Not persisted. */
+        var fromCore = false
+    }
 
     /** Database mode: the app's view of a contact the core holds. Caller holds [lock] or is the constructor. */
     private fun metaOf(c: ContactStateRecord): Meta {
@@ -626,7 +629,7 @@ class PizziniEngine(
         while (System.nanoTime() < deadline && System.nanoTime() - lastEventNanos < QUIET_MILLIS * 1_000_000L) Thread.sleep(25)
     }
 
-    private fun handle(ev: MessengerEventRecord) {
+    internal fun handle(ev: MessengerEventRecord) {
         lastEventNanos = System.nanoTime()
         eventSink?.invoke(ev.toString().take(160))
         when (ev) {
@@ -655,6 +658,7 @@ class PizziniEngine(
             is MessengerEventRecord.System -> touch(hex(ev.scope))
             is MessengerEventRecord.ReadReceipt -> touch(hex(ev.peer))
             is MessengerEventRecord.AttachmentComplete -> onAttachment(ev)
+            is MessengerEventRecord.AccountSynced -> if (ev.kind == "contactAdded") onContactFromSibling()
             is MessengerEventRecord.GroupInvitation, is MessengerEventRecord.GroupChanged, is MessengerEventRecord.GroupRemoved -> {
                 refreshGroups()
                 persistSignal.trySend(Unit)
@@ -754,6 +758,23 @@ class PizziniEngine(
             runCatching { storage.deleteAttachment(rid) }
             synchronized(lock) { state.attachments[rid]?.let { state.attachments[rid] = it.inState(FileState.EVICTED) } }
         }
+    }
+
+    /**
+     * Another device of this account added a contact. Nobody met that person in front of this phone, so the chat says the card
+     * was pasted, not that it was first seen online. The event names nobody: it applies to every contact the core brought that has
+     * no origin yet.
+     */
+    private fun onContactFromSibling() {
+        refreshStates()
+        synchronized(lock) {
+            for (meta in metas.values) {
+                if (meta.fromCore && meta.source == 0) meta.source = SOURCE_PASTED
+                meta.fromCore = false
+            }
+        }
+        publishContacts()
+        persistSignal.trySend(Unit)
     }
 
     private fun onQueuedSent(ev: MessengerEventRecord.QueuedSent) {
@@ -1570,7 +1591,7 @@ class PizziniEngine(
             for ((h, s) in fresh) {
                 if (h !in metas) {
                     // The messenger learned a contact the app did not name (database mode: it was loaded or imported just now).
-                    metas[h] = if (db != null) metaOf(s) else Meta("", clock(), clock())
+                    metas[h] = if (db != null) metaOf(s).also { it.fromCore = h !in state.contactMeta } else Meta("", clock(), clock())
                     chats.getOrPut(h) { Chat(s.identity) }
                 } else if (db != null && s.displayName.isBlank() && metas[h]?.name.orEmpty().isNotBlank()) {
                     // The contact has reached the core after the user named it: the core gets the name now.

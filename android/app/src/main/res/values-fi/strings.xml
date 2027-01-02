@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Lisätty: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"toisen ylläpitäjän lisäämä, ei vahvistettu kasvokkain"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"lisännyt: %1$s, ei vahvistettu kasvokkain"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Lisätty toiselta laitteeltasi. Ei vahvistettu tällä laitteella."</string>
     <string name="admin_8c6976">"ylläpitäjä"</string>
     <string name="advanced_9f088d">"Edistyneet"</string>
     <string name="after_15_minutes_a93357">"15 minuutin kuluttua"</string>

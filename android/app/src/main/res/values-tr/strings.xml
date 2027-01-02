@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Eklenme tarihi: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"ekleyen: başka bir yönetici, yüz yüze doğrulanmadı"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"ekleyen: %1$s, yüz yüze doğrulanmadı"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Diğer cihazınızdan eklendi. Burada doğrulanmadı."</string>
     <string name="admin_8c6976">"yönetici"</string>
     <string name="advanced_9f088d">"Gelişmiş"</string>
     <string name="after_15_minutes_a93357">"15 dakika sonra"</string>

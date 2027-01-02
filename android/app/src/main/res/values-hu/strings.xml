@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Hozzáadva: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"másik admin adta hozzá, személyesen nem ellenőrizve"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"hozzáadta: %1$s, személyesen nem ellenőrizve"</string>
+    <string name="added_from_your_other_device_not_50fc00">"A másik eszközödről hozzáadva. Itt nincs ellenőrizve."</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Speciális"</string>
     <string name="after_15_minutes_a93357">"15 perc után"</string>

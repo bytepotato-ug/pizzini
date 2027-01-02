@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"추가한 날짜: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"다른 관리자가 추가함, 직접 만나 확인하지 않음"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"추가한 사람: %1$s, 직접 만나 확인하지 않음"</string>
+    <string name="added_from_your_other_device_not_50fc00">"다른 기기에서 추가되었습니다. 이 기기에서는 확인되지 않았습니다."</string>
     <string name="admin_8c6976">"관리자"</string>
     <string name="advanced_9f088d">"고급"</string>
     <string name="after_15_minutes_a93357">"15분 후"</string>

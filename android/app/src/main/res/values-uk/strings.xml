@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Додано: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"додано іншим адміністратором, особисто не перевірено"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"додано контактом «%1$s», особисто не перевірено"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Додано з вашого іншого пристрою. Тут не перевірено."</string>
     <string name="admin_8c6976">"адміністратор"</string>
     <string name="advanced_9f088d">"Додатково"</string>
     <string name="after_15_minutes_a93357">"Через 15 хвилин"</string>

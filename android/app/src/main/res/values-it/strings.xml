@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Aggiunto: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"identità non verificata di persona (aggiunta da un altro admin)"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"identità non verificata di persona (aggiunta da %1$s)"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Aggiunto dall’altro tuo dispositivo. Non verificato qui."</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Avanzate"</string>
     <string name="after_15_minutes_a93357">"Dopo 15 minuti"</string>

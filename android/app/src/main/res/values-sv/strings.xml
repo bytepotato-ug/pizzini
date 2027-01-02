@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Tillagd %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"tillagd av en annan administratör, inte verifierad personligen"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"tillagd av %1$s, inte verifierad personligen"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Tillagd från din andra enhet. Inte verifierad här."</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Avancerat"</string>
     <string name="after_15_minutes_a93357">"Efter 15 minuter"</string>

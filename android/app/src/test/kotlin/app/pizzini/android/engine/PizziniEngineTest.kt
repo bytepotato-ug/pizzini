@@ -693,6 +693,23 @@ class PizziniEngineTest {
      * The note here is a real one from Apple's AudioToolbox, so this is also what an iPhone's note looks like on arrival.
      */
     @Test
+    fun aContactBroughtByAnotherDeviceOfTheAccountCountsAsPasted() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            val carol = node(relay.port)
+            assertEquals(AddResult.Added(bob.id), runBlocking { alice.engine.addContact(bob.card, "Bob", true) })
+            alice.engine.noteAddedHow(bob.id, true)
+            // What the core does when the other device names a contact: it adds it without the app.
+            runBlocking { alice.engine.core.addContactCard(carol.card, false) }
+            alice.engine.handle(app.pizzini.ffi.MessengerEventRecord.AccountSynced("contactAdded"))
+            fun at(id: String) = alice.engine.contacts.value.firstOrNull { it.idHex == id }
+            assertEquals(Verification.PASTED, await("carol") { at(carol.id)?.takeIf { it.verification != Verification.UNKNOWN } }.verification)
+            assertEquals("a contact the app added keeps its origin", Verification.SCANNED, at(bob.id)!!.verification)
+        }
+    }
+
+    @Test
     fun aVoiceNoteTravelsAsTheAttachmentAnIphoneSends() {
         LoopbackRelay().use { relay ->
             val alice = node(relay.port)

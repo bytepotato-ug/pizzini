@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"Hinzugefügt: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"von einer anderen Admin-Person hinzugefügt, nicht persönlich verifiziert"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"von %1$s hinzugefügt, nicht persönlich verifiziert"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Von deinem anderen Gerät hinzugefügt. Hier nicht verifiziert."</string>
     <string name="admin_8c6976">"Admin"</string>
     <string name="advanced_9f088d">"Erweitert"</string>
     <string name="after_15_minutes_a93357">"Nach 15 Minuten"</string>

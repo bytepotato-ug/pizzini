@@ -12,6 +12,7 @@
     <string name="added_4faf1b">"追加日: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"別の管理者が追加(対面では未確認)"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"追加者: %1$s(対面では未確認)"</string>
+    <string name="added_from_your_other_device_not_50fc00">"別のデバイスから追加されました。このデバイスでは未確認です。"</string>
     <string name="admin_8c6976">"管理者"</string>
     <string name="advanced_9f088d">"詳細設定"</string>
     <string name="after_15_minutes_a93357">"15分後"</string>
