@@ -12,6 +12,7 @@ import app.pizzini.android.engine.SendResultUi
 import app.pizzini.android.security.KeyProtection
 import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.trust.Verdict
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,8 +40,7 @@ class TorRelayTest {
     }
 
     private fun trust(): TransparencyLog {
-        fun asset(n: String) = context.assets.open("trust/$n").use { it.readBytes().toString(Charsets.UTF_8) }
-        return TransparencyLog.build(asset("transparency-log.ndjson"), asset("operator-key.pub.pem"), asset("operator-key-slh-dsa.pub.pem"))
+        return TransparencyLog.evaluate(context.assets.open("trust/transparency-log.ndjson").use { it.readBytes() })
     }
 
     private fun freshTor(): SharedTor {
@@ -65,7 +65,7 @@ class TorRelayTest {
     fun torBootstrapsAndAProductionRelayAnswersWithABinaryTheLogKnows() {
         val log = trust()
         assertTrue("the bundled transparency log has verified entries", log.verifiedCount > 0)
-        assertEquals(0, log.rejectedCount)
+        assertEquals(null, log.failure)
         val tor = freshTor()
         val e = engine(tor, log, "status")
         e.start()
@@ -75,8 +75,8 @@ class TorRelayTest {
         note("TIMING first production relay connected after tor ready: %.1f s (relays online ${online.relaysOnline} of ${online.relaysTotal})".format(relaySeconds))
         val (reports, statusSeconds) = awaitTimed("relay status answer", 600) { e.relayReports.value.takeIf { it.isNotEmpty() } }
         note("TIMING first STATUS answer after relay connected: %.1f s".format(statusSeconds))
-        for (r in reports) note("relay ${r.host.take(12)}... crate ${r.crateVersion} git ${r.gitSha.take(8)} sha256 ${r.binarySha256Hex.take(16)}... in log: ${r.inTransparencyLog}")
-        assertTrue("a production relay's binary is in the signed transparency log", reports.any { it.inTransparencyLog })
+        for (r in reports) note("relay ${r.host.take(12)}... crate ${r.crateVersion} git ${r.gitSha.take(8)} sha256 ${r.binarySha256Hex.take(16)}... verdict: ${r.verdict}")
+        assertTrue("a production relay's binary is in the signed transparency log", reports.any { it.verdict == Verdict.VERIFIED })
     }
 
     @Test

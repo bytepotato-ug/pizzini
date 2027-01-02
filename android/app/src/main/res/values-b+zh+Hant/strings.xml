@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"新的復原金鑰無法解開你先前建立的備份。那些備份仍由舊金鑰鎖定，所以只要還需要它們，請保留舊金鑰。"</string>
     <string name="a_new_secure_session_from_this_ddf582">"這個聯絡人的新安全工作階段正在保留中。在你決定之前，對方的新訊息會先等候。"</string>
     <string name="a_received_file_is_stored_203283">"收到的檔案會在抵達的當下，在你的手機確認收到之前，就加密儲存在 Pizzini 內。不會有任何檔案自行開啟。\n\n圖片會在聊天中顯示為小縮圖。Pizzini 使用 Android 的圖片解碼器自行解碼圖片，僅限 16 MB 以下的圖片，並縮小到最多 512 像素，縮圖只保留在記憶體中。其他檔案則顯示名稱與大小。這個版本沒有關閉縮圖的開關。\n\n點一下檔案會開啟對話框，顯示名稱、大小與任何警告。它唯一的動作是「儲存副本」：Pizzini 會把解密後的位元組寫入你用 Android 檔案選擇器選定的位置。Pizzini 絕不會自行把檔案交給其他 App，也沒有檔案提供者，所以其他 App 無法向 Pizzini 索取檔案。\n\n為什麼這麼小心：像 Pegasus（2021 年）這類攻擊，會在通訊軟體預覽惡意製作的圖片的當下接管手機，受害者什麼都沒點。任何解析傳入位元組的程式碼，都可能成為攻擊面。縮圖是 Pizzini 唯一會解碼收到的位元組的地方，為了方便，它犧牲了一部分這樣的防護。iPhone 版因此預設關閉預覽。"</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"安全檢查未通過，因此未接受。"</string>
     <string name="accept_new_session_555e4c">"接受新的工作階段"</string>
     <string name="add_9fd728">"加入"</string>
     <string name="add_contact_a02ce0">"加入聯絡人"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"新增於 %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"由另一位管理員加入，尚未當面驗證"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"由 %1$s 加入，尚未當面驗證"</string>
+    <string name="added_from_your_other_device_not_50fc00">"從你的另一部裝置加入。尚未在此裝置上驗證。"</string>
     <string name="admin_8c6976">"管理員"</string>
     <string name="advanced_9f088d">"進階"</string>
     <string name="after_15_minutes_a93357">"15 分鐘後"</string>
@@ -251,6 +253,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"要建立新的復原金鑰嗎？"</string>
     <string name="make_a_new_recovery_key_5edcc0">"建立新的復原金鑰"</string>
     <string name="mark_as_not_verified_54d86d">"標示為未驗證"</string>
+    <string name="matches_a_signed_build_67b964">"與已簽署的版本相符"</string>
     <string name="mechanism_primitives_and_code_990e12">"機制、基本元件與程式碼層級的細節。包含「基本」中的所有內容。"</string>
     <string name="members_1044a4">"成員"</string>
     <string name="messages_04d7b4">"訊息"</string>
@@ -290,6 +293,7 @@
     <string name="not_a_contact_card_301fcb">"不是聯絡人名片"</string>
     <string name="not_now_a0e63d">"暫時不要"</string>
     <string name="nothing_to_paste_2076bf">"沒有可貼上的內容"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizzini 的通知已關閉，因此不會告知你有新訊息。"</string>
     <string name="off_ca7981">"關閉"</string>
     <string name="offline_8e2c7a">"離線"</string>
     <string name="on_130011">"開啟"</string>
@@ -300,6 +304,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"你只能將比你晚加入的成員設為管理員。"</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"只有加入群組比你更久的管理員才能執行這項操作。"</string>
     <string name="only_this_device_keeps_your_683a7c">"只有這台裝置會保有你的帳號。"</string>
+    <string name="open_notification_settings_c6885c">"開啟通知設定"</string>
     <string name="open_settings_3f9401">"打開設定"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"選填。如果你在鎖定畫面輸入這組密碼，Pizzini 會清除所有訊息、聯絡人和金鑰，並以空白狀態重新開啟。萬一你被迫違背自己的意願解鎖 App，就可以使用它。"</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"選用。設定後，在自動鎖定時間之後開啟 Pizzini 時，Pizzini 都會要求輸入這組密碼。"</string>
@@ -320,8 +325,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini 會封鎖對自己畫面的截圖。Android 會擷取一片純黑的畫面，而不是你的聊天、聯絡人或 QR Code。螢幕錄影、把畫面投放到其他螢幕，以及最近使用的 App 總覽（Pizzini 不顯示預覽）也一樣。\n\n這涵蓋 Pizzini 的每個視窗，包括它的對話框與選單。Pizzini 開啟的其他 App 的畫面，例如 Android 的檔案選擇器，不是 Pizzini 的視窗，Pizzini 無法保護。\n\n這無法阻止的事：對準你螢幕的第二支相機。手機上沒有任何機制能阻止這件事。已 root 的手機或被修改過的系統，也可以忽略這項保護。在風險最高的情況下，請把對話移到完全沒有螢幕的地方，當面談。\n\n不論哪種情況，加密都不受影響。沒有可以關閉這項保護的開關。"</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini 無法移除這類檔案中的隱藏資訊，因此沒有傳送。請改傳 JPEG、PNG、MP4 或 M4A 檔案。"</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini 無法在這台裝置上解鎖它的資料庫。"</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini 目前無法察覺資料是否被換回較舊的副本。請確認手機還有可用儲存空間。"</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini 聯絡人 QR Code"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini 無法啟動"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizzini 無法讀取儲存在這支手機上的資料。"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini 不會要求電話號碼。沒有註冊，沒有帳號，也沒有中央目錄。\n\n你的身分是在你手機上產生的隨機 ID。你當面互相掃描 QR Code，就能把它分享給朋友。整個配對流程就是這樣。\n\n這帶來的好處：\n\n• 電信業者手上沒有任何資料可供傳喚調閱。\n• 不可能對你的帳號進行 SIM 卡交換攻擊，因為沒有號碼可以被轉接。\n• 被回收再發的電話號碼，無法繼承別人的聊天。\n\n雙方必須互相掃描，聊天才會解鎖。單向掃描不會建立工作階段。"</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Android 版 Pizzini 有兩種刪除方式：\n\n• 為所有人刪除（長按你自己的訊息）：請對方的手機也移除該訊息。它能做什麼、不能做什麼，請參閱「語音訊息、回覆、表情回應、編輯」。\n• 重置身分（設定最下方）：產生全新的金鑰對，並清除所有內容：聯絡人、聊天、群組、檔案、加密資料庫，以及保護它的金鑰。所有與你聊天的人都必須重新掃描你。\n\n這個版本沒有刪除單一聊天或聯絡人的功能，也沒有「為我刪除」。你在主要裝置上移除的已連結裝置，會在下次連線時自行抹除。\n\n這些都無法復原。沒有「取消刪除」。你自行儲存的備份檔案不會受到重置影響，所以只在你希望那些內容繼續存在的期間保留它。"</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini 發現此裝置上的已儲存資料比這裡最後一次變更還要舊，很可能是還原了舊的副本。為了安全，Pizzini 正在與你的每位聯絡人重新建立安全工作階段。這段期間的訊息可能會缺失。"</string>
@@ -451,11 +458,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"只給你想聊天的對象看。"</string>
     <string name="slide_to_cancel_9dbad6">"滑動即可取消"</string>
     <string name="software_only_this_phone_does_1d8742">"僅軟體：這支手機不會以硬體保護守護你資料的金鑰。"</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"背景作業發生問題。請關閉 Pizzini 後重新開啟。"</string>
     <string name="source_commit_08bcf7">"原始碼提交"</string>
     <string name="start_3_day_free_trial_626ce5">"開始 3 天免費試用"</string>
     <string name="starting_tor_0b3bc8">"正在啟動 Tor⋯"</string>
     <string name="stay_reachable_c22550">"隨時接收訊息"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"停止，這不是我的手機"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"操作未成功，請再試一次。"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"這不是 Pizzini 的代碼。請在新裝置上選擇「連結到我的主要裝置」，並掃描它顯示的代碼。"</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"這不是 Pizzini 的轉移代碼。請在新手機上選擇「從舊手機轉移」，並掃描它顯示的代碼。"</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"這不是你目前的密碼。"</string>
@@ -491,6 +500,7 @@
     <string name="the_numbers_are_different_85cddf">"數字不同"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"數字不相符，因此轉移已停止。沒有任何內容被抹除。"</string>
     <string name="the_numbers_match_14908c">"數字相同"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"營運者已撤回這個中繼站所執行的版本。"</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"另一個裝置擁有你的聊天內容和身分的完整副本。如果它不是你自己的新手機，請立即建立新身分：你的聯絡人需要重新加入你。在你選擇之前，這支手機會保持離線。"</string>
     <string name="the_other_phone_has_a_newer_a7f322">"另一支手機的 Pizzini 版本較新。請更新這支手機後再試一次。"</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"另一支手機不在你的區域網路上。轉移只能在彼此靠近的兩支手機之間直接進行。"</string>
@@ -498,11 +508,13 @@
     <string name="the_recovery_key_has_32_7c723c">"復原金鑰共有 32 個字元，分成 8 組，每組 4 個。請確認你已輸入全部字元。"</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"中繼站程式可以在固定版本的 Docker 工具鏈下重現建置（`scripts/build-relay-release.sh`）：\n\n• `rust:1.95.0-bookworm` 容器，以摘要值固定。\n• 以 `cargo vendor` 進行離線的相依性解析。\n• 以 `--remap-path-prefix` 從程式中移除建置主機的路徑。\n• `SOURCE_DATE_EPOCH` 固定為原始碼提交的時間戳記。\n\n任何人只要有原始碼，就能重建出完全相同的位元組，並驗證 `transparency-log.ndjson` 中公布的 SHA-256。透明度日誌的每個項目都由營運者簽署兩次，分別使用 Ed25519 和 SLH-DSA-SHA2-128s。\n\n這帶來的是：中繼站程式被調包時，無法悄悄瞞過稽核者。它不能帶來的是：防範營運者執行原始碼的分叉版本，因為已簽署的程式鏈只能告訴你「這是營運者宣稱自己部署的版本」，而不是「營運者部署的就是開源程式碼」。比對原始碼是使用者自己的責任。"</string>
     <string name="the_relay_fleet_b385c2">"中繼站組"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"中繼站自行回報的版本，是營運者簽署並列入日誌的版本。"</string>
     <string name="the_relay_s_source_code_is_e88eec">"中繼站的原始碼以 AGPL-3.0 公開。任何人都可以架設：不收費，不需要權杖，不受廠商限制。\n\nAndroid 版 Pizzini 只會與內建的三個中繼站通訊，目前這三個都在德國的同一台伺服器上。這個版本沒有可輸入自訂中繼站位址的欄位；iPhone 版有。\n\n目前由同一個營運者在單一伺服器上運行全部三個內建的中繼站。三個中繼站能防範的是單一中繼站程序離線，而不是那台伺服器或其營運者出問題；請參閱下方的「Pizzini 尚未做到的事」。"</string>
     <string name="the_relay_shuttles_encrypted_b16598">"中繼站負責把加密的位元組從你的手機傳到聯絡人的手機。它可以看到：\n\n• 哪個 ID 已連線。你的 ID 是你身分的公開金鑰，對你所有的聯絡人都相同\n• 訊息是「給誰」的（收件者的 ID）\n• 有訊息被傳送，包括時間與大小\n• 因此它能分辨哪個 ID 傳給哪個 ID：訊息不帶寄件者欄位，但它是從寄件 ID 的連線送進來的\n\n它看不到：\n\n• 你的 IP 位址，因為 Tor 會把它遮住\n• 你說了什麼，或你的附件裡有什麼\n• 你的姓名、電話號碼或聯絡人列表\n• 任何帳號記錄（因為沒有帳號）\n\n目前的中繼站組是三個 Tor onion 服務，全部跑在德國的同一台伺服器上。你的手機會同時連到這三個，以最先送達的為準。把它們分散到不同國家和獨立的營運者，已列入規劃。"</string>
     <string name="the_safety_number_with_this_935295">"與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。請再次與對方比對，以進行驗證。"</string>
     <string name="the_safety_number_with_this_a47562">"因為你掃描了新的代碼，與這個聯絡人的安全碼已經改變。請再次與對方比對以完成驗證。"</string>
     <string name="the_safety_number_with_this_bab18b">"與這個聯絡人的安全碼已經改變，因為現在已包含你們雙方的後量子身分。"</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"儲存的資料來自較新版本的 Pizzini。請更新應用程式。"</string>
     <string name="the_secure_session_was_renewed_80a521">"安全工作階段已重新建立。最近傳送的訊息可能遺失。你的安全碼沒有變更。"</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"感光元件指紋警告"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"文字是一個 `pizzini1://` 連結：十六進位的 33 位元組身分金鑰、`@`、空白的主機與連接埠，接著是選用欄位 `l`（裝置清單金鑰的 16 位元組指紋）與 `q`（32 位元組的後量子指紋）。主機永遠是空白的，因此掃描的手機會使用自己內建的受信任中繼站清單。名片絕不會把掃描者固定在某個中繼站上，否則會縮小對方的匿名集合。"</string>
@@ -525,6 +537,7 @@
     <string name="this_device_d05257">"這台裝置"</string>
     <string name="this_device_is_linked_your_96b600">"這台裝置已連結。你的聯絡人都在這裡。你的主要裝置仍會繼續運作。聯絡人看到更新之後，他們的訊息才會送到這台裝置，這可能需要一點時間。"</string>
     <string name="this_device_was_removed_from_2a0f9f">"這台裝置已從你的 Pizzini 帳號移除，並已抹除其資料。"</string>
+    <string name="this_file_could_not_be_saved_on_099486">"無法將這個檔案儲存到手機。請傳送者再傳一次。"</string>
     <string name="this_file_is_executable_do_not_801f8e">"這個檔案可以執行。請勿開啟。"</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"這個檔案不是 Pizzini 備份。"</string>
     <string name="this_file_may_contain_hidden_4b2f91">"這個檔案可能含有隱藏的作者資訊。"</string>
@@ -535,13 +548,14 @@
     <string name="this_message_was_deleted_877be1">"此訊息已刪除"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"這支手機沒有足夠的可用儲存空間來存放你的 Pizzini 資料。請釋出空間後再試一次。"</string>
     <string name="this_phone_does_not_release_keys_ea8850">"這支手機在以臉部或指紋解鎖後，不會釋出金鑰。Pizzini 的金鑰仍保存在安全硬體晶片中，但不再與手機的解鎖狀態綁定。"</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"這支手機沒有螢幕鎖定，因此 Pizzini 的金鑰沒有任何螢幕鎖定保護。請到手機設定中設定螢幕鎖定。"</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"這支手機可能已 root。擁有 root 權限的 App 可以讀取 Pizzini 顯示和儲存的內容。這項檢查可能有遺漏，也可能判斷錯誤。"</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"這支手機只有在你以 PIN 碼、圖形或密碼解鎖後，才會釋出 Pizzini 的金鑰。請先鎖定手機，再以 PIN 碼、圖形或密碼解鎖，然後點選「再試一次」。Pizzini 會在下次修正這個問題。"</string>
     <string name="this_recovery_key_does_not_open_131c3e">"這組復原金鑰無法解開此備份，或是檔案已損毀。請確認你使用的是建立此備份時顯示的金鑰。"</string>
     <string name="this_relay_can_t_accept_another_271544">"這個中繼站目前無法接受另一個後量子身分。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"這個中繼站不在任何已簽署的記錄中。"</string>
-    <string name="this_relay_matches_a_signed_f89c51">"這個中繼站與一筆已簽署的營運者記錄相符。"</string>
     <string name="this_relay_remembers_a_different_25d8a5">"這個中繼站記得這個帳號的另一個後量子身分，例如在還原較舊的備份之後。如果該身分連續幾天沒有連線，中繼站會自動忘記它。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
     <string name="this_relay_remembers_a_different_2e5cac">"這個中繼站記得這個帳號的另一個後量子身分。還原較舊的備份或重新安裝後，可能會發生這種情況。如果該身分沒有再次連線，中繼站會自動忘記它。大約需要 %1$s。之後這個帳號就會正常連線。你的其他中繼站可能仍可正常使用。Pizzini 大約每小時會重試一次。"</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"這個中繼站執行的版本，是目前的 App 版本不認得的。請更新 App。"</string>
     <string name="three_file_types_mobileconfig_5a1b39">"`.mobileconfig`、`.shortcut` 與 `.svg` 這三種檔案類型，在 iPhone 上點開時會執行程式碼。設定描述檔可以更改網路與安全性設定；捷徑可以執行任意指令碼；SVG 可以帶有檢視器會執行的內嵌 JavaScript。\n\n即使你自己的手機不會執行它們，Pizzini 也不會傳送這些檔案：與你聊天的人可能在 iPhone 上使用 Pizzini。這項檢查在你選好檔案之後、讀取或傳送任何內容之前，依檔案名稱進行，所以再有心的傳送者也無法搶在確認之前繞過去。\n\n如果你確實需要與同事分享這類檔案，請用其他方式傳送，並明確說明情況。"</string>
     <string name="time_for_a_backup_31c53d">"該備份了"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"為確保你寫對了，請輸入這三組。"</string>

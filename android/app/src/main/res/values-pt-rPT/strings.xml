@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"Uma nova chave de recuperação não abre cópias de segurança feitas anteriormente. Essas continuam bloqueadas com a chave antiga, por isso guarde a chave antiga enquanto precisar delas."</string>
     <string name="a_new_secure_session_from_this_ddf582">"Uma nova sessão segura deste contacto está em espera. As novas mensagens do contacto aguardam até decidir."</string>
     <string name="a_received_file_is_stored_203283">"Um ficheiro recebido é guardado cifrado dentro do Pizzini no momento em que chega, antes de o seu telemóvel confirmar a receção. Nada abre um ficheiro por si só.\n\nAs imagens aparecem como uma pequena miniatura na conversa. O Pizzini descodifica a imagem ele próprio com o descodificador de imagens do Android, apenas para imagens até 16 MB, reduzidas a um máximo de 512 píxeis, e guarda a miniatura apenas em memória. Qualquer outro ficheiro mostra o seu nome e tamanho. Nesta versão não existe um interruptor para desativar as miniaturas.\n\nTocar num ficheiro abre uma caixa de diálogo com o seu nome, tamanho e qualquer aviso. A sua única ação é «Guardar uma cópia»: o Pizzini escreve os bytes decifrados num local que escolhe com o seletor de ficheiros do Android. O Pizzini nunca entrega um ficheiro a outra app por iniciativa própria e não tem um fornecedor de ficheiros, pelo que nenhuma outra app lhe pode pedir um.\n\nPorquê tanto cuidado: ataques como o Pegasus (2021) tomaram conta de um telemóvel com uma imagem maliciosamente construída no momento em que uma aplicação de mensagens a pré-visualizou, sem que a vítima tocasse em nada. Qualquer código que analise bytes recebidos é uma potencial superfície de exploração. A miniatura é o único sítio onde o Pizzini descodifica bytes recebidos, e troca parte desse reforço por conveniência. A app para iPhone mantém as pré-visualizações desativadas por predefinição por este motivo."</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"Uma verificação de segurança falhou, por isso isto não foi aceite."</string>
     <string name="accept_new_session_555e4c">"Aceitar nova sessão"</string>
     <string name="add_9fd728">"Adicionar"</string>
     <string name="add_contact_a02ce0">"Adicionar contacto"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"Adicionado em %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"adição feita por outro admin, sem verificação pessoal"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"Adição feita por %1$s, sem verificação pessoal"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Adicionado a partir do seu outro dispositivo. Não verificado aqui."</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Avançado"</string>
     <string name="after_15_minutes_a93357">"Após 15 minutos"</string>
@@ -254,6 +256,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"Criar nova chave de recuperação?"</string>
     <string name="make_a_new_recovery_key_5edcc0">"Criar nova chave de recuperação"</string>
     <string name="mark_as_not_verified_54d86d">"Marcar como não verificado"</string>
+    <string name="matches_a_signed_build_67b964">"Corresponde a uma compilação assinada"</string>
     <string name="mechanism_primitives_and_code_990e12">"Mecanismo, primitivas e detalhe ao nível do código. Inclui tudo o que está em Princípios."</string>
     <string name="members_1044a4">"Membros"</string>
     <string name="messages_04d7b4">"Mensagens"</string>
@@ -293,6 +296,7 @@
     <string name="not_a_contact_card_301fcb">"Não é um cartão de contacto"</string>
     <string name="not_now_a0e63d">"Agora não"</string>
     <string name="nothing_to_paste_2076bf">"Nada para colar"</string>
+    <string name="notifications_are_off_for_ca9848">"As notificações do Pizzini estão desativadas, por isso não será avisado de novas mensagens."</string>
     <string name="off_ca7981">"Desativado"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Ativado"</string>
@@ -303,6 +307,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Só pode promover a admin um membro que esteja no grupo há menos tempo do que você."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Só um admin que esteja no grupo há mais tempo pode fazer isto."</string>
     <string name="only_this_device_keeps_your_683a7c">"Só este dispositivo mantém a sua conta."</string>
+    <string name="open_notification_settings_c6885c">"Abrir definições de notificações"</string>
     <string name="open_settings_3f9401">"Abrir Definições"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Opcional. Se alguma vez introduzir este código no ecrã de bloqueio, o Pizzini apaga todas as mensagens, contactos e chaves e volta a abrir vazio. Use-o se alguma vez lhe exigirem que desbloqueie a app contra a sua vontade."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Opcional. Quando definido, o Pizzini pede este código sempre que o abre depois do tempo de bloqueio automático."</string>
@@ -323,8 +328,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"O Pizzini impede que o seu próprio ecrã seja capturado. O Android captura uma imagem totalmente preta em vez das suas conversas, contactos ou código QR. O mesmo se aplica à gravação de ecrã, à transmissão do ecrã para outro ecrã e à vista de apps recentes, onde o Pizzini não mostra pré-visualização.\n\nIsto abrange todas as janelas do Pizzini, incluindo as suas caixas de diálogo e menus. Os ecrãs de outras apps que o Pizzini abre, como o seletor de ficheiros do Android, não são janelas do Pizzini, e o Pizzini não as pode proteger.\n\nO que isto não consegue impedir: uma segunda câmara apontada ao seu ecrã. Nada num telemóvel o consegue. Um telemóvel com root ou um sistema modificado também pode ignorar a proteção. Nas situações de maior risco, leve a conversa para um local onde não exista nenhum ecrã, em pessoa.\n\nA cifragem não é afetada em nenhum dos casos. Não existe um interruptor para desativar a proteção."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"O Pizzini não consegue remover as informações ocultas deste tipo de ficheiro, pelo que não foi enviado. Envie antes um JPEG, PNG, MP4 ou M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"O Pizzini não consegue desbloquear a sua base de dados neste dispositivo."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"De momento, o Pizzini não consegue detetar se for reposta uma cópia antiga dos seus dados. Verifique se o telefone tem espaço livre."</string>
     <string name="pizzini_contact_qr_e1977d">"Código QR de contacto do Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"O Pizzini não conseguiu arrancar"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"O Pizzini não conseguiu ler os dados guardados neste telefone."</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"O Pizzini não pede número de telefone. Não há inscrição, nem conta, nem diretório central.\n\nA sua identidade é um ID aleatório gerado no seu telemóvel. Partilha-o com as pessoas que conhece, lendo os códigos QR umas das outras, pessoalmente. É todo o processo de emparelhamento.\n\nO que isto lhe dá:\n\n• Nada que possa ser exigido por via judicial a um operador móvel.\n• Os ataques de troca de SIM contra a sua conta não são possíveis, porque não há nenhum número a redirecionar.\n• Números de telefone reciclados não podem herdar as conversas de outra pessoa.\n\nAs duas partes têm de ler o código QR uma da outra para a conversa ser desbloqueada. Uma leitura num só sentido não estabelece uma sessão."</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"O Pizzini para Android tem duas formas de apagar:\n\n• Apagar para todos (mantenha premida uma das suas mensagens) pede ao outro telemóvel que remova também essa mensagem. Veja «Mensagens de voz, respostas, reações, edições» para saber o que isso faz e não faz.\n• Repor identidade (Definições, no fundo) gera um novo par de chaves e apaga tudo: contactos, conversas, grupos, ficheiros, a base de dados cifrada e as chaves que a protegem. Todas as pessoas com quem fala têm de o ler de novo.\n\nNesta versão não existe apagar uma única conversa ou contacto, nem «apagar para mim». Um dispositivo associado que remova a partir do seu dispositivo principal apaga-se a si próprio da próxima vez que se ligar.\n\nNada disto é recuperável. Não existe «anular o apagamento». Um ficheiro de cópia de segurança que guardou por si não é afetado por uma reposição, por isso guarde-o apenas enquanto quiser que esse conteúdo exista."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"O Pizzini detetou que os dados guardados neste dispositivo eram mais antigos do que a última alteração feita aqui. É provável que tenha sido reposta uma cópia antiga. Por segurança, as suas sessões seguras com cada contacto estão a ser renovadas. As mensagens do período intermédio podem estar em falta."</string>
@@ -454,11 +461,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Mostre isto apenas à pessoa com quem quer conversar."</string>
     <string name="slide_to_cancel_9dbad6">"Deslize para cancelar"</string>
     <string name="software_only_this_phone_does_1d8742">"Apenas software: este telemóvel não protege com hardware a chave que guarda os seus dados."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Ocorreu um problema em segundo plano. Feche o Pizzini e volte a abri-lo."</string>
     <string name="source_commit_08bcf7">"Commit de origem"</string>
     <string name="start_3_day_free_trial_626ce5">"Experimentar 3 dias grátis"</string>
     <string name="starting_tor_0b3bc8">"A arrancar o Tor…"</string>
     <string name="stay_reachable_c22550">"Manter acessível"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"Parar, este não é o meu telemóvel"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"Não resultou. Tente novamente."</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Este não é um código do Pizzini. No dispositivo novo, escolha Associar ao meu dispositivo principal e leia o código que ele mostra."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Esse não é um código de transferência do Pizzini. No telemóvel novo, escolha Transferir do meu telemóvel antigo e leia o código que ele mostra."</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"Esse não é o seu código atual."</string>
@@ -494,6 +503,7 @@
     <string name="the_numbers_are_different_85cddf">"Os números são diferentes"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"Os números não coincidiam, por isso a transferência foi interrompida. Nada foi apagado."</string>
     <string name="the_numbers_match_14908c">"Os números coincidem"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"O operador retirou a compilação que este retransmissor executa."</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"O outro dispositivo tem uma cópia completa das suas conversas e da sua identidade. Se não era o seu próprio telemóvel novo, crie agora uma nova identidade: os seus contactos terão de o adicionar de novo. Este telemóvel fica offline até escolher."</string>
     <string name="the_other_phone_has_a_newer_a7f322">"O outro telemóvel tem uma versão mais recente do Pizzini. Atualize este telemóvel e tente de novo."</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"O outro telemóvel não está na sua rede local. Uma transferência só funciona diretamente entre dois telemóveis próximos um do outro."</string>
@@ -501,11 +511,13 @@
     <string name="the_recovery_key_has_32_7c723c">"A chave de recuperação tem 32 carateres em 8 grupos de 4. Verifique se introduziu todos."</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"O binário do retransmissor é reproduzível com uma cadeia de ferramentas Docker fixa (`scripts/build-relay-release.sh`):\n\n• Contentor `rust:1.95.0-bookworm`, fixado por digest.\n• `cargo vendor` para resolver as dependências offline.\n• `--remap-path-prefix` para retirar do binário os caminhos da máquina de compilação.\n• `SOURCE_DATE_EPOCH` fixado na data e hora do commit de origem.\n\nQualquer pessoa com o código-fonte pode reconstruir exatamente os mesmos bytes e verificar o SHA-256 publicado em `transparency-log.ndjson`. Cada entrada do registo de transparência é assinada duas vezes pelo operador, com Ed25519 e com SLH-DSA-SHA2-128s.\n\nO que isto lhe dá: uma troca do binário do retransmissor não pode passar despercebida aos auditores. O que não lhe dá: proteção contra o operador executar um fork do código-fonte; a cadeia de binários assinados só diz «isto é o que o operador declarou ter instalado», não «o que o operador instalou é o código aberto». Comparar o código-fonte é da responsabilidade de quem usa a app."</string>
     <string name="the_relay_fleet_b385c2">"A frota de retransmissores"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"O próprio retransmissor informa uma compilação que o operador assinou no registo."</string>
     <string name="the_relay_s_source_code_is_e88eec">"O código-fonte do retransmissor é público sob a AGPL-3.0. Qualquer pessoa pode executar um: sem taxa, sem token, sem fornecedor.\n\nO Pizzini para Android só fala com os três retransmissores que inclui, atualmente todos num único servidor na Alemanha. Esta versão não tem um campo para um endereço de retransmissor personalizado; a app para iPhone tem.\n\nUm só operador executa atualmente os três retransmissores incluídos num único servidor. Três retransmissores protegem contra a falha de um processo de retransmissor, não contra esse servidor nem o seu operador; veja «O que o Pizzini ainda não faz» mais abaixo."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"O retransmissor transporta bytes cifrados do seu telemóvel para o telemóvel do seu contacto. Consegue ver:\n\n• Que ID está ligado. O seu ID é a chave pública da sua identidade e é o mesmo para todos os seus contactos\n• Para QUEM é a mensagem (o ID do destinatário)\n• Que uma mensagem foi enviada, com a hora e o tamanho\n• Por isso, consegue saber que ID envia a que ID: uma mensagem não tem campo de remetente, mas chega pela ligação do ID que a envia\n\nNão consegue ver:\n\n• O seu endereço IP, porque o Tor o oculta\n• O que disse ou o que há nos seus anexos\n• O seu nome, o seu número de telefone ou a sua lista de contactos\n• Qualquer histórico de conta (não existe conta)\n\nHoje a frota é composta por três serviços onion do Tor, todos num só servidor na Alemanha. O seu telemóvel liga-se aos três em simultâneo; ganha o que entregar primeiro. Distribuí-los por vários países e operadores independentes está no plano de desenvolvimento."</string>
     <string name="the_safety_number_with_this_935295">"O número de segurança com este contacto mudou porque passou a incluir as identidades pós-quânticas das duas pessoas. Compare-o novamente com o contacto para o verificar."</string>
     <string name="the_safety_number_with_this_a47562">"O número de segurança com este contacto mudou porque leu um código novo. Compare-o de novo com o contacto para o verificar."</string>
     <string name="the_safety_number_with_this_bab18b">"O número de segurança com este contacto mudou porque passou a incluir as identidades pós-quânticas das duas pessoas."</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"Os dados guardados são de uma versão mais recente do Pizzini. Atualize a aplicação."</string>
     <string name="the_secure_session_was_renewed_80a521">"A sessão segura foi renovada. As mensagens enviadas nos últimos instantes podem estar em falta. O seu número de segurança não mudou."</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"O aviso da impressão digital do sensor"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"O texto é uma ligação `pizzini1://`: a chave de identidade de 33 bytes em hexadecimal, `@`, um anfitrião vazio e uma porta, seguidos dos campos opcionais `l` (a impressão digital de 16 bytes da chave da lista de dispositivos) e `q` (a impressão digital pós-quântica de 32 bytes). O anfitrião está sempre vazio, pelo que o telemóvel que lê o código usa a sua própria cópia da frota de confiança. Um cartão nunca prende quem o lê a um retransmissor, o que reduziria o seu conjunto de anonimato."</string>
@@ -528,6 +540,7 @@
     <string name="this_device_d05257">"Este dispositivo"</string>
     <string name="this_device_is_linked_your_96b600">"Este dispositivo está associado. Os seus contactos estão aqui. O seu dispositivo principal continua a funcionar. As mensagens dos seus contactos chegam a este dispositivo quando estes tiverem visto a atualização, o que pode demorar um pouco."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Este dispositivo foi removido da sua conta Pizzini e apagou os seus dados."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Não foi possível guardar este ficheiro no telefone. Peça ao remetente que o envie novamente."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Este ficheiro é executável. Não abra."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Este ficheiro não é uma cópia de segurança do Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Este ficheiro pode conter informação oculta do autor."</string>
@@ -538,13 +551,14 @@
     <string name="this_message_was_deleted_877be1">"Esta mensagem foi apagada"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Este telemóvel não tem armazenamento livre suficiente para os seus dados do Pizzini. Liberte espaço e tente de novo."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Este telemóvel não liberta as chaves depois de um desbloqueio com o rosto ou a impressão digital. A chave do Pizzini continua guardada num chip de hardware seguro, mas já não está associada ao estado de desbloqueio do telemóvel."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Este telefone não tem bloqueio de ecrã, por isso nenhum protege as chaves do Pizzini. Defina um nas definições do telefone."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Este telefone pode ter root. As apps com permissões de root podem ler o que o Pizzini mostra e guarda. Esta verificação pode deixar passar coisas e pode estar errada."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Este telemóvel só liberta a chave do Pizzini depois de ser desbloqueado com o seu PIN, padrão ou palavra-passe. Bloqueie o telemóvel, desbloqueie-o com o seu PIN, padrão ou palavra-passe e toque em Tentar de novo. O Pizzini corrige isto para a próxima vez."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Esta chave de recuperação não abre esta cópia de segurança, ou o ficheiro está danificado. Use a chave mostrada quando esta cópia de segurança foi feita."</string>
     <string name="this_relay_can_t_accept_another_271544">"Este retransmissor não pode aceitar outra identidade pós-quântica neste momento. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"Este retransmissor NÃO consta de nenhuma entrada assinada do registo."</string>
-    <string name="this_relay_matches_a_signed_f89c51">"Este retransmissor corresponde a uma entrada assinada do registo do operador."</string>
     <string name="this_relay_remembers_a_different_25d8a5">"Este retransmissor memoriza uma identidade pós-quântica diferente para esta conta, por exemplo depois de restaurar uma cópia de segurança mais antiga. Esquece-a sozinho se essa identidade não se ligar durante alguns dias. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
     <string name="this_relay_remembers_a_different_2e5cac">"Este retransmissor memoriza uma identidade pós-quântica diferente para esta conta. Isto pode acontecer depois de restaurar uma cópia de segurança mais antiga ou de reinstalar a app. O retransmissor esquece-a sozinho se essa identidade não voltar a ligar-se. Demora cerca de %1$s. Depois, esta conta liga-se normalmente. Os seus outros retransmissores podem continuar a funcionar. O Pizzini tenta novamente cerca de uma vez por hora."</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"Este retransmissor executa uma compilação que esta versão da app não conhece. Atualize a app."</string>
     <string name="three_file_types_mobileconfig_5a1b39">"Três tipos de ficheiro, `.mobileconfig`, `.shortcut` e `.svg`, executam código quando tocados num iPhone. Um perfil de configuração pode alterar definições de rede e de segurança; um atalho pode executar um script arbitrário; um SVG pode conter JavaScript incorporado que um visualizador executa.\n\nO Pizzini não os envia, mesmo que o seu próprio telemóvel não os execute: as pessoas com quem fala podem usar o Pizzini num iPhone. A verificação é feita sobre o nome do ficheiro logo depois de o escolher, antes de se ler ou enviar o que quer que seja, para que quem estiver determinado não consiga antecipar-se a uma confirmação.\n\nSe precisar mesmo de partilhar um com um colega, envie-o por outra via, com contexto explícito."</string>
     <string name="time_for_a_backup_31c53d">"Hora de fazer uma cópia de segurança"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Para garantir que a anotou corretamente, escreva estes três grupos."</string>

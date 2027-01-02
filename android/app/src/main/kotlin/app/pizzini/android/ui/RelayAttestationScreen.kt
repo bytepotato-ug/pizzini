@@ -57,16 +57,27 @@ fun RelayAttestationScreen(messaging: Messaging, onBack: () -> Unit) {
                             RelayLinkState.OFFLINE -> stringResource(R.string.relay_is_offline_e8e8ab)
                             RelayLinkState.CONNECTING -> stringResource(R.string.connecting_via_tor_f79830)
                             RelayLinkState.REQUESTING -> stringResource(R.string.requesting_attestation_3d011c)
-                            RelayLinkState.VERIFIED -> stringResource(R.string.this_relay_matches_a_signed_f89c51)
-                            RelayLinkState.NOT_IN_LOG -> stringResource(R.string.this_relay_is_not_in_any_signed_03c0d9)
+                            RelayLinkState.VERIFIED -> stringResource(R.string.matches_a_signed_build_67b964)
+                            RelayLinkState.NOT_IN_LOG -> stringResource(R.string.this_relay_runs_a_build_this_app_0e536e)
+                            RelayLinkState.REVOKED -> stringResource(R.string.the_operator_withdrew_the_build_9072cb)
+                            RelayLinkState.UNVERIFIABLE -> stringResource(R.string.could_not_verify_this_relay_the_83fd09)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = when (row.state) {
-                            RelayLinkState.NOT_IN_LOG -> MaterialTheme.colorScheme.error
+                            RelayLinkState.NOT_IN_LOG, RelayLinkState.REVOKED, RelayLinkState.UNVERIFIABLE -> MaterialTheme.colorScheme.error
                             else -> MaterialTheme.colorScheme.onSurface
                         },
                         modifier = Modifier.padding(top = 4.dp),
                     )
+                    // Who says so: the answer is the relay's own, not a measurement of it.
+                    if (row.state == RelayLinkState.VERIFIED) {
+                        Text(
+                            stringResource(R.string.the_relay_itself_reports_a_build_a70ab8),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                     row.report?.let { r ->
                         Field(stringResource(R.string.crate_version_db3249), r.crateVersion)
                         Field(stringResource(R.string.protocol_cf0883), "v${r.protocolVersion}")

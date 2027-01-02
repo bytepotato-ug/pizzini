@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"Una nuova chiave di ripristino non apre i backup creati prima. Quelli restano bloccati con la vecchia chiave, quindi conservala finché ti servono."</string>
     <string name="a_new_secure_session_from_this_ddf582">"Una nuova sessione sicura di questo contatto è in attesa. I nuovi messaggi del contatto aspettano finché non decidi."</string>
     <string name="a_received_file_is_stored_203283">"Un file ricevuto viene archiviato cifrato dentro Pizzini nel momento in cui arriva, prima che il tuo telefono confermi la ricezione. Nulla apre un file da solo.\n\nLe immagini compaiono come una piccola miniatura nella chat. Pizzini decodifica l’immagine da sé con il decodificatore di immagini di Android, solo per immagini fino a 16 MB, ridotte a un massimo di 512 pixel, e tiene la miniatura solo in memoria. Ogni altro file mostra il suo nome e la sua dimensione. In questa versione non c’è un interruttore per disattivare le miniature.\n\nToccando un file si apre una finestra con il suo nome, la dimensione ed eventuali avvisi. La sua unica azione è «Salva una copia»: Pizzini scrive i byte decifrati in un posto che scegli con il selettore file di Android. Pizzini non passa mai un file a un’altra app di sua iniziativa e non ha un file provider, quindi nessun’altra app può chiederglielo.\n\nPerché tanta cura: attacchi come Pegasus (2021) hanno preso il controllo di un telefono con un’immagine appositamente costruita nel momento in cui un’app di messaggistica ne mostrava l’anteprima, senza che la vittima toccasse nulla. Qualsiasi codice che analizza byte in arrivo è una potenziale superficie di attacco. La miniatura è l’unico punto in cui Pizzini decodifica byte ricevuti, e cede un po’ di quella protezione in cambio di comodità. L’app per iPhone tiene le anteprime disattivate per impostazione predefinita proprio per questo."</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"Un controllo di sicurezza non è riuscito, quindi non è stato accettato."</string>
     <string name="accept_new_session_555e4c">"Accetta nuova sessione"</string>
     <string name="add_9fd728">"Aggiungi"</string>
     <string name="add_contact_a02ce0">"Aggiungi contatto"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"Aggiunto: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"identità non verificata di persona (aggiunta da un altro admin)"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"identità non verificata di persona (aggiunta da %1$s)"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Aggiunto dall’altro tuo dispositivo. Non verificato qui."</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Avanzate"</string>
     <string name="after_15_minutes_a93357">"Dopo 15 minuti"</string>
@@ -255,6 +257,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"Creare una nuova chiave di ripristino?"</string>
     <string name="make_a_new_recovery_key_5edcc0">"Crea una nuova chiave di ripristino"</string>
     <string name="mark_as_not_verified_54d86d">"Segna come non verificato"</string>
+    <string name="matches_a_signed_build_67b964">"Corrisponde a una build firmata"</string>
     <string name="mechanism_primitives_and_code_990e12">"Meccanismi, primitive e dettagli a livello di codice. Include tutto ciò che c’è in Base."</string>
     <string name="members_1044a4">"Membri"</string>
     <string name="messages_04d7b4">"Messaggi"</string>
@@ -294,6 +297,7 @@
     <string name="not_a_contact_card_301fcb">"Non è una scheda contatto"</string>
     <string name="not_now_a0e63d">"Non ora"</string>
     <string name="nothing_to_paste_2076bf">"Niente da incollare"</string>
+    <string name="notifications_are_off_for_ca9848">"Le notifiche di Pizzini sono disattivate: non saprai dei nuovi messaggi."</string>
     <string name="off_ca7981">"Disattivato"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Attivato"</string>
@@ -304,6 +308,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Puoi promuovere ad admin solo chi è nel gruppo da meno tempo di te."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Può farlo solo un admin che è nel gruppo da più tempo."</string>
     <string name="only_this_device_keeps_your_683a7c">"Solo questo dispositivo mantiene il tuo account."</string>
+    <string name="open_notification_settings_c6885c">"Apri le impostazioni di notifica"</string>
     <string name="open_settings_3f9401">"Apri Impostazioni"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Facoltativo. Se inserisci questo codice nella schermata di blocco, Pizzini cancella ogni messaggio, contatto e chiave e si riapre in uno stato vuoto. Usalo se mai qualcuno ti costringesse a sbloccare l’app contro la tua volontà."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Facoltativo. Se impostato, Pizzini chiede questo codice ogni volta che lo apri dopo il tempo di blocco automatico."</string>
@@ -324,8 +329,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini impedisce di catturare il proprio schermo. Android cattura un fotogramma completamente nero al posto delle tue chat, dei contatti o del codice QR. Lo stesso vale per la registrazione dello schermo, per la trasmissione dello schermo a un altro display e per la panoramica delle app recenti, dove Pizzini non mostra alcuna anteprima.\n\nQuesto copre ogni finestra di Pizzini, comprese le sue finestre di dialogo e i suoi menu. Le schermate di altre app che Pizzini apre, come il selettore file di Android, non sono finestre di Pizzini, e Pizzini non può proteggerle.\n\nCiò che questo non può impedire: una seconda fotocamera puntata sul tuo schermo. Nulla su un telefono può farlo. Anche un telefono con root o un sistema modificato può ignorare la protezione. Per le situazioni più a rischio, porta la conversazione in un luogo dove non esiste alcuno schermo, di persona.\n\nLa cifratura non è toccata in nessun caso. Non esiste un interruttore per disattivare la protezione."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini non può rimuovere le informazioni nascoste da questo tipo di file, quindi non è stato inviato. Invia invece un file JPEG, PNG, MP4 o M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini non riesce a sbloccare il proprio database su questo dispositivo."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Al momento Pizzini non può accorgersi se viene ripristinata una copia più vecchia dei suoi dati. Controlla che il telefono abbia spazio libero."</string>
     <string name="pizzini_contact_qr_e1977d">"QR contatto Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Impossibile avviare Pizzini"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizzini non è riuscito a leggere i dati salvati su questo telefono."</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini non chiede un numero di telefono. Non c’è registrazione, non c’è un account, non c’è una rubrica centrale.\n\nLa tua identità è un ID casuale generato sul tuo telefono. Lo condividi con gli amici scansionando i rispettivi codici QR di persona. Questo è l’intero processo di abbinamento.\n\nCosa ottieni così:\n\n• Niente da richiedere a un operatore telefonico con un’ordinanza.\n• Gli attacchi di SIM swap contro il tuo account non sono possibili: non c’è un numero da reindirizzare.\n• I numeri di telefono riassegnati non possono ereditare le chat di qualcun altro.\n\nPer sbloccare una chat, entrambe le parti devono scansionarsi a vicenda. Una scansione a senso unico non stabilisce una sessione."</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Pizzini per Android ha due modi per eliminare:\n\n• Elimina per tutti (tieni premuto su un tuo messaggio) chiede all’altro telefono di rimuovere anche quel messaggio. Vedi «Messaggi vocali, risposte, reazioni, modifiche» per cosa fa e cosa non fa.\n• Reimposta identità (Impostazioni, in fondo) genera una nuova coppia di chiavi e cancella tutto: contatti, chat, gruppi, file, il database cifrato e le chiavi che lo proteggono. Tutte le persone con cui parli devono scansionarti di nuovo.\n\nIn questa versione non c’è l’eliminazione di una singola chat o di un singolo contatto, né «elimina per me». Un dispositivo collegato che rimuovi dal tuo dispositivo principale si cancella da solo la prossima volta che si connette.\n\nNulla di tutto questo è recuperabile. Non esiste «annulla eliminazione». Un file di backup che hai salvato tu stesso non viene toccato da un reset, quindi conservalo solo finché vuoi che quel contenuto esista."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini ha rilevato che i dati salvati su questo dispositivo erano più vecchi dell’ultima modifica fatta qui. Con ogni probabilità è stata ripristinata una copia precedente. Per sicurezza, le tue sessioni sicure con ogni contatto vengono rinnovate. I messaggi del periodo intermedio potrebbero mancare."</string>
@@ -455,11 +462,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Mostralo solo alla persona con cui vuoi chattare."</string>
     <string name="slide_to_cancel_9dbad6">"Scorri per annullare"</string>
     <string name="software_only_this_phone_does_1d8742">"Solo software: questo telefono non protegge con l’hardware la chiave che custodisce i tuoi dati."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Qualcosa è andato storto in background. Chiudi Pizzini e riaprilo."</string>
     <string name="source_commit_08bcf7">"Commit sorgente"</string>
     <string name="start_3_day_free_trial_626ce5">"Prova gratis per 3 giorni"</string>
     <string name="starting_tor_0b3bc8">"Avvio di Tor…"</string>
     <string name="stay_reachable_c22550">"Resta raggiungibile"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"Stop, non è il mio telefono"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"Non ha funzionato. Riprova."</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Questo non è un codice di Pizzini. Sul nuovo dispositivo scegli «Collega al mio dispositivo principale» e scansiona il codice che mostra."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Questo non è un codice di trasferimento di Pizzini. Sul telefono nuovo scegli «Trasferisci dal mio vecchio telefono» e scansiona il codice che mostra."</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"Non è il tuo codice attuale."</string>
@@ -495,6 +504,7 @@
     <string name="the_numbers_are_different_85cddf">"I numeri sono diversi"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"I numeri non coincidevano, quindi il trasferimento è stato interrotto. Non è stato cancellato nulla."</string>
     <string name="the_numbers_match_14908c">"I numeri coincidono"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"L’operatore ha ritirato la build che questo relay esegue."</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"L’altro dispositivo ha una copia completa delle tue chat e della tua identità. Se non era il tuo telefono nuovo, crea subito una nuova identità: i tuoi contatti dovranno aggiungerti di nuovo. Questo telefono resta offline finché non scegli."</string>
     <string name="the_other_phone_has_a_newer_a7f322">"L’altro telefono ha una versione più recente di Pizzini. Aggiorna questo telefono e riprova."</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"L’altro telefono non è sulla tua rete locale. Un trasferimento funziona solo direttamente tra due telefoni vicini."</string>
@@ -502,11 +512,13 @@
     <string name="the_recovery_key_has_32_7c723c">"La chiave di ripristino ha 32 caratteri in 8 gruppi da 4. Controlla di averli inseriti tutti."</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"Il binario del relay è riproducibile con una toolchain Docker fissata (`scripts/build-relay-release.sh`):\n\n• container `rust:1.95.0-bookworm`, fissato tramite digest.\n• `cargo vendor` per risolvere le dipendenze offline.\n• `--remap-path-prefix` per eliminare dal binario i percorsi della macchina di build.\n• `SOURCE_DATE_EPOCH` fissato all’orario del commit sorgente.\n\nChiunque abbia il sorgente può ricostruire esattamente gli stessi byte e verificare lo SHA-256 pubblicato in `transparency-log.ndjson`. Ogni voce del registro di trasparenza è firmata due volte dall’operatore, con Ed25519 e con SLH-DSA-SHA2-128s.\n\nCosa ottieni così: la sostituzione di un binario del relay non può passare inosservata ai revisori. Cosa non ottieni: protezione contro un operatore che esegue un fork del sorgente. La catena di binari firmati dice solo «questo è ciò che l’operatore ha dichiarato di avere distribuito», non «ciò che l’operatore ha distribuito è il codice open source». Confrontare il sorgente spetta a chi usa l’app."</string>
     <string name="the_relay_fleet_b385c2">"La flotta di relay"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"Il relay stesso dichiara una build che l’operatore ha firmato nel registro."</string>
     <string name="the_relay_s_source_code_is_e88eec">"Il codice sorgente del relay è pubblico sotto AGPL-3.0. Chiunque può gestirne uno: nessuna quota, nessun token, nessun fornitore.\n\nPizzini per Android parla solo con i tre relay che include, attualmente tutti su un unico server in Germania. Questa versione non ha un campo per un indirizzo di relay personalizzato; l’app per iPhone ce l’ha.\n\nUn solo operatore gestisce attualmente tutti e tre i relay inclusi su un unico server. Tre relay proteggono dall’interruzione di un processo di relay, non da quel server né dal suo operatore; vedi «Cosa Pizzini non fa ancora» più sotto."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"Il relay trasporta byte cifrati dal tuo telefono a quello del tuo contatto. Può vedere:\n\n• Quale ID è connesso. Il tuo ID è la chiave pubblica della tua identità ed è lo stesso per tutti i tuoi contatti\n• A CHI è destinato il messaggio (l’ID del destinatario)\n• Che un messaggio è stato inviato, con orario e dimensione\n• Quindi può capire quale ID scrive a quale ID: un messaggio non ha un campo mittente, ma arriva sulla connessione dell’ID che lo invia\n\nNon può vedere:\n\n• Il tuo indirizzo IP, perché Tor lo nasconde\n• Cosa hai detto o cosa c’è nei tuoi allegati\n• Il tuo nome, il tuo numero di telefono o l’elenco dei tuoi contatti\n• Alcuna cronologia dell’account (non esiste un account)\n\nOggi la flotta è composta da tre servizi onion di Tor, tutti su un solo server in Germania. Il tuo telefono si connette a tutti e tre insieme; vince quello che consegna per primo. Distribuirli in più paesi e tra operatori indipendenti è in programma."</string>
     <string name="the_safety_number_with_this_935295">"Il numero di sicurezza con questo contatto è cambiato perché ora include le vostre identità post-quantistiche. Confrontalo di nuovo con il contatto per verificarlo."</string>
     <string name="the_safety_number_with_this_a47562">"Il numero di sicurezza con questo contatto è cambiato perché hai scansionato un nuovo codice. Confrontalo di nuovo con il contatto per verificarlo."</string>
     <string name="the_safety_number_with_this_bab18b">"Il numero di sicurezza con questo contatto è cambiato perché ora include le vostre identità post-quantistiche."</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"I dati salvati provengono da una versione più recente di Pizzini. Aggiorna l’app."</string>
     <string name="the_secure_session_was_renewed_80a521">"La sessione sicura è stata rinnovata. I messaggi inviati negli ultimi istanti potrebbero mancare. Il tuo numero di sicurezza non è cambiato."</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"L’avviso sull’impronta del sensore"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"Il testo è un link `pizzini1://`: la chiave di identità di 33 byte in esadecimale, `@`, un host vuoto e una porta, poi i campi facoltativi `l` (l’impronta di 16 byte della chiave dell’elenco dei dispositivi) e `q` (l’impronta post-quantistica di 32 byte). L’host è sempre vuoto, quindi il telefono che scansiona usa la propria copia della flotta fidata. Una scheda non lega mai chi la scansiona a un relay, cosa che ridurrebbe il suo insieme di anonimato."</string>
@@ -529,6 +541,7 @@
     <string name="this_device_d05257">"Questo dispositivo"</string>
     <string name="this_device_is_linked_your_96b600">"Questo dispositivo è collegato. I tuoi contatti sono qui. Il tuo dispositivo principale continua a funzionare. I messaggi dei tuoi contatti arrivano su questo dispositivo dopo che hanno visto l’aggiornamento, e può volerci un momento."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Questo dispositivo è stato rimosso dal tuo account Pizzini e ha cancellato i suoi dati."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Non è stato possibile salvare questo file sul telefono. Chiedi a chi l’ha inviato di inviarlo di nuovo."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Questo file è eseguibile. Non aprirlo."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Questo file non è un backup di Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Questo file potrebbe contenere informazioni nascoste sull’autore."</string>
@@ -539,13 +552,14 @@
     <string name="this_message_was_deleted_877be1">"Questo messaggio è stato eliminato"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Questo telefono non ha abbastanza spazio libero per i tuoi dati di Pizzini. Libera spazio e riprova."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Questo telefono non rilascia le chiavi dopo uno sblocco con il volto o con l’impronta digitale. La chiave di Pizzini resta custodita in un chip hardware sicuro, ma non è più legata allo stato di sblocco del telefono."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Questo telefono non ha un blocco schermo, quindi nessun blocco protegge le chiavi di Pizzini. Impostane uno nelle impostazioni del telefono."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Questo telefono potrebbe avere il root. Le app con permessi di root possono leggere ciò che Pizzini mostra e salva. Questo controllo può non rilevare qualcosa e può sbagliare."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Questo telefono rilascia la chiave di Pizzini solo dopo uno sblocco con il tuo PIN, la tua sequenza o la tua password. Blocca il telefono, sbloccalo con il tuo PIN, la tua sequenza o la tua password, poi tocca Riprova. Pizzini lo corregge per la volta successiva."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Questa chiave di ripristino non apre questo backup, oppure il file è danneggiato. Assicurati di usare la chiave mostrata quando è stato creato questo backup."</string>
     <string name="this_relay_can_t_accept_another_271544">"Questo relay al momento non può accettare un’altra identità post-quantistica. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"Questo relay NON è in nessuna voce firmata del registro."</string>
-    <string name="this_relay_matches_a_signed_f89c51">"Questo relay corrisponde a una voce firmata nel registro dell’operatore."</string>
     <string name="this_relay_remembers_a_different_25d8a5">"Questo relay ricorda un’identità post-quantistica diversa per questo account, per esempio dopo il ripristino di un backup più vecchio. La dimentica da solo se quell’identità non si connette per alcuni giorni. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
     <string name="this_relay_remembers_a_different_2e5cac">"Questo relay ricorda un’identità post-quantistica diversa per questo account. Può succedere dopo il ripristino di un backup più vecchio o dopo una reinstallazione. Il relay la dimentica da solo se quell’identità non si connette di nuovo. Ci vogliono circa %1$s. Dopo, questo account si connette normalmente. Gli altri tuoi relay potrebbero funzionare comunque. Pizzini riprova circa una volta all’ora."</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"Questo relay esegue una build che questa versione dell’app non conosce. Aggiorna l’app."</string>
     <string name="three_file_types_mobileconfig_5a1b39">"Tre tipi di file, `.mobileconfig`, `.shortcut` e `.svg`, eseguono codice quando vengono toccati su un iPhone. Un profilo di configurazione può cambiare impostazioni di rete e di sicurezza; un comando rapido può eseguire uno script arbitrario; un SVG può contenere JavaScript incorporato che un visualizzatore esegue.\n\nPizzini non li invierà, anche se il tuo telefono non li esegue: le persone con cui parli possono usare Pizzini su un iPhone. Il controllo avviene sul nome del file subito dopo che lo scegli, prima che qualcosa venga letto o inviato, così chi è determinato non può battere sul tempo una conferma.\n\nSe hai davvero bisogno di condividerne uno con un collega, mandalo in un altro modo con un contesto esplicito."</string>
     <string name="time_for_a_backup_31c53d">"È ora di fare un backup"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Per assicurarti di averla annotata bene, digita questi tre gruppi."</string>

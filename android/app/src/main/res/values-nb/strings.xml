@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"En ny gjenopprettingsnøkkel åpner ikke sikkerhetskopier du har laget tidligere. De forblir låst med den gamle nøkkelen, så behold den gamle nøkkelen til du ikke trenger dem lenger."</string>
     <string name="a_new_secure_session_from_this_ddf582">"En ny sikker økt fra denne kontakten venter. Kontaktens nye meldinger holdes tilbake til du bestemmer deg."</string>
     <string name="a_received_file_is_stored_203283">"En mottatt fil lagres kryptert i Pizzini i samme øyeblikk den kommer inn, før telefonen din bekrefter mottaket. Ingenting åpner en fil av seg selv.\n\nBilder vises som en liten miniatyr i samtalen. Pizzini dekoder bildet selv med Androids bildedekoder, bare for bilder opptil 16 MB, forminsket til høyst 512 piksler, og beholder miniatyren bare i minnet. Alle andre filer viser navn og størrelse. Det finnes ingen bryter for å slå av miniatyrene i denne versjonen.\n\nNår du trykker på en fil, åpnes en dialog med navn, størrelse og eventuelle advarsler. Den eneste handlingen er «Lagre en kopi»: Pizzini skriver de dekrypterte bytene til et sted du velger med Androids filvelger. Pizzini gir aldri selv en fil videre til en annen app og har ingen FileProvider, så ingen annen app kan be Pizzini om en fil.\n\nHvorfor så mye varsomhet: Angrep som Pegasus (2021) overtok en telefon med et ondsinnet utformet bilde i samme øyeblikk en meldingsapp forhåndsviste det, og offeret trykket aldri på noe. All kode som tolker innkommende byte, er en mulig angrepsflate. Miniatyren er det eneste stedet der Pizzini dekoder mottatte byte, og den bytter bort noe av den herdingen mot bekvemmelighet. iPhone-appen har forhåndsvisninger av som standard av nettopp den grunnen."</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"En sikkerhetskontroll mislyktes, så dette ble ikke godtatt."</string>
     <string name="accept_new_session_555e4c">"Godta ny økt"</string>
     <string name="add_9fd728">"Legg til"</string>
     <string name="add_contact_a02ce0">"Legg til kontakt"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"Lagt til %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"lagt til av en annen admin, ikke verifisert personlig"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"lagt til av %1$s, ikke verifisert personlig"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Lagt til fra den andre enheten din. Ikke bekreftet her."</string>
     <string name="admin_8c6976">"admin"</string>
     <string name="advanced_9f088d">"Avansert"</string>
     <string name="after_15_minutes_a93357">"Etter 15 minutter"</string>
@@ -255,6 +257,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"Lage en ny gjenopprettingsnøkkel?"</string>
     <string name="make_a_new_recovery_key_5edcc0">"Lag en ny gjenopprettingsnøkkel"</string>
     <string name="mark_as_not_verified_54d86d">"Marker som ikke verifisert"</string>
+    <string name="matches_a_signed_build_67b964">"Samsvarer med et signert bygg"</string>
     <string name="mechanism_primitives_and_code_990e12">"Mekanisme, primitiver og detaljer på kodenivå. Inkluderer alt i Grunnleggende."</string>
     <string name="members_1044a4">"Medlemmer"</string>
     <string name="messages_04d7b4">"Meldinger"</string>
@@ -294,6 +297,7 @@
     <string name="not_a_contact_card_301fcb">"Ikke et kontaktkort"</string>
     <string name="not_now_a0e63d">"Ikke nå"</string>
     <string name="nothing_to_paste_2076bf">"Ingenting å lime inn"</string>
+    <string name="notifications_are_off_for_ca9848">"Varsler er slått av for Pizzini, så du får ikke vite om nye meldinger."</string>
     <string name="off_ca7981">"Av"</string>
     <string name="offline_8e2c7a">"frakoblet"</string>
     <string name="on_130011">"På"</string>
@@ -304,6 +308,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Du kan bare gjøre medlemmer til admin hvis de kom med i gruppen etter deg."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Bare en admin som har vært lenger i gruppen, kan gjøre dette."</string>
     <string name="only_this_device_keeps_your_683a7c">"Bare denne enheten beholder kontoen din."</string>
+    <string name="open_notification_settings_c6885c">"Åpne varslingsinnstillinger"</string>
     <string name="open_settings_3f9401">"Åpne Innstillinger"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Valgfritt. Hvis du noen gang skriver inn denne koden på låseskjermen, sletter Pizzini alle meldinger, kontakter og nøkler og åpnes på nytt i tom tilstand. Bruk den hvis du noen gang tvinges til å låse opp appen mot din vilje."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Valgfritt. Når den er satt, ber Pizzini om denne koden hver gang du åpner appen etter tiden for autolås."</string>
@@ -324,8 +329,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokkerer skjermbilder av seg selv. Android fanger et helt svart bilde i stedet for samtalene, kontaktene eller QR-koden din. Det samme gjelder skjermopptak, casting av skjermen til en annen skjerm og oversikten over nylige apper, der Pizzini ikke viser noen forhåndsvisning.\n\nDette gjelder hvert Pizzini-vindu, også dialoger og menyer. Skjermer fra andre apper som Pizzini åpner, for eksempel Androids filvelger, er ikke Pizzinis vinduer, og Pizzini kan ikke beskytte dem.\n\nHva dette ikke kan stoppe: et annet kamera rettet mot skjermen din. Det kan ingenting på en telefon. En rootet telefon eller et modifisert system kan også ignorere beskyttelsen. I de mest risikable situasjonene bør du ta samtalen et sted uten skjerm, personlig.\n\nKrypteringen påvirkes ikke i noen av tilfellene. Det finnes ingen bryter for å slå av beskyttelsen."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini kan ikke fjerne skjult informasjon fra denne typen fil, så den ble ikke sendt. Send en JPEG, PNG, MP4 eller M4A i stedet."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini kan ikke låse opp databasen sin på denne enheten."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini kan for øyeblikket ikke oppdage om en eldre kopi av dataene legges tilbake. Sjekk at telefonen har ledig plass."</string>
     <string name="pizzini_contact_qr_e1977d">"QR-kode for Pizzini-kontakt"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini kunne ikke starte"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizzini kunne ikke lese de lagrede dataene på denne telefonen."</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini ber ikke om telefonnummer. Det er ingen registrering, ingen konto og ingen sentral katalog.\n\nIdentiteten din er en tilfeldig ID som genereres på telefonen din. Du deler den med venner ved å skanne hverandres QR-koder ansikt til ansikt. Det er hele prosessen for å legge til kontakter.\n\nDette gir deg:\n\n• Ingenting en teleoperatør kan pålegges å utlevere.\n• SIM-bytte-angrep mot kontoen din er ikke mulig, for det finnes ikke noe nummer å omdirigere.\n• Gjenbrukte telefonnumre kan ikke arve andres samtaler.\n\nBegge sider må skanne hverandre for at en samtale skal låses opp. En ensidig skanning oppretter ingen økt."</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Pizzini for Android har to måter å slette på:\n\n• Slett for alle (hold inne en av dine egne meldinger) ber den andre telefonen fjerne meldingen også. Se «Talemeldinger, svar, reaksjoner, redigering» for hva det gjør og ikke gjør.\n• Tilbakestill identitet (Innstillinger, nederst) lager et nytt nøkkelpar og sletter alt: kontakter, samtaler, grupper, filer, den krypterte databasen og nøklene som beskytter den. Alle du snakker med, må skanne deg på nytt.\n\nDet finnes ingen sletting av en enkelt samtale eller kontakt i denne versjonen, og ingen «slett for meg». En tilknyttet enhet som du fjerner på hovedenheten din, sletter seg selv neste gang den kobler til.\n\nIngenting av dette kan gjenopprettes. Det finnes ingen «angre sletting». En sikkerhetskopifil du har lagret selv, berøres ikke av en tilbakestilling, så behold den bare så lenge du vil at innholdet skal finnes."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini oppdaget at de lagrede dataene på denne enheten var eldre enn den siste endringen her. Mest sannsynlig er en gammel kopi satt inn igjen. For sikkerhets skyld fornyes de sikre øktene dine med hver kontakt. Meldinger fra tiden imellom kan mangle."</string>
@@ -455,11 +462,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Vis denne bare til personen du vil snakke med."</string>
     <string name="slide_to_cancel_9dbad6">"Skyv for å avbryte"</string>
     <string name="software_only_this_phone_does_1d8742">"Bare programvare: Denne telefonen beskytter ikke nøkkelen som sikrer dataene dine, med maskinvare."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Noe gikk galt i bakgrunnen. Lukk Pizzini og åpne det igjen."</string>
     <string name="source_commit_08bcf7">"Kildecommit"</string>
     <string name="start_3_day_free_trial_626ce5">"Prøv gratis i 3 dager"</string>
     <string name="starting_tor_0b3bc8">"Starter Tor…"</string>
     <string name="stay_reachable_c22550">"Forbli tilgjengelig"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"Stopp, dette er ikke telefonen min"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"Det gikk ikke. Prøv igjen."</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Dette er ikke en kode fra Pizzini. Velg Knytt til hovedenheten min på den nye enheten og skann koden den viser."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Det er ikke en overføringskode fra Pizzini. Velg Overfør fra den gamle telefonen min på den nye telefonen, og skann koden den viser."</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"Det er ikke den gjeldende koden din."</string>
@@ -495,6 +504,7 @@
     <string name="the_numbers_are_different_85cddf">"Numrene er forskjellige"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"Numrene stemte ikke, så overføringen ble stoppet. Ingenting ble slettet."</string>
     <string name="the_numbers_match_14908c">"Numrene stemmer"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"Operatøren har trukket tilbake bygget dette reléet kjører."</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"Den andre enheten har en full kopi av samtalene og identiteten din. Hvis det ikke var din egen nye telefon, lager du en ny identitet nå: kontaktene dine må legge deg til på nytt. Denne telefonen forblir frakoblet til du velger."</string>
     <string name="the_other_phone_has_a_newer_a7f322">"Den andre telefonen har en nyere versjon av Pizzini. Oppdater denne telefonen og prøv igjen."</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"Den andre telefonen er ikke på det lokale nettverket ditt. En overføring fungerer bare direkte mellom to telefoner som er nær hverandre."</string>
@@ -502,11 +512,13 @@
     <string name="the_recovery_key_has_32_7c723c">"Gjenopprettingsnøkkelen har 32 tegn i 8 grupper på 4. Sjekk at du har skrevet inn alle."</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"Relébinærfilen er reproduserbar med en fastlåst Docker-verktøykjede (`scripts/build-relay-release.sh`):\n\n• `rust:1.95.0-bookworm`-beholder, fastlåst med digest.\n• `cargo vendor` for avhengighetsoppløsning uten nett.\n• `--remap-path-prefix` for å fjerne stier til byggeverten fra binærfilen.\n• `SOURCE_DATE_EPOCH` fastlåst til tidsstempelet for kildekodens commit.\n\nHvem som helst med kildekoden kan bygge nøyaktig de samme byteene på nytt og verifisere SHA-256 som er publisert i `transparency-log.ndjson`. Hver oppføring i åpenhetsloggen er signert to ganger av operatøren, med Ed25519 og med SLH-DSA-SHA2-128s.\n\nDet dette gir deg: en utskifting av relébinærfilen kan ikke i det stille smugles forbi revisorer. Det det ikke gir deg: beskyttelse mot at operatøren kjører en fork av kildekoden. Kjeden av signerte binærfiler forteller bare «dette er det operatøren erklærte å ha tatt i bruk», ikke «det operatøren tok i bruk er den åpne kildekoden». Å sammenligne kildekoden er brukerens ansvar."</string>
     <string name="the_relay_fleet_b385c2">"Reléflåten"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"Reléet oppgir selv et bygg operatøren har signert i loggen."</string>
     <string name="the_relay_s_source_code_is_e88eec">"Reléets kildekode er offentlig under AGPL-3.0. Hvem som helst kan drive ett: ingen avgift, ingen token, ingen leverandør.\n\nPizzini for Android snakker bare med de tre reléene som følger med, som for øyeblikket alle ligger på én server i Tyskland. Denne versjonen har ikke noe felt for en egen reléadresse; iPhone-appen har ett.\n\nÉn operatør driver for øyeblikket alle tre medfølgende reléer på én enkelt server. Tre reléer beskytter mot at én reléprosess går ned, ikke mot den serveren eller operatøren; se «Hva Pizzini ikke gjør ennå» nedenfor."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"Reléet formidler krypterte byte fra telefonen din til kontaktens telefon. Det kan se:\n\n• Hvilken ID som er tilkoblet. ID-en din er den offentlige nøkkelen til identiteten din, og den er lik for alle kontaktene dine\n• Hvem meldingen er TIL (mottakerens ID)\n• At en melding ble sendt, med tidspunkt og størrelse\n• Dermed kan det se hvilken ID som sender til hvilken ID: en melding har ikke noe avsenderfelt, men den kommer inn på tilkoblingen til avsenderens ID\n\nDet kan ikke se:\n\n• IP-adressen din, fordi Tor skjuler den\n• Hva du skrev eller hva som er i vedleggene dine\n• Navnet ditt, telefonnummeret ditt eller kontaktlisten din\n• Noen kontohistorikk (det finnes ingen konto)\n\nI dag består reléflåten av tre Tor onion-tjenester som alle kjører på én server i Tyskland. Telefonen din kobler til alle tre samtidig, og den som leverer først, vinner. Å spre dem over land og uavhengige operatører står på veikartet."</string>
     <string name="the_safety_number_with_this_935295">"Sikkerhetsnummeret med denne kontakten er endret fordi det nå omfatter postkvanteidentitetene deres. Sammenlign det med kontakten på nytt for å verifisere."</string>
     <string name="the_safety_number_with_this_a47562">"Sikkerhetsnummeret med denne kontakten er endret fordi du skannet en ny kode. Sammenlign det med kontakten på nytt for å verifisere."</string>
     <string name="the_safety_number_with_this_bab18b">"Sikkerhetsnummeret med denne kontakten er endret fordi det nå omfatter postkvanteidentitetene deres."</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"De lagrede dataene er fra en nyere versjon av Pizzini. Oppdater appen."</string>
     <string name="the_secure_session_was_renewed_80a521">"Den sikre økten ble fornyet. Meldinger som ble sendt de siste øyeblikkene, kan mangle. Sikkerhetsnummeret ditt er uendret."</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"Advarselen om sensorfingeravtrykk"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"Teksten er en `pizzini1://`-lenke: den 33 byte lange identitetsnøkkelen i hex, `@`, en tom vert og en port, deretter de valgfrie feltene `l` (det 16 byte lange fingeravtrykket av enhetslistens nøkkel) og `q` (det 32 byte lange postkvantefingeravtrykket). Verten er alltid tom, så den mottakende telefonen bruker sin egen kopi av de betrodde reléene. Et kort binder aldri personen som skanner det, til et bestemt relé, noe som ville snevret inn vedkommendes anonymitetsmengde."</string>
@@ -529,6 +541,7 @@
     <string name="this_device_d05257">"Denne enheten"</string>
     <string name="this_device_is_linked_your_96b600">"Denne enheten er tilknyttet. Kontaktene dine er her. Hovedenheten din fungerer fortsatt. Meldinger fra kontaktene dine til denne enheten så snart de har sett oppdateringen, og det kan ta litt tid."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Denne enheten ble fjernet fra Pizzini-kontoen din og har slettet dataene sine."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Filen kunne ikke lagres på denne telefonen. Be avsenderen om å sende den på nytt."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Denne filen er kjørbar. Ikke åpne den."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Denne filen er ikke en Pizzini-sikkerhetskopi."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Denne filen kan inneholde skjult forfatterinfo."</string>
@@ -539,13 +552,14 @@
     <string name="this_message_was_deleted_877be1">"Denne meldingen ble slettet"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Denne telefonen har ikke nok ledig lagringsplass til Pizzini-dataene dine. Frigjør plass og prøv igjen."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Denne telefonen gir ikke fra seg nøkler etter opplåsing med ansikt eller fingeravtrykk. Pizzinis nøkkel oppbevares fortsatt i en sikker maskinvarebrikke, men er ikke lenger knyttet til telefonens opplåste tilstand."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Denne telefonen har ingen skjermlås, så ingen skjermlås beskytter nøklene til Pizzini. Sett opp en i innstillingene på telefonen."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Denne telefonen kan være rootet. Apper med rotrettigheter kan lese det Pizzini viser og lagrer. Kontrollen kan overse ting og kan ta feil."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Denne telefonen gir bare fra seg Pizzinis nøkkel etter opplåsing med PIN-koden, mønsteret eller passordet ditt. Lås telefonen, lås den opp med PIN-koden, mønsteret eller passordet ditt, og trykk på Prøv igjen. Pizzini ordner dette til neste gang."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Denne gjenopprettingsnøkkelen åpner ikke denne sikkerhetskopien, eller filen er skadet. Pass på at du bruker nøkkelen som ble vist da sikkerhetskopien ble laget."</string>
     <string name="this_relay_can_t_accept_another_271544">"Dette releet kan ikke ta imot en ny postkvanteidentitet akkurat nå. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"Dette reléet finnes IKKE i noen signert loggoppføring."</string>
-    <string name="this_relay_matches_a_signed_f89c51">"Dette reléet samsvarer med en signert loggoppføring fra operatøren."</string>
     <string name="this_relay_remembers_a_different_25d8a5">"Dette releet husker en annen postkvanteidentitet for denne kontoen, for eksempel etter at en eldre sikkerhetskopi er gjenopprettet. Det glemmer den av seg selv hvis identiteten ikke kobler til på noen dager. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."</string>
     <string name="this_relay_remembers_a_different_2e5cac">"Dette releet husker en annen postkvanteidentitet for denne kontoen. Det kan skje etter at en eldre sikkerhetskopi er gjenopprettet, eller etter en ominstallering. Releet glemmer den av seg selv hvis identiteten ikke kobler til igjen. Det tar omtrent %1$s. Deretter kobler denne kontoen til som vanlig. De andre reléene dine kan fortsatt fungere. Pizzini prøver på nytt omtrent én gang i timen."</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"Dette reléet kjører et bygg denne appversjonen ikke kjenner. Oppdater appen."</string>
     <string name="three_file_types_mobileconfig_5a1b39">"Tre filtyper, `.mobileconfig`, `.shortcut` og `.svg`, kjører kode når man trykker på dem på en iPhone. En konfigurasjonsprofil kan endre nettverks- og sikkerhetsinnstillinger; en snarvei kan kjøre et vilkårlig skript; en SVG kan inneholde innebygd JavaScript som en viser kjører.\n\nPizzini sender ikke disse, selv om din egen telefon ikke kjører dem: De du snakker med, bruker kanskje Pizzini på en iPhone. Kontrollen kjøres på filnavnet like etter at du har valgt filen, før noe leses eller sendes, så en bestemt avsender ikke kan snike seg forbi en bekreftelse.\n\nHvis du virkelig må dele en med en kollega, send den på en annen måte og med uttrykkelig forklaring."</string>
     <string name="time_for_a_backup_31c53d">"På tide med sikkerhetskopi"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"For å være sikker på at du skrev den ned riktig, skriver du inn disse tre gruppene."</string>

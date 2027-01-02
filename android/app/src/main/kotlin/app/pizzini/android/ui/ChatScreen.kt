@@ -1,5 +1,6 @@
 package app.pizzini.android.ui
 
+import android.provider.DocumentsContract
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -47,7 +48,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -299,17 +299,15 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                 } else if (voiceDraft != null) {
                     DraftStrip(voiceDraft, Modifier.weight(1f))
                 } else {
-                    NoKeyboardLearning {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
-                            maxLines = 5,
-                            shape = PizziniStyle.field,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
-                        )
-                    }
+                    PrivateTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
+                        maxLines = 5,
+                        shape = PizziniStyle.field,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
+                    )
                 }
                 val sendLabel = if (banner is Banner.Edit) stringResource(R.string.save_edit_a7fde1) else stringResource(R.string.send_message_93a26b)
                 if (voice.recording || (voiceDraft == null && draft.isBlank() && banner !is Banner.Edit)) {
@@ -651,7 +649,7 @@ private fun AttachmentTile(rowId: String, a: AttachmentInfo, showThumbnails: Boo
         } else {
             Column(Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).padding(10.dp)) {
                 Text(a.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                if (!a.available) Text(stringResource(if (a.saveFailed) R.string.this_file_could_not_be_saved_on_099486 else R.string.attachment_is_no_longer_8f1127), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
         Text(
@@ -682,13 +680,17 @@ private fun FileDialog(row: ChatRow.Message, vm: ChatViewModel, onDismiss: () ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                try {
-                    val data = vm.attachmentBytes(row.rowId) ?: return@withContext false
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(data) } != null
+                val discard = { DocumentsContract.deleteDocument(context.contentResolver, uri); Unit }
+                val data = try {
+                    vm.attachmentBytes(row.rowId)
                 } catch (e: java.io.IOException) {
+                    null
+                }
+                if (data == null) {
+                    runCatching(discard)
                     false
-                } catch (e: SecurityException) {
-                    false
+                } else {
+                    writeOrDiscard({ context.contentResolver.openOutputStream(uri) }, data, discard)
                 }
             }
             if (ok) onDismiss() else failed = true
@@ -706,7 +708,7 @@ private fun FileDialog(row: ChatRow.Message, vm: ChatViewModel, onDismiss: () ->
                 FileWarning.AUTHOR_INFO -> Text(stringResource(R.string.this_file_may_contain_hidden_4b2f91), modifier = Modifier.padding(top = 8.dp))
                 FileWarning.NONE -> Unit
             }
-            if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            if (!a.available) Text(stringResource(if (a.saveFailed) R.string.this_file_could_not_be_saved_on_099486 else R.string.attachment_is_no_longer_8f1127), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
             if (failed) Text(stringResource(R.string.couldn_t_save_this_file_940df9), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
         }
     }

@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"新しいリカバリキーでは、以前に作成したバックアップを開けません。それらは古いキーでロックされたままなので、必要な間は古いキーを保管してください。"</string>
     <string name="a_new_secure_session_from_this_ddf582">"この連絡先からの新しい安全なセッションは保留中です。決定するまで、新しいメッセージは待機します。"</string>
     <string name="a_received_file_is_stored_203283">"受信したファイルは、端末が受信を確認する前、届いた瞬間にPizzini内で暗号化して保存されます。ファイルが自動で開くことはありません。\n\n画像は、チャット内に小さなサムネイルとして表示されます。Pizziniは、16 MB以下の画像に限って、Androidの画像デコーダーを使って自分で画像をデコードし、最大512ピクセルに縮小し、サムネイルはメモリ上にだけ保持します。それ以外のファイルは、名前とサイズを表示します。このバージョンには、サムネイルをオフにするスイッチはありません。\n\nファイルをタップすると、名前、サイズ、警告があればその内容を表示するダイアログが開きます。操作は「コピーを保存」の1つだけで、Androidのファイルピッカーで選んだ場所に、復号したバイト列を書き込みます。Pizziniが自分からファイルを別のアプリに渡すことはなく、ファイルプロバイダーもないので、他のアプリがPizziniにファイルを要求することはできません。\n\nここまで慎重にする理由：Pegasus（2021年）のような攻撃は、メッセンジャーが細工された画像をプレビューした瞬間に端末を乗っ取り、被害者は何もタップしていませんでした。受信したバイト列を解析するコードは、どれも攻撃されうる部分です。サムネイルは、Pizziniが受信したバイト列をデコードする唯一の場所で、利便性のために、その防御の一部を譲っています。iPhone版は、この理由で、プレビューを初期設定でオフにしています。"</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"セキュリティ確認に失敗したため、受け付けませんでした。"</string>
     <string name="accept_new_session_555e4c">"新しいセッションを承諾"</string>
     <string name="add_9fd728">"追加"</string>
     <string name="add_contact_a02ce0">"連絡先を追加"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"追加日: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"別の管理者が追加(対面では未確認)"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"追加者: %1$s(対面では未確認)"</string>
+    <string name="added_from_your_other_device_not_50fc00">"別のデバイスから追加されました。このデバイスでは未確認です。"</string>
     <string name="admin_8c6976">"管理者"</string>
     <string name="advanced_9f088d">"詳細設定"</string>
     <string name="after_15_minutes_a93357">"15分後"</string>
@@ -251,6 +253,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"新しいリカバリキーを作成しますか？"</string>
     <string name="make_a_new_recovery_key_5edcc0">"新しいリカバリキーを作成"</string>
     <string name="mark_as_not_verified_54d86d">"未確認に戻す"</string>
+    <string name="matches_a_signed_build_67b964">"署名済みビルドと一致"</string>
     <string name="mechanism_primitives_and_code_990e12">"仕組み、プリミティブ、コードレベルの詳細です。「基本」の内容もすべて含みます。"</string>
     <string name="members_1044a4">"メンバー"</string>
     <string name="messages_04d7b4">"メッセージ"</string>
@@ -290,6 +293,7 @@
     <string name="not_a_contact_card_301fcb">"連絡先カードではありません"</string>
     <string name="not_now_a0e63d">"今はしない"</string>
     <string name="nothing_to_paste_2076bf">"貼り付けるものがありません"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizziniの通知がオフのため、新しいメッセージは通知されません。"</string>
     <string name="off_ca7981">"オフ"</string>
     <string name="offline_8e2c7a">"オフライン"</string>
     <string name="on_130011">"オン"</string>
@@ -300,6 +304,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"あなたが管理者にできるのは、自分よりあとに参加したメンバーだけです。"</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"この操作ができるのは、グループへの参加がより早い管理者だけです。"</string>
     <string name="only_this_device_keeps_your_683a7c">"アカウントが残るのは、この端末だけです。"</string>
+    <string name="open_notification_settings_c6885c">"通知設定を開く"</string>
     <string name="open_settings_3f9401">"設定を開く"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"任意です。ロック画面でこのパスコードを入力すると、Pizziniはすべてのメッセージ、連絡先、鍵を消去し、空の状態で開き直します。意に反してアプリのロック解除を強要されたときのために使います。"</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"任意です。設定すると、自動ロック時間が過ぎてPizziniを開くたびに、このパスコードを求めます。"</string>
@@ -320,8 +325,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizziniは、自分自身のスクリーンショットをブロックします。Androidは、チャット、連絡先、QRコードの代わりに真っ黒な画面を取得します。画面録画、別のディスプレイへの画面のキャスト、最近使ったアプリの一覧（Pizziniはプレビューを表示しません）も同じです。\n\nこれは、ダイアログやメニューを含む、Pizziniのすべてのウィンドウに当てはまります。Pizziniが開く他のアプリの画面（Androidのファイルピッカーなど）はPizziniのウィンドウではないため、Pizziniは保護できません。\n\n防げないもの：画面に向けた2台目のカメラです。スマートフォンのどんな機能でも防げません。ルート化した端末や改変したシステムは、この保護を無視することもあります。最も危険な状況では、会話を画面のない場所に移し、直接会って話してください。\n\n暗号化は、どちらの場合も影響を受けません。この保護をオフにするスイッチはありません。"</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"この種類のファイルからは隠れた情報を取り除けないため、送信しませんでした。代わりにJPEG、PNG、MP4、M4Aのいずれかを送信してください。"</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizziniは、この端末ではデータベースのロックを解除できません。"</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"現在、Pizziniの古いデータが書き戻されても検出できません。スマートフォンの空き容量を確認してください。"</string>
     <string name="pizzini_contact_qr_e1977d">"Pizziniの連絡先QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizziniを起動できませんでした"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizziniはこのスマートフォンに保存されたデータを読み取れませんでした。"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizziniは、電話番号を求めません。サインアップもアカウントも、中央のディレクトリもありません。\n\nあなたのアイデンティティは、iPhone上で生成されるランダムなIDです。友人とは、直接会って互いのQRコードを読み取ることで共有します。ペアリングの流れはこれだけです。\n\nこれによって得られるもの:\n\n• 通信事業者に対して開示を求められるものがありません。\n• アカウントに対するSIMスワップ攻撃は成立しません。転送先を変更できる番号がないからです。\n• 再利用された電話番号が、他人のチャットを引き継ぐこともありません。\n\nチャットが使えるようになるには、双方が互いを読み取る必要があります。片方だけの読み取りでは、セッションは成立しません。"</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Android版Pizziniには、削除の方法が2つあります。\n\n• 全員に対して削除（自分のメッセージを長押し）：相手の端末にも、そのメッセージを削除するよう依頼します。何ができて何ができないかは、「ボイスメッセージ、返信、リアクション、編集」を参照してください。\n• アイデンティティをリセット（「設定」の一番下）：新しい鍵ペアを生成し、連絡先、チャット、グループ、ファイル、暗号化されたデータベース、それを守る鍵まで、すべてを消去します。やり取りしていた全員が、あなたをもう一度スキャンする必要があります。\n\nこのバージョンには、個別のチャットや連絡先を削除する機能も、「自分のみ削除」もありません。メインの端末で削除したリンク済みの端末は、次に接続したときに自分で消去します。\n\nどれも元に戻せません。「削除の取り消し」はありません。自分で保存したバックアップファイルは、リセットしても変更されません。その内容を残したい間だけ保管してください。"</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizziniは、このデバイスに保存されているデータが、ここで最後に行われた変更よりも古いことを検出しました。古いコピーが戻された可能性があります。安全のため、すべての連絡先とのセキュアなセッションを更新しています。その間のメッセージが欠けている場合があります。"</string>
@@ -451,11 +458,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"チャットしたい相手にだけ見せてください。"</string>
     <string name="slide_to_cancel_9dbad6">"スライドしてキャンセル"</string>
     <string name="software_only_this_phone_does_1d8742">"ソフトウェアのみ: この端末は、データを守る鍵をハードウェアでは保護していません。"</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"バックグラウンドで問題が発生しました。Pizziniを閉じて、もう一度開いてください。"</string>
     <string name="source_commit_08bcf7">"ソースのコミット"</string>
     <string name="start_3_day_free_trial_626ce5">"3日間の無料トライアルを開始"</string>
     <string name="starting_tor_0b3bc8">"Torを起動中…"</string>
     <string name="stay_reachable_c22550">"常に受信可能"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"中止、これは自分の端末ではありません"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"うまくいきませんでした。もう一度お試しください。"</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Pizziniのコードではありません。新しい端末で「メインの端末とリンク」を選び、表示されたコードを読み取ってください。"</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"これはPizziniの転送コードではありません。新しい端末で「古い端末から転送」を選び、表示されるコードを読み取ってください。"</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"現在のパスコードではありません。"</string>
@@ -491,6 +500,7 @@
     <string name="the_numbers_are_different_85cddf">"番号が異なる"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"番号が一致しなかったため、転送は中止されました。何も消去されていません。"</string>
     <string name="the_numbers_match_14908c">"番号が一致する"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"このリレーが実行しているビルドは、運用者によって撤回されました。"</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"もう一方のデバイスには、あなたのチャットとアイデンティティの完全なコピーがあります。自分の新しい端末でなかった場合は、今すぐ新しいアイデンティティを作成してください。連絡先は、あなたをもう一度追加する必要があります。あなたが選ぶまで、この端末はオフラインのままです。"</string>
     <string name="the_other_phone_has_a_newer_a7f322">"もう一方の端末には、より新しいバージョンのPizziniが入っています。この端末をアップデートして、もう一度お試しください。"</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"もう一方の端末は、あなたのローカルネットワークにありません。転送は、近くにある2台の端末同士で直接行う場合にだけ機能します。"</string>
@@ -498,11 +508,13 @@
     <string name="the_recovery_key_has_32_7c723c">"リカバリキーは、4文字ずつの8グループで、全部で32文字です。すべて入力したか確認してください。"</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"リレーのバイナリは、バージョンを固定したDockerのツールチェーンで再現できます(`scripts/build-relay-release.sh`)。\n\n• ダイジェストで固定した`rust:1.95.0-bookworm`コンテナ。\n• オフラインで依存関係を解決するための`cargo vendor`。\n• ビルドホストのパスをバイナリから取り除く`--remap-path-prefix`。\n• ソースのコミット時刻に固定した`SOURCE_DATE_EPOCH`。\n\nソースを入手すれば、誰でもまったく同じバイト列を再ビルドでき、`transparency-log.ndjson`に公開されているSHA-256を検証できます。透明性ログの各エントリには、運用者が2回、Ed25519とSLH-DSA-SHA2-128sで署名しています。\n\nこれで得られるもの: リレーのバイナリを、監査する人に気づかれないまま差し替えることはできません。得られないもの: 運用者が、ソースのフォークを動かしていることへの防御です。署名付きバイナリの連鎖が示すのは「運用者が展開したと申告したものがこれだ」ということだけで、「運用者が展開したものがオープンソースのコードだ」ということではありません。ソースの差分を確認するのは、ユーザーの責任です。"</string>
     <string name="the_relay_fleet_b385c2">"リレー群"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"リレー自身の報告によると、運用者が署名してログに記録したビルドです。"</string>
     <string name="the_relay_s_source_code_is_e88eec">"リレーのソースコードは、AGPL-3.0で公開されています。誰でも運用できます。料金もトークンもベンダーも不要です。\n\nAndroid版Pizziniは、同梱された3つのリレーとしか通信しません。現在、3つとも1台のドイツのサーバーにあります。このバージョンには、独自のリレーアドレスを入力する欄はありません。iPhone版にはあります。\n\n現在は、1人の運用者が、同梱された3つのリレーすべてを1台のサーバーで運用しています。3つのリレーが守るのは、1つのリレープロセスがオフラインになる場合であり、そのサーバーや運用者に問題が起きる場合ではありません。下の「Pizziniがまだ行っていないこと」を参照してください。"</string>
     <string name="the_relay_shuttles_encrypted_b16598">"リレーは、暗号化されたバイト列を、あなたのiPhoneから連絡先のiPhoneへ中継します。リレーに見えるのは次のとおりです。\n\n• どのIDが接続しているか。あなたのIDはアイデンティティの公開鍵で、すべての連絡先に対して同じです\n• メッセージの宛先(受信者のID)\n• メッセージが送られたという事実(時刻とサイズ)\n• そのため、どのIDがどのIDに送っているかが分かります。メッセージには送信者の欄はありませんが、送信したIDの接続を通じて届くためです\n\nリレーに見えないのは次のとおりです。\n\n• あなたのIPアドレス(Torが隠します)\n• 会話の内容や、添付ファイルの中身\n• あなたの名前、電話番号、連絡先リスト\n• アカウントの履歴(アカウントがないため存在しません)\n\n現在のリレー群は、Torのオニオンサービス3つで、すべてドイツの1台のサーバで稼働しています。iPhoneは3つすべてに同時に接続し、最初に届けたものが採用されます。これを複数の国と、独立した運用者に分散させることは、今後の予定です。"</string>
     <string name="the_safety_number_with_this_935295">"この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。確認するには、もう一度相手と見比べてください。"</string>
     <string name="the_safety_number_with_this_a47562">"新しいコードを読み取ったため、この連絡先との安全番号が変わりました。確認するには、相手ともう一度照合してください。"</string>
     <string name="the_safety_number_with_this_bab18b">"この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。"</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"保存されたデータは新しいバージョンのPizziniのものです。アプリを更新してください。"</string>
     <string name="the_secure_session_was_renewed_80a521">"セキュアなセッションを更新しました。直前に送られたメッセージが欠けている可能性があります。安全番号は変わっていません。"</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"センサーの指紋に関する警告"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"テキストは `pizzini1://` リンクで、16進数の33バイトのアイデンティティ鍵、`@`、空のホストとポートが続き、そのあとに任意のフィールドとして `l`（端末リスト鍵の16バイトのフィンガープリント）と `q`（32バイトの耐量子フィンガープリント）が付きます。ホストは常に空なので、読み取った側の端末は自分が持つ信頼済みリレー群を使います。カードが、読み取った人を特定のリレーに固定することはありません。固定すると、その人の匿名集合が狭くなってしまうためです。"</string>
@@ -525,6 +537,7 @@
     <string name="this_device_d05257">"この端末"</string>
     <string name="this_device_is_linked_your_96b600">"この端末をリンクしました。連絡先はこの端末にも表示されています。メインの端末もそのまま使えます。連絡先からのメッセージは、連絡先側が更新を認識したあとでこの端末に届きます。少し時間がかかることがあります。"</string>
     <string name="this_device_was_removed_from_2a0f9f">"この端末はPizziniアカウントから削除され、データを消去しました。"</string>
+    <string name="this_file_could_not_be_saved_on_099486">"このファイルはこのスマートフォンに保存できませんでした。送信者にもう一度送ってもらってください。"</string>
     <string name="this_file_is_executable_do_not_801f8e">"このファイルは実行可能です。開かないでください。"</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"このファイルはPizziniのバックアップではありません。"</string>
     <string name="this_file_may_contain_hidden_4b2f91">"このファイルには、作成者の情報が隠れている可能性があります。"</string>
@@ -535,13 +548,14 @@
     <string name="this_message_was_deleted_877be1">"このメッセージは削除されました"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"この端末には、Pizziniのデータに必要な空き容量がありません。容量を空けて、もう一度お試しください。"</string>
     <string name="this_phone_does_not_release_keys_ea8850">"この端末は、顔認証や指紋認証でロックを解除しても鍵を使えるようにしません。Pizziniの鍵は引き続きセキュアなハードウェアチップに保管されていますが、端末のロック解除状態とは結び付けられなくなります。"</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"このスマートフォンには画面ロックがないため、Pizzini の鍵は画面ロックで保護されていません。スマートフォンの設定で画面ロックを設定してください。"</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"このスマートフォンは root 化されている可能性があります。root 権限を持つアプリは、Pizzini が表示・保存する内容を読み取れます。この判定は見逃すことも、誤ることもあります。"</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"この端末は、PIN、パターン、またはパスワードでロックを解除した後にだけ、Pizziniの鍵を使えるようにします。端末をロックし、PIN、パターン、またはパスワードでロックを解除してから、「もう一度試す」をタップしてください。次回からは、Pizziniがこの問題を修正します。"</string>
     <string name="this_recovery_key_does_not_open_131c3e">"このリカバリキーではこのバックアップを開けないか、ファイルが壊れています。このバックアップを作成したときに表示されたキーを使っているか確認してください。"</string>
     <string name="this_relay_can_t_accept_another_271544">"このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"このリレーは、署名済みのどのログのエントリにもありません。"</string>
-    <string name="this_relay_matches_a_signed_f89c51">"このリレーは、署名済みの運用者ログのエントリと一致しています。"</string>
     <string name="this_relay_remembers_a_different_25d8a5">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。たとえば、古いバックアップを復元した場合などに起こります。そのアイデンティティから数日間接続がなければ、リレーは自動的に忘れます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
     <string name="this_relay_remembers_a_different_2e5cac">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%1$sです。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"このリレーは、このバージョンのアプリが認識できないビルドを実行しています。アプリをアップデートしてください。"</string>
     <string name="three_file_types_mobileconfig_5a1b39">"`.mobileconfig`、`.shortcut`、`.svg` の3種類のファイルは、iPhoneでタップするとコードを実行します。構成プロファイルはネットワークやセキュリティの設定を変更でき、ショートカットは任意のスクリプトを実行でき、SVGはビューアが実行するインラインのJavaScriptを含められます。\n\nあなたの端末ではこれらを実行しなくても、Pizziniはこれらを送りません。やり取りする相手が、iPhoneでPizziniを使っているかもしれないからです。この確認は、ファイルを選んだ直後、何かを読み込んだり送ったりする前に、ファイル名で行われます。そのため、悪意を持って狙う送り手でも、確認をすり抜けることはできません。\n\nどうしても同僚に共有する必要がある場合は、状況をはっきり伝えたうえで、別の方法で送ってください。"</string>
     <string name="time_for_a_backup_31c53d">"バックアップの時間です"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"正しく書き留めたかを確認するため、この3つのグループを入力してください。"</string>

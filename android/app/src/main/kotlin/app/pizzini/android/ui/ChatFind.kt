@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,20 +76,18 @@ fun ChatFindBar(state: ChatFindState, rows: List<ChatRow>, matches: List<String>
     val clear = stringResource(R.string.clear_search_3b7ea5)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            NoKeyboardLearning {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = { state.query = it; state.current = ChatSearch.findIds(rows, it).lastOrNull() },
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.find_in_this_chat_49be9b)) },
-                    trailingIcon = {
-                        if (state.query.isNotEmpty()) {
-                            ToolbarAction(R.drawable.ic_close, clear) { state.query = ""; state.current = null }
-                        }
-                    },
-                )
-            }
+            PrivateTextField(
+                value = state.query,
+                onValueChange = { state.query = it; state.current = ChatSearch.findIds(rows, it).lastOrNull() },
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.find_in_this_chat_49be9b)) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        ToolbarAction(R.drawable.ic_close, clear) { state.query = ""; state.current = null }
+                    }
+                },
+            )
         }
         if (state.query.isNotBlank()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -37,7 +37,7 @@ enum class PushStatus {
     /** On, but no distributor app is installed. */
     NO_DISTRIBUTOR,
 
-    /** On, several distributors are installed and none is chosen. */
+    /** On, at least one distributor is installed and the user has not chosen one. */
     CHOOSE,
 
     /** Registered with the distributor, the endpoint has not arrived yet. */
@@ -66,6 +66,8 @@ data class PushUi(
  *
  *  - Every message from a distributor carries our [PushState.token]; one without it, or with a wrong one, is ignored. The token
  *    is the only thing that proves the sender is the distributor we registered with.
+ *  - No distributor is ever registered with on its own, not even when only one is installed: it is another app that learns when
+ *    messages arrive, so the user names it ([choose]) first.
  *  - Exactly one distributor at a time. Switching sends UNREGISTER to the old one and registers with the new one under a new token.
  *  - A new endpoint is handed to [sink] (REGISTER_PUSH on every relay); losing it, or switching push off, hands null (DEREGISTER).
  *  - The endpoint and the token are never returned to the UI and never put in an exception message.
@@ -98,9 +100,7 @@ class PushController(
         if (d != null && installed.none { it.pkg == d }) {
             // Uninstalled: nothing will ever answer again.
             forget(removed = true)
-        } else if (d == null) {
-            autoChoose(installed)
-        } else {
+        } else if (d != null) {
             // Same token again: the distributor answers with the current endpoint, which also catches a changed one.
             state.token?.let { bus.register(d, it) }
             state.endpoint?.let { sink.desire(it) }
@@ -114,7 +114,7 @@ class PushController(
         failed = false
         removed = false
         save()
-        autoChoose(bus.distributors())
+        registerAgain()
         publish()
     }
 
@@ -171,7 +171,7 @@ class PushController(
         failed = false
         removed = false
         dropRegistration()
-        if (d != null && bus.distributors().any { it.pkg == d }) registerWith(d) else autoChoose(bus.distributors())
+        if (d != null && bus.distributors().any { it.pkg == d }) registerWith(d)
         publish()
     }
 
@@ -241,14 +241,10 @@ class PushController(
         return true
     }
 
-    private fun autoChoose(installed: List<Distributor>) {
-        if (!state.enabled) return
-        val d = state.distributor
-        if (d != null && installed.any { it.pkg == d }) {
-            if (state.token == null) registerWith(d)
-            return
-        }
-        if (installed.size == 1) registerWith(installed[0].pkg)
+    /** Register with the distributor the user chose earlier, if that has not happened yet. Never picks one. */
+    private fun registerAgain() {
+        val d = state.distributor ?: return
+        if (state.enabled && state.token == null && bus.distributors().any { it.pkg == d }) registerWith(d)
     }
 
     private fun registerWith(pkg: String) {
@@ -291,7 +287,7 @@ class PushController(
             installed.isEmpty() -> PushStatus.NO_DISTRIBUTOR
             failed -> PushStatus.FAILED
             removed && s.distributor == null -> PushStatus.REMOVED
-            s.distributor == null -> if (installed.size > 1) PushStatus.CHOOSE else PushStatus.WAITING
+            s.distributor == null -> PushStatus.CHOOSE
             s.endpoint != null -> PushStatus.ACTIVE
             s.token == null -> PushStatus.FAILED
             else -> PushStatus.WAITING

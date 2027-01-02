@@ -39,6 +39,23 @@ interface TransferNet {
 fun interface NetworkPolicy {
     /** True only for Wi-Fi or Ethernet without a VPN. A transfer over cellular or through a tunnel must not start. */
     fun isLocalLink(): Boolean
+
+    /** The own address on that network, as a numeric literal, that the listener binds to; null: not known. */
+    fun localBindHost(): String? = null
+
+    /** Whether [raw] (4 or 16 bytes) is on the same subnet as this phone. */
+    fun isSameSubnet(raw: ByteArray): Boolean = true
+}
+
+/** An own address of the local link with the length of its network prefix. */
+class LinkPrefix(val raw: ByteArray, val bits: Int)
+
+/** True when [peer] shares the prefix of one of [own] of the same family. Nothing known means no. */
+fun sameSubnet(own: List<LinkPrefix>, peer: ByteArray): Boolean = own.any { mine ->
+    mine.raw.size == peer.size && mine.bits in 1..peer.size * 8 && (0 until mine.bits).all { i ->
+        val mask = 0x80 shr (i % 8)
+        (mine.raw[i / 8].toInt() and mask) == (peer[i / 8].toInt() and mask)
+    }
 }
 
 /** Finding a peer on the local network (NSD on Android, an in memory table in tests). */
@@ -107,11 +124,17 @@ class TcpTransport(private val socket: Socket) : TransferTransport {
 }
 
 /** The transfer network over TCP: the listener of the new phone and the connection of the old one. */
-class TcpTransferNet(private val discovery: Discovery, private val policy: NetworkPolicy) : TransferNet {
+class TcpTransferNet(
+    private val discovery: Discovery,
+    private val policy: NetworkPolicy,
+    private val newSocket: () -> Socket = { Socket() },
+) : TransferNet {
     override fun listen(serviceName: String, onConnection: (TransferTransport) -> Unit): TransferNet.Listening {
         if (!policy.isLocalLink()) throw HostException.Failed()
         val server = try {
-            ServerSocket(0)
+            val host = policy.localBindHost()
+            // Only on the local network, not on every interface of the phone.
+            if (host == null) ServerSocket(0) else ServerSocket().apply { bind(InetSocketAddress(host, 0)) }
         } catch (e: IOException) {
             throw HostException.Failed()
         }
@@ -130,7 +153,7 @@ class TcpTransferNet(private val discovery: Discovery, private val policy: Netwo
                     break
                 }
                 // A peer that is not on the local network never reaches the core.
-                if (!isLocalAddress(s.inetAddress.address) || !policy.isLocalLink()) {
+                if (!isLocalAddress(s.inetAddress.address) || !policy.isLocalLink() || !policy.isSameSubnet(s.inetAddress.address)) {
                     runCatching { s.close() }
                     continue
                 }
@@ -161,11 +184,14 @@ class TcpTransferNet(private val discovery: Discovery, private val policy: Netwo
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         val ep = discovery.find(serviceName, timeoutMs) ?: throw HostException.Closed()
         // An address, never a name: a name would go to a DNS server.
-        if (!Regex("[0-9a-fA-F:.]+").matches(ep.host)) throw HostException.Failed()
+        if (!NUMERIC_HOST.matches(ep.host)) throw HostException.Failed()
+        // Refused before anything is sent to it: a public address is never connected to.
+        val target = InetSocketAddress(ep.host, ep.port)
+        if (target.address?.let { isLocalAddress(it.address) } != true) throw HostException.Failed()
         val left = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtLeast(1_000L).toInt()
-        val socket = Socket()
+        val socket = newSocket()
         try {
-            socket.connect(InetSocketAddress(ep.host, ep.port), left)
+            socket.connect(target, left)
             // Whatever the name service said, the peer has to be on the local network.
             if (!isLocalAddress(socket.inetAddress.address)) {
                 socket.close()
@@ -177,5 +203,10 @@ class TcpTransferNet(private val discovery: Discovery, private val policy: Netwo
             throw HostException.Closed()
         }
         return TcpTransport(socket)
+    }
+
+    private companion object {
+        /** Four decimal groups, or anything with a colon (IPv6, which is never looked up as a name). */
+        val NUMERIC_HOST = Regex("""\d{1,3}(\.\d{1,3}){3}|[0-9a-fA-F.]*:[0-9a-fA-F:.]*(%[A-Za-z0-9_.-]+)?""")
     }
 }

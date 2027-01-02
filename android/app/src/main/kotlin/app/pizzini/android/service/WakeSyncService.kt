@@ -36,10 +36,12 @@ class WakeSyncService : Service() {
         val graph = (application as PizziniApplication).graph
         job = scope.launch {
             try {
-                do {
-                    again = false
-                    graph.runWakeSync()
-                } while (again)
+                graph.failures.contained("wake") {
+                    do {
+                        again = false
+                        graph.runWakeSync()
+                    } while (again)
+                }
             } finally {
                 stopSelf()
             }

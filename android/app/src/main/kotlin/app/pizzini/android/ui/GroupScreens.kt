@@ -17,7 +17,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,7 +89,7 @@ fun NewGroupScreen(messaging: Messaging, onBack: () -> Unit, onCreated: (String)
 
     ScreenFrame(title = stringResource(R.string.new_group_df796c), onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            OutlinedTextField(
+            PrivateTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
@@ -309,7 +308,7 @@ fun GroupSettingsScreen(messaging: Messaging, groupHex: String, onBack: () -> Un
                 ) { Text(stringResource(R.string.save_1509f5)) }
             },
         ) {
-            OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true, label = { Text(stringResource(R.string.new_name_04eea2)) })
+            PrivateTextField(value = draft, onValueChange = { draft = it }, singleLine = true, label = { Text(stringResource(R.string.new_name_04eea2)) })
         }
     }
     if (add) {

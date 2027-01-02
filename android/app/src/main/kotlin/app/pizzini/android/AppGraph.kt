@@ -2,14 +2,21 @@ package app.pizzini.android
 
 import android.app.Application
 import android.content.Context
+import app.pizzini.android.engine.ErrorKind
+import app.pizzini.android.engine.errorKind
+import app.pizzini.android.engine.Failures
 import app.pizzini.android.engine.ArtiRuntime
 import app.pizzini.android.voice.VoiceNotes
 import app.pizzini.android.engine.PizziniEngine
 import android.app.NotificationManager
+import android.app.KeyguardManager
+import android.os.Build
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
 import app.pizzini.android.lock.DuressWipe
+import app.pizzini.android.lock.IncompleteWipe
+import app.pizzini.android.security.DeviceWarnings
 import app.pizzini.android.lock.LockController
 import app.pizzini.android.lock.LockCoordinator
 import app.pizzini.android.lock.PasscodeVerifier
@@ -24,6 +31,7 @@ import app.pizzini.android.security.CompatState
 import app.pizzini.android.security.KeyUnavailableException
 import app.pizzini.android.security.KeyUnavailableReason
 import app.pizzini.android.security.KeystoreCompat
+import app.pizzini.android.storage.sweepLeftovers
 import app.pizzini.android.storage.SealedFileStorage
 import app.pizzini.android.service.Notifications
 import app.pizzini.android.service.ReachabilityService
@@ -92,7 +100,7 @@ sealed interface Phase {
     data object LockedNeedsCredential : Phase
 
     /** Stored data does not open. The app never replaces it with a new identity by itself. */
-    data class Failed(val reason: String) : Phase
+    data class Failed(val reason: ErrorKind) : Phase
 
     data class Ready(val engine: PizziniEngine) : Phase
 }
@@ -102,7 +110,8 @@ sealed interface Phase {
  * service share one engine. Plain constructor wiring, no injection framework.
  */
 class AppGraph(private val app: Application) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val failures = Failures()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + failures.handler)
     private val mutex = Mutex()
 
     /** Start and stop of the engine, one after the other. */
@@ -122,6 +131,16 @@ class AppGraph(private val app: Application) {
 
     /** The counter outside the database (rollback detection, security/RollbackCounter.kt). */
     private var rollbackCounter: RollbackCounterFile? = null
+    private val _counterWarning = MutableStateFlow(false)
+
+    /** The counter that detects a restored older database can not be written at the moment. */
+    val counterWarning: StateFlow<Boolean> = _counterWarning.asStateFlow()
+
+    private fun refreshCounterWarning() {
+        _counterWarning.value = rollbackCounter?.failing == true ||
+            runCatching { storage?.database?.rollbackStatus()?.counterFailing == true }.getOrDefault(false)
+    }
+
     private val _rollbackNotice = MutableStateFlow(false)
 
     /**
@@ -185,7 +204,7 @@ class AppGraph(private val app: Application) {
 
     /** Run [block] on the process wide scope (a broadcast receiver hands its work here and finishes when it is done). */
     fun launchBackground(block: suspend () -> Unit) {
-        scope.launch { block() }
+        scope.launch { failures.contained("broadcast", block) }
     }
 
     /** The push state machine once the identity is open; null after [timeoutMillis] (locked phone, no identity yet). */
@@ -286,7 +305,14 @@ class AppGraph(private val app: Application) {
         mutex.withLock { loadLocked() }
     }
 
+    /** Leftovers are swept once per process: later loads may run while a transfer is using its spool. */
+    private var swept = false
+
     private fun loadLocked() {
+        if (!swept) {
+            swept = true
+            sweepLeftovers(app.noBackupFilesDir)
+        }
         if (phase.value is Phase.Ready || phase.value is Phase.Onboarding) return
         try {
             val w = wrapper ?: newWrapper().also { wrapper = it }
@@ -303,6 +329,7 @@ class AppGraph(private val app: Application) {
             if (runCatching { relaxKeys(w) }.getOrDefault(false)) _keyMoveNotice.value = true
             val s = o.storage
             _rollbackNotice.value = runCatching { s.database?.rollbackStatus()?.noticePending == true }.getOrDefault(false)
+            _counterWarning.value = counter.failing || runCatching { s.database?.rollbackStatus()?.counterFailing == true }.getOrDefault(false)
             _storageNotice.value = o.mode == StorageMode.INTERIM && o.importError != null
             trust = loadTrust()
             if (!s.hasIdentity()) {
@@ -327,9 +354,9 @@ class AppGraph(private val app: Application) {
         } catch (e: KeyUnavailableException) {
             _phase.value = if (e.reason == KeyUnavailableReason.UNLOCK_WITH_CREDENTIAL) Phase.LockedNeedsCredential else Phase.Locked
         } catch (e: StorageCorruptException) {
-            _phase.value = Phase.Failed(e.message ?: "storage")
+            _phase.value = Phase.Failed(errorKind(e))
         } catch (e: Exception) {
-            _phase.value = Phase.Failed(e.javaClass.simpleName)
+            _phase.value = Phase.Failed(errorKind(e))
         }
     }
 
@@ -371,7 +398,7 @@ class AppGraph(private val app: Application) {
                     attachPush(engine, s)
                     watchRemoval(engine)
                 } catch (e: Exception) {
-                    _phase.value = Phase.Failed(e.javaClass.simpleName)
+                    _phase.value = Phase.Failed(errorKind(e))
                 }
             }
             onVisibilityOrStayChanged()
@@ -446,7 +473,27 @@ class AppGraph(private val app: Application) {
      * then the files, then back to onboarding. Holds the start/stop lock for all of it, so nothing opens the storage in between.
      * The result is not shown to anyone.
      */
-    private suspend fun duressWipe(): Boolean = mutex.withLock { DuressWipe(DuressSteps()).run() }
+    private suspend fun duressWipe(): Boolean = mutex.withLock { runDuressWipe().also { incompleteWipe.record(it) } }
+
+    private suspend fun runDuressWipe(): Boolean = DuressWipe(DuressSteps()).run()
+
+    private val incompleteWipe = IncompleteWipe(object : IncompleteWipe.Mark {
+        override fun isSet() = storage?.loadState(WIPE_MARK_BLOB) != null
+        override fun set(value: Boolean) {
+            val s = storage ?: return
+            if (value) s.saveState(WIPE_MARK_BLOB, byteArrayOf(1)) else s.deleteState(WIPE_MARK_BLOB)
+        }
+    })
+
+    /** Called when the app comes to the front: finish a duress wipe that could not confirm everything gone. */
+    fun retryIncompleteWipe() {
+        scope.launch {
+            mutex.withLock {
+                if (opened == null) loadLocked()
+                incompleteWipe.retry(storage?.hasIdentity(), ::runDuressWipe)
+            }
+        }
+    }
 
     private inner class DuressSteps : WipeSteps {
         override fun quiesce() {
@@ -516,9 +563,19 @@ class AppGraph(private val app: Application) {
 
     // ───── the one place that decides when Tor and the relay links run ─────
 
+    private val _deviceWarnings = MutableStateFlow(DeviceWarnings())
+    val deviceWarnings: StateFlow<DeviceWarnings> get() = _deviceWarnings
+
     fun setActivityVisible(visible: Boolean) {
         activityVisible = visible
+        // Looked at again at every return: the screen lock can be switched on or off while the app is in the background.
+        if (visible) refreshDeviceWarnings()
         onVisibilityOrStayChanged()
+    }
+
+    private fun refreshDeviceWarnings() {
+        val keyguard = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        _deviceWarnings.value = DeviceWarnings.of(keyguard.isDeviceSecure, Build.TAGS)
     }
 
     fun switchStayReachable(on: Boolean) {
@@ -539,6 +596,7 @@ class AppGraph(private val app: Application) {
                 // Backgrounded: the epoch of the rollback counter ends here (an older copy of the data directory cannot be verified any more).
                 rollbackCounter?.rotate()
             }
+            refreshCounterWarning()
         }
     }
 
@@ -659,7 +717,7 @@ class AppGraph(private val app: Application) {
                     prefs.edit().putString(KEY_POST_IMPORT, kind).putBoolean(KEY_AFTER_IMPORT_DONE, false).apply()
                     _phase.value = Phase.Loading
                 } catch (e: Exception) {
-                    _phase.value = Phase.Failed(e.javaClass.simpleName)
+                    _phase.value = Phase.Failed(errorKind(e))
                 }
             }
             if (phase.value is Phase.Loading) load()
@@ -702,8 +760,7 @@ class AppGraph(private val app: Application) {
     }
 
     private fun loadTrust(): TransparencyLog = try {
-        fun asset(name: String) = app.assets.open("trust/$name").use { it.readBytes().toString(Charsets.UTF_8) }
-        TransparencyLog.build(asset("transparency-log.ndjson"), asset("operator-key.pub.pem"), asset("operator-key-slh-dsa.pub.pem"))
+        TransparencyLog.evaluate(app.assets.open("trust/transparency-log.ndjson").use { it.readBytes() })
     } catch (e: Exception) {
         TransparencyLog.EMPTY
     }
@@ -714,6 +771,7 @@ class AppGraph(private val app: Application) {
         private const val KEY_AFTER_IMPORT_DONE = "post_import_after_done"
         private const val KEY_REMOVED = "removed_from_account"
         private const val PUSH_BLOB = "push"
+        private const val WIPE_MARK_BLOB = "wipe-retry"
         /** How long a duress wipe waits for the relays to acknowledge the push deregistration before it goes on regardless. */
         private const val PUSH_FORGET_WAIT_MILLIS = 1_000L
     }

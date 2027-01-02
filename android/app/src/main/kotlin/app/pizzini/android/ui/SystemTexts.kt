@@ -18,6 +18,7 @@ object SystemTexts {
     private val rules = listOf(
         Rule(Regex("Couldn't change this message\\. It may be too old or already deleted\\."), R.string.couldn_t_change_this_message_it_24839a),
         Rule(Regex("Couldn't encrypt this message\\. Try sending it again\\."), R.string.couldn_t_encrypt_this_message_18b495),
+        Rule(Regex("Added from your other device\\. Not verified here\\."), R.string.added_from_your_other_device_not_50fc00),
         Rule(Regex("You are no longer a member of this group\\."), R.string.you_are_no_longer_a_member_of_6071d9),
         Rule(Regex("Group encryption isn't ready yet, waiting for keys to arrive from other members\\."), R.string.group_encryption_isn_t_ready_yet_53ce14),
         Rule(Regex("Group integrity warning: someone signed two different versions of the same group action\\."), R.string.group_integrity_warning_someone_e6cdb7),

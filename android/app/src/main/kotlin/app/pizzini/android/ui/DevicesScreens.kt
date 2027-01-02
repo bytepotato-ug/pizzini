@@ -18,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -254,7 +253,7 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
                             StepText("2. " + stringResource(R.string.scan_the_code_it_shows_with_this_246cfc))
                             StepText("3. " + stringResource(R.string.both_devices_keep_working_586fd3))
                         }
-                        OutlinedTextField(
+                        PrivateTextField(
                             value = name,
                             onValueChange = { name = it },
                             singleLine = true,

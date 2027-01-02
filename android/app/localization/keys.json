@@ -315,8 +315,6 @@
     "This phone does not have enough free storage for your Pizzini data. Free up space and try again.",
     "This recovery key does not open this backup, or the file is damaged. Make sure you use the key shown when this backup was made.",
     "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.",
-    "This relay is NOT in any signed log entry.",
-    "This relay matches a signed operator log entry.",
     "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.",
     "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.",
     "Time for a backup",
@@ -532,7 +530,11 @@
     "Trial ended",
     "%lld days left in your free trial",
     "Free trial and purchase",
-    "Full version"
+    "Full version",
+    "Matches a signed build",
+    "This relay runs a build this app version does not know. Update the app.",
+    "The operator withdrew the build this relay runs.",
+    "The relay itself reports a build the operator signed into the log."
   ],
   "new": {
     "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead.": "Line under the message box when the chosen photo, video or audio file is of a format whose hidden data (location, time, device) cannot be removed, so the app did not send it.",
@@ -632,6 +634,18 @@
     "After the restore these devices were taken back: %@": "Line on the Linked devices screen of the main device after a backup was restored: the devices of the backup's list that answered in time and stay on the list. The placeholder is a list such as \"Device 2, Device 3\".",
     "These devices did not answer and were not taken back: %@. Link them again if they are yours.": "Line on the Linked devices screen of the main device after a backup was restored: the devices of the backup's list that did not answer in time and were left off the list. The placeholder is a list such as \"Device 2, Device 3\".",
     "Check that you know every device on this list.": "Last line of the notice on the Linked devices screen after a backup was restored: the person should recognise every device that is still listed.",
-    "A removed device keeps your identity key. Groups made before all members had the newest version stay open to it.": "Second sentence in the footer under the list of linked devices on Android: what removing a device cannot undo."
+    "A removed device keeps your identity key. Groups made before all members had the newest version stay open to it.": "Second sentence in the footer under the list of linked devices on Android: what removing a device cannot undo.",
+    "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Warning line in the chat list and in Settings, Security, when the phone has no PIN, pattern, password or fingerprint set.",
+    "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Warning line in the chat list and in Settings, Security. A best effort check, no guarantee either way. 'Rooted' is the Android term.",
+    "This file could not be saved on this phone. Ask the sender to send it again.": "In a chat, on the tile of a received file or voice message whose content could not be written to the phone.",
+    "Added from your other device. Not verified here.": "System line in the chat of a contact that was added on another device of this account.",
+    "Something went wrong in the background. Close Pizzini and open it again.": "Calm notice on the chat list when background work of the app failed.",
+    "Notifications are off for Pizzini, so you won’t be told about new messages.": "Settings screen, under an option that relies on notifications, while Android blocks the app's notifications.",
+    "Open notification settings": "Button that opens the system notification settings of the app.",
+    "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Warning on the chat list while the rollback protection can not be written.",
+    "Pizzini couldn’t read its saved data on this phone.": "Error message: the local database cannot be opened.",
+    "The saved data is from a newer version of Pizzini. Update the app.": "Error message: the database was written by a newer app version.",
+    "A security check failed, so this was not accepted.": "Error message: a signature or pairing check of the core rejected something.",
+    "That didn’t work. Please try again.": "General error message."
   }
 }

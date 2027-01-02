@@ -35,6 +35,11 @@ class RollbackCounterFile(private val file: File, private val keys: EpochKeys) :
     private var epoch: Long? = null
     private var last: ULong? = null
 
+    /** The last write or renewal did not work: until one does, a restored older copy may go unnoticed. */
+    @Volatile
+    var failing = false
+        private set
+
     @Synchronized
     override fun load(): RollbackCounterRead {
         keepThreadAttached()
@@ -66,7 +71,9 @@ class RollbackCounterFile(private val file: File, private val keys: EpochKeys) :
         try {
             val e = epoch ?: keys.rotate().also { epoch = it }
             write(e, generation)
+            failing = false
         } catch (x: Exception) {
+            failing = true
             throw HostException.Failed()
         }
     }
@@ -96,8 +103,10 @@ class RollbackCounterFile(private val file: File, private val keys: EpochKeys) :
             write(e, g)
             epoch = e
             keys.deleteEpochsBefore(e)
+            failing = false
             true
         } catch (x: Exception) {
+            failing = true
             false
         }
     }

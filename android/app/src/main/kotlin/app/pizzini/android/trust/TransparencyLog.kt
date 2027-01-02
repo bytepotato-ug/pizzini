@@ -1,48 +1,86 @@
 package app.pizzini.android.trust
 
+import android.util.Log
 import app.pizzini.ffi.PizziniException
-import app.pizzini.ffi.publicKeyFromPem
-import app.pizzini.ffi.transparencyVerifyEntry
+import app.pizzini.ffi.transparencyEvaluateLog
+import java.util.Base64
+
+/** What the log says about the binary a relay reports. Only entries for `pizzini-relay` can make a binary [VERIFIED]. */
+enum class Verdict {
+    VERIFIED,
+
+    /** The log is valid and does not name this binary (most often a relay newer than this app). */
+    MISMATCH,
+
+    /** The operator withdrew this binary with a signed entry. */
+    REVOKED,
+
+    /** There is no usable log, so nothing can be said. */
+    UNVERIFIABLE,
+}
 
 /**
- * The operator signed transparency log of relay binaries (docs/PROTOCOL.md 15), verified with the shared Rust code the way
- * `TransparencyLog.swift` does it: an entry counts only when BOTH the Ed25519 and the SLH-DSA signature verify against the
- * two operator public keys of this repository. A line that fails either one is dropped and counted, never trusted.
+ * The operator signed transparency log of relay binaries (docs/PROTOCOL.md 15), judged as a whole by the shared Rust code:
+ * both signatures on every line, the chain of lines, and the revocations. One bad line discards the whole log, because
+ * dropping only that line could bring a withdrawn build back.
  *
- * The log and the two keys are bundled in the APK (copied from the repository root at build time). There is no network
- * fetch: the app opens no socket of its own (docs/ANDROID-APP.md), so a relay that runs a build newer than this app's log
- * shows as "not found" until the app is updated. That is the failure that errs towards distrust.
+ * The log is bundled in the APK (copied from the repository root at build time) and the operator keys are compiled in
+ * ([TrustAnchors]). There is no network fetch: the app opens no socket of its own (docs/ANDROID-APP.md), so a relay that runs
+ * a build newer than this app's log shows as unknown until the app is updated. That is the failure that errs towards distrust.
  */
 class TransparencyLog private constructor(
-    /** Lowercase hex SHA-256 of every verified entry's binary. */
-    val verifiedBinaries: Set<String>,
-    val verifiedCount: Int,
-    val rejectedCount: Int,
+    private val relayBuilds: Set<String>,
+    private val revoked: Set<String>,
+    private val usable: Boolean,
+    /** Why the log was refused (`code:line`), null when it was accepted. */
+    val failure: String?,
 ) {
-    /** Does a relay that reports this binary digest run a build the operator signed? */
-    fun contains(binarySha256: ByteArray): Boolean = hex(binarySha256) in verifiedBinaries
+    /** The relay builds the log vouches for and has not withdrawn. */
+    val verifiedCount: Int get() = (relayBuilds - revoked).size
+
+    fun verdict(binarySha256: ByteArray): Verdict {
+        if (!usable) return Verdict.UNVERIFIABLE
+        val h = hex(binarySha256)
+        return when {
+            h in revoked -> Verdict.REVOKED
+            h in relayBuilds -> Verdict.VERIFIED
+            else -> Verdict.MISMATCH
+        }
+    }
 
     companion object {
-        /** No log at all (assets missing): every relay then reads as "not verified". */
-        val EMPTY = TransparencyLog(emptySet(), 0, 0)
+        private const val RELAY_BINARY = "pizzini-relay"
 
-        fun build(ndjson: String, ed25519Pem: String, slhDsaPem: String): TransparencyLog {
-            val ed = publicKeyFromPem(ed25519Pem)
-            val slh = publicKeyFromPem(slhDsaPem)
-            val ok = LinkedHashSet<String>()
-            var rejected = 0
-            var count = 0
-            for (line in ndjson.lineSequence()) {
-                if (line.isBlank()) continue
-                try {
-                    val e = transparencyVerifyEntry(line, ed, slh)
-                    ok.add(e.binarySha256.lowercase())
-                    count++
-                } catch (e: PizziniException) {
-                    rejected++
-                }
-            }
-            return TransparencyLog(ok, count, rejected)
+        /** No log at all (asset missing or refused): every relay then reads as unverifiable. */
+        val EMPTY = TransparencyLog(emptySet(), emptySet(), false, null)
+
+        private fun key(b64: String): ByteArray = Base64.getDecoder().decode(b64)
+
+        /**
+         * The core wants a recovery pair, and none is pinned yet. 32 zero bytes can not verify an SLH-DSA signature, and a
+         * line needs both signatures, so every line signed by a recovery key is refused.
+         */
+        private val unpinned get() = ByteArray(32)
+
+        fun evaluate(
+            log: ByteArray,
+            ed: ByteArray = key(TrustAnchors.OPERATOR_ED25519_B64),
+            slh: ByteArray = key(TrustAnchors.OPERATOR_SLH_DSA_B64),
+            recoveryEd: ByteArray = unpinned,
+            recoverySlh: ByteArray = unpinned,
+        ): TransparencyLog = try {
+            val s = transparencyEvaluateLog(log, ed, slh, recoveryEd, recoverySlh)
+            TransparencyLog(
+                s.builds.filter { it.binary == RELAY_BINARY }.map { it.binarySha256.lowercase() }.toSet(),
+                s.revoked.map { it.lowercase() }.toSet(),
+                true,
+                null,
+            )
+        } catch (e: PizziniException) {
+            val why = if (e is PizziniException.TransparencyLog) "${e.code}:${e.line}" else e.javaClass.simpleName
+            // The code and the line number only; nothing of this is about a user.
+            Log.w("Pizzini", "transparency log refused: $why")
+            TransparencyLog(emptySet(), emptySet(), false, why)
         }
 
         fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }

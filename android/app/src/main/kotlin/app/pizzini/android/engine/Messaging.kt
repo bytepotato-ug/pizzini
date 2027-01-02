@@ -1,5 +1,6 @@
 package app.pizzini.android.engine
 
+import app.pizzini.android.trust.Verdict
 import app.pizzini.android.security.KeyProtection
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,8 @@ data class ConnectionState(
     val torPercent: Int = 0,
     val torReady: Boolean = false,
     val torFailed: Boolean = false,
+    /** Background work gave up; the app has to be opened again. */
+    val failed: Boolean = false,
     val relaysOnline: Int = 0,
     val relaysTotal: Int = 0,
 )
@@ -47,6 +50,8 @@ data class AttachmentInfo(
     val isImage: Boolean,
     val available: Boolean,
     val warning: FileWarning,
+    /** The phone could not write the file when it arrived. */
+    val saveFailed: Boolean = false,
 )
 
 sealed interface ChatRow {
@@ -170,7 +175,7 @@ data class RelayReport(
     val crateVersion: String,
     val gitSha: String,
     val binarySha256Hex: String,
-    val inTransparencyLog: Boolean,
+    val verdict: Verdict,
 )
 
 sealed interface AddResult {
@@ -183,7 +188,7 @@ sealed interface AddResult {
     /** The card is of a contact the user blocked (`MessengerError::Blocked`): unblock first. */
     data object Blocked : AddResult
     data object NotACard : AddResult
-    data class Failed(val message: String) : AddResult
+    data class Failed(val kind: ErrorKind) : AddResult
 }
 
 sealed interface SendResultUi {
