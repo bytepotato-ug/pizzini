@@ -542,6 +542,8 @@
     <string name="this_message_was_deleted_877be1">"Det här meddelandet raderades"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Den här telefonen har inte tillräckligt med ledigt lagringsutrymme för din Pizzini-data. Frigör utrymme och försök igen."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Den här telefonen lämnar inte ut nycklar efter upplåsning med ansikte eller fingeravtryck. Pizzinis nyckel förvaras fortfarande i en säker maskinvarukrets, men är inte längre knuten till telefonens upplåsta tillstånd."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Den här telefonen har inget skärmlås, så inget skärmlås skyddar Pizzinis nycklar. Ställ in ett i telefonens inställningar."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Den här telefonen kan vara rootad. Appar med rootbehörighet kan läsa det som Pizzini visar och sparar. Kontrollen kan missa saker och kan ha fel."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Den här telefonen lämnar bara ut Pizzinis nyckel efter upplåsning med din pinkod, ditt mönster eller ditt lösenord. Lås telefonen, lås upp den med din pinkod, ditt mönster eller ditt lösenord och tryck sedan på Försök igen. Pizzini åtgärdar det här till nästa gång."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Den här återställningsnyckeln öppnar inte säkerhetskopian, eller så är filen skadad. Använd nyckeln som visades när säkerhetskopian gjordes."</string>
     <string name="this_relay_can_t_accept_another_271544">"Det här reläet kan inte ta emot ytterligare en postkvantidentitet just nu. Dina andra reläer kan fortfarande fungera. Pizzini försöker igen ungefär en gång i timmen."</string>

@@ -71,6 +71,40 @@ class DuressWipe(private val steps: WipeSteps, private val keyRetries: Int = 2) 
 }
 
 /**
+ * A duress wipe that could not confirm everything gone is finished the next time the app comes to the front. The mark for that
+ * lives where nobody without the keys can see it (a sealed blob of the fresh storage, which a fresh install has too), so the
+ * emptied phone looks no different for it.
+ */
+class IncompleteWipe(private val mark: Mark) {
+    interface Mark {
+        fun isSet(): Boolean
+        fun set(value: Boolean)
+    }
+
+    /** Also held in memory: a wipe that failed badly enough may have no storage to write into. */
+    private var pending = false
+
+    fun record(complete: Boolean) {
+        pending = !complete
+        // A failed write leaves the memory of this process, which is all there is then.
+        runCatching { mark.set(!complete) }
+    }
+
+    /**
+     * [hasIdentity]: false is the state the wipe leaves behind, where erasing again costs nothing. True means somebody has set
+     * the app up anew, and that identity is never erased: the mark is dropped instead. Null: not known yet, try again later.
+     */
+    suspend fun retry(hasIdentity: Boolean?, wipe: suspend () -> Boolean) {
+        if (!pending && !runCatching { mark.isSet() }.getOrDefault(false)) return
+        when (hasIdentity) {
+            null -> return
+            true -> record(complete = true)
+            false -> record(wipe())
+        }
+    }
+}
+
+/**
  * The slowest duress wipe seen in this process, kept in memory only: a stored value would itself be a trace of a wipe. Once a wipe
  * has overrun the fixed part of the ceiling, every later entry is padded past it, so the overrun cannot be told apart a second time.
  */

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         // The lock decision comes before anything else (docs/ANDROID-APP.md, "App passcode").
         graph.lock.controller.onForegrounded()
         graph.ensureLoaded()
+        graph.retryIncompleteWipe()
         graph.setActivityVisible(true)
         // The trial may have ended or a purchase been refunded meanwhile.
         graph.unlock.start()

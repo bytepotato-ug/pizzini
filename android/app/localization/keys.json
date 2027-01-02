@@ -634,6 +634,8 @@
     "After the restore these devices were taken back: %@": "Line on the Linked devices screen of the main device after a backup was restored: the devices of the backup's list that answered in time and stay on the list. The placeholder is a list such as \"Device 2, Device 3\".",
     "These devices did not answer and were not taken back: %@. Link them again if they are yours.": "Line on the Linked devices screen of the main device after a backup was restored: the devices of the backup's list that did not answer in time and were left off the list. The placeholder is a list such as \"Device 2, Device 3\".",
     "Check that you know every device on this list.": "Last line of the notice on the Linked devices screen after a backup was restored: the person should recognise every device that is still listed.",
-    "A removed device keeps your identity key. Groups made before all members had the newest version stay open to it.": "Second sentence in the footer under the list of linked devices on Android: what removing a device cannot undo."
+    "A removed device keeps your identity key. Groups made before all members had the newest version stay open to it.": "Second sentence in the footer under the list of linked devices on Android: what removing a device cannot undo.",
+    "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Warning line in the chat list and in Settings, Security, when the phone has no PIN, pattern, password or fingerprint set.",
+    "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Warning line in the chat list and in Settings, Security. A best effort check, no guarantee either way. 'Rooted' is the Android term."
   }
 }

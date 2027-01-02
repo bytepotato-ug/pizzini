@@ -541,6 +541,8 @@
     <string name="this_message_was_deleted_877be1">"Bu mesaj silindi"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Bu telefonda Pizzini verileriniz için yeterli boş depolama alanı yok. Yer açın ve yeniden deneyin."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Bu telefon, yüz veya parmak izi ile kilit açıldıktan sonra anahtarları vermiyor. Pizzini anahtarı hâlâ güvenli donanım yongasında tutuluyor, ancak artık telefonun kilidinin açık olma durumuna bağlı değil."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Bu telefonda ekran kilidi yok, bu yüzden Pizzini’nin anahtarlarını koruyan bir ekran kilidi de yok. Telefonun ayarlarından bir tane belirleyin."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Bu telefon rootlanmış olabilir. Root yetkisine sahip uygulamalar, Pizzini’nin gösterdiklerini ve sakladıklarını okuyabilir. Bu denetim bazı şeyleri kaçırabilir ve yanılabilir."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Bu telefon, Pizzini anahtarını yalnızca PIN, desen veya parolanızla kilidi açıldıktan sonra verir. Telefonu kilitleyin, PIN, desen veya parolanızla kilidini açın, ardından Yeniden dene düğmesine dokunun. Pizzini bunu bir sonraki sefer için düzeltir."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Bu kurtarma anahtarı bu yedeği açmıyor ya da dosya hasarlı. Bu yedek alınırken gösterilen anahtarı kullandığınızdan emin olun."</string>
     <string name="this_relay_can_t_accept_another_271544">"Bu aktarıcı şu anda başka bir kuantum sonrası kimliği kabul edemiyor. Diğer aktarıcılarınız yine de çalışıyor olabilir. Pizzini yaklaşık saatte bir yeniden dener."</string>

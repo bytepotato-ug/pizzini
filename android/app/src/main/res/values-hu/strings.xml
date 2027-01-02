@@ -541,6 +541,8 @@
     <string name="this_message_was_deleted_877be1">"Ez az üzenet törölve lett"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ezen a telefonon nincs elég szabad hely a Pizzini adataihoz. Szabadítson fel helyet, és próbálja újra."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Ez a telefon arc- vagy ujjlenyomatos feloldás után nem adja ki a kulcsokat. A Pizzini kulcsát továbbra is biztonságos hardverchip őrzi, de már nem kötődik a telefon feloldott állapotához."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Ezen a telefonon nincs képernyőzár, így a Pizzini kulcsait semmilyen képernyőzár nem védi. Állíts be egyet a telefon beállításaiban."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Lehet, hogy ez a telefon rootolva van. A root jogosultságú alkalmazások elolvashatják, amit a Pizzini megjelenít és tárol. Az ellenőrzés nem vesz észre mindent, és tévedhet is."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Ez a telefon csak akkor adja ki a Pizzini kulcsát, ha PIN-kóddal, mintával vagy jelszóval oldotta fel. Zárolja a telefont, oldja fel PIN-kóddal, mintával vagy jelszóval, majd koppintson a Próbálja újra elemre. A Pizzini ezt a következő alkalomra kijavítja."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Ez a helyreállítási kulcs nem nyitja meg ezt a mentést, vagy a fájl sérült. Azt a kulcsot használja, amely a mentés készítésekor megjelent."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ez a relé jelenleg nem tud elfogadni újabb posztkvantum-identitást. Az Ön többi relé továbbra is működhet. A Pizzini nagyjából óránként újra megpróbálja."</string>

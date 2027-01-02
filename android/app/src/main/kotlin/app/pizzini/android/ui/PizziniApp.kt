@@ -99,7 +99,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             onAdd = { if (unlock.requireFullUse()) push("add") },
             onMyCard = { push("card") },
             onSettings = { push("settings") },
-            banner = { UnlockBanner(unlock); BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
+            banner = { DeviceWarningLines(graph, Modifier.padding(horizontal = 16.dp)); UnlockBanner(unlock); BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
             onNewGroup = { if (unlock.requireFullUse()) push("newgroup") },
         )
         ChatRoute.isChat(route) -> ChatRoute.parse(route).let { (scope, focus) -> ChatScreen(

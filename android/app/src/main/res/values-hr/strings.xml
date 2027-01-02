@@ -544,6 +544,8 @@
     <string name="this_message_was_deleted_877be1">"Ova je poruka obrisana"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ovaj telefon nema dovoljno slobodnog prostora za vaše podatke aplikacije Pizzini. Oslobodite prostor i pokušajte ponovno."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Ovaj telefon ne otpušta ključeve nakon otključavanja licem ili otiskom prsta. Pizzinijev ključ i dalje je pohranjen u sigurnom hardverskom čipu, ali više nije vezan uz otključano stanje telefona."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Ovaj telefon nema zaključavanje zaslona, pa ključeve Pizzinija ne štiti nijedno. Postavite ga u postavkama telefona."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Ovaj je telefon možda rootan. Aplikacije s root ovlastima mogu čitati ono što Pizzini prikazuje i pohranjuje. Ova provjera može nešto propustiti i može pogriješiti."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Ovaj telefon otpušta Pizzinijev ključ samo nakon otključavanja PIN-om, uzorkom ili lozinkom. Zaključajte telefon, otključajte ga PIN-om, uzorkom ili lozinkom, a zatim dodirnite „Pokušaj ponovno“. Pizzini će to popraviti za sljedeći put."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Ovaj ključ za oporavak ne otvara ovu sigurnosnu kopiju ili je datoteka oštećena. Koristite ključ prikazan pri izradi ove sigurnosne kopije."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ovaj relej trenutačno ne može prihvatiti još jedan postkvantni identitet. Vaši ostali releji možda i dalje rade. Pizzini pokušava ponovno otprilike jednom na sat."</string>

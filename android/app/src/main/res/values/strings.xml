@@ -545,6 +545,8 @@
     <string name="this_message_was_deleted_877be1">"This message was deleted"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"This phone does not have enough free storage for your Pizzini data. Free up space and try again."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"This phone does not release keys after a face or fingerprint unlock. Pizzini's key is still kept in secure hardware, but it is no longer tied to the unlocked state of the phone."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"This phone only releases Pizzini's key after an unlock with your PIN, pattern or password. Lock the phone, unlock it with your PIN, pattern or password, then tap Try again. Pizzini fixes this for the next time."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"This recovery key does not open this backup, or the file is damaged. Make sure you use the key shown when this backup was made."</string>
     <string name="this_relay_can_t_accept_another_271544">"This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour."</string>

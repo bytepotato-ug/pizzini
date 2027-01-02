@@ -547,6 +547,8 @@
     <string name="this_message_was_deleted_877be1">"Ta wiadomość została usunięta"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Ten telefon nie ma dość wolnej pamięci na twoje dane Pizzini. Zwolnij miejsce i spróbuj ponownie."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Ten telefon nie udostępnia kluczy po odblokowaniu twarzą lub odciskiem palca. Klucz Pizzini nadal jest przechowywany w bezpiecznym układzie sprzętowym, ale nie jest już powiązany ze stanem odblokowania telefonu."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Ten telefon nie ma blokady ekranu, więc kluczy Pizzini nie chroni żadna blokada. Ustaw ją w ustawieniach telefonu."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Ten telefon może być zrootowany. Aplikacje z uprawnieniami roota mogą odczytać to, co Pizzini wyświetla i przechowuje. To sprawdzenie może coś przeoczyć i może się mylić."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Ten telefon udostępnia klucz Pizzini dopiero po odblokowaniu kodem PIN, wzorem lub hasłem. Zablokuj telefon, odblokuj go kodem PIN, wzorem lub hasłem, a potem stuknij Spróbuj ponownie. Pizzini naprawi to na przyszłość."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Ten klucz odzyskiwania nie otwiera tej kopii zapasowej albo plik jest uszkodzony. Użyj klucza pokazanego podczas tworzenia tej kopii zapasowej."</string>
     <string name="this_relay_can_t_accept_another_271544">"Ten przekaźnik nie może teraz przyjąć kolejnej tożsamości postkwantowej. Twoje pozostałe przekaźniki mogą nadal działać. Pizzini ponawia próbę mniej więcej raz na godzinę."</string>

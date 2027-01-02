@@ -6,10 +6,14 @@ import app.pizzini.android.engine.ArtiRuntime
 import app.pizzini.android.voice.VoiceNotes
 import app.pizzini.android.engine.PizziniEngine
 import android.app.NotificationManager
+import android.app.KeyguardManager
+import android.os.Build
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
 import app.pizzini.android.lock.DuressWipe
+import app.pizzini.android.lock.IncompleteWipe
+import app.pizzini.android.security.DeviceWarnings
 import app.pizzini.android.lock.LockController
 import app.pizzini.android.lock.LockCoordinator
 import app.pizzini.android.lock.PasscodeVerifier
@@ -446,7 +450,27 @@ class AppGraph(private val app: Application) {
      * then the files, then back to onboarding. Holds the start/stop lock for all of it, so nothing opens the storage in between.
      * The result is not shown to anyone.
      */
-    private suspend fun duressWipe(): Boolean = mutex.withLock { DuressWipe(DuressSteps()).run() }
+    private suspend fun duressWipe(): Boolean = mutex.withLock { runDuressWipe().also { incompleteWipe.record(it) } }
+
+    private suspend fun runDuressWipe(): Boolean = DuressWipe(DuressSteps()).run()
+
+    private val incompleteWipe = IncompleteWipe(object : IncompleteWipe.Mark {
+        override fun isSet() = storage?.loadState(WIPE_MARK_BLOB) != null
+        override fun set(value: Boolean) {
+            val s = storage ?: return
+            if (value) s.saveState(WIPE_MARK_BLOB, byteArrayOf(1)) else s.deleteState(WIPE_MARK_BLOB)
+        }
+    })
+
+    /** Called when the app comes to the front: finish a duress wipe that could not confirm everything gone. */
+    fun retryIncompleteWipe() {
+        scope.launch {
+            mutex.withLock {
+                if (opened == null) loadLocked()
+                incompleteWipe.retry(storage?.hasIdentity(), ::runDuressWipe)
+            }
+        }
+    }
 
     private inner class DuressSteps : WipeSteps {
         override fun quiesce() {
@@ -516,9 +540,19 @@ class AppGraph(private val app: Application) {
 
     // ───── the one place that decides when Tor and the relay links run ─────
 
+    private val _deviceWarnings = MutableStateFlow(DeviceWarnings())
+    val deviceWarnings: StateFlow<DeviceWarnings> get() = _deviceWarnings
+
     fun setActivityVisible(visible: Boolean) {
         activityVisible = visible
+        // Looked at again at every return: the screen lock can be switched on or off while the app is in the background.
+        if (visible) refreshDeviceWarnings()
         onVisibilityOrStayChanged()
+    }
+
+    private fun refreshDeviceWarnings() {
+        val keyguard = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        _deviceWarnings.value = DeviceWarnings.of(keyguard.isDeviceSecure, Build.TAGS)
     }
 
     fun switchStayReachable(on: Boolean) {
@@ -713,6 +747,7 @@ class AppGraph(private val app: Application) {
         private const val KEY_AFTER_IMPORT_DONE = "post_import_after_done"
         private const val KEY_REMOVED = "removed_from_account"
         private const val PUSH_BLOB = "push"
+        private const val WIPE_MARK_BLOB = "wipe-retry"
         /** How long a duress wipe waits for the relays to acknowledge the push deregistration before it goes on regardless. */
         private const val PUSH_FORGET_WAIT_MILLIS = 1_000L
     }
