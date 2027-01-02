@@ -88,6 +88,12 @@
 #define PIZZINI_ERR_PQ_AUTH -13
 
 /**
+ * A received envelope whose sender certificate carries the contact's signature but expired too long ago: the host may
+ * ask the user to check the clock.
+ */
+#define PIZZINI_ERR_CERT_EXPIRED -16
+
+/**
  * Wire size of a `message_id`: a 16-byte opaque identifier the host
  * mints per message and the relay never sees (it rides inside the
  * USMC contents header).

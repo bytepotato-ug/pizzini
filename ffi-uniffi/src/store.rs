@@ -129,7 +129,7 @@ impl PizziniStore {
                 is_duplicate: r.is_duplicate,
                 was_prekey: r.was_prekey,
             }),
-            Err(SealReceiveError::BadSignature(_)) => Err(PizziniError::BadSignature),
+            Err(SealReceiveError::BadSignature(_) | SealReceiveError::CertificateExpired) => Err(PizziniError::BadSignature),
             Err(SealReceiveError::UnknownDevice) | Err(SealReceiveError::DeviceProof) => {
                 Err(PizziniError::DeviceGate)
             }

@@ -87,6 +87,10 @@ pub const PIZZINI_ERR_PAIR_AUTH: i32 = -12;
 /// carries no valid post-quantum identity proof (docs/PROTOCOL.md 11.11). Nothing was changed.
 pub const PIZZINI_ERR_PQ_AUTH: i32 = -13;
 
+/// A received envelope whose sender certificate carries the contact's signature but expired too long ago: the host may
+/// ask the user to check the clock.
+pub const PIZZINI_ERR_CERT_EXPIRED: i32 = -16;
+
 // ───── Version ─────────────────────────────────────────────────────────
 
 /// Returns a static null-terminated UTF-8 string with the crate version.
@@ -2055,6 +2059,7 @@ unsafe fn seal_receive_impl(
     let mut received = match s.seal_receive_opened(usmc) {
         Ok(r) => r,
         Err(SealReceiveError::BadSignature(_)) => return PIZZINI_ERR_BAD_SIGNATURE,
+        Err(SealReceiveError::CertificateExpired) => return PIZZINI_ERR_CERT_EXPIRED,
         // A device the gate does not accept: dropped like a forged sender.
         Err(SealReceiveError::UnknownDevice) | Err(SealReceiveError::DeviceProof) => {
             return PIZZINI_ERR_DEVICE_GATE

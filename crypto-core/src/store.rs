@@ -373,6 +373,11 @@ const SENDER_CERT_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// 23-day skew window where the same condition could apply, and bounds
 /// it tighter under the same RFC-1305-typical clock-skew expectations.
 const SENDER_CERT_REFRESH_MARGIN_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+/// How far past its expiry a received sender certificate is still taken. The certificate is signed by the contact's own
+/// identity, so its age says little about the sender; what it mostly measures is a wrong clock here or a message that
+/// waited in a queue. Replays are caught by the ratchet.
+const SENDER_CERT_EXPIRY_TOLERANCE_MS: u64 = 3 * 24 * 60 * 60 * 1000;
 /// HKDF info string for the long-term delivery-token signing key. Stable
 /// across versions: rotating it is equivalent to rotating every peer's
 /// stash in lock-step, which we don't want as a side effect of an
@@ -802,6 +807,22 @@ pub fn sender_key_distribution_id(skdm_bytes: &[u8]) -> Option<[u8; SENDER_KEY_D
     SenderKeyDistributionMessage::try_from(skdm_bytes).ok()?.distribution_id().ok().map(|id| *id.as_bytes())
 }
 
+/// Validate a received sender certificate against the contact's identity at `now_ms`, with the expiry tolerance.
+fn check_sender_certificate(cert: &SenderCertificate, root: &PublicKey, now_ms: u64) -> Result<(), SealReceiveError> {
+    let at = Timestamp::from_epoch_millis(now_ms.saturating_sub(SENDER_CERT_EXPIRY_TOLERANCE_MS));
+    if cert.validate(root, at)? {
+        return Ok(());
+    }
+    // At time zero nothing is expired, so what still fails there fails on a signature.
+    if cert.validate(root, Timestamp::from_epoch_millis(0))? {
+        return Err(SealReceiveError::CertificateExpired);
+    }
+    // Attacker-attributable: the certificate does not validate against the contact's pinned identity.
+    Err(SealReceiveError::BadSignature(SignalProtocolError::InvalidArgument(
+        "sealed sender certificate does not validate against the contact's identity".into(),
+    )))
+}
+
 /// A signer for `Q_dev` that keeps the private key outside this process (CryptoKit's `SecureEnclave.MLDSA65` on iOS and macOS
 /// 26 and later). The core asks it for the public key once and for a signature whenever one is needed.
 pub trait PqDeviceSigner: Send + Sync {
@@ -1028,6 +1049,9 @@ pub struct SealReceived {
 pub enum SealReceiveError {
     /// Cert-validation failure or unknown-sender contact-gate rejection.
     BadSignature(SignalProtocolError),
+    /// The certificate carries the contact's signature but expired more than the tolerance ago. One of the two clocks
+    /// is wrong, or the envelope is very old. Nothing was decrypted.
+    CertificateExpired,
     /// The envelope verified (known contact, valid certificate) but names a
     /// device the receive gate does not accept for that identity (a device
     /// absent from the newest device list, or our own device id). Nothing
@@ -3706,20 +3730,12 @@ impl DeviceStore {
         }
 
         let trust_root = IdentityKey::decode(&claimed_bytes)?;
-        let validation_time = Timestamp::from_epoch_millis(now_millis());
-        if !usmc.sender()?.validate(trust_root.public_key(), validation_time)? {
+        if let Err(e) = check_sender_certificate(usmc.sender()?, trust_root.public_key(), now_millis()) {
             crypto_diag!(
                 "seal_receive: cert validation failed for sender {}",
                 hex_lower(&claimed_bytes)
             );
-            // Attacker-attributable: the embedded sealed-sender certificate
-            // does not validate against the contact's pinned identity.
-            return Err(SealReceiveError::BadSignature(
-                SignalProtocolError::InvalidArgument(
-                    "sealed sender certificate does not validate against the contact's identity"
-                        .into(),
-                ),
-            ));
+            return Err(e);
         }
 
         // Device gate (docs/PROTOCOL.md 11.9): the certificate is self-signed
@@ -7204,6 +7220,24 @@ mod tests {
         assert!(!ct_peer_contains(&peers, &absent));
         assert!(!ct_peer_contains(&peers, &[5u8; 32])); // wrong length
         assert!(!ct_peer_contains(&[], &first)); // empty contact list
+    }
+
+    #[test]
+    fn an_expired_sender_certificate_is_taken_within_the_tolerance_only() {
+        let mut sender = DeviceStore::fresh().unwrap();
+        let cert = sender.ensure_sender_certificate_inner().unwrap().clone();
+        let root = IdentityKey::decode(&sender.identity_public_bytes()).unwrap();
+        let expires = cert.expiration().unwrap().epoch_millis();
+        let day = 24 * 60 * 60 * 1000;
+        assert!(check_sender_certificate(&cert, root.public_key(), expires + 2 * day).is_ok());
+        assert!(matches!(
+            check_sender_certificate(&cert, root.public_key(), expires + 4 * day),
+            Err(SealReceiveError::CertificateExpired)
+        ));
+        let other = IdentityKey::decode(&DeviceStore::fresh().unwrap().identity_public_bytes()).unwrap();
+        for now in [expires - day, expires + 4 * day] {
+            assert!(matches!(check_sender_certificate(&cert, other.public_key(), now), Err(SealReceiveError::BadSignature(_))));
+        }
     }
 
     #[test]

@@ -313,7 +313,7 @@ fn restored_contact_loses_its_sessions_but_keeps_its_pq_list_pin() {
 #[test]
 fn same_counter_attestation_cannot_remove_an_already_authenticated_device_key() {
     let (mut owner, mut recipient, identity, _) = pair();
-    let mut device = linked_device(&mut owner, 2);
+    let device = linked_device(&mut owner, 2);
     let (wire, original) = publish(&mut owner, NOW as u32 - 200, &[(2, device.device_public_bytes())]);
     adopt(&mut recipient, &identity, &original).unwrap();
     assert!(!recipient.pq_dev_proof_required(&identity, 2));

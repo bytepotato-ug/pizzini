@@ -221,6 +221,7 @@ pub enum MessengerEventRecord {
     /// (a banner). The core saves again by itself and sends this once per change.
     StorageHealth { failing: bool },
     InternalError { poisoned: bool },
+    ClockCheck { peer: Vec<u8> },
     Diag { line: String },
     /// The relay's self report on one link; compare `binary_sha256` with the transparency log.
     RelayStatus { relay: String, status: crate::client::RelayStatusRecord },
@@ -504,6 +505,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
         MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
         MessengerEvent::StorageHealth { failing } => MessengerEventRecord::StorageHealth { failing },
         MessengerEvent::InternalError { poisoned } => MessengerEventRecord::InternalError { poisoned },
+        MessengerEvent::ClockCheck { peer } => MessengerEventRecord::ClockCheck { peer },
         MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
         MessengerEvent::RelayStatus { relay, status } => MessengerEventRecord::RelayStatus { relay, status: status.into() },
         MessengerEvent::RelayPqRefused { relay, reason, days } => MessengerEventRecord::RelayPqRefused { relay, reason, days },

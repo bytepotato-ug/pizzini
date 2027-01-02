@@ -46,6 +46,14 @@ use crate::refresh::{BundleDecision, Start as RefreshStart, SessionRefresher};
 use crate::token::{self, Chain, Token};
 use crate::wire::Incoming;
 
+/// The shortest time between two [`MessengerEvent::ClockCheck`], in seconds.
+const CLOCK_CHECK_EVERY_SECS: f64 = 24.0 * 60.0 * 60.0;
+
+/// Whether another [`MessengerEvent::ClockCheck`] is due. A clock set back since the last one does not keep it quiet.
+fn clock_check_due(last: Option<f64>, now: f64) -> bool {
+    !last.is_some_and(|at| now >= at && now - at < CLOCK_CHECK_EVERY_SECS)
+}
+
 /// Seconds since 1970. A test substitutes its own.
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
@@ -294,6 +302,9 @@ pub enum MessengerEvent {
     /// Something inside the messenger failed and was dropped (a panic, caught in builds that unwind). With `poisoned` the
     /// state in memory may be half updated.
     InternalError { poisoned: bool },
+    /// A message of `peer` was refused because its certificate expired long ago: the host asks the user to check the
+    /// device's clock. At most one per [`CLOCK_CHECK_EVERY_SECS`], not one per message.
+    ClockCheck { peer: Vec<u8> },
     /// A line for the host's diagnostic log (no key material, no content).
     Diag(String),
     /// The answer to `PizziniClient::request_status` on one relay link.
@@ -409,6 +420,8 @@ struct State {
     /// (contact, device) pairs that were unblocked and still wait for a new chain. In memory only: after a restart the
     /// register of issued chains says the same (revoked rows and no active one).
     chains_owed: HashSet<(Vec<u8>, u8)>,
+    /// When the last [`MessengerEvent::ClockCheck`] went out.
+    clock_check_at: Option<f64>,
     /// The chains this device issued to its contacts ([`crate::issued`]); persisted, never part of a backup.
     issued: Vec<crate::issued::IssuedChain>,
     /// Per relay: when the issued chains were last announced on a connection, and the connection they belong to (memory only).
@@ -527,6 +540,7 @@ impl Messenger {
                 rotation_requested_at: HashMap::new(),
                 chain_refresh_served: HashMap::new(),
                 chains_owed: HashSet::new(),
+                clock_check_at: None,
                 issued: Vec::new(),
                 announcer: announce::Announcer::default(),
                 decoy_last: HashMap::new(),
@@ -606,6 +620,19 @@ impl Messenger {
         let poisoned = self.0.state.is_poisoned();
         self.diag(format!("internal error in {what}, dropped (state poisoned: {poisoned})"));
         self.emit(MessengerEvent::InternalError { poisoned }).await;
+    }
+
+    /// Tell the host to have the clock checked, at most once per [`CLOCK_CHECK_EVERY_SECS`].
+    async fn note_clock_check(&self, peer: Vec<u8>) {
+        let now = self.now();
+        {
+            let mut st = self.st();
+            if !clock_check_due(st.clock_check_at, now) {
+                return;
+            }
+            st.clock_check_at = Some(now);
+        }
+        self.emit(MessengerEvent::ClockCheck { peer }).await;
     }
 
     fn st(&self) -> MutexGuard<'_, State> {
@@ -1451,6 +1478,13 @@ impl Messenger {
                 self.hold_gated_frame(sealed, pipe == "chain-seed-frame").await;
                 None
             }
+            Err(SealReceiveError::CertificateExpired) => {
+                self.diag(format!("{pipe}: sender certificate expired"));
+                if let Some(peer) = self.with_store(|s| s.peek_sealed_sender(sealed)).flatten() {
+                    self.note_clock_check(peer).await;
+                }
+                None
+            }
             Err(e) => {
                 self.diag(format!("{pipe}: decrypt failed: {}", match e {
                     SealReceiveError::BadSignature(_) => "unknown sender or bad certificate",
@@ -2287,5 +2321,20 @@ fn inner_name(i: &Inner) -> &'static str {
         Inner::DeviceList(_) => "deviceList",
         Inner::PqDeviceList(_) => "pqDeviceList",
         _ => "inner",
+    }
+}
+
+#[cfg(test)]
+mod clock_check_tests {
+    use super::*;
+
+    #[test]
+    fn one_clock_check_per_day_not_per_message() {
+        let t = 1_800_000_000.0;
+        assert!(clock_check_due(None, t));
+        assert!(!clock_check_due(Some(t), t));
+        assert!(!clock_check_due(Some(t), t + CLOCK_CHECK_EVERY_SECS - 1.0));
+        assert!(clock_check_due(Some(t), t + CLOCK_CHECK_EVERY_SECS));
+        assert!(clock_check_due(Some(t), t - 3600.0), "clock set back");
     }
 }
