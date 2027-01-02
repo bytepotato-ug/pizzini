@@ -330,6 +330,7 @@ struct ContentView: View {
                 NavigationStack {
                     SettingsView(store: store)
                 }
+                .screenCaptureShielded()
             }
         }
         // F-602 + integrity + screenshot-degraded banners. Hoisted to

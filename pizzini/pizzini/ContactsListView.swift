@@ -411,6 +411,7 @@ struct ContactsListView: View {
         .listStyle(.plain)
         .sheet(isPresented: $showNewGroupSheet) {
             NewGroupSheet(store: store, onDismiss: { showNewGroupSheet = false })
+                .screenCaptureShielded()
         }
         .confirmationDialog(
             "Delete contact?",

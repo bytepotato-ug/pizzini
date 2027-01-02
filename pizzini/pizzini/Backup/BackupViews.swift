@@ -105,6 +105,7 @@ struct BackupAndTransferSection: View {
         }
         .sheet(isPresented: $showSetup) {
             RecoveryKeySetupView(manager: manager) { createBackupAfterSetup() }
+                .screenCaptureShielded()
         }
         .fileExporter(
             isPresented: $showExporter,
@@ -362,6 +363,7 @@ struct RecoveryKeyScreen: View {
         }
         .sheet(isPresented: $showSetup) {
             RecoveryKeySetupView(manager: manager) {}
+                .screenCaptureShielded()
         }
     }
 }
