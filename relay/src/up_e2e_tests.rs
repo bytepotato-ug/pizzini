@@ -916,7 +916,7 @@ async fn a_chain_over_its_limit_wakes_nothing_while_another_chain_does() {
         assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
         quiet(&gate).await;
     }
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
     assert_eq!(gate.in_flight_len(), 0, "a refused wake-up does not stay in flight");
     assert_eq!(maybe_send_push(&recipient, &CHAIN_B, &tokens, &senders, &gate).await, WakeOutcome::Started);
     quiet(&gate).await;
@@ -931,7 +931,7 @@ async fn the_recipient_bucket_holds_however_many_chains_there_are() {
         assert_eq!(maybe_send_push(&recipient, &[n; 16], &tokens, &senders, &gate).await, WakeOutcome::Started);
         quiet(&gate).await;
     }
-    assert_eq!(maybe_send_push(&recipient, &[9; 16], &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    assert_eq!(maybe_send_push(&recipient, &[9; 16], &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
     assert_eq!(server.hits().len(), 3);
 }
 
@@ -974,7 +974,7 @@ async fn the_stricter_of_target_budget_and_time_limits_decides() {
     assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
     quiet(&gate).await;
     for _ in 0..30 {
-        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
     }
     let now = std::time::Instant::now();
     for i in 0..9 {
@@ -1022,15 +1022,15 @@ async fn a_held_back_wakeup_is_made_up_for_exactly_once() {
     // Held back by the chain limit: owed one wake-up. Five more messages in
     // the meantime owe nothing more: one task per recipient.
     for _ in 0..5 {
-        if maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await == WakeOutcome::Limited {
-            defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &off.routes, &off.pending);
+        if maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await == WakeOutcome::Limited(PushKind::UnifiedPush) {
+            defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &off.routes, &off.pending);
         }
     }
     assert_eq!(server.hits().len(), 1, "nothing goes out before the refill");
     eventually(|| async { server.hits().len() == 2 }).await;
     tokio::time::sleep(Duration::from_millis(900)).await;
     assert_eq!(server.hits().len(), 2, "made up for once, not repeatedly");
-    assert!(gate.owed.lock().unwrap().is_empty(), "the owed note is cleared");
+    assert!(gate.unified.owed.lock().unwrap().is_empty(), "the owed note is cleared");
 }
 
 /// No catch-up when the recipient has connected in the meantime or has
@@ -1044,8 +1044,8 @@ async fn the_catch_up_is_skipped_for_a_connected_recipient_or_an_empty_queue() {
 
     // Empty queue.
     let empty = offline(&recipient, false);
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
-    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &empty.routes, &empty.pending);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
+    defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &empty.routes, &empty.pending);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(server.hits().len(), 1, "nothing queued, nothing to announce");
 
@@ -1061,8 +1061,8 @@ async fn the_catch_up_is_skipped_for_a_connected_recipient_or_an_empty_queue() {
     let (out, _rx) = pool.channel(false, PROTOCOL_VERSION_V4);
     let route = Route { out, kill: None };
     live.routes.lock().await.insert(recipient.clone(), route);
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
-    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &live.routes, &live.pending);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
+    defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &live.routes, &live.pending);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(server.hits().len(), 1, "a connected recipient fetches its queue itself");
 }
@@ -1074,26 +1074,26 @@ async fn a_catch_up_held_back_again_starts_no_further_catch_up() {
     let off = offline(&recipient, true);
     maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await;
     quiet(&gate).await;
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
-    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &off.routes, &off.pending);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
+    defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &off.routes, &off.pending);
     // Somebody takes the refilled unit first (a clock ahead of the task).
     let ahead = std::time::Instant::now() + Duration::from_millis(300);
     assert_eq!(gate.take_buckets(&recipient, &CHAIN_A, ahead), wake_buckets::Take::Granted);
     tokio::time::sleep(Duration::from_millis(700)).await;
     assert_eq!(server.hits().len(), 1, "the retry was refused");
-    assert!(gate.owed.lock().unwrap().is_empty(), "and left nothing scheduled");
+    assert!(gate.unified.owed.lock().unwrap().is_empty(), "and left nothing scheduled");
 }
 
 #[tokio::test]
 async fn at_most_4096_recipients_are_owed_a_wakeup() {
     let gate = PushGate::new(8);
     for n in 0..MAX_OWED_WAKEUPS as u32 {
-        assert!(gate.owe(&n.to_be_bytes()), "recipient {n}");
+        assert!(gate.owe(&n.to_be_bytes(), PushKind::UnifiedPush), "recipient {n}");
     }
-    assert!(!gate.owe(&u32::MAX.to_be_bytes()), "the set is full");
-    assert!(!gate.owe(&0u32.to_be_bytes()), "and a recipient is owed once");
-    gate.settle_owed(&0u32.to_be_bytes());
-    assert!(gate.owe(&u32::MAX.to_be_bytes()), "room again");
+    assert!(!gate.owe(&u32::MAX.to_be_bytes(), PushKind::UnifiedPush), "the set is full");
+    assert!(!gate.owe(&0u32.to_be_bytes(), PushKind::UnifiedPush), "and a recipient is owed once");
+    gate.settle_owed(&0u32.to_be_bytes(), PushKind::UnifiedPush);
+    assert!(gate.owe(&u32::MAX.to_be_bytes(), PushKind::UnifiedPush), "room again");
 }
 
 /// Revocation end to end with a registered wake-up target: after the owner
@@ -1253,4 +1253,18 @@ fn a_rejected_apns_key_is_logged_once_an_hour() {
     assert!(!stats.note_auth_rejected(t + Duration::from_secs(59 * 60)));
     assert!(stats.note_auth_rejected(t + Duration::from_secs(60 * 60)));
     assert_eq!(stats.auth_rejected.load(Ordering::Relaxed), 3);
+}
+
+/// Each kind of push service has its own places: filling those of one leaves
+/// the other as it was.
+#[test]
+fn a_full_lane_of_one_push_service_leaves_the_other_open() {
+    let gate = PushGate::new(1);
+    let _held = gate.try_admit(b"a", Tier::Established, PushKind::UnifiedPush).expect("first");
+    assert!(gate.try_admit(b"b", Tier::Established, PushKind::UnifiedPush).is_none());
+    assert!(gate.try_admit(b"c", Tier::Established, PushKind::Apns).is_some());
+    for n in 0..MAX_OWED_WAKEUPS as u32 {
+        assert!(gate.owe(&n.to_be_bytes(), PushKind::UnifiedPush));
+    }
+    assert!(gate.owe(b"c", PushKind::Apns));
 }

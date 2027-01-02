@@ -1322,14 +1322,29 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
+    let unified_hosts = match std::env::var("PIZZINI_RELAY_UNIFIED_PUSH_HOSTS") {
+        Err(std::env::VarError::NotPresent) => None,
+        value => Some(
+            value
+                .map_err(|_| "not readable as text".to_string())
+                .and_then(|v| unified_push::parse_allowed_hosts(&v))
+                .map_err(|e| {
+                    eprintln!("[pizzini-relay] FATAL: PIZZINI_RELAY_UNIFIED_PUSH_HOSTS: {e}");
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad PIZZINI_RELAY_UNIFIED_PUSH_HOSTS")
+                })?,
+        ),
+    };
     let unified = match std::env::var("PIZZINI_RELAY_UNIFIED_PUSH").ok().as_deref() {
         Some("off") | Some("0") | Some("false") => {
             println!("  unified push: disabled (PIZZINI_RELAY_UNIFIED_PUSH=off)");
             None
         }
         _ => {
-            println!("  unified push: enabled (https endpoints on port 443 of public hosts only)");
-            Some(Arc::new(UnifiedPushClient::new()))
+            match &unified_hosts {
+                Some(hosts) => println!("  unified push: enabled (https endpoints on port 443 of these hosts only: {})", hosts.join(", ")),
+                None => println!("  unified push: enabled (https endpoints on port 443 of public hosts only)"),
+            }
+            Some(Arc::new(UnifiedPushClient::new().restricted_to(unified_hosts)))
         }
     };
     let senders = PushSenders { apns, unified, jitter_max: PUSH_JITTER_MAX, stats: Arc::default() };
@@ -2774,10 +2789,10 @@ async fn read_loop(
                             short_hex(&parsed.to_id),
                             parsed.ttl_seconds,
                         );
-                        if maybe_send_push(&to_key, &chain_id, push_tokens, &senders, push_gate).await
-                            == WakeOutcome::Limited
+                        if let WakeOutcome::Limited(kind) =
+                            maybe_send_push(&to_key, &chain_id, push_tokens, &senders, push_gate).await
                         {
-                            defer_wake(&to_key, chain_id, push_tokens, &senders, push_gate, routes, pending);
+                            defer_wake(&to_key, chain_id, kind, push_tokens, &senders, push_gate, routes, pending);
                         }
                     }
                 } else {
@@ -3866,12 +3881,10 @@ const OWED_WAIT_MAX: Duration = Duration::from_secs(120);
 /// otherwise suppress that recipient's future wake-ups, with no task
 /// left to clear the marker.
 struct PushGate {
-    limit: Arc<Semaphore>,
-    /// The share of the places that wake-ups for devices of new identities
-    /// may use between them. A wake-up for such a device needs a place here
-    /// and one in `limit`, one for an established identity only the latter,
-    /// so a crowd of new identities cannot take the places of honest ones.
-    new_limit: Arc<Semaphore>,
+    /// Places and catch-up tasks, apart per kind of push service, so that a
+    /// slow or flooded service leaves the wake-ups of the other untouched.
+    apns: PushLane,
+    unified: PushLane,
     /// Recipients with a wake-up task currently in flight. A plain
     /// `std::sync` mutex (not tokio): each critical section is one set
     /// probe/insert/remove, never held across an `.await`, and
@@ -3883,10 +3896,30 @@ struct PushGate {
     target_budget: std::sync::Mutex<wake_limit::WakeLimit>,
     /// Time limits per (recipient, chain) and per recipient.
     buckets: std::sync::Mutex<wake_buckets::WakeBuckets>,
+}
+
+/// The bounds of one kind of push service.
+struct PushLane {
+    limit: Arc<Semaphore>,
+    /// The share of the places that wake-ups for devices of new identities
+    /// may use between them. A wake-up for such a device needs a place here
+    /// and one in `limit`, one for an established identity only the latter,
+    /// so a crowd of new identities cannot take the places of honest ones.
+    new_limit: Arc<Semaphore>,
     /// Recipients whose wake-up was held back by an empty bucket and that
     /// have one catch-up task waiting. One task per recipient, at most
     /// `MAX_OWED_WAKEUPS` of them.
     owed: std::sync::Mutex<HashSet<PeerId>>,
+}
+
+impl PushLane {
+    fn new(max_inflight: usize) -> Self {
+        Self {
+            limit: Arc::new(Semaphore::new(max_inflight)),
+            new_limit: Arc::new(Semaphore::new((max_inflight / 4).max(1))),
+            owed: std::sync::Mutex::new(HashSet::new()),
+        }
+    }
 }
 
 impl PushGate {
@@ -3897,9 +3930,8 @@ impl PushGate {
     fn with_buckets(max_inflight: usize, buckets: wake_buckets::WakeBuckets) -> Arc<Self> {
         Arc::new(Self {
             buckets: std::sync::Mutex::new(buckets),
-            owed: std::sync::Mutex::new(HashSet::new()),
-            limit: Arc::new(Semaphore::new(max_inflight)),
-            new_limit: Arc::new(Semaphore::new((max_inflight / 4).max(1))),
+            apns: PushLane::new(max_inflight),
+            unified: PushLane::new(max_inflight),
             in_flight: std::sync::Mutex::new(HashSet::new()),
             target_budget: std::sync::Mutex::new(wake_limit::WakeLimit::new()),
         })
@@ -3932,13 +3964,20 @@ impl PushGate {
     /// Notes that `recipient` is owed a wake-up and says whether the caller
     /// should start the catch-up task for it: false if one is waiting
     /// already or the set is full.
-    fn owe(&self, recipient: &[u8]) -> bool {
-        let mut owed = self.owed.lock().unwrap();
+    fn owe(&self, recipient: &[u8], kind: PushKind) -> bool {
+        let mut owed = self.lane(kind).owed.lock().unwrap();
         owed.len() < MAX_OWED_WAKEUPS && owed.insert(recipient.to_vec())
     }
 
-    fn settle_owed(&self, recipient: &[u8]) {
-        self.owed.lock().unwrap().remove(recipient);
+    fn lane(&self, kind: PushKind) -> &PushLane {
+        match kind {
+            PushKind::Apns => &self.apns,
+            PushKind::UnifiedPush => &self.unified,
+        }
+    }
+
+    fn settle_owed(&self, recipient: &[u8], kind: PushKind) {
+        self.lane(kind).owed.lock().unwrap().remove(recipient);
     }
 
     /// Try to admit a wake-up for `recipient`. Returns a guard if a
@@ -3946,14 +3985,15 @@ impl PushGate {
     /// because a wake-up for this recipient is already in flight
     /// (coalesced) or the global ceiling is reached (dropped). On
     /// `None` the in-flight set is left exactly as it was.
-    fn try_admit(self: &Arc<Self>, recipient: &[u8], tier: Tier) -> Option<PushAdmit> {
+    fn try_admit(self: &Arc<Self>, recipient: &[u8], tier: Tier, kind: PushKind) -> Option<PushAdmit> {
+        let lane = self.lane(kind);
         // Permits first: if a ceiling is hit we return without ever
         // inserting into the in-flight set (see the type docs for why
         // that ordering matters). The share of the new identities is taken
         // first; if the global ceiling then refuses, it is given back by
         // the drop.
-        let new_permit = if tier.is_new() { Some(Arc::clone(&self.new_limit).try_acquire_owned().ok()?) } else { None };
-        let permit = Arc::clone(&self.limit).try_acquire_owned().ok()?;
+        let new_permit = if tier.is_new() { Some(Arc::clone(&lane.new_limit).try_acquire_owned().ok()?) } else { None };
+        let permit = Arc::clone(&lane.limit).try_acquire_owned().ok()?;
         let key = recipient.to_vec();
         {
             let mut in_flight = self.in_flight.lock().unwrap();
@@ -3977,12 +4017,12 @@ impl PushGate {
 
     #[cfg(test)]
     fn available_permits(&self) -> usize {
-        self.limit.available_permits()
+        self.apns.limit.available_permits().min(self.unified.limit.available_permits())
     }
 
     #[cfg(test)]
     fn available_new_permits(&self) -> usize {
-        self.new_limit.available_permits()
+        self.apns.new_limit.available_permits().min(self.unified.new_limit.available_permits())
     }
 }
 
@@ -4014,8 +4054,9 @@ enum WakeOutcome {
     /// budget of the push target.
     Skipped,
     /// The time limit of the chain or of the recipient is used up. The
-    /// message stays queued; the caller may owe the recipient a later wake-up.
-    Limited,
+    /// message stays queued; the caller may owe the recipient a later wake-up
+    /// through the named service.
+    Limited(PushKind),
 }
 
 /// Look up the recipient's push registration; if present and the matching
@@ -4057,7 +4098,7 @@ async fn maybe_send_push(
     // the device after this message is queued) or when the global
     // in-flight ceiling is reached. Push is best-effort, so a skipped
     // wake-up just relies on the recipient's next reconnect.
-    let Some(admit) = push_gate.try_admit(recipient, tier) else {
+    let Some(admit) = push_gate.try_admit(recipient, tier, target.kind()) else {
         dev_peer_log!(
             "push: skipped wake-up for {} (coalesced or at in-flight ceiling)",
             short_hex(recipient),
@@ -4072,7 +4113,7 @@ async fn maybe_send_push(
     // stays in the queue.
     if push_gate.take_buckets(recipient, chain, std::time::Instant::now()) != wake_buckets::Take::Granted {
         dev_peer_log!("push: skipped wake-up (time limit)");
-        return WakeOutcome::Limited;
+        return WakeOutcome::Limited(target.kind());
     }
     // Per target budget, after the admission so that only wake-ups that
     // would really start are counted. A skipped one drops `admit` on the
@@ -4170,13 +4211,14 @@ async fn maybe_send_push(
 fn defer_wake(
     recipient: &[u8],
     chain: [u8; TOKEN_V2_CHAIN_ID_LEN],
+    kind: PushKind,
     push_tokens: &PushTokens,
     senders: &PushSenders,
     push_gate: &Arc<PushGate>,
     routes: &Routes,
     pending: &Pending,
 ) {
-    if !push_gate.owe(recipient) {
+    if !push_gate.owe(recipient, kind) {
         return;
     }
     let wait = push_gate.buckets.lock().unwrap().wait_for(
@@ -4196,7 +4238,7 @@ fn defer_wake(
     tokio::spawn(async move {
         // A little over the refill time, so that the unit is really there.
         tokio::time::sleep(wait + Duration::from_millis(50)).await;
-        push_gate.settle_owed(&recipient);
+        push_gate.settle_owed(&recipient, kind);
         if settle_enqueued(&routes, &recipient).await != RouteState::Gone {
             return;
         }
@@ -7050,14 +7092,14 @@ mod tests {
         let a = b"recipient-A".as_slice();
 
         // First wake-up for A is admitted and holds a permit.
-        let admit1 = gate.try_admit(a, Tier::Established).expect("first wake-up admitted");
+        let admit1 = gate.try_admit(a, Tier::Established, PushKind::Apns).expect("first wake-up admitted");
         assert_eq!(gate.in_flight_len(), 1);
         assert_eq!(gate.available_permits(), 3);
 
         // A second offline SEND to A while the first is still in flight is
         // coalesced: no new task, no second permit consumed.
         assert!(
-            gate.try_admit(a, Tier::Established).is_none(),
+            gate.try_admit(a, Tier::Established, PushKind::Apns).is_none(),
             "a wake-up already in flight for A must coalesce",
         );
         assert_eq!(gate.in_flight_len(), 1, "coalesce must not grow the set");
@@ -7072,7 +7114,7 @@ mod tests {
         drop(admit1);
         assert_eq!(gate.in_flight_len(), 0);
         assert_eq!(gate.available_permits(), 4);
-        let _admit2 = gate.try_admit(a, Tier::Established).expect("wake-up admitted again after drop");
+        let _admit2 = gate.try_admit(a, Tier::Established, PushKind::Apns).expect("wake-up admitted again after drop");
         assert_eq!(gate.in_flight_len(), 1);
         assert_eq!(gate.available_permits(), 3);
     }
@@ -7085,15 +7127,15 @@ mod tests {
         let b = b"recipient-B".as_slice();
         let c = b"recipient-C".as_slice();
 
-        let admit_a = gate.try_admit(a, Tier::Established).expect("A admitted");
-        let _admit_b = gate.try_admit(b, Tier::Established).expect("B admitted");
+        let admit_a = gate.try_admit(a, Tier::Established, PushKind::Apns).expect("A admitted");
+        let _admit_b = gate.try_admit(b, Tier::Established, PushKind::Apns).expect("B admitted");
         assert_eq!(gate.available_permits(), 0);
         assert_eq!(gate.in_flight_len(), 2);
 
         // C arrives at the ceiling: dropped (best-effort). Crucially, the
         // rejection must NOT mark C in-flight — otherwise C's future
         // wake-ups would be suppressed forever with no task to clear it.
-        assert!(gate.try_admit(c, Tier::Established).is_none(), "C must be dropped at the ceiling");
+        assert!(gate.try_admit(c, Tier::Established, PushKind::Apns).is_none(), "C must be dropped at the ceiling");
         assert_eq!(
             gate.in_flight_len(),
             2,
@@ -7104,7 +7146,7 @@ mod tests {
         drop(admit_a);
         assert_eq!(gate.available_permits(), 1);
         assert_eq!(gate.in_flight_len(), 1);
-        let _admit_c = gate.try_admit(c, Tier::Established).expect("C admitted once a permit frees");
+        let _admit_c = gate.try_admit(c, Tier::Established, PushKind::Apns).expect("C admitted once a permit frees");
         assert_eq!(gate.in_flight_len(), 2);
         assert_eq!(gate.available_permits(), 0);
     }
@@ -7114,9 +7156,9 @@ mod tests {
         // Coalescing is per-recipient, not a global single-flight: distinct
         // recipients each get their own wake-up while permits remain.
         let gate = PushGate::new(4);
-        let _a = gate.try_admit(b"A", Tier::Established).expect("A admitted");
-        let _b = gate.try_admit(b"B", Tier::Established).expect("B admitted");
-        let _c = gate.try_admit(b"C", Tier::Established).expect("C admitted");
+        let _a = gate.try_admit(b"A", Tier::Established, PushKind::Apns).expect("A admitted");
+        let _b = gate.try_admit(b"B", Tier::Established, PushKind::Apns).expect("B admitted");
+        let _c = gate.try_admit(b"C", Tier::Established, PushKind::Apns).expect("C admitted");
         assert_eq!(gate.in_flight_len(), 3);
         assert_eq!(gate.available_permits(), 1);
     }
@@ -7974,21 +8016,21 @@ mod tests {
     #[test]
     fn push_gate_keeps_places_for_established_identities() {
         let gate = PushGate::new(8);
-        let n1 = gate.try_admit(b"n1", Tier::New).expect("first new admitted");
-        let n2 = gate.try_admit(b"n2", Tier::New).expect("second new admitted");
-        assert!(gate.try_admit(b"n3", Tier::New).is_none(), "a third new one is turned away with six places free");
+        let n1 = gate.try_admit(b"n1", Tier::New, PushKind::Apns).expect("first new admitted");
+        let n2 = gate.try_admit(b"n2", Tier::New, PushKind::Apns).expect("second new admitted");
+        assert!(gate.try_admit(b"n3", Tier::New, PushKind::Apns).is_none(), "a third new one is turned away with six places free");
         assert_eq!(gate.available_permits(), 6);
         assert_eq!(gate.available_new_permits(), 0);
         assert_eq!(gate.in_flight_len(), 2, "a turned-away wake-up leaves no marker");
         let mut established = Vec::new();
         for i in 0..6u8 {
-            established.push(gate.try_admit(&[i], Tier::Established).expect("established admitted"));
+            established.push(gate.try_admit(&[i], Tier::Established, PushKind::Apns).expect("established admitted"));
         }
-        assert!(gate.try_admit(b"e7", Tier::Established).is_none(), "the seventh established one hits the ceiling");
+        assert!(gate.try_admit(b"e7", Tier::Established, PushKind::Apns).is_none(), "the seventh established one hits the ceiling");
         // Giving a new one back lets the next new one in, and no more.
         drop(n1);
-        let n4 = gate.try_admit(b"n4", Tier::New).expect("a new one is admitted once its share has room");
-        assert!(gate.try_admit(b"n5", Tier::New).is_none());
+        let n4 = gate.try_admit(b"n4", Tier::New, PushKind::Apns).expect("a new one is admitted once its share has room");
+        assert!(gate.try_admit(b"n5", Tier::New, PushKind::Apns).is_none());
         drop((n2, n4, established));
         assert_eq!(gate.available_permits(), 8);
         assert_eq!(gate.available_new_permits(), 2);
@@ -7999,8 +8041,8 @@ mod tests {
     #[test]
     fn push_gate_returns_the_new_share_when_the_ceiling_refuses() {
         let gate = PushGate::new(4);
-        let held: Vec<_> = (0..4u8).map(|i| gate.try_admit(&[i], Tier::Established).unwrap()).collect();
-        assert!(gate.try_admit(b"n", Tier::New).is_none());
+        let held: Vec<_> = (0..4u8).map(|i| gate.try_admit(&[i], Tier::Established, PushKind::Apns).unwrap()).collect();
+        assert!(gate.try_admit(b"n", Tier::New, PushKind::Apns).is_none());
         assert_eq!(gate.available_new_permits(), 1);
         drop(held);
     }
@@ -8033,9 +8075,9 @@ mod tests {
         let peer = [0x43u8; 33];
         let d1 = devices::store_key(&peer, 1);
         let d2 = devices::store_key(&peer, 2);
-        let a1 = gate.try_admit(&d1, Tier::Established).expect("device 1 admitted");
-        assert!(gate.try_admit(&d1, Tier::Established).is_none(), "second wake-up for device 1 coalesces");
-        let a2 = gate.try_admit(&d2, Tier::Established).expect("device 2 admitted independently");
+        let a1 = gate.try_admit(&d1, Tier::Established, PushKind::Apns).expect("device 1 admitted");
+        assert!(gate.try_admit(&d1, Tier::Established, PushKind::Apns).is_none(), "second wake-up for device 1 coalesces");
+        let a2 = gate.try_admit(&d2, Tier::Established, PushKind::Apns).expect("device 2 admitted independently");
         assert_eq!(gate.in_flight_len(), 2);
         drop((a1, a2));
         assert_eq!(gate.in_flight_len(), 0);
