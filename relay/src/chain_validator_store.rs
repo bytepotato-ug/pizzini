@@ -325,6 +325,7 @@ pub struct ChainValidatorStore {
     /// Records appended to the journal since the last compaction; drives
     /// the `JOURNAL_COMPACT_THRESHOLD` compaction trigger.
     journal_len: u64,
+    journal_damaged_bytes: u64,
     /// The journal file with its queue of records not yet on disk. Shared with
     /// the tickets handed out, so the wait for the disk happens outside the
     /// lock around this store.
@@ -383,6 +384,9 @@ struct JournalQueue {
 
 struct JournalFile {
     path: PathBuf,
+    /// Set when a partial write could not be cut off: the length the file
+    /// has to be brought back to before the next write.
+    repair_len: Option<u64>,
     /// Every batch up to this number is on disk (or subsumed by a snapshot).
     durable_seq: u64,
 }
@@ -400,7 +404,7 @@ impl Journal {
     fn new(path: PathBuf) -> Arc<Self> {
         Arc::new(Journal {
             queue: std::sync::Mutex::new(JournalQueue::default()),
-            file: std::sync::Mutex::new(JournalFile { path, durable_seq: 0 }),
+            file: std::sync::Mutex::new(JournalFile { path, repair_len: None, durable_seq: 0 }),
             #[cfg(test)]
             fsync_delay_ms: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
@@ -421,6 +425,11 @@ impl Journal {
         q.last_seq
     }
 
+    /// The number of the last batch queued.
+    fn queued_seq(&self) -> u64 {
+        lock(&self.queue).last_seq
+    }
+
     /// Return once batch `seq` is on disk. The first caller to find work
     /// writes all that is queued; callers whose batch it covered find it done.
     fn wait_durable(&self, seq: u64) -> io::Result<()> {
@@ -435,6 +444,10 @@ impl Journal {
         };
         let result = (|| {
             let mut f = fs::OpenOptions::new().create(true).append(true).open(&file.path)?;
+            if let Some(len) = file.repair_len {
+                f.set_len(len)?;
+                file.repair_len = None;
+            }
             let start = f.metadata()?.len();
             let written = f.write_all(&buf);
             #[cfg(test)]
@@ -448,7 +461,9 @@ impl Journal {
             if synced.is_err() {
                 // Cut off a partial write so a retry cannot leave a torn record
                 // in the middle of the journal.
-                let _ = f.set_len(start);
+                if f.set_len(start).is_err() {
+                    file.repair_len = Some(start);
+                }
             }
             synced
         })();
@@ -474,9 +489,27 @@ impl Journal {
 pub struct JournalTicket {
     journal: Arc<Journal>,
     seq: u64,
+    undo: Option<TokenUndo>,
+}
+
+/// Where the cursor of a chain stood before a token moved it. For a token
+/// whose record could not be written: the token is refused, so the cursor
+/// must not stay spent. See `ChainValidatorStore::take_back`.
+#[derive(Debug, Clone)]
+pub struct TokenUndo {
+    key: (Vec<u8>, [u8; CHAIN_ID_LEN]),
+    index: u32,
+    last_index: u32,
+    last_value: [u8; CHAIN_VALUE_LEN],
+    last_used_unix: u64,
 }
 
 impl JournalTicket {
+    /// Set for an accepted token. Take it before `wait`.
+    pub fn undo(&self) -> Option<TokenUndo> {
+        self.undo.clone()
+    }
+
     pub fn wait(self) -> io::Result<()> {
         self.journal.wait_durable(self.seq)
     }
@@ -561,11 +594,19 @@ impl ChainValidatorStore {
         // truncate is safe (the stale records are <= the snapshot and are
         // ignored).
         let journal_path = state_dir.join(JOURNAL_FILE_NAME);
-        let (replayed, journal_legacy) =
+        let Replay { applied: replayed, legacy: journal_legacy, damaged_bytes } =
             replay_journal(&journal_path, &key, max_age, &mut map)?;
         if legacy || journal_legacy {
             encrypted_file::backup_before_migration(&path)?;
             encrypted_file::backup_before_migration(&journal_path)?;
+        }
+        if damaged_bytes > 0 {
+            // What follows a damaged record cannot be read, and left in place
+            // it would hide every record appended from now on. The compaction
+            // below writes the snapshot and then empties the journal.
+            eprintln!(
+                "[pizzini-relay] warn: chain-validator journal was damaged; dropped {damaged_bytes} bytes after its last readable record"
+            );
         }
 
         let mut store = ChainValidatorStore {
@@ -578,6 +619,7 @@ impl ChainValidatorStore {
             next_seq: 0,
             evicted: 0,
             journal_len: replayed,
+            journal_damaged_bytes: damaged_bytes,
             journal: Journal::new(journal_path.clone()),
             legacy_step: true,
             catchup: Bucket::full(CATCHUP_GLOBAL_BURST),
@@ -589,7 +631,7 @@ impl ChainValidatorStore {
         store.ensure_journal_durable_exists()?;
         // If we just folded a non-empty journal, compact once at startup so
         // the snapshot is current and the journal starts small.
-        if replayed > 0 || legacy {
+        if replayed > 0 || legacy || damaged_bytes > 0 {
             store.compact()?;
         }
         Ok(store)
@@ -614,6 +656,11 @@ impl ChainValidatorStore {
     /// Whether `owner` (a route key) has registered a chain that is still held.
     pub fn has_owner(&self, owner: &[u8]) -> bool {
         self.owners.contains_key(owner)
+    }
+
+    /// Bytes of a damaged journal dropped at the start of this process.
+    pub fn journal_damaged_bytes(&self) -> u64 {
+        self.journal_damaged_bytes
     }
 
     /// Chains given up to make room since the process started.
@@ -727,7 +774,12 @@ impl ChainValidatorStore {
             }
             Some(existing) => {
                 if existing.root == reg.root && existing.length == reg.length && existing.step_version == reg.step_version {
-                    return Ok((RegisterOutcome::AlreadyRegistered, None));
+                    // The first registration may still wait for the disk
+                    // (its write failed and stays queued): the repeat is
+                    // only reported as done once that record is written.
+                    let seq = self.journal.queued_seq();
+                    let ticket = JournalTicket { journal: self.journal.clone(), seq, undo: None };
+                    return Ok((RegisterOutcome::AlreadyRegistered, Some(ticket)));
                 }
                 return Ok((RegisterOutcome::Conflict, None));
             }
@@ -963,7 +1015,13 @@ impl ChainValidatorStore {
     ) -> io::Result<ValidateOutcome> {
         let (outcome, ticket) = self.validate_for_queued(peer_id, device, chain_id, index, value)?;
         if let Some(ticket) = ticket {
-            ticket.wait()?;
+            let undo = ticket.undo();
+            if let Err(e) = ticket.wait() {
+                if let Some(undo) = undo {
+                    self.take_back(&undo);
+                }
+                return Err(e);
+            }
         }
         Ok(outcome)
     }
@@ -1055,6 +1113,13 @@ impl ChainValidatorStore {
         if diff != 0 {
             return Ok((ValidateOutcome::BadChainValue, None));
         }
+        let undo = TokenUndo {
+            key: key.clone(),
+            index,
+            last_index: state.last_index,
+            last_value: state.last_value,
+            last_used_unix: state.last_used_unix,
+        };
         state.last_index = index;
         state.last_value = *value;
         state.last_used_unix = now;
@@ -1064,8 +1129,30 @@ impl ChainValidatorStore {
         // PZ-H2: persist the advance via an O(1) fsync'd journal append. The
         // record is queued here and made durable by the ticket's wait, BEFORE
         // the caller treats the token as accepted.
-        let ticket = self.append_journal(&owner, chain_id, &advanced)?;
+        let mut ticket = match self.append_journal(&owner, chain_id, &advanced) {
+            Ok(ticket) => ticket,
+            Err(e) => {
+                self.take_back(&undo);
+                return Err(e);
+            }
+        };
+        ticket.undo = Some(undo);
         Ok((ValidateOutcome::Accepted, Some(ticket)))
+    }
+
+    /// Move a cursor back to where it stood before a token whose record was
+    /// not written. Does nothing once a later token has moved it further. A
+    /// record of the refused token that a later write still carries to disk
+    /// only keeps that token spent after a restart, never makes an old one
+    /// good again.
+    pub fn take_back(&mut self, undo: &TokenUndo) {
+        if let Some(state) = self.map.get_mut(&undo.key) {
+            if state.last_index == undo.index {
+                state.last_index = undo.last_index;
+                state.last_value = undo.last_value;
+                state.last_used_unix = undo.last_used_unix;
+            }
+        }
     }
 
     /// Drop entries whose `last_used_unix` is older than `max_age`.
@@ -1144,7 +1231,7 @@ impl ChainValidatorStore {
         if self.journal_len >= JOURNAL_COMPACT_THRESHOLD {
             self.compact()?;
         }
-        Ok(JournalTicket { journal: self.journal.clone(), seq })
+        Ok(JournalTicket { journal: self.journal.clone(), seq, undo: None })
     }
 
     /// Rewrite the snapshot from the in-memory map, then truncate the
@@ -1161,6 +1248,7 @@ impl ChainValidatorStore {
         self.write_snapshot()?;
         self.truncate_journal()?;
         self.journal_len = 0;
+        file.repair_len = None;
         let mut q = lock(&self.journal.queue);
         q.buf.clear();
         file.durable_seq = q.last_seq;
@@ -1331,21 +1419,33 @@ fn purge_stale(
     out
 }
 
+/// What `replay_journal` found.
+struct Replay {
+    /// Records read.
+    applied: u64,
+    /// A record without a device id: written by an older relay.
+    legacy: bool,
+    /// Bytes after it: a torn or damaged record and all that follows.
+    damaged_bytes: u64,
+}
+
 /// Replay the append-only journal over `map`. Each `[u32 len][ciphertext]`
 /// record is decrypted, decoded, and applied monotonically. A truncated or
-/// undecryptable trailing record (a crash mid-append, before the advance
-/// was fsync'd and thus before the caller ever saw `Accepted`) ends replay
-/// cleanly. Stale-by-TTL records are skipped but still counted, so a
-/// startup compaction reclaims them. Returns the number of records read.
+/// undecryptable record (typically a crash mid-append, before the advance
+/// was fsync'd and thus before the caller ever saw `Accepted`) ends replay;
+/// the caller then compacts, which discards the rest of the file. Stale-by-TTL records are skipped but still
+/// counted, so a startup compaction reclaims them.
 fn replay_journal(
     path: &Path,
     key: &[u8; encrypted_file::KEY_LEN],
     max_age: Duration,
     map: &mut HashMap<(Vec<u8>, [u8; CHAIN_ID_LEN]), ChainState>,
-) -> io::Result<(u64, bool)> {
+) -> io::Result<Replay> {
     let bytes = match fs::read(path) {
         Ok(b) => b,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok((0, false)),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            return Ok(Replay { applied: 0, legacy: false, damaged_bytes: 0 });
+        }
         Err(e) => return Err(e),
     };
     let now = encrypted_file::unix_now();
@@ -1353,6 +1453,7 @@ fn replay_journal(
     let mut applied = 0u64;
     let mut saw_legacy = false;
     let mut off = 0usize;
+    let mut whole = 0usize;
     while off + 4 <= bytes.len() {
         let len = u32::from_be_bytes(bytes[off..off + 4].try_into().unwrap()) as usize;
         off += 4;
@@ -1368,6 +1469,7 @@ fn replay_journal(
             break;
         };
         applied += 1;
+        whole = off;
         if rec.key.matches(':').count() == 1 {
             saw_legacy = true;
         }
@@ -1390,7 +1492,11 @@ fn replay_journal(
             apply_monotonic(map, k, state);
         }
     }
-    Ok((applied, saw_legacy))
+    Ok(Replay {
+        applied,
+        legacy: saw_legacy,
+        damaged_bytes: (bytes.len() - whole) as u64,
+    })
 }
 
 /// Insert/overwrite only if it does not regress an existing cursor. This is
@@ -1891,6 +1997,115 @@ mod tests {
             again.validate(&reg.peer_id, &reg.chain_id, 3, &token_at(&positions, 16, 3)).unwrap(),
             ValidateOutcome::Accepted,
         );
+    }
+
+    /// A journal of three accepted tokens, and the length after each record.
+    fn journal_with_three_tokens(dir: &Path) -> (ChainRegistration, Vec<[u8; 32]>, Vec<u64>) {
+        let (root, positions) = fresh_chain([0x51; 32], 16);
+        let reg = reg_of(0x51, root);
+        let mut store = make_store(dir);
+        store.register(reg).unwrap();
+        let path = dir.join(JOURNAL_FILE_NAME);
+        let mut lens = vec![fs::metadata(&path).unwrap().len()];
+        for i in 1..=3 {
+            assert_eq!(store.validate(&reg.peer_id, &reg.chain_id, i, &token_at(&positions, 16, i)).unwrap(), ValidateOutcome::Accepted);
+            lens.push(fs::metadata(&path).unwrap().len());
+        }
+        (reg, positions, lens)
+    }
+
+    /// The cursor stands at `index`: the token there is spent, the next is good.
+    fn assert_cursor(store: &mut ChainValidatorStore, reg: &ChainRegistration, positions: &[[u8; 32]], index: u32) {
+        assert_eq!(
+            store.validate(&reg.peer_id, &reg.chain_id, index, &token_at(positions, 16, index)).unwrap(),
+            ValidateOutcome::OutOfRange,
+        );
+        assert_eq!(
+            store.validate(&reg.peer_id, &reg.chain_id, index + 1, &token_at(positions, 16, index + 1)).unwrap(),
+            ValidateOutcome::Accepted,
+        );
+    }
+
+    #[test]
+    fn a_torn_first_record_does_not_hide_what_is_written_later() {
+        let tmp = TempDir::new().unwrap();
+        let (root, positions) = fresh_chain([0x61; 32], 16);
+        let reg = reg_of(0x61, root);
+        make_store(tmp.path()).register(reg).unwrap();
+        drop(make_store(tmp.path())); // compacted: the journal is empty
+        // Half a record, as a full disk leaves it.
+        fs::write(tmp.path().join(JOURNAL_FILE_NAME), [0, 0, 0, 200, 1, 2, 3]).unwrap();
+        {
+            let mut store = make_store(tmp.path());
+            assert_eq!(store.journal_damaged_bytes(), 7);
+            assert_eq!(fs::metadata(tmp.path().join(JOURNAL_FILE_NAME)).unwrap().len(), 0);
+            assert_eq!(store.validate(&reg.peer_id, &reg.chain_id, 1, &token_at(&positions, 16, 1)).unwrap(), ValidateOutcome::Accepted);
+        }
+        let mut again = make_store(tmp.path());
+        assert_eq!(again.journal_damaged_bytes(), 0);
+        assert_cursor(&mut again, &reg, &positions, 1);
+    }
+
+    #[test]
+    fn damage_in_the_middle_keeps_what_stands_before_it() {
+        let tmp = TempDir::new().unwrap();
+        let (reg, positions, lens) = journal_with_three_tokens(tmp.path());
+        let path = tmp.path().join(JOURNAL_FILE_NAME);
+        let mut bytes = fs::read(&path).unwrap();
+        bytes[lens[1] as usize + 20] ^= 1; // inside the record of the second token
+        fs::write(&path, &bytes).unwrap();
+        let mut store = make_store(tmp.path());
+        assert_eq!(store.journal_damaged_bytes(), bytes.len() as u64 - lens[1]);
+        assert_cursor(&mut store, &reg, &positions, 1);
+    }
+
+    #[test]
+    fn a_tombstone_cut_off_at_the_end_leaves_the_records_before_it() {
+        let tmp = TempDir::new().unwrap();
+        let (reg, positions, _) = journal_with_three_tokens(tmp.path());
+        let path = tmp.path().join(JOURNAL_FILE_NAME);
+        let before = fs::read(&path).unwrap().len();
+        {
+            // Write the tombstone behind the three records without compacting.
+            let journal = Journal::new(path.clone());
+            let key = encrypted_file::load_or_create_key(&tmp.path().join(KEY_FILE_NAME), "chain-validator").unwrap();
+            let rec = JournalRecord::tombstone(composite_key(&devices::store_key(&reg.peer_id, 1), &reg.chain_id));
+            let ct = encrypted_file::encrypt_with_aad(&key, &serde_json::to_vec(&rec).unwrap(), JOURNAL_AAD).unwrap();
+            let mut framed = (ct.len() as u32).to_be_bytes().to_vec();
+            framed.extend_from_slice(&ct);
+            let seq = journal.enqueue(&framed);
+            journal.wait_durable(seq).unwrap();
+        }
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, &bytes[..bytes.len() - 5]).unwrap();
+        let mut store = make_store(tmp.path());
+        assert_eq!(store.journal_damaged_bytes(), (bytes.len() - 5 - before) as u64);
+        assert_cursor(&mut store, &reg, &positions, 3);
+    }
+
+    #[test]
+    fn a_token_whose_record_cannot_be_written_stays_usable() {
+        let tmp = TempDir::new().unwrap();
+        let (root, positions) = fresh_chain([0x71; 32], 16);
+        let reg = reg_of(0x71, root);
+        let mut store = make_store(tmp.path());
+        store.register(reg).unwrap();
+        let good = lock(&store.journal.file).path.clone();
+        lock(&store.journal.file).path = tmp.path().join("missing-dir").join("journal");
+        let token = token_at(&positions, 16, 1);
+        assert!(store.validate_for(&reg.peer_id, 1, &reg.chain_id, 1, &token).is_err());
+        // A repeated registration is not done either while its record waits.
+        let (root2, _) = fresh_chain([0x72; 32], 16);
+        let second = reg_of(0x72, root2);
+        assert!(store.register(second).is_err());
+        assert!(store.register(second).is_err(), "a retry must not report a registration that is not on disk");
+        lock(&store.journal.file).path = good;
+        assert_eq!(store.register(second).unwrap(), RegisterOutcome::AlreadyRegistered);
+        assert_eq!(store.validate_for(&reg.peer_id, 1, &reg.chain_id, 1, &token).unwrap(), ValidateOutcome::Accepted);
+        drop(store);
+        let mut again = make_store(tmp.path());
+        assert_eq!(again.len(), 2);
+        assert_cursor(&mut again, &reg, &positions, 1);
     }
 
     /// With a disk that keeps failing, new changes are refused once the queue

@@ -1766,7 +1766,10 @@ fn spawn_stats(
         loop {
             tick.tick().await;
             let p = pending.lock().await.stats();
-            let chains_evicted = chain_validators.lock().await.evicted();
+            let (chains_evicted, journal_damaged_bytes) = {
+                let c = chain_validators.lock().await;
+                (c.evicted(), c.journal_damaged_bytes())
+            };
             let auth_evicted = device_auth.lock().await.evicted();
             let pins_evicted = pq_pins.lock().await.evicted();
             let (push_evicted, push_refused) = {
@@ -1778,6 +1781,7 @@ fn spawn_stats(
                 pool_refused: p.pool_refused,
                 queue_evicted: p.queue_evicted,
                 chains_evicted,
+                journal_damaged_bytes,
                 pins_evicted,
                 auth_evicted,
                 push_evicted,
@@ -3395,8 +3399,14 @@ async fn check_delivery_token(
             .map_err(|e| TokenRefusal::plain(format!("chain-validator persist failed: {e}")))?
     };
     if let Some(ticket) = ticket {
-        persist::blocking(|| ticket.wait())
-            .map_err(|e| TokenRefusal::plain(format!("chain-validator persist failed: {e}")))?;
+        let undo = ticket.undo();
+        if let Err(e) = persist::blocking(|| ticket.wait()) {
+            // The token is refused, so the cursor must not keep it spent.
+            if let Some(undo) = undo {
+                chain_validators.lock().await.take_back(&undo);
+            }
+            return Err(TokenRefusal::plain(format!("chain-validator persist failed: {e}")));
+        }
     }
     let chain_id = v2.chain_id;
     match outcome {
