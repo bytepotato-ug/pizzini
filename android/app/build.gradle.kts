@@ -16,13 +16,13 @@ val keystoreProps = Properties().also { props ->
     if (f.isFile) f.inputStream().use { props.load(it) }
 }
 
-// What the app bundles from the repository root, copied at build time so the APK always carries the log and the operator
-// keys of the commit it was built from: the transparency log (docs/PROTOCOL.md 15) and the two operator public keys
-// (Ed25519 and SLH-DSA). The relay status check compares against these; there is no network fetch (docs/ANDROID-APP.md).
+// What the app bundles from the repository root, copied at build time so the APK always carries the log of the commit it was
+// built from: the transparency log (docs/PROTOCOL.md 15). The operator keys it is checked against are compiled in
+// (trust/TrustAnchors.kt). The relay status check compares against these; there is no network fetch (docs/ANDROID-APP.md).
 val bundledAssets = layout.buildDirectory.dir("generated/pizzini-assets")
 val syncBundledAssets = tasks.register<Sync>("syncBundledAssets") {
     from(repoRoot) {
-        include("transparency-log.ndjson", "operator-key.pub.pem", "operator-key-slh-dsa.pub.pem")
+        include("transparency-log.ndjson")
     }
     into(bundledAssets.map { it.dir("trust") })
 }
