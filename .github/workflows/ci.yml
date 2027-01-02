@@ -100,22 +100,17 @@ jobs:
         run: |
           cargo audit --deny warnings \
             --ignore RUSTSEC-2026-0173 \
-            --ignore RUSTSEC-2023-0071 \
-            --ignore RUSTSEC-2026-0387 \
             --ignore RUSTSEC-2026-0459 \
             --ignore RUSTSEC-2025-0141 \
             --ignore RUSTSEC-2026-0543 \
             --ignore RUSTSEC-2026-0542 \
             --ignore RUSTSEC-2024-0436
-        # The seven additional IDs all arrive with arti-client 0.48.0 (the
+        # The five additional IDs all arrive with arti-client 0.48.0 (the
         # `arti` feature of crypto-core, the app's Tor transport), reviewed
         # 2026-12-02 and written up in docs/ARTI-BINARY-PROVENANCE.md:
-        #   RUSTSEC-2023-0071  rsa (Marvin timing attack, no fix). The Tor
-        #                      client only VERIFIES relay RSA identity
-        #                      signatures; it never decrypts or signs with
-        #                      an attacker-influenced RSA key.
-        #   RUSTSEC-2026-0387  crypto-bigint 0.5.5 timing variability, pulled
-        #                      in by rsa above; same exposure, same reason.
+        # (RUSTSEC-2023-0071 rsa and RUSTSEC-2026-0387 crypto-bigint are
+        # fixed since 2027-01-02: rsa 0.10 through the backport in
+        # third_party/tor-llcrypto. Do not put them back.)
         #   RUSTSEC-2026-0459  libsqlite3-sys (bundled C SQLite). Linked ONLY
         #                      into host test builds (static-sqlite, non-iOS
         #                      target); the iOS library resolves sqlite3_*
