@@ -252,7 +252,11 @@ final class ChatStore: NSObject {
     /// can exfiltrate over Lightning. os_log .debug is dropped at
     /// the kernel level on release devices.
     func diagLog(_ category: String, _ message: String) {
+        // Messages name contacts and relays: the system log gets them in a
+        // debug build only.
+        #if DEBUG
         os_log(.debug, "[pizzini.%{public}@] %{public}@", category, message)
+        #endif
         // QA-debug persistent log (DEBUG only — release builds compile
         // the recording path out so a deployed app never carries the
         // forensic-attack surface). See `QALog.swift` for the file
@@ -821,15 +825,6 @@ final class ChatStore: NSObject {
         } catch {
             self.initError = String(describing: error)
         }
-        // QA-DIAG (2026-05-14): drain the launch-time storage diagnostics
-        // (StorageMigration branch + device_store load verdict) into the
-        // in-app Diagnostics view, so the cross-launch persistence
-        // question is answerable from a screenshot — no Console.app
-        // capture needed. Remove once the persistence bug is closed.
-        for line in Storage.qaDiag {
-            diagLog("qa-diag", line)
-        }
-        Storage.qaDiag.removeAll()
         refreshAppBadge()
         // Wifi↔cellular handoffs, captive-portal flips, and
         // constrained-mode changes invalidate tor's circuits. The

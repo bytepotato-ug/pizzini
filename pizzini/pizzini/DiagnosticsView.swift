@@ -48,11 +48,13 @@ struct DiagnosticsView: View {
     var body: some View {
         Form {
             Section("Identity") {
+                #if DEBUG
                 if let myCard = store.myCard {
                     LabeledContent("Peer ID", value: short(myCard.peerId))
                 } else {
                     LabeledContent("Peer ID", value: String(localized: "(no card)", comment: "Value of the Peer ID row in Diagnostics when the identity card is not available yet"))
                 }
+                #endif
                 LabeledContent("Connection", value: connectionLabel)
             }
 
@@ -81,7 +83,9 @@ struct DiagnosticsView: View {
                     // host directly. Per-relay state collapses to the
                     // same aggregate `Connection` row above; no fleet
                     // breakdown to render.
+                    #if DEBUG
                     LabeledContent("Host", value: store.state.relayHost)
+                    #endif
                 }
             } header: {
                 Text("Relays")
@@ -89,6 +93,8 @@ struct DiagnosticsView: View {
                 Text("Sends fan out across every connected relay; receive dedup falls out of libsignal’s SealedSenderResult.isDuplicate. Tap Settings → Relays for the full onion addresses and a Reconnect button.")
             }
 
+            // Names, key prefixes and event lines: debug builds only.
+            #if DEBUG
             Section("Counts") {
                 LabeledContent("Contacts", value: "\(store.state.contacts.count)")
                 LabeledContent("Groups (joined)",
@@ -156,6 +162,7 @@ struct DiagnosticsView: View {
             } footer: {
                 Text("Last \(store.diagEvents.count) events captured this session. Lines with REJECTED, NO CONTACT, NO DELIVERY TOKEN, or DROPPED tell you why a group invitation didn't reach the other device.")
             }
+            #endif
 
             #if DEBUG
             Section {
@@ -286,7 +293,13 @@ struct DiagnosticsView: View {
         case let .connectingToTor(progress): return String(localized: "connecting to Tor… \(progress)%", comment: "Value of the Connection row in Diagnostics while Tor starts. The placeholder is the progress percentage")
         case .connecting: return String(localized: "connecting…", comment: "Value of the Connection row in Diagnostics")
         case .connected: return String(localized: "connected", comment: "Per-relay state in Diagnostics")
-        case let .failed(msg): return String(localized: "failed: \(msg)", comment: "Value of the Connection row in Diagnostics after a failure. The placeholder is a technical error description")
+        case let .failed(msg):
+            // The description can name a host; a release build shows the state only.
+            #if DEBUG
+            return String(localized: "failed: \(msg)", comment: "Value of the Connection row in Diagnostics after a failure. The placeholder is a technical error description")
+            #else
+            return String(localized: "failed", comment: "Per-relay state in Diagnostics")
+            #endif
         }
     }
 

@@ -206,13 +206,6 @@ enum Storage {
 
     // MARK: - Device store (libsignal blob)
 
-    /// QA-DIAG (2026-05-14): launch-time diagnostic lines, drained by
-    /// `ChatStore.init` into the in-app Diagnostics view so the cross-
-    /// launch persistence question can be answered from a screenshot
-    /// — no Console.app capture needed. Cleared by `ChatStore` once
-    /// drained. Remove once the persistence bug is closed.
-    static var qaDiag: [String] = []
-
     // F-STO-02: the QA persistence-fingerprint machinery is DEBUG-only. The
     // fingerprint is a BLAKE3 prefix of `session.serialize()` — the PLAINTEXT
     // device store (identity private key + ratchet state), not the encrypted
@@ -248,7 +241,6 @@ enum Storage {
                 verdict = "no prior fp recorded (fresh install, or UserDefaults.standard was wiped)"
             }
             let line = "loadOrCreateSession: loaded device_store len=\(blob.count) fp=\(fp) — \(verdict)"
-            qaDiag.append(line)
             pzLog("[pizzini.storage] QA-DIAG \(line)")
             #endif
             return try Session(serialized: blob)
@@ -260,7 +252,6 @@ enum Storage {
         let priorFP = UserDefaults.standard.string(forKey: qaLastPersistFPKey)
         let line = "loadOrCreateSession: NO device_store row — minting a FRESH identity"
             + (priorFP.map { " (but UserDefaults still has prior fp=\($0) — DB was wiped, not the defaults)" } ?? "")
-        qaDiag.append(line)
         pzLog("[pizzini.storage] QA-DIAG \(line)")
         #endif
         let s = try Session()

@@ -369,7 +369,11 @@ public final class TorController: ObservableObject {
         let previous = lastPathFingerprint
         lastPathFingerprint = fp
         guard Self.shouldRotateCircuits(previous: previous, current: fp) else { return }
+        #if DEBUG
         torLog.notice("path: changed \(previous ?? "<nil>", privacy: .public) → \(fp, privacy: .public), retiring circuits")
+        #else
+        torLog.notice("path: changed, retiring circuits")
+        #endif
         Task { @MainActor in
             _ = await ArtiBridge.retireCircuits()
             NotificationCenter.default.post(name: .pizziniTorNetworkPathChanged, object: self)
