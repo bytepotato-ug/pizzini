@@ -12,13 +12,26 @@ use super::noise;
 pub const PREFIX: &str = "pizzini-transfer:1:";
 pub const SERVICE_TYPE: &str = "_pizzini-xfer._tcp";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TransferQrPayload {
     pub public_key: [u8; 32],
     pub code: [u8; 32],
     pub service_name: String,
     /// The new device's own key (linking only).
     pub device_public: Option<[u8; 33]>,
+}
+
+/// `code` is the pre-shared secret of the handshake: never printed, wiped with the value.
+impl std::fmt::Debug for TransferQrPayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TransferQrPayload").field("service_name", &self.service_name).field("linking", &self.device_public.is_some()).finish_non_exhaustive()
+    }
+}
+
+impl Drop for TransferQrPayload {
+    fn drop(&mut self) {
+        self.code.zeroize();
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -6,7 +6,8 @@
 
 use rand::TryRngCore;
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use subtle::ConstantTimeEq;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const BYTE_COUNT: usize = 16;
 pub const GROUP_COUNT: usize = 8;
@@ -23,10 +24,19 @@ pub enum ParseError {
 }
 
 /// A recovery key. The bytes are wiped when the value is dropped.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct RecoveryKey {
     bytes: [u8; BYTE_COUNT],
 }
+
+/// Compared in constant time.
+impl PartialEq for RecoveryKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes.ct_eq(&other.bytes).into()
+    }
+}
+
+impl Eq for RecoveryKey {}
 
 impl Drop for RecoveryKey {
     fn drop(&mut self) {
@@ -66,13 +76,13 @@ impl RecoveryKey {
 
     /// The 8 display groups, for example `["7K2M", "Q9XD", ...]`.
     pub fn groups(&self) -> Vec<String> {
-        let mut payload = Vec::with_capacity(BYTE_COUNT + CHECK_LENGTH);
+        let mut payload = Zeroizing::new(Vec::with_capacity(BYTE_COUNT + CHECK_LENGTH));
         payload.extend_from_slice(&self.bytes);
         payload.extend_from_slice(&check_for(&self.bytes));
         let mut acc: u32 = 0;
         let mut bits = 0u32;
-        let mut chars: Vec<u8> = Vec::with_capacity(GROUP_COUNT * GROUP_LENGTH);
-        for byte in &payload {
+        let mut chars = Zeroizing::new(Vec::<u8>::with_capacity(GROUP_COUNT * GROUP_LENGTH));
+        for byte in payload.iter() {
             acc = (acc << 8) | u32::from(*byte);
             bits += 8;
             while bits >= 5 {
@@ -92,8 +102,10 @@ impl RecoveryKey {
 
     /// Parse user input. Lenient about case, separators and look alike characters, strict about length and the check value.
     pub fn parse(text: &str) -> Result<RecoveryKey, ParseError> {
-        let mut values: Vec<u8> = Vec::new();
-        for c in text.to_uppercase().chars() {
+        // Sized up front where the input is sane, so that growing leaves no copies behind.
+        let mut values = Zeroizing::new(Vec::<u8>::with_capacity(text.len()));
+        let upper = Zeroizing::new(text.to_uppercase());
+        for c in upper.chars() {
             if c == ' ' || c == '-' || c == '\n' || c == '\t' {
                 continue;
             }
@@ -113,8 +125,8 @@ impl RecoveryKey {
         }
         let mut acc: u32 = 0;
         let mut bits = 0u32;
-        let mut out: Vec<u8> = Vec::new();
-        for v in values {
+        let mut out = Zeroizing::new(Vec::<u8>::with_capacity(BYTE_COUNT + CHECK_LENGTH));
+        for &v in values.iter() {
             acc = (acc << 5) | u32::from(v);
             bits += 5;
             if bits >= 8 {

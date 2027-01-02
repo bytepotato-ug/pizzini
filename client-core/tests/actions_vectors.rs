@@ -13,9 +13,11 @@ use pizzini_client_core::ledger::{Ledger, MAX_RETENTION};
 use pizzini_client_core::outbox::{MessageId, Outbox, OutboxEntry};
 use serde_json::{json, Value};
 
-/// Vectors where Rust deliberately differs from Swift. Empty: every difference found while writing this was fixed on
-/// the Swift side or in the Rust code.
-const KNOWN_DIVERGENCES: &[(&str, &str)] = &[];
+/// Vectors where Rust deliberately differs from Swift.
+const KNOWN_DIVERGENCES: &[(&str, &str)] = &[(
+    "pending_cap_total",
+    "over the total cap Rust drops the oldest entry of the author with the most entries, Swift still the oldest of all",
+)];
 
 fn hx(v: &Value) -> Vec<u8> {
     let s = v.as_str().unwrap_or_else(|| panic!("not a hex string: {v}"));

@@ -212,3 +212,30 @@ pub fn verify_signed(owner_identity: &[u8], signed: &[u8], max_devices: u8) -> R
     }
     Ok(list)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(kind: u8, fill: u8) -> Vec<u8> {
+        let mut k = vec![fill; KEY_LEN];
+        k[0] = kind;
+        k
+    }
+
+    fn body(list_pub: Vec<u8>, device_pub: Vec<u8>) -> Vec<u8> {
+        ListBody { counter: 1, list_pub, entries: vec![ListEntry { id: 1, added_at: 0, device_pub }] }.encode()
+    }
+
+    #[test]
+    fn only_keys_of_the_curve25519_type_are_decoded() {
+        assert!(ListBody::decode(&body(key(0x05, 9), key(0x05, 1)), 5).is_ok());
+        for kind in [0x04, 0x00] {
+            assert!(matches!(ListBody::decode(&body(key(kind, 9), key(0x05, 1)), 5), Err(ListError::Malformed)));
+            assert!(matches!(ListBody::decode(&body(key(0x05, 9), key(kind, 1)), 5), Err(ListError::Malformed)));
+        }
+        let mut short = key(0x05, 1);
+        short.truncate(KEY_LEN - 1);
+        assert!(matches!(ListBody::decode(&body(key(0x05, 9), short), 5), Err(ListError::Malformed)));
+    }
+}

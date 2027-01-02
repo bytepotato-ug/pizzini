@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 /// Vectors where Rust deliberately differs from Swift. Empty: every difference found while writing this was fixed on
 /// the Swift side (docs/ANDROID.md 3.4, stage 1b).
 const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
+    ("ledger_tombstone_total_cap", "over the total cap Rust drops the oldest entry of the author with the most entries, Swift still the oldest of all; remove once Swift follows"),
+    ("ledger_pending_total_cap", "over the total cap Rust drops the oldest entry of the author with the most entries, Swift still the oldest of all; remove once Swift follows"),
     ("seed_delivery_decode_good", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("chain_decode_max_u32_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("seed_delivery_decode_max_u32_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),

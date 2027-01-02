@@ -20,7 +20,7 @@
 //! Rules copied from Swift carry a `Swift:` comment with the source.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -224,7 +224,8 @@ struct LinkInner {
     /// Set when the relay sent the refusal notice of PROTOCOL 7.14.5a on the current connection: the account's post-quantum
     /// identity is not the one the relay remembers. Read once by `run_link`, which then waits much longer than the ordinary
     /// backoff before the next attempt (hammering changes nothing: the pin lapses with time, not with retries).
-    refused: AtomicBool,
+    /// The reason of the refusal notice this connection got (PROTOCOL 7.14.5a), 0 when there was none.
+    refused: AtomicU8,
     /// Set by the host when it must not hand this relay anything more to carry (the operator withdrew the build the relay
     /// runs). The connection, the status request and every received frame stay as they are, so the warning that explains
     /// the block stays visible; only frames the client would write are refused (see `Link::send`).
@@ -482,8 +483,9 @@ async fn run_link(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
         if was_connected {
             backoff = timing.backoff_floor;
         }
-        let refused = inner.refused.swap(false, Ordering::Relaxed);
-        let end = if refused { End::Failed(REFUSED_TEXT.to_string()) } else { end };
+        let reason = inner.refused.swap(0, Ordering::Relaxed);
+        let refused = reason != 0;
+        let end = if refused { End::Failed(refused_text(reason).to_string()) } else { end };
         match end {
             End::Gone => return,
             End::Stopped => {
@@ -522,6 +524,18 @@ async fn run_link(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
 
 /// What the link state says after a refusal notice (the host shows its own, calmer text from the `Refused` frame).
 pub const REFUSED_TEXT: &str = "This relay remembers a different post-quantum identity for this account.";
+/// The link state for refusal reason 4: this relay accepts only the post-quantum HELLO and this device cannot send it.
+pub const REFUSED_V5_TEXT: &str = "This relay needs this account's post-quantum identity. This device does not have it yet.";
+const REFUSED_V5_REASON: u8 = 4;
+
+fn refused_text(reason: u8) -> &'static str {
+    if reason == REFUSED_V5_REASON {
+        REFUSED_V5_TEXT
+    } else {
+        REFUSED_TEXT
+    }
+}
+
 /// A refused link waits this many times the ordinary backoff ceiling before it tries again.
 const REFUSED_HOLD_FACTOR: u32 = 60;
 
@@ -813,8 +827,9 @@ async fn session(
                     if p.is_empty() { continue; }
                     frames += 1;
                     if let Some(frame) = parse_incoming(version, &p) {
-                        if matches!(frame, Incoming::Refused { .. }) {
-                            inner.refused.store(true, Ordering::Relaxed);
+                        if let Incoming::Refused { reason, .. } = frame {
+                            // A reason of 0 does not exist; it still counts as a refusal.
+                            inner.refused.store(reason.max(1), Ordering::Relaxed);
                         }
                         let ev = Event::Frame { relay: inner.desc.host.clone(), frame };
                         // Back pressure: wait for room, but stay stoppable.
@@ -916,7 +931,7 @@ impl Client {
                 kick: Notify::new(),
                 last_sent: Mutex::new(Instant::now()),
                 key_index: std::sync::atomic::AtomicUsize::new(0),
-                refused: AtomicBool::new(false),
+                refused: AtomicU8::new(0),
                 outbound_blocked: AtomicBool::new(false),
             });
             tasks.push(tokio::spawn(supervise(inner.clone(), want_rx)));
@@ -1067,21 +1082,45 @@ impl Drop for Client {
 // Supervision of the long lived tasks (docs/ANDROID.md 3.3 point 2)
 // ---------------------------------------------------------------------
 
-/// Run a link, and run it again if its task panics. tokio catches a panic of a
-/// spawned task and reports it as a `JoinError`, which needs the unwinding
-/// panic strategy; with `panic = "abort"` the process ends at the panic and
-/// this loop never sees it (the policy is in docs/ANDROID.md 3.3).
-async fn supervise(inner: Arc<LinkInner>, want: watch::Receiver<bool>) {
+/// A link that panicked this many times within [`PANIC_WINDOW`] stays down.
+pub const MAX_LINK_PANICS: usize = 5;
+const PANIC_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// The link state after the last allowed panic. `reconnect_now` or a new `connect` tries again.
+pub const STOPPED_TEXT: &str = "internal error, stopped";
+
+/// Run a link, and run it again if its task panics, waiting longer each time and giving up after
+/// [`MAX_LINK_PANICS`]. tokio catches a panic of a spawned task and reports it as a `JoinError`, which needs the
+/// unwinding panic strategy; with `panic = "abort"` the process ends at the panic and this loop never sees it (the
+/// policy is in docs/ANDROID.md 3.3).
+async fn supervise(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
+    let mut panics: Vec<tokio::time::Instant> = Vec::new();
     loop {
         let h = tokio::spawn(run_link(inner.clone(), want.clone()));
         match h.await {
             Ok(()) => return,
             Err(e) if e.is_panic() => {
                 *lock(&inner.conn) = None;
+                let now = tokio::time::Instant::now();
+                panics.retain(|t| now.duration_since(*t) < PANIC_WINDOW);
+                panics.push(now);
+                if panics.len() >= MAX_LINK_PANICS {
+                    want.borrow_and_update();
+                    if !inner.set_state(LinkState::Failed(STOPPED_TEXT.into())).await {
+                        return;
+                    }
+                    tokio::select! {
+                        () = inner.kick.notified() => {}
+                        r = want.changed() => { if r.is_err() { return; } }
+                    }
+                    panics.clear();
+                    continue;
+                }
                 if !inner.set_state(LinkState::Failed("internal error, reconnecting".into())).await {
                     return;
                 }
-                tokio::time::sleep(inner.shared.timing.backoff_floor).await;
+                let timing = &inner.shared.timing;
+                let pause = timing.backoff_floor.saturating_mul(1 << (panics.len() - 1)).min(timing.backoff_ceiling);
+                tokio::time::sleep(pause).await;
             }
             Err(_) => return, // cancelled
         }

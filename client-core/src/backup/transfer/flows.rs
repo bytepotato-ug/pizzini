@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::watch;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use super::channel::SecureChannel;
 use super::qr::TransferQrPayload;
@@ -755,7 +755,7 @@ struct NewState {
     phase: NewPhase,
     kind: SnapshotKind,
     qr: Option<String>,
-    material: Option<(TransferQrPayload, [u8; 32])>,
+    material: Option<(TransferQrPayload, Zeroizing<[u8; 32]>)>,
     committed_hash: Option<[u8; 32]>,
     channel: Option<Arc<SecureChannel>>,
     attempts: FailedAttemptCounter,
@@ -890,7 +890,7 @@ impl NewPhoneFlow {
         let gen = {
             let mut st = lock(&self.inner.state);
             st.qr = Some(payload.encoded());
-            st.material = Some((payload.clone(), private));
+            st.material = Some((payload.clone(), Zeroizing::new(private)));
             st.qr_gen += 1;
             st.qr_gen
         };
@@ -935,13 +935,10 @@ impl NewPhoneFlow {
             }
             st.renew_pending = false;
             let device_public = st.material.as_ref().and_then(|m| m.0.device_public);
-            if let Some((_, old_private)) = st.material.as_mut() {
-                old_private.zeroize();
-            }
             let (mut payload, private) = TransferQrPayload::make();
             payload.device_public = device_public;
             st.qr = Some(payload.encoded());
-            st.material = Some((payload.clone(), private));
+            st.material = Some((payload.clone(), Zeroizing::new(private)));
             st.qr_gen += 1;
             (payload, st.qr_gen)
         };
@@ -1013,7 +1010,7 @@ impl NewPhoneFlow {
 
     /// Handshake with a hard timeout. A failure here is one bad connection, not the end of the transfer.
     async fn handshake(&self, transport: &Arc<dyn Transport>) -> Option<Arc<SecureChannel>> {
-        let (payload, mut private) = lock(&self.inner.state).material.clone()?;
+        let (payload, private) = lock(&self.inner.state).material.clone()?;
         let result = tokio::time::timeout(
             self.inner.timing.handshake_timeout_new,
             SecureChannel::respond_with_first_byte_timeout(
@@ -1026,7 +1023,6 @@ impl NewPhoneFlow {
             ),
         )
         .await;
-        private.zeroize();
         match result {
             Ok(Ok(c)) => Some(Arc::new(c)),
             _ => {
@@ -1188,7 +1184,7 @@ impl NewPhoneFlow {
     /// What a relaunch needs to answer the old phone's late question again (PROTOCOL 21.3, rule 5): the QR material of this transfer.
     /// Only while the flow holds it (after `start`); the host keeps it sealed, together with the hash it was given at `committed`.
     pub fn resume_material(&self) -> Option<(TransferQrPayload, [u8; 32])> {
-        lock(&self.inner.state).material.clone()
+        lock(&self.inner.state).material.as_ref().map(|(payload, private)| (payload.clone(), **private))
     }
 
     /// After a relaunch of a phone that committed but could not confirm: hold the relays, show `CommittedUnconfirmed` and listen on the
@@ -1197,7 +1193,7 @@ impl NewPhoneFlow {
         {
             let mut st = lock(&self.inner.state);
             st.kind = kind;
-            st.material = Some((payload, private));
+            st.material = Some((payload, Zeroizing::new(private)));
             st.committed_hash = Some(hash);
             st.cancelled = false;
         }

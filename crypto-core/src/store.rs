@@ -373,6 +373,11 @@ const SENDER_CERT_TTL_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// 23-day skew window where the same condition could apply, and bounds
 /// it tighter under the same RFC-1305-typical clock-skew expectations.
 const SENDER_CERT_REFRESH_MARGIN_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+
+/// How far past its expiry a received sender certificate is still taken. The certificate is signed by the contact's own
+/// identity, so its age says little about the sender; what it mostly measures is a wrong clock here or a message that
+/// waited in a queue. Replays are caught by the ratchet.
+const SENDER_CERT_EXPIRY_TOLERANCE_MS: u64 = 3 * 24 * 60 * 60 * 1000;
 /// HKDF info string for the long-term delivery-token signing key. Stable
 /// across versions: rotating it is equivalent to rotating every peer's
 /// stash in lock-step, which we don't want as a side effect of an
@@ -778,6 +783,46 @@ pub struct DeviceStore {
     pq_pending: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
+/// The seeds and shared secrets do not outlive the store in memory.
+impl Drop for DeviceStore {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
+}
+
+impl DeviceStore {
+    fn wipe_secrets(&mut self) {
+        self.pair_root.zeroize();
+        self.pq_seed.zeroize();
+        self.pq_list_seed.zeroize();
+        self.pq_dev_seed.zeroize();
+        for (secret, _) in &mut self.repair_offers {
+            secret.zeroize();
+        }
+    }
+}
+
+/// The distribution id a sender key distribution message announces, read without installing anything.
+pub fn sender_key_distribution_id(skdm_bytes: &[u8]) -> Option<[u8; SENDER_KEY_DISTRIBUTION_ID_LEN]> {
+    SenderKeyDistributionMessage::try_from(skdm_bytes).ok()?.distribution_id().ok().map(|id| *id.as_bytes())
+}
+
+/// Validate a received sender certificate against the contact's identity at `now_ms`, with the expiry tolerance.
+fn check_sender_certificate(cert: &SenderCertificate, root: &PublicKey, now_ms: u64) -> Result<(), SealReceiveError> {
+    let at = Timestamp::from_epoch_millis(now_ms.saturating_sub(SENDER_CERT_EXPIRY_TOLERANCE_MS));
+    if cert.validate(root, at)? {
+        return Ok(());
+    }
+    // At time zero nothing is expired, so what still fails there fails on a signature.
+    if cert.validate(root, Timestamp::from_epoch_millis(0))? {
+        return Err(SealReceiveError::CertificateExpired);
+    }
+    // Attacker-attributable: the certificate does not validate against the contact's pinned identity.
+    Err(SealReceiveError::BadSignature(SignalProtocolError::InvalidArgument(
+        "sealed sender certificate does not validate against the contact's identity".into(),
+    )))
+}
+
 /// A signer for `Q_dev` that keeps the private key outside this process (CryptoKit's `SecureEnclave.MLDSA65` on iOS and macOS
 /// 26 and later). The core asks it for the public key once and for a signature whenever one is needed.
 pub trait PqDeviceSigner: Send + Sync {
@@ -893,6 +938,13 @@ struct PairEntry {
     repair_dirty: bool,
 }
 
+impl Drop for PairEntry {
+    fn drop(&mut self) {
+        self.theirs.zeroize();
+        self.repair.zeroize();
+    }
+}
+
 /// Contribution records per contact and process, at most, while the contact has not confirmed.
 const MAX_PAIR_ATTACH: u8 = 16;
 /// Of those, at most this many without our key confirmation (a record is useless to a contact that has our contribution).
@@ -997,6 +1049,9 @@ pub struct SealReceived {
 pub enum SealReceiveError {
     /// Cert-validation failure or unknown-sender contact-gate rejection.
     BadSignature(SignalProtocolError),
+    /// The certificate carries the contact's signature but expired more than the tolerance ago. One of the two clocks
+    /// is wrong, or the envelope is very old. Nothing was decrypted.
+    CertificateExpired,
     /// The envelope verified (known contact, valid certificate) but names a
     /// device the receive gate does not accept for that identity (a device
     /// absent from the newest device list, or our own device id). Nothing
@@ -3465,7 +3520,13 @@ impl DeviceStore {
         let reg = self.pq_dev_reg_record_for_send(peer_identity, peer_device, &peer_key);
         let reg_sent = reg.is_some();
         required.extend(reg);
-        let (padded_plaintext, written) = pad_plaintext_with_tail(plaintext, &optional, required)?;
+        // The padded bytes carry the message and may carry seeds: both are wiped once sealed.
+        let padded = pad_plaintext_with_tail(plaintext, &optional, required);
+        for (_, body) in &mut optional {
+            body.zeroize();
+        }
+        let (padded, written) = padded?;
+        let padded_plaintext = Zeroizing::new(padded);
         if pq_marker_at.is_some_and(|i| written[i]) {
             self.note_pq_record_sent(false, &peer_key);
         }
@@ -3669,20 +3730,12 @@ impl DeviceStore {
         }
 
         let trust_root = IdentityKey::decode(&claimed_bytes)?;
-        let validation_time = Timestamp::from_epoch_millis(now_millis());
-        if !usmc.sender()?.validate(trust_root.public_key(), validation_time)? {
+        if let Err(e) = check_sender_certificate(usmc.sender()?, trust_root.public_key(), now_millis()) {
             crypto_diag!(
                 "seal_receive: cert validation failed for sender {}",
                 hex_lower(&claimed_bytes)
             );
-            // Attacker-attributable: the embedded sealed-sender certificate
-            // does not validate against the contact's pinned identity.
-            return Err(SealReceiveError::BadSignature(
-                SignalProtocolError::InvalidArgument(
-                    "sealed sender certificate does not validate against the contact's identity"
-                        .into(),
-                ),
-            ));
+            return Err(e);
         }
 
         // Device gate (docs/PROTOCOL.md 11.9): the certificate is self-signed
@@ -3751,11 +3804,13 @@ impl DeviceStore {
                         usmc_is_prekey,
                     )?;
                     // An attestation attached to this PreKey message is adopted first: it may name the new `Q_dev` of a restored
-                    // primary that the proof below is checked against.
+                    // primary that the proof below is checked against. A refused message leaves the lists as they were.
+                    let before = self.list_state();
                     if !d.is_duplicate {
                         self.adopt_attached_pq_object(&claimed_bytes, &d);
                     }
                     if !d.is_duplicate && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d) {
+                        self.restore_list_state(before);
                         crypto_diag!(
                             "seal_receive: PreKey message from {} carries no valid pair tag or post-quantum proof, held",
                             hex_lower(&claimed_bytes)
@@ -3823,6 +3878,8 @@ impl DeviceStore {
                     Ok(d) => d,
                     Err(_) => return Err(gate_err),
                 };
+                // A refused message leaves the lists as they were.
+                let before = self.list_state();
                 if !d.is_duplicate {
                     self.adopt_attached_pq_object(&claimed_bytes, &d);
                 }
@@ -3830,6 +3887,7 @@ impl DeviceStore {
                     && !d.is_duplicate
                     && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d)
                 {
+                    self.restore_list_state(before);
                     return Err(gate_err);
                 }
                 let Some(tail) = d.attached_list.clone() else { return Err(gate_err) };
@@ -7162,6 +7220,75 @@ mod tests {
         assert!(!ct_peer_contains(&peers, &absent));
         assert!(!ct_peer_contains(&peers, &[5u8; 32])); // wrong length
         assert!(!ct_peer_contains(&[], &first)); // empty contact list
+    }
+
+    /// The Kyber pre-key is the post-quantum half of the handshake. The wire form has fixed fields, so a bundle built
+    /// without it is a different byte string that the parser refuses; libsignal's `PreKeyBundle` has no form without one.
+    #[test]
+    fn a_bundle_without_the_post_quantum_pre_key_starts_no_session() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let bob_id = bob.identity_public_bytes();
+        let bundle = bob.publish_bundle().unwrap();
+
+        // The byte range of the three Kyber fields: id, public key (u32 length), signature (u16 length).
+        let mut r = Cursor::new(&bundle);
+        r.u8().unwrap();
+        r.u32().unwrap();
+        r.u32().unwrap();
+        r.u8().unwrap();
+        r.u32().unwrap();
+        r.u16_blob().unwrap();
+        r.u32().unwrap();
+        r.u16_blob().unwrap();
+        r.u16_blob().unwrap();
+        let start = bundle.len() - r.buf.len();
+        r.u32().unwrap();
+        let key_len = r.u32_blob().unwrap().len();
+        r.u16_blob().unwrap();
+        let end = bundle.len() - r.buf.len();
+        assert!(key_len > 1000, "the range holds the Kyber key");
+
+        let classical = [&bundle[..start], &bundle[end..]].concat();
+        // The same with the three fields present but the key and signature empty.
+        let emptied = [&bundle[..start + 4], &[0u8; 6][..], &bundle[end..]].concat();
+        for bytes in [classical, emptied] {
+            assert!(decode_bundle(&bytes).is_err());
+            assert!(alice.initiate_session(&bob_id, &bytes).is_err());
+            assert!(alice.seal_send(&bob_id, &[1; 16], b"x").is_err(), "no session was opened");
+        }
+        alice.initiate_session(&bob_id, &bundle).unwrap();
+    }
+
+    #[test]
+    fn an_expired_sender_certificate_is_taken_within_the_tolerance_only() {
+        let mut sender = DeviceStore::fresh().unwrap();
+        let cert = sender.ensure_sender_certificate_inner().unwrap().clone();
+        let root = IdentityKey::decode(&sender.identity_public_bytes()).unwrap();
+        let expires = cert.expiration().unwrap().epoch_millis();
+        let day = 24 * 60 * 60 * 1000;
+        assert!(check_sender_certificate(&cert, root.public_key(), expires + 2 * day).is_ok());
+        assert!(matches!(
+            check_sender_certificate(&cert, root.public_key(), expires + 4 * day),
+            Err(SealReceiveError::CertificateExpired)
+        ));
+        let other = IdentityKey::decode(&DeviceStore::fresh().unwrap().identity_public_bytes()).unwrap();
+        for now in [expires - day, expires + 4 * day] {
+            assert!(matches!(check_sender_certificate(&cert, other.public_key(), now), Err(SealReceiveError::BadSignature(_))));
+        }
+    }
+
+    #[test]
+    fn dropping_a_store_wipes_its_seeds_and_secrets() {
+        let mut store = DeviceStore::fresh().unwrap();
+        store.pair_root = Some([1; 32]);
+        store.pq_seed = Some([2; 32]);
+        store.pq_list_seed = Some([3; 32]);
+        store.pq_dev_seed = Some([4; 32]);
+        store.new_repair_offer();
+        store.wipe_secrets();
+        assert!([store.pair_root, store.pq_seed, store.pq_list_seed, store.pq_dev_seed].iter().all(Option::is_none));
+        assert!(store.repair_offers.iter().all(|(secret, _)| *secret == [0; 32]));
     }
 
     #[test]

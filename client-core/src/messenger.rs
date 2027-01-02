@@ -11,7 +11,7 @@
 //! (stage 2), linked devices (stage 4: an envelope from device other than 1, or from our own identity, is
 //! dropped), storage (stage 3: the host persists the snapshots and the state this hands out).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -45,6 +45,14 @@ use crate::outbox::{AckVerdict, MessageId, Outbox, OutboxEntry, Status};
 use crate::refresh::{BundleDecision, Start as RefreshStart, SessionRefresher};
 use crate::token::{self, Chain, Token};
 use crate::wire::Incoming;
+
+/// The shortest time between two [`MessengerEvent::ClockCheck`], in seconds.
+const CLOCK_CHECK_EVERY_SECS: f64 = 24.0 * 60.0 * 60.0;
+
+/// Whether another [`MessengerEvent::ClockCheck`] is due. A clock set back since the last one does not keep it quiet.
+fn clock_check_due(last: Option<f64>, now: f64) -> bool {
+    !last.is_some_and(|at| now >= at && now - at < CLOCK_CHECK_EVERY_SECS)
+}
 
 /// Seconds since 1970. A test substitutes its own.
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
@@ -291,6 +299,12 @@ pub enum MessengerEvent {
     /// it fails, what was received is still shown but is only in memory, and the host tells the person (a full disk, a locked
     /// database). The core saves again by itself; nothing for the host to retry.
     StorageHealth { failing: bool },
+    /// Something inside the messenger failed and was dropped (a panic, caught in builds that unwind). With `poisoned` the
+    /// state in memory may be half updated.
+    InternalError { poisoned: bool },
+    /// A message of `peer` was refused because its certificate expired long ago: the host asks the user to check the
+    /// device's clock. At most one per [`CLOCK_CHECK_EVERY_SECS`], not one per message.
+    ClockCheck { peer: Vec<u8> },
     /// A line for the host's diagnostic log (no key material, no content).
     Diag(String),
     /// The answer to `PizziniClient::request_status` on one relay link.
@@ -403,6 +417,11 @@ struct State {
     rotation_requested_at: HashMap<Vec<u8>, f64>,
     /// Per contact, when we last served a chain on its refresh request ([`crate::chain_refresh`]); persisted.
     chain_refresh_served: HashMap<Vec<u8>, Vec<f64>>,
+    /// (contact, device) pairs that were unblocked and still wait for a new chain. In memory only: after a restart the
+    /// register of issued chains says the same (revoked rows and no active one).
+    chains_owed: HashSet<(Vec<u8>, u8)>,
+    /// When the last [`MessengerEvent::ClockCheck`] went out.
+    clock_check_at: Option<f64>,
     /// The chains this device issued to its contacts ([`crate::issued`]); persisted, never part of a backup.
     issued: Vec<crate::issued::IssuedChain>,
     /// Per relay: when the issued chains were last announced on a connection, and the connection they belong to (memory only).
@@ -445,6 +464,8 @@ struct State {
 }
 
 struct Inner_ {
+    /// Serialises the passes that serve chains owed after an unblock.
+    owed_pass: tokio::sync::Mutex<()>,
     client: Arc<Client>,
     store: Arc<Mutex<DeviceStore>>,
     persister: Arc<dyn Persister>,
@@ -501,6 +522,7 @@ impl Messenger {
         let m = Messenger(Arc::new(Inner_ {
             ship: Default::default(),
             redials: Default::default(),
+            owed_pass: Default::default(),
             client,
             store,
             persister,
@@ -517,6 +539,8 @@ impl Messenger {
                 pending_sends: HashMap::new(),
                 rotation_requested_at: HashMap::new(),
                 chain_refresh_served: HashMap::new(),
+                chains_owed: HashSet::new(),
+                clock_check_at: None,
                 issued: Vec::new(),
                 announcer: announce::Announcer::default(),
                 decoy_last: HashMap::new(),
@@ -559,8 +583,12 @@ impl Messenger {
         let mut events_in = events_in;
         tokio::spawn(async move {
             // One event at a time, in order: the ratchet is order sensitive.
+            // Each event in a task of its own, so that a panic drops that event only (unwinding builds).
             while let Some(ev) = events_in.recv().await {
-                pump.on_event(ev).await;
+                let one = pump.clone();
+                if tokio::spawn(async move { one.on_event(ev).await }).await.is_err_and(|e| e.is_panic()) {
+                    pump.report_panic("an event").await;
+                }
             }
         });
         if let Some(every) = tick_interval {
@@ -570,7 +598,10 @@ impl Messenger {
                 iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     iv.tick().await;
-                    t.tick().await;
+                    let one = t.clone();
+                    if tokio::spawn(async move { one.tick().await }).await.is_err_and(|e| e.is_panic()) {
+                        t.report_panic("the maintenance walk").await;
+                    }
                 }
             });
         }
@@ -581,6 +612,27 @@ impl Messenger {
 
     fn now(&self) -> f64 {
         (self.0.cfg.clock)()
+    }
+
+    /// A task of the messenger panicked and was dropped. The host tells the person; `poisoned` says the panic left the
+    /// messenger's state mid update, so only a restart of the app brings back a consistent one.
+    async fn report_panic(&self, what: &str) {
+        let poisoned = self.0.state.is_poisoned();
+        self.diag(format!("internal error in {what}, dropped (state poisoned: {poisoned})"));
+        self.emit(MessengerEvent::InternalError { poisoned }).await;
+    }
+
+    /// Tell the host to have the clock checked, at most once per [`CLOCK_CHECK_EVERY_SECS`].
+    async fn note_clock_check(&self, peer: Vec<u8>) {
+        let now = self.now();
+        {
+            let mut st = self.st();
+            if !clock_check_due(st.clock_check_at, now) {
+                return;
+            }
+            st.clock_check_at = Some(now);
+        }
+        self.emit(MessengerEvent::ClockCheck { peer }).await;
     }
 
     fn st(&self) -> MutexGuard<'_, State> {
@@ -947,16 +999,21 @@ impl Messenger {
     }
 
     /// Blocking also withdraws every chain issued to the contact at the relays: a token the contact already holds would
-    /// otherwise keep passing there and keep waking this device. Unblocking leaves the register alone; the contact finds
-    /// out its chain is unknown and asks for a new one.
+    /// otherwise keep passing there and keep waking this device. Unblocking issues a new chain to each of the contact's
+    /// devices: without one the contact would go on writing with a chain the relays no longer accept.
     pub fn set_blocked(&self, peer: &[u8], blocked: bool) -> bool {
-        let ok = self.st().contacts.get_mut(peer).map(|c| c.blocked = blocked).is_some();
-        if ok {
-            let revoked = if blocked { self.issued_revoke_contact(peer) } else { Vec::new() };
-            self.changed();
-            self.withdraw_revoked(revoked);
+        let Some(was_blocked) = self.st().contacts.get_mut(peer).map(|c| std::mem::replace(&mut c.blocked, blocked)) else {
+            return false;
+        };
+        let revoked = if blocked { self.issued_revoke_contact(peer) } else { Vec::new() };
+        self.changed();
+        self.withdraw_revoked(revoked);
+        if blocked {
+            self.st().chains_owed.retain(|(p, _)| p.as_slice() != peer);
+        } else if was_blocked {
+            self.owe_chains(peer);
         }
-        ok
+        true
     }
 
     pub fn set_ttl_seconds(&self, peer: &[u8], seconds: u32) -> bool {
@@ -1305,6 +1362,7 @@ impl Messenger {
         self.retry_failed_storage().await;
         self.announce_due().await;
         self.device_maintenance().await;
+        self.serve_owed_chains().await;
         self.settle_group_requests();
         let flipped = self.st().outbox.expire(now);
         for id in flipped {
@@ -1418,6 +1476,13 @@ impl Messenger {
                 // Known contact, but the device is not (yet) in its list or sent no valid proof: nothing was decrypted. Keep
                 // the bytes for the list that may still be on its way (L11).
                 self.hold_gated_frame(sealed, pipe == "chain-seed-frame").await;
+                None
+            }
+            Err(SealReceiveError::CertificateExpired) => {
+                self.diag(format!("{pipe}: sender certificate expired"));
+                if let Some(peer) = self.with_store(|s| s.peek_sealed_sender(sealed)).flatten() {
+                    self.note_clock_check(peer).await;
+                }
                 None
             }
             Err(e) => {
@@ -2256,5 +2321,20 @@ fn inner_name(i: &Inner) -> &'static str {
         Inner::DeviceList(_) => "deviceList",
         Inner::PqDeviceList(_) => "pqDeviceList",
         _ => "inner",
+    }
+}
+
+#[cfg(test)]
+mod clock_check_tests {
+    use super::*;
+
+    #[test]
+    fn one_clock_check_per_day_not_per_message() {
+        let t = 1_800_000_000.0;
+        assert!(clock_check_due(None, t));
+        assert!(!clock_check_due(Some(t), t));
+        assert!(!clock_check_due(Some(t), t + CLOCK_CHECK_EVERY_SECS - 1.0));
+        assert!(clock_check_due(Some(t), t + CLOCK_CHECK_EVERY_SECS));
+        assert!(clock_check_due(Some(t), t - 3600.0), "clock set back");
     }
 }

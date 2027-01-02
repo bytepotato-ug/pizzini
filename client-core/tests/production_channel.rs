@@ -25,6 +25,8 @@ async fn bundled_keys_complete_the_channel_and_hello_v5_on_every_production_rela
     let dir = std::env::temp_dir().join(format!("pz-prodchan-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // The SOCKS socket is only bound in a directory closed to everyone else.
+    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let t0 = Instant::now();
     tor::start(&dir.join("state"), &dir.join("cache"), &dir.join("s")).expect("start tor");
     while !tor::status().ready {

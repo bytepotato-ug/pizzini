@@ -47,6 +47,7 @@ hkdf = "=0.12.4"
 hmac = "=0.12.1"
 x25519-dalek = { version = "=3.0.0", default-features = false }
 # Wipe key material (set key, recovery key, Noise state) when it is dropped.
+subtle = "2"
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 # Linked devices (stage 4, `devices`): the signed device list parser and verifier, shared with crypto-core and the relay
