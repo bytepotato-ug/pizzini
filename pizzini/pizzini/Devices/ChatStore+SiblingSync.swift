@@ -182,7 +182,7 @@ extension ChatStore {
         }
         let info = AttachmentInfo(
             attachmentId: completion.attachmentId, filename: completion.sanitizedFilename, byteSize: completion.totalSize,
-            mime: completion.mime, tier: completion.tier, sandboxRelativePath: relPath, isInbound: false,
+            mime: AttachmentMime.safe(completion.mime), tier: completion.tier, sandboxRelativePath: relPath, isInbound: false,
         )
         let row = PersistedMessage(side: .me, text: "", kind: .attachment, bytes: Int(completion.totalSize), timestamp: when, attachment: info)
         appendSiblingRow(row, to: target)
@@ -360,10 +360,11 @@ extension ChatStore {
         switch scope {
         case .contact(let id):
             guard let idx = contactIndex(forIdentity: id) else { return }
-            let gone = state.contacts[idx].log.filter { $0.timestamp <= cutoff }
-            state.contacts[idx].log.removeAll { $0.timestamp <= cutoff }
+            // A row whose deletion cannot be stored stays, here and on disk.
+            let gone = state.contacts[idx].log.filter { $0.timestamp <= cutoff && Storage.deleteMessage(id: $0.id) }
+            let goneIds = Set(gone.map(\.id))
+            state.contacts[idx].log.removeAll { goneIds.contains($0.id) }
             for row in gone {
-                Storage.deleteMessage(id: row.id)
                 if let a = row.attachment { eraseAttachmentFile(of: a) }
             }
             state.contacts[idx].lastMessageAt = state.contacts[idx].log.last?.timestamp
@@ -371,10 +372,10 @@ extension ChatStore {
             Storage.upsertContact(state.contacts[idx])
         case .group(let gid):
             guard let gIdx = groupIndex(forId: gid) else { return }
-            let gone = state.groups[gIdx].log.filter { $0.timestamp <= cutoff }
-            state.groups[gIdx].log.removeAll { $0.timestamp <= cutoff }
+            let gone = state.groups[gIdx].log.filter { $0.timestamp <= cutoff && Storage.deleteMessage(id: $0.id) }
+            let goneIds = Set(gone.map(\.id))
+            state.groups[gIdx].log.removeAll { goneIds.contains($0.id) }
             for row in gone {
-                Storage.deleteMessage(id: row.id)
                 if let a = row.attachment { eraseAttachmentFile(of: a) }
             }
             state.groups[gIdx].lastMessageAt = state.groups[gIdx].log.last?.timestamp
@@ -393,13 +394,13 @@ extension ChatStore {
         switch scope {
         case .contact(let id):
             guard let idx = contactIndex(forIdentity: id), let pos = position(in: state.contacts[idx].log) else { return }
+            guard Storage.deleteMessage(id: state.contacts[idx].log[pos].id) else { return }
             let removed = state.contacts[idx].log.remove(at: pos)
-            Storage.deleteMessage(id: removed.id)
             if let a = removed.attachment { eraseAttachmentFile(of: a) }
         case .group(let gid):
             guard let gIdx = groupIndex(forId: gid), let pos = position(in: state.groups[gIdx].log) else { return }
+            guard Storage.deleteMessage(id: state.groups[gIdx].log[pos].id) else { return }
             let removed = state.groups[gIdx].log.remove(at: pos)
-            Storage.deleteMessage(id: removed.id)
             if let a = removed.attachment { eraseAttachmentFile(of: a) }
         }
         refreshAppBadge()

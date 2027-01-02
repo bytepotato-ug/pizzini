@@ -50,6 +50,7 @@ struct BackupRustFixtureTests {
 
     @Test("the Rust backup opens with the typed recovery key, imports to the recorded tables and the loaders read it")
     func readsRustBackup() throws {
+        SealingTestSupport.install()
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("pz-rust-backup-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }

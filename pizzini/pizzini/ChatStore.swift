@@ -252,7 +252,11 @@ final class ChatStore: NSObject {
     /// can exfiltrate over Lightning. os_log .debug is dropped at
     /// the kernel level on release devices.
     func diagLog(_ category: String, _ message: String) {
+        // Messages name contacts and relays: the system log gets them in a
+        // debug build only.
+        #if DEBUG
         os_log(.debug, "[pizzini.%{public}@] %{public}@", category, message)
+        #endif
         // QA-debug persistent log (DEBUG only — release builds compile
         // the recording path out so a deployed app never carries the
         // forensic-attack surface). See `QALog.swift` for the file
@@ -277,6 +281,9 @@ final class ChatStore: NSObject {
     /// next outbound encrypt will reuse a counter the peer has already
     /// consumed. Cleared the next time persistSession succeeds.
     private(set) var keychainWriteFailing: Bool = false
+
+    /// A write to the database failed and none has succeeded since. Drives a banner.
+    var storageWriteFailing: Bool { StorageHealth.shared.failing }
     var myCard: ContactCard? {
         guard let myId = myIdentityPublicCached else { return nil }
         // Privacy-narrowing: refuse to encode a BYO custom relay
@@ -541,6 +548,12 @@ final class ChatStore: NSObject {
     /// completion or stale-cleanup. Internal-not-private so the group
     /// receive handler can mutate it.
     var groupAttachmentRouting: [Data: Data] = [:]
+    /// Set while held frames are replayed: those the core refused again.
+    @ObservationIgnored var refusedReplacementFrames: Set<Data>?
+    /// Held messages already sent whose row could not be deleted.
+    @ObservationIgnored private var releasedHeldRows: Set<Int64> = []
+    /// Attachment ids already reported as not saved, oldest first.
+    @ObservationIgnored private var reportedStorageFailures: [Data] = []
 
     /// Session refreshes we started and whose BUNDLE_RESPONSE is still
     /// awaited, keyed by the contact's identity. The bundle handler consults
@@ -812,15 +825,6 @@ final class ChatStore: NSObject {
         } catch {
             self.initError = String(describing: error)
         }
-        // QA-DIAG (2026-05-14): drain the launch-time storage diagnostics
-        // (StorageMigration branch + device_store load verdict) into the
-        // in-app Diagnostics view, so the cross-launch persistence
-        // question is answerable from a screenshot — no Console.app
-        // capture needed. Remove once the persistence bug is closed.
-        for line in Storage.qaDiag {
-            diagLog("qa-diag", line)
-        }
-        Storage.qaDiag.removeAll()
         refreshAppBadge()
         // Wifi↔cellular handoffs, captive-portal flips, and
         // constrained-mode changes invalidate tor's circuits. The
@@ -2453,11 +2457,8 @@ final class ChatStore: NSObject {
 
     /// Random bytes of exactly the length a real answer to `requester` would have.
     nonisolated static func makeDecoyBundle(session: Session?, requester: Data) -> Data {
-        var decoy = Data(count: decoyBundleLength(session: session, requester: requester))
-        _ = decoy.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
-        return decoy
+        // A decoy of zeros would tell the requester what it is.
+        try! randomBytes(decoyBundleLength(session: session, requester: requester))
     }
 
     /// Per-unknown-peer cooldown on the decoy emission. Mirrors the
@@ -2594,27 +2595,30 @@ final class ChatStore: NSObject {
         Blake3.hash(input)
     }
 
-    func send(_ text: String, to contact: Contact) {
+    /// True once the message is taken over: sent, or stored to be sent.
+    /// `queueIfNoChain` false leaves a message that has to wait with the
+    /// caller instead of queueing it in memory.
+    @discardableResult
+    func send(_ text: String, to contact: Contact, queueIfNoChain: Bool = true) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // After a restore the old session was dropped on purpose (see
         // `invalidateRestoredSessions`): hold the message until a fresh one exists.
         if !trimmed.isEmpty, session != nil,
            let idx = contactIndex(forIdentity: contact.identityPub),
            contactNeedsNewSession(state.contacts[idx]) {
-            queueUntilNewSession(text: trimmed, forContactAt: idx)
-            return
+            return queueUntilNewSession(text: trimmed, forContactAt: idx)
         }
         guard !trimmed.isEmpty,
               let session,
               !readyRelays.isEmpty,
               let idx = contactIndex(forIdentity: contact.identityPub)
-        else { return }
+        else { return false }
         guard contact.sessionEstablished else {
             appendSystem(
                 String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
                 to: idx,
             )
-            return
+            return false
         }
         // v2 hash-chained tokens: derive one from the outbound chain,
         // ship the sealed envelope with the 52-byte token blob. If
@@ -2624,15 +2628,18 @@ final class ChatStore: NSObject {
         // a fresh chain, drainPendingV2Sends re-submits the message
         // once it installs.
         if let v2Token = mintV2DeliveryToken(forContactAt: idx) {
-            sendV2(
+            return sendV2(
                 trimmed: trimmed,
                 forContactAt: idx,
                 contact: contact,
                 session: session,
                 v2Token: v2Token,
             )
+        } else if queueIfNoChain {
+            return refreshChainAndQueue(text: trimmed, forContactAt: idx)
         } else {
-            refreshChainAndQueue(text: trimmed, forContactAt: idx)
+            requestBundleWithHashcash(fromPeer: contact.identityPub)
+            return false
         }
     }
 
@@ -2647,7 +2654,7 @@ final class ChatStore: NSObject {
         contact: Contact,
         session: Session,
         v2Token: HashChainToken.Token
-    ) {
+    ) -> Bool {
         let messageId = Self.makeMessageId()
         var inner = Data([RelayClient.InnerEnvelopeKind.chat.rawValue])
         inner.append(Data(trimmed.utf8))
@@ -2667,7 +2674,7 @@ final class ChatStore: NSObject {
             // rotation / exhaustion forward.
             rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2Token.index)
             appendSystem(String(localized: "Encrypt failed: \(String(describing: error))", comment: "System line shown inside a one-to-one chat conversation when encrypting an outgoing message failed. The placeholder is a technical error description"), to: idx)
-            return
+            return false
         }
         let ttl = state.contacts[idx].ttlSeconds
         let now = Date()
@@ -2713,7 +2720,7 @@ final class ChatStore: NSObject {
                 "v2 SEND → \(short(contact.identityPub)) ABORTED — session persist failed; "
                 + "msgid=\(hex(messageId)) queued failed (no ciphertext on wire)"
             )
-            return
+            return false
         }
         let readyCount = readyRelays.count
         // The base token stored in the outbox is scoped to each relay
@@ -2767,6 +2774,7 @@ final class ChatStore: NSObject {
         // burst of requests; the recipient's `ChainRefreshLimit` is the
         // hard rate limit on the receive side.
         maybeRequestProactiveChainRotation(forContactAt: idx)
+        return true
     }
 
     /// Send a file attachment to `contact`. Phase 2 wire path: chunked
@@ -2839,23 +2847,23 @@ final class ChatStore: NSObject {
                 return
             }
             let bytes: Data
+            let attachmentId: Data
             do {
+                attachmentId = try randomBytes(16)
                 bytes = try MetadataStripper.stripped(
                     raw, filename: safeName, mimeType: mime
                 )
+            } catch MetadataStripper.StripError.unsupportedMedia {
+                Task { @MainActor [weak self] in
+                    self?.appendSystem(String(localized: "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead.", comment: "System line shown inside a one-to-one chat conversation when a photo, video or audio file is refused because its hidden information (location, time, device) cannot be removed"), to: idx)
+                }
+                return
             } catch {
                 Task { @MainActor [weak self] in
                     self?.appendSystem(String(localized: "Couldn't process \(safeName) before sending. Try a different file.", comment: "System line shown inside a one-to-one chat conversation when removing metadata from an attachment failed. The placeholder is the file name"), to: idx)
                 }
                 return
             }
-            // Generate the attachmentId on the background hop — it's
-            // just 16 random bytes, no actor state needed.
-            var aidBytes = [UInt8](repeating: 0, count: 16)
-            _ = aidBytes.withUnsafeMutableBufferPointer { ptr in
-                SecRandomCopyBytes(kSecRandomDefault, ptr.count, ptr.baseAddress!)
-            }
-            let attachmentId = Data(aidBytes)
             // Slice into chunks. Last chunk may be shorter than the
             // target plaintext size; everything's u64 so a 4 GB-class
             // attachment still indexes cleanly.
@@ -2884,27 +2892,11 @@ final class ChatStore: NSObject {
             // inbound attachments — chat row stays past that, just
             // without the bytes. Failure to write is non-fatal: the
             // chunked send still proceeds, the row just won't have a
-            // viewable URL on the sender side.
-            let outboundRelPath: String? = {
-                guard let dir = try? AttachmentSandbox.outboundDirectory(
-                    forAttachmentId: attachmentId,
-                ) else { return nil }
-                let url = dir.appending(path: safeName, directoryHint: .notDirectory)
-                do {
-                    try bytes.write(
-                        to: url,
-                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication],
-                    )
-                } catch {
-                    pzLog("[pizzini] outbound sandbox write failed: \(error)")
-                    return nil
-                }
-                guard let root = try? AttachmentSandbox.root() else { return nil }
-                let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-                return url.path.hasPrefix(rootPath)
-                    ? String(url.path.dropFirst(rootPath.count))
-                    : nil
-            }()
+            // viewable URL on the sender side. The copy is sealed like
+            // received files; there is no plaintext fallback.
+            let outboundRelPath = AttachmentSandbox.storeOutboundCopy(
+                attachmentId: attachmentId, safeName: safeName, bytes: bytes,
+            )
             // Swift 6 strict-concurrency: a `Task { @MainActor in ... }`
             // closure runs on a different executor and can't capture a
             // `var`. Bind the prepared chunks to an immutable `let`
@@ -3210,7 +3202,7 @@ final class ChatStore: NSObject {
     /// Hold a one-to-one message until a new session and a chain exist. The text
     /// is kept in the encrypted database (`held_messages`), so it survives a
     /// relaunch; `flushHeldMessages` sends it.
-    private func queueUntilNewSession(text: String, forContactAt idx: Int) {
+    private func queueUntilNewSession(text: String, forContactAt idx: Int) -> Bool {
         let contact = state.contacts[idx]
         let scope = contact.id.heldScope
         let held = (try? SQLiteStorage.shared?.heldMessages(scope: scope)) ?? []
@@ -3219,14 +3211,14 @@ final class ChatStore: NSObject {
                 String(localized: "Too many messages queued while reconnecting. Try again later.", comment: "System line shown inside a one-to-one chat conversation when too many outgoing messages are waiting for a connection refresh"),
                 to: idx,
             )
-            return
+            return false
         }
         do { try SQLiteStorage.shared?.appendHeldMessage(scope: scope, isGroup: false, text: text) } catch {
             appendSystem(
                 String(localized: "Couldn't encrypt this message. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a group message failed"),
                 to: idx,
             )
-            return
+            return false
         }
         if held.isEmpty {
             appendSystem(
@@ -3237,6 +3229,7 @@ final class ChatStore: NSObject {
         if relayHolds.isEmpty, !readyRelays.isEmpty {
             startSessionRefresh(forContactAt: idx, reshipChain: true)
         }
+        return true
     }
 
     static let maxHeldMessagesPerScope = 50
@@ -3255,13 +3248,20 @@ final class ChatStore: NSObject {
     @MainActor
     func flushHeldMessages() {
         guard relayHolds.isEmpty, session != nil, !readyRelays.isEmpty, let store = SQLiteStorage.shared else { return }
+        releaseHeldMessages(from: store)
+    }
+
+    /// Send what was held. A row is deleted only once its message is taken
+    /// over; one that could not be sent stays for the next time.
+    func releaseHeldMessages(from store: SQLiteStorage) {
         for idx in state.contacts.indices {
             let contact = state.contacts[idx]
             guard !contactNeedsNewSession(contact), contact.outboundTokenChain != nil else { continue }
             let rows = (try? store.heldMessages(scope: contact.id.heldScope)) ?? []
-            for row in rows where !row.isGroup {
-                try? store.deleteHeldMessage(id: row.id)
-                send(row.text, to: contact)
+            for row in rows where !row.isGroup && !releasedHeldRows.contains(row.id) {
+                if send(row.text, to: contact, queueIfNoChain: false) {
+                    deleteReleasedHeldRow(row.id, from: store)
+                }
             }
         }
         for gIdx in state.groups.indices {
@@ -3270,15 +3270,25 @@ final class ChatStore: NSObject {
             guard !rows.isEmpty else { continue }
             if group.myCurrentDistributionId == nil { renewGroupChainAfterRestore(groupId: group.id) }
             guard state.groups.first(where: { $0.id == group.id })?.myCurrentDistributionId != nil else { continue }
-            for row in rows where row.isGroup {
+            for row in rows where row.isGroup && !releasedHeldRows.contains(row.id) {
                 if sendGroupMessage(groupId: group.id, text: row.text, replyTo: row.replyTo) {
-                    try? store.deleteHeldMessage(id: row.id)
+                    deleteReleasedHeldRow(row.id, from: store)
                 }
             }
         }
     }
 
-    private func refreshChainAndQueue(text: String, forContactAt idx: Int) {
+    /// A row that cannot be deleted is remembered, so it is not sent twice.
+    private func deleteReleasedHeldRow(_ id: Int64, from store: SQLiteStorage) {
+        do {
+            try store.deleteHeldMessage(id: id)
+        } catch {
+            releasedHeldRows.insert(id)
+            diagLog("send", "a released held message could not be deleted: \(error)")
+        }
+    }
+
+    private func refreshChainAndQueue(text: String, forContactAt idx: Int) -> Bool {
         let contact = state.contacts[idx]
         let queue = pendingV2Sends[contact.id] ?? []
         if queue.count >= Self.maxPendingV2SendsPerContact {
@@ -3291,7 +3301,7 @@ final class ChatStore: NSObject {
                 String(localized: "Too many messages queued while reconnecting. Try again later.", comment: "System line shown inside a one-to-one chat conversation when too many outgoing messages are waiting for a connection refresh"),
                 to: idx,
             )
-            return
+            return false
         }
         pendingV2Sends[contact.id, default: []].append(text)
         diagLog(
@@ -3301,6 +3311,7 @@ final class ChatStore: NSObject {
         )
         appendSystem(String(localized: "Refreshing connection — your message will go out shortly.", comment: "System line shown inside a one-to-one chat conversation while delivery keys are being refreshed before a queued message is sent"), to: idx)
         requestBundleWithHashcash(fromPeer: contact.identityPub)
+        return true
     }
 
     /// Drain queued sends after a chain arrives. Called from
@@ -3719,10 +3730,13 @@ final class ChatStore: NSObject {
     func deleteChat(_ contact: Contact) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
         let clearedAt = Date()
+        guard Storage.deleteAllContactMessages(contactId: state.contacts[idx].id) else {
+            appendSystem(Self.notDeletedText(), to: idx)
+            return
+        }
         state.contacts[idx].log.removeAll()
         state.contacts[idx].lastMessageAt = nil
         state.contacts[idx].lastSeenAt = clearedAt
-        Storage.deleteAllContactMessages(contactId: state.contacts[idx].id)
         Storage.upsertContact(state.contacts[idx])
         refreshAppBadge()
         sendAccountSync(.chatCleared(scope: contact.identityPub), at: clearedAt)
@@ -3730,6 +3744,10 @@ final class ChatStore: NSObject {
 
     func deleteContact(_ contact: Contact, syncToSiblings: Bool = true) {
         guard let idx = contactIndex(forIdentity: contact.identityPub) else { return }
+        guard Storage.deleteContact(id: state.contacts[idx].id) else {
+            appendSystem(Self.notDeletedText(), to: idx)
+            return
+        }
         if syncToSiblings { sendAccountSync(.contactRemoved(identity: contact.identityPub)) }
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
@@ -3746,7 +3764,6 @@ final class ChatStore: NSObject {
         devices.lists[contact.identityPub] = nil
         for key in devices.channels.keys where key.identity == contact.identityPub { devices.channels[key] = nil }
         Storage.deleteDeviceState(identity: contact.identityPub)
-        Storage.deleteContact(id: contact.id)
         persistSession()
         refreshAppBadge()
     }
@@ -3754,10 +3771,13 @@ final class ChatStore: NSObject {
     func deleteAllChats() {
         let now = Date()
         for i in state.contacts.indices {
+            guard Storage.deleteAllContactMessages(contactId: state.contacts[i].id) else {
+                appendSystem(Self.notDeletedText(), to: i)
+                continue
+            }
             state.contacts[i].log.removeAll()
             state.contacts[i].lastMessageAt = nil
             state.contacts[i].lastSeenAt = now
-            Storage.deleteAllContactMessages(contactId: state.contacts[i].id)
             Storage.upsertContact(state.contacts[i])
             sendAccountSync(.chatCleared(scope: state.contacts[i].identityPub), at: now)
         }
@@ -3857,9 +3877,10 @@ final class ChatStore: NSObject {
     /// blocking removes the contact row, so an unblock is "stop
     /// dropping at the gate" not "restore the relationship".
     func unblockIdentity(_ identityPub: Data, syncToSiblings: Bool = true) {
+        // Stored first: a block that cannot be lifted on disk stays in force.
+        guard Storage.unblockIdentity(identityPub) else { return }
         if syncToSiblings { sendAccountSync(.blockChanged(identity: identityPub, blocked: false)) }
         state.blockedIdentities.removeAll { $0 == identityPub }
-        Storage.unblockIdentity(identityPub)
     }
 
     /// True iff this peer's identityPub is on the block list. Hot
@@ -4296,19 +4317,24 @@ final class ChatStore: NSObject {
             invalidateRestoredGroupChains()
             persistSession()
         }
-        if kind == .backup, !invalidateRestoredSessions() {
+        if kind == .backup, !recoverFromRollbackIfOwed() {
             // Fail closed: without a persisted drop the restored ratchet state
             // could be used after the next launch.
             initError = String(localized: "Pizzini could not renew the secure sessions after the restore. Restart the app and try again.", comment: "Error shown after restoring a backup when the old secure sessions could not be removed")
             return
         }
-        UserDefaults.standard.set(kind == .transfer ? "transfer" : (kind == .linkedDevice ? "link" : "restore"), forKey: Self.postImportTaskDefaultsKey)
+        // A backup records "restore" in `recoverFromRollbackIfOwed`.
+        if kind != .backup {
+            UserDefaults.standard.set(kind == .transfer ? "transfer" : "link", forKey: Self.postImportTaskDefaultsKey)
+        }
         connectRelay()
         refreshAppBadge()
     }
 
     /// Drop every restored libsignal session, mark each contact as needing a new
-    /// PreKey session and persist. A dropped session cannot encrypt, so no code
+    /// PreKey session and persist. That covers the sessions to our own sibling
+    /// devices and every channel of the device directory: their ratchets are as
+    /// old as the rest. A dropped session cannot encrypt, so no code
     /// path can send with a restored ratchet; `send` queues until a new session
     /// exists (`contactNeedsNewSession`).
     @MainActor
@@ -4325,6 +4351,20 @@ final class ChatStore: NSObject {
             state.contacts[idx].sessionEstablished = false
             state.contacts[idx].outboundTokenChain = nil
             Storage.upsertContact(state.contacts[idx])
+        }
+        do {
+            // Our own identity: the sessions to the sibling devices only.
+            try session.invalidateRestoredPeer(try session.identityPublic())
+        } catch {
+            return false
+        }
+        for (key, _) in devices.channels {
+            mutateDeviceChannel(key.identity, key.device) {
+                $0.sessionEstablished = false
+                $0.outboundChain = nil
+                $0.lastChainServedAt = nil
+                $0.lastBundleServedAt = nil
+            }
         }
         invalidateRestoredGroupChains()
         return persistSession()
@@ -4639,11 +4679,74 @@ final class ChatStore: NSObject {
     /// hot path. Writes the new message row, the contact row (which
     /// the caller typically bumped — lastMessageAt, sessionEstablished,
     /// etc.), the libsignal blob, and the badge.
-    func persistContactSliceAndAppended(_ msg: PersistedMessage, at idx: Int) {
-        Storage.appendContactMessage(contactId: state.contacts[idx].id, msg)
-        Storage.upsertContact(state.contacts[idx])
-        persistSession()
+    ///
+    /// True only when all of it is stored. A received message is acknowledged
+    /// to its sender only then.
+    @discardableResult
+    func persistContactSliceAndAppended(_ msg: PersistedMessage, at idx: Int) -> Bool {
+        let row = Storage.appendContactMessage(contactId: state.contacts[idx].id, msg)
+        let contact = Storage.upsertContact(state.contacts[idx])
+        let ratchet = persistSession()
         refreshAppBadge()
+        guard row, contact, ratchet else { return false }
+        retryFailedWritesIfNeeded()
+        return true
+    }
+
+    /// Write again what a failed write left only in memory.
+    func retryFailedWritesIfNeeded() {
+        let health = StorageHealth.shared
+        guard health.needsFullPersist, !awaitingStorage, initError == nil else { return }
+        health.needsFullPersist = false
+        var saved = Storage.persist(appState: state)
+        saved = persistSession() && saved
+        saved = Storage.batchUpsertOutboxEntries(Array(outbox.entries.values)) && saved
+        saved = Storage.saveActionLedger(actionLedger) && saved
+        for (key, channel) in devices.channels {
+            saved = Storage.saveDeviceChannel(channel, key: key) && saved
+        }
+        if !saved { health.needsFullPersist = true }
+    }
+
+    /// The line shown when a deletion could not be stored. Nothing was removed.
+    static func notDeletedText() -> String {
+        String(localized: "Couldn't delete that. Storage is full or not working.", comment: "System line shown inside a chat when the user deleted a message or a chat but the app could not write the change to its database, so nothing was removed")
+    }
+
+    /// True the first time a file is reported as not saved, so that its other
+    /// pieces add no further lines.
+    func shouldReportStorageFailure(_ attachmentId: Data) -> Bool {
+        guard !reportedStorageFailures.contains(attachmentId) else { return false }
+        reportedStorageFailures.append(attachmentId)
+        if reportedStorageFailures.count > 64 { reportedStorageFailures.removeFirst() }
+        return true
+    }
+
+    static func fileNotSavedText(from name: String) -> String {
+        String(localized: "Couldn't save a file from \(name). Ask them to send it again.", comment: "System line shown inside a chat when an incoming file could not be written to this device. The placeholder is the name of the person who sent it")
+    }
+
+    /// Keep the received files within `AttachmentBudget`.
+    func enforceReceivedAttachmentBudget(
+        perSender: UInt64 = AttachmentBudget.perSender, total: UInt64 = AttachmentBudget.total
+    ) {
+        guard let root = try? AttachmentSandbox.root() else { return }
+        var items: [String: AttachmentBudget.Item] = [:]
+        func add(_ row: PersistedMessage, from sender: Data) {
+            guard let file = row.attachment, file.isInbound, let path = file.sandboxRelativePath,
+                  FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+            else { return }
+            items[path] = .init(sender: sender, size: file.byteSize, date: row.timestamp, path: path)
+        }
+        for contact in state.contacts {
+            for row in contact.log { add(row, from: contact.identityPub) }
+        }
+        for group in state.groups {
+            for row in group.log { add(row, from: row.senderPeerId ?? group.id) }
+        }
+        for path in AttachmentBudget.evictions(Array(items.values), perSender: perSender, total: total) {
+            AttachmentSandbox.eraseStoredFile(relativePath: path)
+        }
     }
 
     /// Persist *only* the libsignal session blob — used after every
@@ -5464,11 +5567,12 @@ extension ChatStore: RelayClientDelegate {
         maybeFireBackgroundHaptic(
             forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
         )
-        self.persistContactSliceAndAppended(entry, at: idx)
+        let saved = self.persistContactSliceAndAppended(entry, at: idx)
         // An edit or delete that overtook this message is applied now.
         applyPendingActions(forNewRowId: entry.id, contactAt: idx)
-        // Emit an ACK so the sender's outbox (Phase 4) can flip ✓→✓✓.
-        self.emitAck(for: ackId, toPeer: state.contacts[idx].identityPub, via: client)
+        // Emit an ACK so the sender's outbox (Phase 4) can flip ✓→✓✓, but
+        // not for a message that a restart would lose.
+        if saved { self.emitAck(for: ackId, toPeer: state.contacts[idx].identityPub, via: client) }
     }
 
     @MainActor
@@ -5496,6 +5600,7 @@ extension ChatStore: RelayClientDelegate {
             return
         }
         let outcome = reassembler.feed(envelope: envelope, fromPeer: peer)
+        var saved: Bool?
         switch outcome {
         case .progress:
             // Mid-attachment — quiet. Sender will see ✓✓ for each
@@ -5519,7 +5624,7 @@ extension ChatStore: RelayClientDelegate {
                 attachmentId: completion.attachmentId,
                 filename: safeName,
                 byteSize: completion.totalSize,
-                mime: completion.mime,
+                mime: AttachmentMime.safe(completion.mime),
                 tier: completion.tier,
                 sandboxRelativePath: relPath,
                 isInbound: true,
@@ -5535,8 +5640,9 @@ extension ChatStore: RelayClientDelegate {
             state.contacts[idx].lastMessageAt = row.timestamp
             state.contacts[idx].sessionEstablished = true
             maybeServePendingChain(forContactAt: idx)
-            persistContactSliceAndAppended(row, at: idx)
+            saved = persistContactSliceAndAppended(row, at: idx)
             applyPendingActions(forNewRowId: row.id, contactAt: idx)
+            enforceReceivedAttachmentBudget()
             maybeFireBackgroundHaptic(
                 forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
             )
@@ -5545,13 +5651,17 @@ extension ChatStore: RelayClientDelegate {
             )
         case .rejected(let reason):
             pzLog("[pizzini] reassembler rejected chunk: \(reason)")
+            if reason == .storageFailed, shouldReportStorageFailure(envelope.attachmentId) {
+                appendSystem(Self.fileNotSavedText(from: state.contacts[idx].displayName), to: idx)
+            }
         }
         // Always ACK — the sender needs to flip ✓→✓✓ on every chunk
         // it submitted, regardless of reassembler outcome. Duplicates
         // are handled by libsignal's seal_receive (this handler isn't
         // even called for ratchet-level dups; the upstream
         // `received.isDuplicate` branch re-emits the ACK there).
-        emitAck(for: ackId, toPeer: peer, via: client)
+        // Without a stored row or ratchet there is no ACK.
+        if saved ?? persistSession() { emitAck(for: ackId, toPeer: peer, via: client) }
     }
 
     /// Convert a sandbox-rooted URL to its relative path under
@@ -5779,6 +5889,7 @@ extension ChatStore: RelayClientDelegate {
         // already been cryptographically erased.
         let sandboxCutoff = now.addingTimeInterval(-7 * 24 * 60 * 60)
         _ = AttachmentSandbox.cleanup(olderThan: sandboxCutoff)
+        enforceReceivedAttachmentBudget()
 
         // 6. Message-action bookkeeping: expired tombstones and waiting
         // actions go, and so do remembered outbox ids that are settled.
@@ -5987,36 +6098,21 @@ extension ChatStore: RelayClientDelegate {
                 return
             }
             do {
-                // F-202/F-401: stash the peer's verify_key. With v2
-                // hash-chain tokens this key isn't used for token
-                // authentication at the relay (the chain root is the
-                // capability), but it's still the libsignal verify
-                // key for sealed-sender certificates — keep it in
-                // step with the bundle.
+                // Kept for sealed-sender certificates; it decides nothing here.
                 let verifyKey = try Session.extractBundleVerifyKey(bundle)
-                let priorVerifyKey = self.state.contacts[idx].peerVerifyKey
 
                 // Idempotency gate against relay-queue redelivery.
                 // `BUNDLE_RESPONSE` is at-least-once: a single peer-
                 // side reply surfaces N times (once per ready relay
                 // whose queue still holds our session). libsignal's
                 // `initiateSession` consumes the bundle's one-time-
-                // prekey on the FIRST call; re-running on the same
-                // bytes throws `internalError` because the prekey is
-                // gone, and serves no purpose either way because we
-                // already have a working session. Skip when we have
-                // a session AND the bundle's verify_key matches what
-                // we stashed last time (peer has NOT rotated). If
-                // priorVerifyKey is nil (legacy pair predating the
-                // F-401 stash) we still call initiateSession; the
-                // verify_key compare below this site then catches
-                // any actual rotation. Same root-cause class as the
-                // duplicate-ACK runaway: relay's at-least-once
-                // redelivery hitting an idempotency boundary the
-                // earlier code didn't gate.
+                // prekey on the FIRST call, and a working session must
+                // not be replaced by a bundle nobody asked for, so with
+                // a session in place the bundle is skipped
+                // (`SessionBundleGate`).
                 // A session refresh we started overrides the gate: the
                 // existing session is the broken one, so the bundle must be
-                // processed even though the verify key did not change.
+                // processed although a session is in place.
                 // The wire format has no request id, so a relay could replay an
                 // old authentic bundle inside our pending window. A bundle we
                 // already used for this peer is never used again.
@@ -6035,14 +6131,14 @@ extension ChatStore: RelayClientDelegate {
                     }
                     refresh = late
                 }
-                if refresh == nil,
-                   self.state.contacts[idx].sessionEstablished,
-                   priorVerifyKey != nil,
-                   priorVerifyKey == verifyKey {
+                if !SessionBundleGate.mayInitiate(
+                    isRefresh: refresh != nil,
+                    sessionEstablished: self.state.contacts[idx].sessionEstablished,
+                ) {
                     pzLog(
                         "[pizzini] BUNDLE_RESPONSE from \(self.short(fromPeer))"
-                        + " — session already established with matching"
-                        + " verify_key, skipping initiateSession"
+                        + " — session already established,"
+                        + " skipping initiateSession"
                         + " (queue-redelivery idempotency)"
                     )
                     // Still drain any deferred chain serve — the peer
@@ -6055,15 +6151,6 @@ extension ChatStore: RelayClientDelegate {
 
                 try session.initiateSession(peerIdentity: fromPeer, bundle: bundle)
                 BundleReplayGuard.shared.markUsed(bundle, peer: fromPeer)
-                // A bundle from a peer who's rotated their identity
-                // invalidates our outbound chain to them: its root is
-                // registered with the relay under the peer's prior
-                // (peer_id, chain_id) state, and after the peer
-                // re-pairs they'll register a new one. Drop the chain
-                // here so the next send hits `refreshChainAndQueue`.
-                if priorVerifyKey != nil, priorVerifyKey != verifyKey {
-                    self.state.contacts[idx].outboundTokenChain = nil
-                }
                 self.state.contacts[idx].peerVerifyKey = verifyKey
                 self.state.contacts[idx].sessionEstablished = true
                 self.persistContactSlice(at: idx)

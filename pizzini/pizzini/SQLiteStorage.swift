@@ -227,6 +227,11 @@ final class SQLiteStorage {
                 storageLog.error("at-rest key rotation FAILED: \(String(describing: error), privacy: .private)")
             }
         }
+        // The first reassert ran before any write: the `-wal` and `-shm`
+        // sidecars did not exist yet and were skipped. The rollback guard, the
+        // migration and a possible rotation have written since, so they exist
+        // now and get the same attributes as the main file.
+        try? inst.reassertDatabaseFileAttributes()
     }
 
     /// Bring the schema up to date, or refuse when the database is NEWER
@@ -386,6 +391,13 @@ final class SQLiteStorage {
     /// the first transaction (covers the sidecars). Setting the same
     /// value is a no-op.
     private func reassertDatabaseFileAttributes() throws {
+        Self.reassertFileAttributes(databasePath: databasePath)
+    }
+
+    /// The per-file part of `reassertDatabaseFileAttributes`, usable without
+    /// an open store. Sidecars that do not exist yet are skipped, which is why
+    /// `bootstrap` runs it a second time once the first writes have created them.
+    static func reassertFileAttributes(databasePath: String) {
         let paths = [databasePath, databasePath + "-wal", databasePath + "-shm"]
         for p in paths {
             var url = URL(fileURLWithPath: p)

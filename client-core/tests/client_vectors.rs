@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 /// Vectors where Rust deliberately differs from Swift. Empty: every difference found while writing this was fixed on
 /// the Swift side (docs/ANDROID.md 3.4, stage 1b).
 const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
+    ("ledger_tombstone_total_cap", "over the total cap Rust drops the oldest entry of the author with the most entries, Swift still the oldest of all; remove once Swift follows"),
+    ("ledger_pending_total_cap", "over the total cap Rust drops the oldest entry of the author with the most entries, Swift still the oldest of all; remove once Swift follows"),
     ("seed_delivery_decode_good", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("chain_decode_max_u32_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("seed_delivery_decode_max_u32_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
@@ -26,6 +28,9 @@ const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
     ("chain_decode_next_len_plus_1_max", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("seed_delivery_decode_one_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("inner_chain_seed", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("inner_chat_nul", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records"),
+    ("group_plaintext_reply_trailing", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records"),
+    ("group_plaintext_edit_trailing", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records"),
 ];
 
 fn hx(v: &Value) -> Vec<u8> {

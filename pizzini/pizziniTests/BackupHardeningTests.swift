@@ -244,6 +244,77 @@ struct BackupHardeningTests {
         #expect(store.state.contacts[idx].log.contains { $0.kind == .system && $0.text.contains("Waiting for a new secure session") })
     }
 
+    @Test("3: the order to drop the sessions commits with a restored backup, and the next launch carries it out")
+    func restoreOrderSurvivesACrash() async throws {
+        let f = try SnapshotTests().makeFixture()
+        let plan = try SnapshotExporter.plan(db: f.old.db, kind: .backup, attachmentsRoot: f.oldRoot)
+        var chunks: [Data] = []
+        _ = try await plan.produce { chunks.append($0) }
+        try apply(f, chunks)
+        let pending = try RollbackGuard.metaExists(f.new.db, RollbackGuard.taskKey)
+        #expect(pending, "recorded by the import itself, before anything adopts it")
+
+        // The app died here. Open the imported database as the next launch does.
+        SQLiteStorage._resetForTesting()
+        UserDefaults.standard.removeObject(forKey: ChatStore.postImportTaskDefaultsKey)
+        defer { UserDefaults.standard.removeObject(forKey: ChatStore.postImportTaskDefaultsKey) }
+        let path = f.newRoot.deletingLastPathComponent().appendingPathComponent("new.sqlite").path
+        _ = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: Data(repeating: 0x22, count: 32))
+        let store = ChatStore()
+        let session = try #require(store.session)
+        #expect(throws: (any Error).self) {
+            _ = try session.encryptSealed(peer: f.peerId, messageId: Data(repeating: 9, count: 16), plaintext: Data("x".utf8))
+        }
+        #expect(UserDefaults.standard.string(forKey: ChatStore.postImportTaskDefaultsKey) == "restore")
+        #expect(!Storage.rollbackRecoveryPending)
+    }
+
+    @Test("3: a transfer records no order to drop sessions")
+    func transferRecordsNoOrder() async throws {
+        let f = try SnapshotTests().makeFixture()
+        try apply(f, try await export(f))
+        let pending = try RollbackGuard.metaExists(f.new.db, RollbackGuard.taskKey)
+        #expect(!pending)
+    }
+
+    @Test("3: a restore also drops the sessions to our own devices and resets every device channel")
+    func siblingSessionsAreDropped() throws {
+        let store = try freshStore()
+        defer { UserDefaults.standard.removeObject(forKey: ChatStore.postImportTaskDefaultsKey) }
+        let session = try #require(store.session)
+        let own = try session.identityPublic()
+        let sibling = try Session(identitySeed: try session.identityKeypairBytes())
+        try sibling.setLocalDevice(2)
+        try sibling.registerPeer(peerIdentity: own)
+        try session.registerPeer(peerIdentity: own)
+        let list = try SignedDeviceList.testList(
+            counter: session.nextListCounter() + 1, for: session, keys: [2: try sibling.devicePublic()])
+        try session.applyDeviceList(owner: own, signed: list.encode())
+        try sibling.applyDeviceList(owner: own, signed: list.encode())
+        try session.initiateSession(
+            peerIdentity: Session.peerReference(identity: own, device: 2), bundle: try sibling.publishBundle(for: own))
+        _ = try session.encryptSealed(peer: own, device: 2, messageId: Data(repeating: 1, count: 16), plaintext: Data("x".utf8))
+        let contactDevice = try Session().identityPublic()
+        for (identity, device) in [(own, UInt8(2)), (contactDevice, UInt8(3))] {
+            store.mutateDeviceChannel(identity, device) {
+                $0.sessionEstablished = true
+                $0.lastChainServedAt = Date()
+                $0.lastBundleServedAt = Date()
+            }
+        }
+
+        #expect(store.invalidateRestoredSessions())
+
+        #expect(throws: (any Error).self) {
+            _ = try session.encryptSealed(peer: own, device: 2, messageId: Data(repeating: 2, count: 16), plaintext: Data("y".utf8))
+        }
+        let saved = Storage.loadDeviceDirectory().channels
+        #expect(saved.count == 2, "the rows stay")
+        #expect(saved.values.allSatisfy {
+            !$0.sessionEstablished && $0.outboundChain == nil && $0.lastChainServedAt == nil && $0.lastBundleServedAt == nil
+        })
+    }
+
     // MARK: 4/5. Number check and garbage connections (findings 4, 5)
 
     @Test("5: ten failed connection attempts stop the listener, fewer do not")

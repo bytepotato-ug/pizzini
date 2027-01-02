@@ -24,6 +24,11 @@ const ECHO_MAX_CHARS: usize = 200;
 const NAME_MAX_CHARS: usize = 80;
 /// Message ids remembered to answer a redelivered message once.
 const SEEN_IDS: usize = 512;
+/// Conversations with their own reply count. Only replies within the window keep an entry, so the global limit keeps the
+/// table far below this.
+const RATE_SCOPES: usize = 512;
+/// How often the event loop notes that it is alive.
+const LOOP_TICK: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct Limits {
@@ -37,11 +42,14 @@ pub struct Limits {
     /// Replies being sent at the same time.
     pub in_flight: usize,
     pub retention: Retention,
+    /// With a full contact table, a contact that never wrote may give up its place once it is this old. Younger ones may
+    /// still be pairing.
+    pub evict_after: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { per_scope: 10, global: 120, window: Duration::from_secs(60), max_groups: 50, in_flight: 8, retention: Retention::default() }
+        Self { per_scope: 10, global: 120, window: Duration::from_secs(60), max_groups: 50, in_flight: 8, retention: Retention::default(), evict_after: Duration::from_secs(600) }
     }
 }
 
@@ -52,6 +60,20 @@ pub struct Counters {
     pub group_texts: AtomicU64,
     pub groups_joined: AtomicU64,
     pub replies_dropped: AtomicU64,
+    /// When the event loop last turned (unix seconds).
+    pub tick_unix: AtomicU64,
+    accepted: Mutex<VecDeque<Instant>>,
+}
+
+impl Counters {
+    /// Contacts that joined the table within the last hour.
+    pub fn accepted_hour(&self) -> usize {
+        let Ok(mut q) = self.accepted.lock() else { return 0 };
+        while q.front().is_some_and(|t| t.elapsed() > Duration::from_secs(3600)) {
+            q.pop_front();
+        }
+        q.len()
+    }
 }
 
 pub struct Bot {
@@ -63,12 +85,46 @@ pub struct Bot {
     rate: Arc<Mutex<Rate>>,
     seen: SeenIds,
     verbose: bool,
+    max_contacts: usize,
+    known: HashSet<Vec<u8>>,
 }
 
 #[derive(Default)]
 struct Rate {
     per_scope: HashMap<Vec<u8>, VecDeque<Instant>>,
     global: VecDeque<Instant>,
+}
+
+impl Rate {
+    /// May a reply go to `scope` now? Counts it when it may.
+    fn allow(&mut self, scope: &[u8], now: Instant, l: &Limits) -> bool {
+        let expire = |q: &mut VecDeque<Instant>| {
+            while q.front().is_some_and(|t| now.duration_since(*t) > l.window) {
+                q.pop_front();
+            }
+        };
+        expire(&mut self.global);
+        if self.global.len() >= l.global {
+            return false;
+        }
+        if !self.per_scope.contains_key(scope) && self.per_scope.len() >= RATE_SCOPES {
+            self.per_scope.retain(|_, q| {
+                expire(q);
+                !q.is_empty()
+            });
+            if self.per_scope.len() >= RATE_SCOPES {
+                return false;
+            }
+        }
+        let q = self.per_scope.entry(scope.to_vec()).or_default();
+        expire(q);
+        if q.len() >= l.per_scope {
+            return false;
+        }
+        q.push_back(now);
+        self.global.push_back(now);
+        true
+    }
 }
 
 #[derive(Default)]
@@ -97,10 +153,17 @@ pub fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// `text` cut to `max` characters, with an ellipsis when something was cut; control characters other than a line break are
-/// dropped (they would only make the echo a way to smuggle terminal codes into someone else's log).
+/// Characters that show nothing but change how the text around them reads: zero width and direction marks, embeddings,
+/// overrides and isolates.
+fn is_format(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
+/// `text` cut to `max` characters, with an ellipsis when something was cut. Control characters other than a line break and
+/// invisible format characters are dropped: an echo must not smuggle terminal codes into a log or reorder the words
+/// around it.
 pub fn clip(text: &str, max: usize) -> String {
-    let clean: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+    let clean: String = text.chars().filter(|c| *c == '\n' || !(c.is_control() || is_format(*c))).collect();
     let mut it = clean.chars();
     let head: String = it.by_ref().take(max).collect();
     if it.next().is_some() {
@@ -118,8 +181,13 @@ pub fn file_text(name: &str, size: u64) -> String {
     format!("Received your file \"{}\" ({} bytes).\n\n{NOTICE} {FILE_NOT_STORED}", clip(name, NAME_MAX_CHARS), size)
 }
 
+/// The answer in a group. It repeats nothing: everybody in the group would read it as said by this contact.
+pub fn group_text() -> String {
+    format!("Your message arrived.\n\n{NOTICE} {NOT_STORED}")
+}
+
 pub fn greeting_text() -> String {
-    format!("Hello. I answer every message in this group with an echo, and every file with a confirmation.\n\n{NOTICE} {NOT_STORED}")
+    format!("Hello. I confirm every message and every file in this group.\n\n{NOTICE} {NOT_STORED}")
 }
 
 /// Another copy of this bot (or anything quoting it) must not start a conversation that never ends.
@@ -128,16 +196,24 @@ pub fn is_automatic(text: &str) -> bool {
 }
 
 impl Bot {
-    pub fn new(m: Messenger, limits: Limits, activity: Arc<Mutex<Activity>>, counters: Arc<Counters>) -> Self {
+    pub fn new(m: Messenger, limits: Limits, max_contacts: usize, activity: Arc<Mutex<Activity>>, counters: Arc<Counters>) -> Self {
         let gate = Arc::new(Semaphore::new(limits.in_flight.max(1)));
         let verbose = std::env::var("PIZZINI_RC_DIAG").is_ok_and(|v| v == "1");
-        Self { m, limits, activity, counters, gate, rate: Arc::new(Mutex::new(Rate::default())), seen: SeenIds::default(), verbose }
+        let known = m.contacts().into_iter().map(|c| c.identity).collect();
+        Self { m, limits, activity, counters, gate, rate: Arc::new(Mutex::new(Rate::default())), seen: SeenIds::default(), verbose, max_contacts, known }
     }
 
     /// The event loop. Ends when the messenger is dropped.
     pub async fn run(mut self, mut rx: mpsc::Receiver<MessengerEvent>) {
-        while let Some(ev) = rx.recv().await {
-            self.handle(ev).await;
+        let mut tick = tokio::time::interval(LOOP_TICK);
+        loop {
+            tokio::select! {
+                ev = rx.recv() => match ev {
+                    Some(ev) => self.handle(ev).await,
+                    None => return,
+                },
+                _ = tick.tick() => self.counters.tick_unix.store(unix_now(), Ordering::Relaxed),
+            }
         }
     }
 
@@ -147,28 +223,30 @@ impl Bot {
         }
     }
 
-    /// May a reply go to `scope` now? Counts it when it may.
     fn allow(&self, scope: &[u8]) -> bool {
-        let now = Instant::now();
-        let Ok(mut r) = self.rate.lock() else { return false };
-        let window = self.limits.window;
-        while r.global.front().is_some_and(|t| now.duration_since(*t) > window) {
-            r.global.pop_front();
-        }
-        let q = r.per_scope.entry(scope.to_vec()).or_default();
-        while q.front().is_some_and(|t| now.duration_since(*t) > window) {
-            q.pop_front();
-        }
-        if q.len() >= self.limits.per_scope || r.global.len() >= self.limits.global {
+        let allowed = self.rate.lock().is_ok_and(|mut r| r.allow(scope, Instant::now(), &self.limits));
+        if !allowed {
             self.counters.replies_dropped.fetch_add(1, Ordering::Relaxed);
-            return false;
         }
-        r.per_scope.get_mut(scope).expect("just inserted").push_back(now);
-        r.global.push_back(now);
-        if r.per_scope.len() > 2048 {
-            r.per_scope.retain(|_, q| !q.is_empty());
+        allowed
+    }
+
+    /// The contact table changed: count who is new, and keep a place free.
+    async fn contacts_changed(&mut self) {
+        let now: HashSet<Vec<u8>> = self.m.contacts().into_iter().map(|c| c.identity).collect();
+        let mut new = 0;
+        if let Ok(mut a) = self.activity.lock() {
+            for id in now.difference(&self.known) {
+                // Its age counts from here.
+                a.get_or_start(id, unix_now());
+                new += 1;
+            }
         }
-        true
+        if let Ok(mut q) = self.counters.accepted.lock() {
+            q.extend(std::iter::repeat_n(Instant::now(), new));
+        }
+        self.known = now;
+        make_room(&self.m, &self.activity, self.max_contacts, self.limits.evict_after).await;
     }
 
     /// Send `text` to a contact (33 bytes) or into a group (16 bytes) in the background.
@@ -229,7 +307,7 @@ impl Bot {
                             let is_text = matches!(row.kind, pizzini_client_core::actions::RowKind::Text) && row.deleted_at.is_none();
                             if is_text && !is_automatic(&row.text) {
                                 self.counters.group_texts.fetch_add(1, Ordering::Relaxed);
-                                self.reply(&scope, echo_text(&row.text));
+                                self.reply(&scope, group_text());
                             }
                         }
                     }
@@ -240,15 +318,21 @@ impl Bot {
                 let (name, size) = (completion.sanitized_filename.clone(), completion.total_size);
                 drop(completion);
                 self.touch(&from, true);
+                if scope.len() == 16 {
+                    self.touch(&scope, true);
+                }
                 self.counters.files.fetch_add(1, Ordering::Relaxed);
                 if row_id.is_some() {
                     self.reply(&scope, file_text(&name, size));
                 }
                 self.m.discard_rows(&scope);
             }
-            MessengerEvent::GroupInvitation { group_id, .. } => {
-                let joined = self.m.groups().len();
-                if joined >= self.limits.max_groups {
+            MessengerEvent::GroupInvitation { group_id, operator } => {
+                // Only someone who has a conversation open with this contact takes one of the places.
+                let known = self.m.contacts().iter().any(|c| c.identity == operator && c.session_established && !c.blocked);
+                // The invitation itself is already in the list.
+                let joined = self.m.groups().len().saturating_sub(1);
+                if !known || joined >= self.limits.max_groups {
                     let _ = self.m.decline_group_invitation(&group_id);
                     return;
                 }
@@ -271,6 +355,7 @@ impl Bot {
                 self.m.accept_session_replacement(&peer, device).await;
             }
             MessengerEvent::StateChanged => {
+                self.contacts_changed().await;
                 let _ = self.m.flush_state();
             }
             MessengerEvent::Diag(line) => {
@@ -280,6 +365,29 @@ impl Bot {
             }
             _ => {}
         }
+    }
+}
+
+/// With a full table, give up the oldest contact that never wrote, so that the next first contact is not turned away.
+pub async fn make_room(m: &Messenger, activity: &Mutex<Activity>, max_contacts: usize, min_age: Duration) {
+    let contacts = m.contacts();
+    if contacts.len() < max_contacts {
+        return;
+    }
+    let now = unix_now();
+    let oldest = {
+        let Ok(mut a) = activity.lock() else { return };
+        contacts
+            .into_iter()
+            .map(|c| (a.get_or_start(&c.identity, now), c.identity))
+            .filter(|(s, _)| !s.talked && now.saturating_sub(s.since) >= min_age.as_secs())
+            .min_by_key(|(s, _)| s.since)
+    };
+    let Some((_, id)) = oldest else { return };
+    m.delete_contact(&id).await;
+    m.discard_rows(&id);
+    if let Ok(mut a) = activity.lock() {
+        a.forget(&id);
     }
 }
 
@@ -346,10 +454,30 @@ mod tests {
     }
 
     #[test]
+    fn invisible_and_direction_characters_are_not_echoed() {
+        let hidden = "\u{61c}\u{200b}\u{200f}\u{202a}\u{202e}\u{2060}\u{2064}\u{2066}\u{2069}\u{feff}";
+        assert_eq!(clip(&format!("a{hidden}b"), 50), "ab");
+        assert!(file_text("cod\u{202e}gpj.exe", 1).contains("\"codgpj.exe\""));
+    }
+
+    #[test]
+    fn the_rate_table_forgets_quiet_conversations_and_has_a_ceiling() {
+        let l = Limits { global: 10_000, ..Limits::default() };
+        let (mut r, start) = (Rate::default(), Instant::now());
+        for i in 0..RATE_SCOPES as u32 {
+            assert!(r.allow(&i.to_be_bytes(), start, &l));
+        }
+        assert!(!r.allow(b"one more", start, &l), "full of conversations within the window");
+        assert!(r.allow(b"one more", start + l.window + Duration::from_secs(1), &l));
+        assert_eq!(r.per_scope.len(), 1, "the quiet ones are gone");
+    }
+
+    #[test]
     fn the_loop_guard_sees_its_own_notice() {
         assert!(is_automatic(&echo_text("hi")));
         assert!(is_automatic(&file_text("a.jpg", 3)));
         assert!(is_automatic(&greeting_text()));
+        assert!(is_automatic(&group_text()));
         assert!(is_automatic("AUTOMATIC REPLY from the pizzini review contact"));
         assert!(!is_automatic("hello there"));
     }

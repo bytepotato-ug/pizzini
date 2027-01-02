@@ -18,7 +18,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +71,7 @@ fun LinkedDevicesSection(onOpen: () -> Unit) {
 fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> Unit) {
     val own by messaging.ownDevices.collectAsState()
     val reports by messaging.relayReports.collectAsState()
+    val restoreReport by messaging.restoreReport.collectAsState()
     val main = messaging.localDevice == 1
     // Before the first list exists the account has one device: this one.
     val rows = if (own.isEmpty()) listOf(OwnDeviceInfo(1, stringResource(R.string.this_device_d05257), 0L, true)) else own
@@ -97,6 +97,9 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
 
     ScreenFrame(title = stringResource(R.string.linked_devices_b43508), onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            restoreReport?.let { r ->
+                if (showsRestoreNotice(r, messaging.localDevice)) RestoreNotice(r, onDismiss = messaging::dismissRestoreReport)
+            }
             Text(stringResource(R.string.your_devices_555eaa), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             for (d in rows) {
@@ -130,7 +133,13 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
                 stringResource(R.string.every_linked_device_can_read_4f1e6d),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                stringResource(R.string.a_removed_device_keeps_your_ceb1be),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
             )
             if (main) {
                 Button(onClick = onLink, enabled = canLink, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.link_a_new_device_9407be)) }
@@ -244,7 +253,7 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
                             StepText("2. " + stringResource(R.string.scan_the_code_it_shows_with_this_246cfc))
                             StepText("3. " + stringResource(R.string.both_devices_keep_working_586fd3))
                         }
-                        OutlinedTextField(
+                        PrivateTextField(
                             value = name,
                             onValueChange = { name = it },
                             singleLine = true,

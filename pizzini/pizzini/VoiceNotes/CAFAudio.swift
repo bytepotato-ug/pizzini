@@ -104,6 +104,22 @@ enum CAFAudio {
         return try? info(of: data)
     }
 
+    /// Header of a stored voice note, which is a sealed file: the plaintext
+    /// is opened in memory and never written out. Nothing larger than
+    /// `maxFileBytes` is opened.
+    static func info(ofSealedFileAt url: URL) -> Info? {
+        guard let data = sealedContents(at: url) else { return nil }
+        return try? info(of: data)
+    }
+
+    /// The plaintext of a sealed voice note file, within the size bound.
+    static func sealedContents(at url: URL) -> Data? {
+        guard let size = SealedFile.plainSize(of: url), size > 0, size <= UInt64(maxFileBytes),
+              let data = try? SealedFile.read(url: url)
+        else { return nil }
+        return data
+    }
+
     /// Copy of `data` holding only the chunks in `keptChunkTypes`, with
     /// every size rewritten to the real length (no "-1" chunks).
     static func stripped(_ data: Data) throws -> Data {

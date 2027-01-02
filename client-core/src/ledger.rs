@@ -10,15 +10,43 @@
 //! Times are unix seconds as `f64`. Ordering ties (equal expiry) are decided by insertion order here; Swift's
 //! `sort` makes no promise, so the golden vectors never depend on a tie.
 
+use std::collections::HashMap;
+
 use crate::envelope::{limits, ID_LEN};
 
 /// 7 days (MessageActionLedger.swift:27).
 pub const MAX_RETENTION: f64 = 7.0 * 24.0 * 60.0 * 60.0;
 pub const MAX_TOMBSTONES: usize = 2000;
-/// Per chat AND author, so one group member cannot push another's entries out (:31).
+/// Per chat AND author. Together with the eviction order of [`evict_over_cap`], one group member cannot push another's
+/// entries out (:31).
 pub const MAX_TOMBSTONES_PER_AUTHOR: usize = 200;
 pub const MAX_PENDING: usize = 128;
 pub const MAX_PENDING_PER_AUTHOR: usize = 16;
+
+/// Shrink `items` to `cap`. Each step drops the oldest entry of the author who holds the most entries over all chats
+/// (ties: the chat where that author holds the most, then the oldest), so whoever fills the list loses own entries first.
+fn evict_over_cap<T>(items: &mut Vec<T>, cap: usize, key: impl Fn(&T) -> (&Vec<u8>, &Vec<u8>, f64)) {
+    while items.len() > cap {
+        let mut by_author: HashMap<&[u8], usize> = HashMap::new();
+        let mut by_chat: HashMap<(&[u8], &[u8]), usize> = HashMap::new();
+        for item in items.iter() {
+            let (scope, author, _) = key(item);
+            *by_author.entry(author).or_default() += 1;
+            *by_chat.entry((scope, author)).or_default() += 1;
+        }
+        let rank = |item: &T| {
+            let (scope, author, expires_at) = key(item);
+            (by_author[author.as_slice()], by_chat[&(scope.as_slice(), author.as_slice())], expires_at)
+        };
+        let victim = (0..items.len()).max_by(|&a, &b| {
+            let (a, b) = (rank(&items[a]), rank(&items[b]));
+            // The larger counts first, then the earlier expiry; `max_by` keeps the later of equals, so reverse the age.
+            a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.total_cmp(&a.2))
+        });
+        let Some(victim) = victim else { return };
+        items.remove(victim);
+    }
+}
 
 /// `min(7 days, 48 hours + queue TTL)` (:33-35).
 pub fn retention(queue_ttl: f64) -> f64 {
@@ -113,11 +141,7 @@ impl Ledger {
             let drop: Vec<Vec<u8>> = mine.iter().take(mine.len() - MAX_TOMBSTONES_PER_AUTHOR).map(|t| t.reference.clone()).collect();
             self.tombstones.retain(|t| !(t.scope == scope && t.author == author && drop.contains(&t.reference)));
         }
-        if self.tombstones.len() > MAX_TOMBSTONES {
-            self.tombstones.sort_by(|a, b| a.expires_at.partial_cmp(&b.expires_at).unwrap_or(std::cmp::Ordering::Equal));
-            let n = self.tombstones.len() - MAX_TOMBSTONES;
-            self.tombstones.drain(..n);
-        }
+        evict_over_cap(&mut self.tombstones, MAX_TOMBSTONES, |t| (&t.scope, &t.author, t.expires_at));
     }
 
     /// Remember an edit or delete whose target is not here yet (:140-180). Returns whether it was kept: not when the
@@ -166,11 +190,7 @@ impl Ledger {
                 }
             }
         }
-        if self.pending.len() > MAX_PENDING {
-            self.pending.sort_by(|a, b| a.expires_at.partial_cmp(&b.expires_at).unwrap_or(std::cmp::Ordering::Equal));
-            let n = self.pending.len() - MAX_PENDING;
-            self.pending.drain(..n);
-        }
+        evict_over_cap(&mut self.pending, MAX_PENDING, |p| (&p.scope, &p.author, p.expires_at));
         true
     }
 
@@ -244,5 +264,48 @@ mod tests {
         }
         assert_eq!(l.tombstones().len(), MAX_TOMBSTONES_PER_AUTHOR);
         assert!(!l.is_tombstoned(&S, &[0; 16], &A, 1001.0), "the earliest went first");
+    }
+
+    fn who(n: u8) -> Vec<u8> {
+        vec![n; 33]
+    }
+
+    fn reference(n: usize) -> Vec<u8> {
+        let mut r = vec![0u8; ID_LEN];
+        r[..8].copy_from_slice(&(n as u64).to_be_bytes());
+        r
+    }
+
+    #[test]
+    fn filling_the_pending_list_over_many_chats_leaves_another_authors_deletion() {
+        let mut l = Ledger::new();
+        assert!(l.add_pending(&who(1), &reference(1), &who(2), PendingKind::Delete, None, 0.0, 0.0, 0.0));
+        let mut n = 100;
+        for chat in 10..19u8 {
+            for _ in 0..MAX_PENDING_PER_AUTHOR {
+                n += 1;
+                l.add_pending(&who(chat), &reference(n), &who(3), PendingKind::Delete, None, n as f64, n as f64, 0.0);
+            }
+        }
+        assert_eq!(l.pending().len(), MAX_PENDING);
+        assert!(l.pending().iter().any(|p| p.author == who(2) && p.target == reference(1)), "the honest deletion stays");
+    }
+
+    #[test]
+    fn filling_the_tombstones_over_many_chats_leaves_another_authors_entry() {
+        let mut l = Ledger::new();
+        l.add_tombstones(&who(1), &[reference(1)], &who(2), 0.0, 0.0);
+        let mut n = 100;
+        for chat in 10..21u8 {
+            let refs: Vec<_> = (0..MAX_TOMBSTONES_PER_AUTHOR)
+                .map(|_| {
+                    n += 1;
+                    reference(n)
+                })
+                .collect();
+            l.add_tombstones(&who(chat), &refs, &who(3), n as f64, 0.0);
+        }
+        assert_eq!(l.tombstones().len(), MAX_TOMBSTONES);
+        assert!(l.is_tombstoned(&who(1), &reference(1), &who(2), 1.0), "the honest entry stays");
     }
 }

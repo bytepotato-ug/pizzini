@@ -295,6 +295,7 @@ class DuressWipeTest {
         }
         c = PushController(MemStore(), QuietBus(), sink, newToken = { "token1" })
         c.enable()
+        c.choose(c.ui.value.distributors.single().pkg)
         c.onNewEndpoint("token1", "https://ntfy.example.org/upAAAAAAAAAAAA?up=1", null, null)
         return c
     }

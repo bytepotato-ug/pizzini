@@ -54,7 +54,7 @@ fun PizziniApp(graph: AppGraph) {
                     Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
                 }
             }
-            is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), p.reason) {
+            is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), stringResource(errorText(p.reason))) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
             }
@@ -78,6 +78,8 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
 
     val storageNotice by graph.storageNotice.collectAsState()
     val rollbackNotice by graph.rollbackNotice.collectAsState()
+    val counterWarning by graph.counterWarning.collectAsState()
+    val backgroundFailed by graph.failures.failed.collectAsState()
     val lockResetNotice by graph.lockResetNotice.collectAsState()
     val keyMoveNotice by graph.keyMoveNotice.collectAsState()
     val unlock = graph.unlock
@@ -88,6 +90,8 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
         route == "home" -> HomeScreen(
             engine,
             storageNotice = storageNotice,
+            backgroundFailed = backgroundFailed,
+            counterWarning = counterWarning,
             rollbackNotice = rollbackNotice,
             onRollbackNoticeSeen = graph::acknowledgeRollbackNotice,
             lockResetNotice = lockResetNotice,
@@ -99,7 +103,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             onAdd = { if (unlock.requireFullUse()) push("add") },
             onMyCard = { push("card") },
             onSettings = { push("settings") },
-            banner = { UnlockBanner(unlock); BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
+            banner = { DeviceWarningLines(graph, Modifier.padding(horizontal = 16.dp)); UnlockBanner(unlock); BackupReminderBanner(graph, engine, onOpenSettings = { push("settings") }) },
             onNewGroup = { if (unlock.requireFullUse()) push("newgroup") },
         )
         ChatRoute.isChat(route) -> ChatRoute.parse(route).let { (scope, focus) -> ChatScreen(

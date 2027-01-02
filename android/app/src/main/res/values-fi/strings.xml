@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"Uusi palautusavain ei avaa aiemmin tekemiäsi varmuuskopioita. Ne pysyvät lukittuina vanhalla avaimella, joten säilytä vanha avain niin kauan kuin tarvitset niitä."</string>
     <string name="a_new_secure_session_from_this_ddf582">"Tämän yhteystiedon uusi suojattu istunto on odotustilassa. Yhteystiedon uudet viestit odottavat, kunnes päätät."</string>
     <string name="a_received_file_is_stored_203283">"Vastaanotettu tiedosto tallennetaan salattuna Pizzinin sisään samalla hetkellä kun se saapuu, ennen kuin puhelimesi kuittaa vastaanoton. Mikään ei avaa tiedostoa itsestään.\n\nKuvat näkyvät keskustelussa pienenä pikkukuvana. Pizzini purkaa kuvan itse Androidin kuvadekooderilla, vain enintään 16 Mt:n kuville, pienennettynä enintään 512 pikseliin, ja pitää pikkukuvan vain muistissa. Jokainen muu tiedosto näyttää nimensä ja kokonsa. Pikkukuvien kytkemistä pois ei ole tässä versiossa.\n\nTiedostoa napauttamalla avautuu valintaikkuna, jossa on sen nimi, koko ja mahdollinen varoitus. Sen ainoa toiminto on ”Tallenna kopio”: Pizzini kirjoittaa puretut tavut paikkaan, jonka valitset Androidin tiedostonvalitsimella. Pizzini ei koskaan anna tiedostoa toiselle sovellukselle omin päin, eikä sillä ole tiedostontarjoajaa (file provider), joten mikään toinen sovellus ei voi pyytää siltä tiedostoa.\n\nMiksi näin huolellisesti: hyökkäykset kuten Pegasus (2021) ottivat puhelimen haltuun pahantahtoisesti muotoillulla kuvalla sillä hetkellä, kun viestisovellus esikatseli sitä, eikä uhri napauttanut mitään. Mikä tahansa koodi, joka jäsentää saapuvia tavuja, on mahdollinen hyökkäyspinta. Pikkukuva on ainoa paikka, jossa Pizzini purkaa vastaanotettuja tavuja, ja se vaihtaa osan tuosta koventamisesta mukavuuteen. iPhone-sovellus pitää esikatselut oletuksena pois päältä tästä syystä."</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"Turvatarkistus epäonnistui, joten tätä ei hyväksytty."</string>
     <string name="accept_new_session_555e4c">"Hyväksy uusi istunto"</string>
     <string name="add_9fd728">"Lisää"</string>
     <string name="add_contact_a02ce0">"Lisää yhteystieto"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"Lisätty: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"toisen ylläpitäjän lisäämä, ei vahvistettu kasvokkain"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"lisännyt: %1$s, ei vahvistettu kasvokkain"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Lisätty toiselta laitteeltasi. Ei vahvistettu tällä laitteella."</string>
     <string name="admin_8c6976">"ylläpitäjä"</string>
     <string name="advanced_9f088d">"Edistyneet"</string>
     <string name="after_15_minutes_a93357">"15 minuutin kuluttua"</string>
@@ -255,6 +257,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"Luodaanko uusi palautusavain?"</string>
     <string name="make_a_new_recovery_key_5edcc0">"Luo uusi palautusavain"</string>
     <string name="mark_as_not_verified_54d86d">"Merkitse vahvistamattomaksi"</string>
+    <string name="matches_a_signed_build_67b964">"Täsmää allekirjoitettuun versioon"</string>
     <string name="mechanism_primitives_and_code_990e12">"Mekanismi, perusosat ja koodin tason yksityiskohdat. Sisältää kaiken, mikä on Perusteissa."</string>
     <string name="members_1044a4">"Jäsenet"</string>
     <string name="messages_04d7b4">"Viestit"</string>
@@ -294,6 +297,7 @@
     <string name="not_a_contact_card_301fcb">"Ei ole yhteystietokortti"</string>
     <string name="not_now_a0e63d">"Ei nyt"</string>
     <string name="nothing_to_paste_2076bf">"Ei mitään liitettävää"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizzinin ilmoitukset ovat pois päältä, joten et saa tietoa uusista viesteistä."</string>
     <string name="off_ca7981">"Pois"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Päällä"</string>
@@ -304,6 +308,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Voit ylentää ylläpitäjäksi vain jäsenen, joka on liittynyt ryhmään sinua myöhemmin."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Vain ylläpitäjä, joka on ollut ryhmässä pidempään, voi tehdä tämän."</string>
     <string name="only_this_device_keeps_your_683a7c">"Vain tämä laite säilyttää tilisi."</string>
+    <string name="open_notification_settings_c6885c">"Avaa ilmoitusasetukset"</string>
     <string name="open_settings_3f9401">"Avaa Asetukset"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Valinnainen. Jos joskus syötät tämän pääsykoodin lukitusnäytöllä, Pizzini pyyhkii jokaisen viestin, yhteystiedon ja avaimen ja avautuu tyhjään tilaan. Käytä sitä, jos sinut joskus pakotetaan avaamaan sovellus tahtosi vastaisesti."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Valinnainen. Kun tämä on asetettu, Pizzini pyytää tätä pääsykoodia aina, kun avaat sen automaattisen lukituksen ajan jälkeen."</string>
@@ -324,8 +329,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini estää kuvakaappaukset itsestään. Android tallentaa keskustelujesi, yhteystietojesi tai QR-koodisi sijaan tasaisen mustan ruudun. Sama koskee näytön tallennusta, näytön lähettämistä toiselle näytölle ja viimeisimpien sovellusten yleisnäkymää, jossa Pizzini ei näytä esikatselua.\n\nTämä kattaa jokaisen Pizzinin ikkunan, myös sen valintaikkunat ja valikot. Muiden sovellusten näytöt, jotka Pizzini avaa, kuten Androidin tiedostonvalitsin, eivät ole Pizzinin ikkunoita, eikä Pizzini voi suojata niitä.\n\nMitä tämä ei voi estää: toista kameraa, joka on suunnattu näyttöösi. Mikään puhelimessa ei voi. Roottattu puhelin tai muokattu järjestelmä voi myös ohittaa suojauksen. Suurimman riskin tilanteissa vie keskustelu paikkaan, jossa ei ole näyttöä, kasvokkain.\n\nSalaukseen tällä ei ole vaikutusta kummassakaan tapauksessa. Suojausta ei voi kytkeä pois päältä."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini ei voi poistaa piilotietoja tällaisesta tiedostosta, joten sitä ei lähetetty. Lähetä sen sijaan JPEG-, PNG-, MP4- tai M4A-tiedosto."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini ei voi avata tietokantaansa tällä laitteella."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini ei juuri nyt huomaa, jos vanhempi kopio sen tiedoista palautetaan. Tarkista, että puhelimessa on vapaata tilaa."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzinin yhteystieto-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzinia ei voitu käynnistää"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizzini ei voinut lukea tähän puhelimeen tallennettuja tietojaan."</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini ei kysy puhelinnumeroa. Ei rekisteröitymistä, ei tiliä, ei keskitettyä hakemistoa.\n\nIdentiteettisi on satunnainen tunnus, joka luodaan puhelimessasi. Jaat sen ystävillesi skannaamalla toistenne QR-koodit kasvokkain. Siinä kaikki, mitä yhdistäminen vaatii.\n\nTämä tuo mukanaan:\n\n• Puhelinoperaattorilta ei ole mitään, mitä viranomainen voisi vaatia luovutettavaksi.\n• SIM-kortin kaappaushyökkäykset tiliäsi vastaan eivät ole mahdollisia, koska ei ole numeroa, jonka voisi ohjata uudelleen.\n• Kierrätetyt puhelinnumerot eivät voi periä toisen ihmisen keskusteluja.\n\nMolempien on skannattava toistensa koodit, jotta keskustelu avautuu. Yksipuolinen skannaus ei muodosta istuntoa."</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Pizzini Androidilla on kaksi tapaa poistaa:\n\n• Poista kaikilta (paina pitkään omaa viestiäsi) pyytää toista puhelinta poistamaan viestin myös. Mitä se tekee ja mitä ei, lukee kohdassa ”Ääniviestit, vastaukset, reaktiot, muokkaukset”.\n• Nollaa identiteetti (Asetukset, alimpana) luo uuden avainparin ja pyyhkii kaiken: yhteystiedot, keskustelut, ryhmät, tiedostot, salatun tietokannan ja sitä suojaavat avaimet. Jokaisen, jonka kanssa puhut, täytyy skannata sinut uudelleen.\n\nYksittäisen keskustelun tai yhteystiedon poistoa ei ole tässä versiossa, eikä myöskään ”poista vain minulta”. Yhdistetty laite, jonka poistat päälaitteellasi, pyyhkii itsensä seuraavalla yhteydenotollaan.\n\nMitään näistä ei voi palauttaa. ”Kumoa poisto” ei ole olemassa. Itse tallentamaasi varmuuskopiotiedostoa nollaus ei kosketa, joten säilytä sitä vain niin kauan kuin haluat sen sisällön olevan olemassa."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini havaitsi, että tämän laitteen tallennetut tiedot olivat vanhempia kuin täällä tehty viimeisin muutos. Todennäköisesti vanha kopio palautettiin. Turvallisuuden vuoksi suojatut istuntosi jokaisen yhteystiedon kanssa uusitaan. Välillä saapuneet viestit voivat puuttua."</string>
@@ -455,11 +462,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Näytä tämä vain sille, jonka kanssa haluat keskustella."</string>
     <string name="slide_to_cancel_9dbad6">"Pyyhkäise peruuttaaksesi"</string>
     <string name="software_only_this_phone_does_1d8742">"Vain ohjelmisto: tämä puhelin ei suojaa tietosi lukitsevaa avainta laitteistolla."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Jokin meni vikaan taustalla. Sulje Pizzini ja avaa se uudelleen."</string>
     <string name="source_commit_08bcf7">"Lähdekommit"</string>
     <string name="start_3_day_free_trial_626ce5">"Kokeile 3 päivää ilmaiseksi"</string>
     <string name="starting_tor_0b3bc8">"Käynnistetään Toria…"</string>
     <string name="stay_reachable_c22550">"Pysy tavoitettavissa"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"Seis, tämä ei ole minun puhelimeni"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"Se ei onnistunut. Yritä uudelleen."</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"Tämä ei ole Pizzini-koodi. Valitse uudella laitteella ”Yhdistä päälaitteeseeni” ja skannaa koodi, jonka se näyttää."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Tämä ei ole Pizzinin siirtokoodi. Valitse uudessa puhelimessa ”Siirrä vanhasta puhelimesta” ja skannaa koodi, jonka se näyttää."</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"Tämä ei ole nykyinen pääsykoodisi."</string>
@@ -495,6 +504,7 @@
     <string name="the_numbers_are_different_85cddf">"Luvut ovat erilaiset"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"Luvut eivät täsmänneet, joten siirto pysäytettiin. Mitään ei pyyhitty."</string>
     <string name="the_numbers_match_14908c">"Luvut täsmäävät"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"Ylläpitäjä on peruuttanut version, jota tämä välityspalvelin ajaa."</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"Toisessa laitteessa on täydellinen kopio keskusteluistasi ja identiteetistäsi. Jos se ei ollut oma uusi puhelimesi, luo nyt uusi identiteetti: yhteystietojesi on silloin lisättävä sinut uudelleen. Tämä puhelin pysyy offline-tilassa, kunnes valitset."</string>
     <string name="the_other_phone_has_a_newer_a7f322">"Toisessa puhelimessa on Pizzinin uudempi versio. Päivitä tämä puhelin ja yritä uudelleen."</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"Toinen puhelin ei ole paikallisverkossasi. Siirto toimii vain suoraan kahden lähekkäin olevan puhelimen välillä."</string>
@@ -502,11 +512,13 @@
     <string name="the_recovery_key_has_32_7c723c">"Palautusavaimessa on 32 merkkiä 8 ryhmässä, 4 merkkiä kussakin. Tarkista, että syötit kaikki."</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"Välityspalvelimen binääri on toistettavasti rakennettavissa kiinnitetyllä Docker-työkaluketjulla (`scripts/build-relay-release.sh`):\n\n• `rust:1.95.0-bookworm`-säiliö, kiinnitetty tiivisteellä.\n• `cargo vendor` offline-riippuvuuksien selvitykseen.\n• `--remap-path-prefix` rakennuspalvelimen polkujen poistamiseen binäärisestä.\n• `SOURCE_DATE_EPOCH` kiinnitetty lähdekommitin aikaleimaan.\n\nKuka tahansa, jolla on lähdekoodi, voi rakentaa täsmälleen samat tavut uudelleen ja tarkistaa `transparency-log.ndjson`-tiedostossa julkaistun SHA-256:n. Ylläpitäjä allekirjoittaa jokaisen läpinäkyvyyslokin merkinnän kahdesti: Ed25519-avaimella ja SLH-DSA-SHA2-128s-avaimella.\n\nTästä on hyötyä siinä, että välityspalvelinbinäärin vaihtoa ei voi hiljaa livauttaa tarkastajien ohi. Se ei suojaa siltä, että ylläpitäjä ajaa lähdekoodista tehtyä forkkia. Allekirjoitettu binääriketju kertoo vain, että ”tämän ylläpitäjä ilmoitti ottaneensa käyttöön”, ei että ”ylläpitäjän käyttöön ottama on avoimen lähdekoodin koodi”. Lähdekoodin vertaaminen on käyttäjän vastuulla."</string>
     <string name="the_relay_fleet_b385c2">"Välityspalvelinjoukko"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"Välityspalvelin ilmoittaa itse version, jonka ylläpitäjä on allekirjoittanut lokiin."</string>
     <string name="the_relay_s_source_code_is_e88eec">"Välityspalvelimen lähdekoodi on julkinen AGPL-3.0-lisenssillä. Kuka tahansa voi ajaa sellaista: ei maksua, ei tunnistetta, ei toimittajaa.\n\nPizzini Androidille puhuu vain kolmen mukana toimitetun välityspalvelimen kanssa, jotka kaikki ovat tällä hetkellä samalla palvelimella Saksassa. Tässä versiossa ei ole kenttää omalle välityspalvelinosoitteelle; iPhone-sovelluksessa on.\n\nYksi ylläpitäjä ajaa tällä hetkellä kaikkia kolmea mukana tulevaa välityspalvelinta yhdellä palvelimella. Kolme välityspalvelinta suojaa siltä, että yksi välityspalvelinprosessi menee offline-tilaan, ei sitä vastaan, että palvelin tai sen ylläpitäjä vaarantuu; katso alla ”Mitä Pizzini ei vielä tee”."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"Välityspalvelin välittää salattuja tavuja puhelimestasi yhteystietosi puhelimeen. Se voi nähdä:\n\n• Mikä tunnus on yhdistettynä. Tunnuksesi on identiteettisi julkinen avain, ja se on sama kaikille yhteystiedoillesi\n• Kenelle viesti on TARKOITETTU (vastaanottajan tunnus)\n• Että viesti lähetettiin, ajankohtineen ja kokoineen\n• Se voi siis päätellä, mikä tunnus lähettää millekin tunnukselle: viestissä ei ole lähettäjäkenttää, mutta se saapuu lähettävän tunnuksen yhteyttä pitkin\n\nSe ei voi nähdä:\n\n• IP-osoitettasi, koska Tor piilottaa sen\n• Mitä sanoit tai mitä liitteissäsi on\n• Nimeäsi, puhelinnumeroasi tai yhteystietolistaasi\n• Mitään tilihistoriaa (tiliä ei ole)\n\nNykyään joukko koostuu kolmesta Tor-onion-palvelusta, jotka kaikki toimivat yhdellä palvelimella Saksassa. Puhelimesi muodostaa yhteyden kaikkiin kolmeen yhtä aikaa, ja nopeimmin toimittava voittaa. Niiden levittäminen eri maihin ja riippumattomille ylläpitäjille on tiekartalla."</string>
     <string name="the_safety_number_with_this_935295">"Tämän yhteystiedon turvanumero muuttui, koska se sisältää nyt teidän postkvantti-identiteettinne. Vahvista vertaamalla sitä yhteystiedon kanssa uudelleen."</string>
     <string name="the_safety_number_with_this_a47562">"Tämän yhteystiedon turvanumero muuttui, koska skannasit uuden koodin. Vahvista se vertaamalla numeroa uudelleen yhdessä."</string>
     <string name="the_safety_number_with_this_bab18b">"Tämän yhteystiedon turvanumero muuttui, koska se sisältää nyt teidän postkvantti-identiteettinne."</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"Tallennetut tiedot ovat Pizzinin uudemmasta versiosta. Päivitä sovellus."</string>
     <string name="the_secure_session_was_renewed_80a521">"Suojattu istunto uusittiin. Viimeisten hetkien viestejä voi puuttua. Turvanumerosi ei muuttunut."</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"Kennon sormenjälkivaroitus"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"Teksti on `pizzini1://`-linkki: 33 tavun identiteettiavain heksana, `@`, tyhjä isäntänimi ja portti, sitten valinnaiset kentät `l` (laiteluettelon avaimen 16 tavun sormenjälki) ja `q` (32 tavun postkvanttisormenjälki). Isäntänimi on aina tyhjä, joten vastaanottava puhelin käyttää omaa kopiotaan luotetuista välityspalvelimista. Kortti ei koskaan sido sen skannaajaa tiettyyn välityspalvelimeen, mikä kaventaisi hänen anonymiteettijoukkoaan."</string>
@@ -529,6 +541,7 @@
     <string name="this_device_d05257">"Tämä laite"</string>
     <string name="this_device_is_linked_your_96b600">"Tämä laite on yhdistetty. Yhteystietosi ovat täällä. Päälaitteesi toimii edelleen. Yhteystietojesi viestit saapuvat tälle laitteelle, kun he ovat nähneet päivityksen, mikä voi kestää hetken."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Tämä laite poistettiin Pizzini-tilistäsi, ja se pyyhki tietonsa."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Tiedostoa ei voitu tallentaa tähän puhelimeen. Pyydä lähettäjää lähettämään se uudelleen."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tämä tiedosto on suoritettava. Älä avaa."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Tämä tiedosto ei ole Pizzinin varmuuskopio."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tämä tiedosto voi sisältää piilotettuja tekijätietoja."</string>
@@ -539,13 +552,14 @@
     <string name="this_message_was_deleted_877be1">"Tämä viesti poistettiin"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"Tässä puhelimessa ei ole tarpeeksi vapaata tilaa Pizzini-tiedoillesi. Vapauta tilaa ja yritä uudelleen."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Tämä puhelin ei luovuta avaimia kasvojen tai sormenjäljen avulla tehdyn avauksen jälkeen. Pizzinin avain on edelleen tallessa suojatussa laitteistosirussa, mutta se ei ole enää sidottu puhelimen avattuun tilaan."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Tässä puhelimessa ei ole näytön lukitusta, joten mikään näytön lukitus ei suojaa Pizzinin avaimia. Ota lukitus käyttöön puhelimen asetuksissa."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Tämä puhelin saattaa olla rootattu. Root-oikeuksilla toimivat sovellukset voivat lukea, mitä Pizzini näyttää ja tallentaa. Tarkistus voi jättää jotain huomaamatta ja erehtyä."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Tämä puhelin luovuttaa Pizzinin avaimen vain, kun se avataan PIN-koodilla, kuviolla tai salasanalla. Lukitse puhelin, avaa se PIN-koodilla, kuviolla tai salasanalla ja napauta Yritä uudelleen. Pizzini korjaa tämän seuraavaa kertaa varten."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Tämä palautusavain ei avaa tätä varmuuskopiota, tai tiedosto on vahingoittunut. Varmista, että käytät avainta, joka näytettiin tätä varmuuskopiota tehtäessä."</string>
     <string name="this_relay_can_t_accept_another_271544">"Tämä välityspalvelin ei voi juuri nyt ottaa vastaan toista postkvantti-identiteettiä. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"Tämä välityspalvelin EI ole missään allekirjoitetussa lokimerkinnässä."</string>
-    <string name="this_relay_matches_a_signed_f89c51">"Tämä välityspalvelin täsmää allekirjoitettuun ylläpitäjän lokimerkintään."</string>
     <string name="this_relay_remembers_a_different_25d8a5">"Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin, esimerkiksi vanhemman varmuuskopion palauttamisen jälkeen. Se unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä muutamaan päivään. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
     <string name="this_relay_remembers_a_different_2e5cac">"Tämä välityspalvelin muistaa tälle tilille toisen postkvantti-identiteetin. Näin voi käydä vanhemman varmuuskopion palauttamisen tai uudelleenasennuksen jälkeen. Välityspalvelin unohtaa sen itsestään, jos tämä identiteetti ei muodosta yhteyttä uudelleen. Siihen menee noin %1$s. Sen jälkeen tämä tili yhdistää normaalisti. Muut välityspalvelimesi voivat silti toimia. Pizzini yrittää uudelleen noin kerran tunnissa."</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"Tämä välityspalvelin ajaa versiota, jota tämä sovellusversio ei tunne. Päivitä sovellus."</string>
     <string name="three_file_types_mobileconfig_5a1b39">"Kolme tiedostotyyppiä, `.mobileconfig`, `.shortcut` ja `.svg`, ajavat koodia, kun niitä napautetaan iPhonella. Asetusprofiili voi muuttaa verkko- ja suojausasetuksia; pikakomento voi ajaa mielivaltaisen komentosarjan; SVG voi sisältää upotettua JavaScriptiä, jonka katselin suorittaa.\n\nPizzini ei lähetä näitä, vaikka oma puhelimesi ei ajakaan niitä: ihmiset, joiden kanssa puhut, voivat käyttää Pizzinia iPhonella. Tarkistus tehdään tiedostonimestä heti tiedoston valinnan jälkeen, ennen kuin mitään luetaan tai lähetetään, joten päättäväinen lähettäjä ei voi ohittaa vahvistusta kilpailemalla sen kanssa.\n\nJos todella tarvitset sellaisen jaettavaksi työkaverin kanssa, lähetä se muuta kautta ja kerro erikseen, mistä on kyse."</string>
     <string name="time_for_a_backup_31c53d">"Aika varmuuskopioida"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Varmistaaksesi, että kirjoitit avaimen oikein muistiin, kirjoita nämä kolme ryhmää."</string>

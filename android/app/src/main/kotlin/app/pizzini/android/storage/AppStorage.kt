@@ -64,7 +64,7 @@ class StoredContact(
     val readUpToMillis: Long,
     val blocked: Boolean,
     val sessionEstablished: Boolean,
-    /** 88 bytes or empty. */
+    /** 88 bytes (version 0) or 89 bytes (version 1) or empty; opaque here, the core reads it. */
     val outboundChain: ByteArray,
     /** Empty when unknown. */
     val peerVerifyKey: ByteArray,

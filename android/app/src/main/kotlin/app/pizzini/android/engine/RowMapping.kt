@@ -47,6 +47,7 @@ object RowMapping {
                     tier = it.tier,
                     isImage = isImage(it.filename, MimeRule.safe(it.mime)),
                     available = ctx.fileAvailable(r.id),
+                    saveFailed = it.state == FileState.SAVE_FAILED,
                     warning = when (it.tier) {
                         "codeOnTap" -> FileWarning.EXECUTABLE
                         "authorLeakingDoc" -> FileWarning.AUTHOR_INFO

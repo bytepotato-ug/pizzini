@@ -262,6 +262,9 @@ nonisolated struct SnapshotPlan: Sendable {
     fileprivate enum Segment: Sendable {
         case memory(Data)
         case file(url: URL, size: UInt64)
+        /// A stored attachment, which is sealed on disk: the stream carries its
+        /// plaintext (the stream is itself encrypted), `size` is the plaintext size.
+        case sealedFile(url: URL, root: URL, size: UInt64)
     }
 
     let kind: SnapshotKind
@@ -319,6 +322,18 @@ nonisolated struct SnapshotPlan: Sendable {
                 }
                 // The file must not have grown either: the plan promised `size`.
                 if let extra = try handle.read(upToCount: 1), !extra.isEmpty { throw SnapshotError.sourceChanged }
+            case .sealedFile(let url, let root, let size):
+                let key = try AttachmentVault.shared.key()
+                let plain: Data
+                do { plain = try SealedFile.read(url: url, root: root, key: key) } catch { throw SnapshotError.sourceChanged }
+                guard UInt64(plain.count) == size else { throw SnapshotError.sourceChanged }
+                var offset = plain.startIndex
+                while offset < plain.endIndex {
+                    let part = plain[offset ..< min(offset + 256 * 1024, plain.endIndex)]
+                    offset = part.endIndex
+                    hasher.update(data: part)
+                    try await push(Data(part))
+                }
             }
         }
         let digest = Data(hasher.finalize())
@@ -434,7 +449,7 @@ nonisolated enum SnapshotExporter {
         }
 
         // Attachment files the chat rows point at (deduplicated, validated, existing).
-        var files: [(rel: String, url: URL, size: UInt64)] = []
+        var files: [(rel: String, url: URL, size: UInt64, root: URL)] = []
         var seen = Set<String>()
         if let root = attachmentsRoot {
             for rel in attachmentPaths where SnapshotRules.isValidAttachmentPath(rel) && seen.insert(rel).inserted {
@@ -442,9 +457,12 @@ nonisolated enum SnapshotExporter {
                 guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
                       (attrs[.type] as? FileAttributeType) == .typeRegular,
                       let size = (attrs[.size] as? NSNumber)?.uint64Value,
-                      size <= SnapshotRules.maximumFileSize
+                      size <= SnapshotRules.maximumFileSize,
+                      // The size the stream carries is the plaintext size. A file
+                      // that is not sealed (no magic, too short) is not served.
+                      let plainSize = SealedFile.plainSize(of: url)
                 else { continue }
-                files.append((rel, url, size))
+                files.append((rel, url, plainSize, root))
                 if files.count > SnapshotRules.maximumFiles { throw SnapshotError.tooLarge }
             }
         }
@@ -460,7 +478,7 @@ nonisolated enum SnapshotExporter {
             head.appendBE(UInt16(f.rel.utf8.count)); head.append(Data(f.rel.utf8))
             head.appendBE(f.size)
             segments.append(.memory(head))
-            segments.append(.file(url: f.url, size: f.size))
+            segments.append(.sealedFile(url: f.url, root: f.root, size: f.size))
             total += UInt64(head.count) + f.size
         }
         total += UInt64(SnapshotTrailer.length)
@@ -570,7 +588,7 @@ nonisolated enum SnapshotImporter {
     }
 
     /// Pass 2: parse the (already verified) stream and write it into `db` in one
-    /// transaction. Attachment files are staged next to `attachmentsRoot`, moved
+    /// transaction. Attachment files are staged next to `attachmentsRoot`, sealed
     /// into place just before the commit, and removed again on any failure, so
     /// either everything is imported or nothing is.
     ///
@@ -592,6 +610,7 @@ nonisolated enum SnapshotImporter {
         now: Date = Date(),
         availableBytes: (URL) -> UInt64? = SnapshotImporter.volumeAvailableBytes(at:),
         acceptNewListKey: Bool = false,
+        sealingKey: () throws -> SymmetricKey = { try AttachmentVault.shared.key() },
     ) throws -> SnapshotSummary {
         guard summary.schemaVersion <= Schema.currentVersion.asUInt32 else {
             throw SnapshotError.newerThanApp(snapshot: summary.schemaVersion, app: Schema.currentVersion.asUInt32)
@@ -656,7 +675,7 @@ nonisolated enum SnapshotImporter {
                 guard try reader.u8() == SnapshotTag.files else { throw SnapshotError.malformed("files tag") }
                 let fileCount = Int(try reader.u32())
                 guard fileCount <= SnapshotRules.maximumFiles else { throw SnapshotError.tooLarge }
-                var staged: [(rel: String, url: URL)] = []
+                var staged: [(rel: String, url: URL, size: UInt64)] = []
                 var seenPaths = Set<String>()
                 var totalFileBytes: UInt64 = 0
                 for n in 0..<fileCount {
@@ -675,24 +694,38 @@ nonisolated enum SnapshotImporter {
                     }
                     let handle = try FileHandle(forWritingTo: url)
                     do { try reader.copy(count: size, to: handle); try handle.close() } catch { try? handle.close(); throw error }
-                    staged.append((rel, url))
+                    staged.append((rel, url, size))
                 }
                 // The trailer was verified in pass 1; here only its position matters.
                 guard try reader.u8() == SnapshotTag.trailer else { throw SnapshotError.malformed("trailer tag") }
                 guard try reader.read(32) == summary.hash else { throw SnapshotError.hashMismatch }
                 guard try reader.atEnd() else { throw SnapshotError.malformed("data after trailer") }
 
-                // Move the files into place; then commit. A failure here rolls the
-                // database back and the `defer` above removes what was moved.
+                // Seal the files into place; then commit. The staged copy is
+                // plaintext (it sits in a folder the start and the wipe clear)
+                // and is deleted as soon as its sealed twin is written. A
+                // failure here rolls the database back and the `defer` above
+                // removes what was placed.
+                let key = staged.isEmpty ? nil : try sealingKey()
                 for f in staged {
                     let dest = attachmentsRoot.appendingPathComponent(f.rel, isDirectory: false)
+                    // A file too big to seal is left out; its row then shows
+                    // the file as no longer available, never as plaintext.
+                    guard let key, f.size <= UInt64(SealedFile.maxPlainBytes) else {
+                        try? fm.removeItem(at: f.url)
+                        continue
+                    }
                     try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true,
                                            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-                    if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-                    try fm.moveItem(at: f.url, to: dest)
+                    try SealedFile.write(try Data(contentsOf: f.url), to: dest, root: attachmentsRoot, key: key)
                     movedPaths.append(dest)
-                    try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                                          ofItemAtPath: dest.path)
+                    try? fm.removeItem(at: f.url)
+                }
+                // A restored backup holds ratchets the peers have moved past.
+                // The order to drop them commits with the data itself, so a
+                // launch that dies right after this still does it first.
+                if summary.kind == .backup {
+                    try RollbackGuard.putMeta(db, RollbackGuard.taskKey, "restore")
                 }
                 try db.execute("COMMIT;")
                 committed = true

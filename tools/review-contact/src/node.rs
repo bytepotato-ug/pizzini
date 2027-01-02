@@ -3,6 +3,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,10 +15,10 @@ use pizzini_client_core::messenger::{AcceptUnknown, Messenger, MessengerConfig, 
 use pizzini_client_core::state::{StateSink, StateView};
 use pizzini_crypto_core::DeviceStore;
 use pizzini_storage::Store;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 use crate::activity::Activity;
-use crate::bot::{forget_idle, unix_now, Bot, Counters, Limits};
+use crate::bot::{forget_idle, make_room, unix_now, Bot, Counters, Limits};
 
 const ACTIVITY_KEY: &str = "review-contact.activity.v1";
 const DB_FILE: &str = "state.db";
@@ -34,7 +35,7 @@ pub struct NodeConfig {
     pub accept: AcceptUnknown,
     pub limits: Limits,
     pub group_jitter: Duration,
-    /// Written every 20 seconds when set (`unix=… links=a/b contacts=n groups=n`), for the watch script.
+    /// Written every 20 seconds when set (`tick_unix=… unix=… links=a/b contacts=n groups=n accepted_hour=n`), for the watch script.
     pub status_file: Option<PathBuf>,
     /// How often idle conversations are forgotten and the activity table saved.
     pub maintenance_every: Duration,
@@ -47,15 +48,23 @@ pub struct Node {
     pub card: String,
     pub identity: Vec<u8>,
     pub counters: Arc<Counters>,
-    tasks: Vec<JoinHandle<()>>,
+    tasks: JoinSet<()>,
 }
 
 impl Node {
     /// Stop the background tasks and the links. The state on disk is complete at every moment, so this is only tidiness.
     pub fn stop(&mut self) {
         self.client.disconnect();
-        for t in self.tasks.drain(..) {
-            t.abort();
+        self.tasks.abort_all();
+    }
+
+    /// The background tasks run for as long as the process does. Returns when one of them has ended all the same, with what
+    /// happened: the contact is then half alive and has to be restarted.
+    pub async fn task_ended(&mut self) -> String {
+        match self.tasks.join_next().await {
+            Some(Ok(())) => "a background task returned".into(),
+            Some(Err(e)) => format!("a background task failed: {e}"),
+            None => "no background task is running".into(),
         }
     }
 }
@@ -192,6 +201,7 @@ pub async fn start(cfg: NodeConfig) -> std::io::Result<Node> {
     let client = Arc::new(client);
     client.connect();
 
+    let max_contacts = cfg.accept.max_contacts;
     let mcfg = MessengerConfig {
         tick_interval: cfg.tick_interval,
         accept_unknown: Some(cfg.accept),
@@ -210,18 +220,20 @@ pub async fn start(cfg: NodeConfig) -> std::io::Result<Node> {
         _ => Activity::new(),
     }));
     let counters = Arc::new(Counters::default());
-    let mut tasks = Vec::new();
+    let mut tasks = JoinSet::new();
 
-    let bot = Bot::new(messenger.clone(), cfg.limits.clone(), activity.clone(), counters.clone());
-    tasks.push(tokio::spawn(bot.run(rx)));
+    let bot = Bot::new(messenger.clone(), cfg.limits.clone(), max_contacts, activity.clone(), counters.clone());
+    tasks.spawn(bot.run(rx));
 
     // Forget idle conversations and save the activity table.
     {
         let (m, a, st, every, ret) = (messenger.clone(), activity.clone(), store.clone(), cfg.maintenance_every, cfg.limits.retention);
-        tasks.push(tokio::spawn(async move {
+        let evict_after = cfg.limits.evict_after;
+        tasks.spawn(async move {
             loop {
                 tokio::time::sleep(every).await;
                 let (c, g) = forget_idle(&m, &a, &ret).await;
+                make_room(&m, &a, max_contacts, evict_after).await;
                 if c + g > 0 {
                     eprintln!("forgot {c} idle contacts and {g} idle groups");
                 }
@@ -230,18 +242,28 @@ pub async fn start(cfg: NodeConfig) -> std::io::Result<Node> {
                     let _ = st.meta_put(ACTIVITY_KEY, &b);
                 }
             }
-        }));
+        });
     }
 
     if let Some(path) = cfg.status_file {
-        let (m, c) = (messenger.clone(), client.clone());
-        tasks.push(tokio::spawn(async move {
+        let (m, c, n) = (messenger.clone(), client.clone(), counters.clone());
+        tasks.spawn(async move {
             loop {
-                let line = format!("unix={} links={}/{} contacts={} groups={}\n", unix_now(), c.connected_links().len(), c.links().len(), m.contacts().len(), m.groups().len());
+                // `tick_unix` stays in front: a reader that looks for `unix=` takes the last match.
+                let line = format!(
+                    "tick_unix={} unix={} links={}/{} contacts={} groups={} accepted_hour={}\n",
+                    n.tick_unix.load(Ordering::Relaxed),
+                    unix_now(),
+                    c.connected_links().len(),
+                    c.links().len(),
+                    m.contacts().len(),
+                    m.groups().len(),
+                    n.accepted_hour()
+                );
                 let _ = write_atomic(&path, &line, 0o644);
                 tokio::time::sleep(Duration::from_secs(20)).await;
             }
-        }));
+        });
     }
 
     Ok(Node { messenger, client, store, card, identity, counters, tasks })

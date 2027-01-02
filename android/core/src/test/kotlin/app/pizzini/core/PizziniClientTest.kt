@@ -316,6 +316,76 @@ class PizziniClientTest {
         assertEquals(LinkStateRecord.Connected, a.client.relays().single().state)
     }
 
+    /**
+     * The relay reads each frame type up to its own limit and ends the connection of a client that sends more (relay
+     * `max_frame_len`). The biggest legitimate frames the core can build must stay below those limits with room to
+     * grow, so this builds them and sends them to a real relay: the biggest SEND (a first PreKey message to an account
+     * with a post-quantum bundle, padded into the 262,144 byte bucket) and the BUNDLE_RESPONSE of a post-quantum
+     * account. The bindings give no frame length, so it is computed as the sealed length plus the routing header
+     * (type byte, two length prefixes at most, device byte, TTL, token), rounded up. A frame above a limit is a reason
+     * to raise the relay's limit before it is rolled out, not to change this test. Seed deliveries and the HELLO of
+     * version 5 (which only travels inside the post-quantum channel) are measured by client-core/tests/frame_sizes.rs;
+     * the seed is exercised end to end in PizziniMessengerTest.
+     */
+    @Test
+    fun theBiggestFramesStayBelowTheRelayLimitsAndKeepTheLink() {
+        val relay = startRelay()
+        val alice = peer(relay)
+        val bob = peer(relay)
+        val host = "127.0.0.1"
+        // Header bytes of a routed frame: type, peer id with a 2 byte prefix, device, TTL, token with a 2 byte prefix.
+        val routedHeader = 1 + (2 + 33) + 1 + 4 + (2 + 52)
+        // Header bytes of an addressed frame: type, two peer ids with 2 byte prefixes, two device bytes.
+        val addressedHeader = 1 + 2 * (2 + 33) + 2
+
+        // BUNDLE_RESPONSE: the bundle of a post-quantum account, asked for with hashcash as a real first contact does.
+        val r = runBlocking { alice.client.fanoutRequestBundle(bob.id, 1u) }
+        assertEquals(SendVerdictRecord.Delivered, r.verdict)
+        bob.log.next(60) { it as? ClientEvent.BundleRequest }
+        val bundle = bob.store.publishBundleFor(alice.id)
+        val bundleFrame = bundle.size + addressedHeader
+        println("measured BUNDLE_RESPONSE frame: $bundleFrame bytes (relay limit 16384, aim at most 12288)")
+        assertTrue("BUNDLE_RESPONSE of $bundleFrame bytes leaves too little room below the relay limit", bundleFrame <= 12_288)
+        assertEquals(RelayOutcomeRecord.Ack, runBlocking { bob.client.sendBundle(host, alice.id, 1u, bundle) })
+        val resp = alice.log.next { it as? ClientEvent.BundleResponse }
+        assertArrayEquals(bundle, resp.bundle)
+        alice.store.initiateSession(bob.id, resp.bundle)
+        bob.store.registerPeer(alice.id)
+
+        // SEND: the first message of a session (PreKey message with the Kyber ciphertext) filling the biggest bucket.
+        val chain = Chain(8)
+        register(bob, chain)
+        val biggestPlaintext = ByteArray(262_144 - 4) { 'x'.code.toByte() }
+        val msgId = ByteArray(16).also { rng.nextBytes(it) }
+        val sealed = alice.store.sealSend(bob.id, msgId, biggestPlaintext)
+        val sendFrame = sealed.size + routedHeader
+        println("measured SEND frame: $sendFrame bytes (relay limit 278528, aim at most 274432)")
+        assertTrue("SEND of $sendFrame bytes leaves too little room below the relay limit", sendFrame <= 274_432)
+        // One byte more does not fit the bucket: the core refuses it, so this really is the biggest text.
+        assertThrows(PizziniException::class.java) { alice.store.sealSend(bob.id, ByteArray(16).also { rng.nextBytes(it) }, ByteArray(biggestPlaintext.size + 1)) }
+        val result = runBlocking { alice.client.fanoutSend(bob.id, 1u, sealed, 3600u, listOf(RelayToken(host, chain.token(1)))) }
+        assertEquals(SendVerdictRecord.Delivered, result.verdict)
+        val got = bob.log.next(60) { it as? ClientEvent.Send }
+        assertArrayEquals(sealed, got.sealed)
+        assertEquals(biggestPlaintext.size, bob.store.sealReceive(got.sealed).plaintext.size)
+
+        // The link of both is still up and the relay still answers.
+        runBlocking { alice.client.requestStatus(host) }
+        alice.log.next { it as? ClientEvent.Status }
+        assertEquals(LinkStateRecord.Connected, alice.client.relays().single().state)
+        assertEquals(LinkStateRecord.Connected, bob.client.relays().single().state)
+    }
+
+    /** The same relay ends the link of a client whose frame is above the limit of its type: the check above can fail. */
+    @Test
+    fun aFrameAboveTheRelayLimitEndsTheLink() {
+        val relay = startRelay()
+        val alice = peer(relay)
+        // 278,528 is the SEND limit including the type byte and the header, so this body is over it.
+        runBlocking { alice.client.sendSealed("127.0.0.1", ByteArray(33) { 5 }, 1u, ByteArray(278_528), 60u, ByteArray(52)) }
+        alice.log.next(30) { (it as? ClientEvent.StateChanged)?.takeIf { s -> s.state != LinkStateRecord.Connected && s.state != LinkStateRecord.Connecting } }
+    }
+
     @Test
     fun reconnectsAfterTheRelayIsRestarted() {
         val relay = startRelay()

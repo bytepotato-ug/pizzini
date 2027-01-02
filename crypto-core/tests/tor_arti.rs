@@ -27,6 +27,8 @@ fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pz-arti-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // The socket is only bound in a directory closed to everyone else.
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
 
@@ -65,7 +67,7 @@ fn lifecycle_and_socks_policy() {
     let mode = std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "socket must be owner only");
     let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
-    assert_ne!(dir_mode & 0o002, 0o002, "scratch dir must not be world writable");
+    assert_eq!(dir_mode & 0o077, 0, "scratch dir must be private");
 
     // Policy: nothing but onion addresses, decided before any network use.
     assert_eq!(socks_connect(&sock, "example.com", 80).0, 0x02);

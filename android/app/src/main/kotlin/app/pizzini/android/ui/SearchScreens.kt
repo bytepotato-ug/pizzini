@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,16 +70,14 @@ fun ChatSearchPanel(
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            NoKeyboardLearning {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.search_chats_and_messages_f3cf8d)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                )
-            }
+            PrivateTextField(
+                value = query,
+                onValueChange = onQuery,
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.search_chats_and_messages_f3cf8d)) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+            )
             TextButton(onClick = onClose) { Text(stringResource(R.string.cancel_19766e)) }
         }
         if (query.isBlank()) return@Column

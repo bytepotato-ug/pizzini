@@ -488,3 +488,21 @@ async fn a_split_by_an_admin_is_noticed_when_the_members_write_to_each_other() {
     // A did not take part in the split chains and sees no warning of its own: it is on neither branch yet.
     assert_eq!(warnings(&b, &gid), 0);
 }
+
+/// A group text with NUL and a stack of marks split by invisible characters is stored cleaned on the receiving side.
+#[tokio::test]
+async fn a_group_text_is_cleaned_on_receipt() {
+    let (_r, relays) = one_relay();
+    let (_a, b, c, gid) = three_members(&relays).await;
+    let mut hostile = String::from("clean\0");
+    for _ in 0..50 {
+        hostile.push_str("e\u{301}\u{302}\u{303}\u{200B}\u{304}\u{305}\u{306}\u{3164}\u{307}");
+    }
+    b.m.send_group_text(&gid, &hostile, None).await.expect("B sends");
+    b.m.send_group_text(&gid, "after", None).await.expect("B sends");
+    eventually(60, "C shows the later text", || has(&c, &gid, "after")).await;
+    let shown = group_texts(&c, &gid).into_iter().find(|t| t.starts_with("clean")).expect("the hostile text is shown");
+    assert!(!shown.contains('\0'));
+    let marks = shown.chars().filter(|c| ('\u{300}'..='\u{36F}').contains(c)).count();
+    assert!(marks <= 50 * 3, "marks bounded, got {marks}");
+}

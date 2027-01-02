@@ -1,0 +1,60 @@
+# Policy for cargo-deny (`cargo deny check sources licenses bans`), run by
+# .github/workflows/audit-weekly.yml. Known vulnerabilities and their
+# exceptions are not handled here but by cargo-audit and .cargo/audit.toml, so
+# there is no [advisories] table.
+
+[graph]
+all-features = true
+
+[sources]
+# Crates come from crates.io, plus the two Signal repositories that the core
+# takes as git dependencies at a fixed tag. Any other registry or git source
+# fails the check.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    "https://github.com/signalapp/libsignal.git",
+    "https://github.com/signalapp/SparsePostQuantumRatchet.git",
+]
+
+[licenses]
+# Every license expression found in Cargo.lock (root and
+# android/uniffi-bindgen) is satisfied by this list. A new license has to be
+# read and added here on purpose. The AGPL entries cover this workspace and
+# libsignal.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+]
+confidence-threshold = 0.9
+# equix and hashx (the Tor proof-of-work puzzle, reached through arti-client
+# and tor-hscrypto) are LGPL-3.0-only, a copyleft license the list above does
+# not accept in general. They are named here so that any other crate under it
+# still fails the check.
+exceptions = [
+    { crate = "equix", allow = ["LGPL-3.0-only"] },
+    { crate = "hashx", allow = ["LGPL-3.0-only"] },
+]
+
+[bans]
+# Duplicate versions are common in a Tor and Signal stack and not a fault by
+# themselves, so they are reported but do not fail the run.
+multiple-versions = "warn"
+# The libsignal dependencies are git dependencies pinned by tag and carry no
+# version requirement, which cargo-deny counts as a wildcard, and the
+# workspace crates are not marked as unpublished, so "deny" would fail every
+# run. The wildcard findings are reported instead.
+wildcards = "warn"

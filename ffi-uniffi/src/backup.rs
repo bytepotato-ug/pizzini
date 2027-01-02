@@ -423,7 +423,8 @@ impl PizziniSnapshotImporter {
 }
 
 /// After a restored backup: drop every libsignal session, mark each contact as needing a new one, forget the own sender key chains.
-/// `backup_restore` does it for you; this is for hosts that import a snapshot of kind backup themselves.
+/// `restore` and `restore_with_files` do it inside their import transaction; this is for hosts that import a snapshot of kind backup
+/// by other means.
 #[uniffi::export]
 pub fn storage_invalidate_restored_sessions(storage: Arc<PizziniStorage>) -> Result<(), PizziniBackupError> {
     storage.store.invalidate_restored_sessions().map_err(|e| PizziniBackupError::Storage { reason: e.to_string() })
@@ -544,8 +545,8 @@ impl PizziniBackupReader {
         Ok(snapshot::verify(&*r)?.into())
     }
 
-    /// Restore into an EMPTY `storage`: verify, import in one transaction, then drop every restored session (a restored ratchet is
-    /// never used). Afterwards open a messenger on the storage and run `post_import_run` with the restore task.
+    /// Restore into an EMPTY `storage`: verify, then import in one transaction that also drops every restored session (a restored
+    /// ratchet is never used). Afterwards open a messenger on the storage and run `post_import_run` with the restore task.
     pub fn restore(
         &self,
         storage: Arc<PizziniStorage>,
@@ -558,7 +559,6 @@ impl PizziniBackupReader {
         let summary = snapshot::verify(&*r)?;
         let mut sink = attachment_dirs(&attachments_dir, &staging_dir)?;
         let done = storage.store.import_snapshot(&*r, &summary, &mut sink, apply_options(accept_new_list_key, now_ms))?;
-        storage.store.invalidate_restored_sessions().map_err(|e| PizziniBackupError::Storage { reason: e.to_string() })?;
         Ok(done.into())
     }
 }
@@ -1606,7 +1606,6 @@ impl PizziniBackupReader {
         let summary = snapshot::verify(&*r)?;
         let mut sink = ForeignFilesSink(files.clone());
         let done = storage.store.import_snapshot(&*r, &summary, &mut sink, apply_options(accept_new_list_key, now_ms))?;
-        storage.store.invalidate_restored_sessions().map_err(|e| PizziniBackupError::Storage { reason: e.to_string() })?;
         link_attachment_files(&storage, &*files)?;
         Ok(done.into())
     }

@@ -53,7 +53,7 @@ pub enum TokenError {
 }
 
 /// Sender side chain state (HashChainToken.swift:67-90).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Chain {
     pub chain_id: [u8; CHAIN_ID_SIZE],
     pub seed: [u8; HASH_SIZE],
@@ -63,6 +63,13 @@ pub struct Chain {
     pub next_index: u32,
     /// Step function of the chain, see [`apply_hash`]. 0 for chains stored or delivered in the 88 byte form.
     pub version: u8,
+}
+
+/// The seed mints delivery tokens: never printed.
+impl std::fmt::Debug for Chain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chain").field("length", &self.length).field("next_index", &self.next_index).field("version", &self.version).finish_non_exhaustive()
+    }
 }
 
 impl Chain {

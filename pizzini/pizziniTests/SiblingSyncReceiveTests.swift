@@ -16,6 +16,7 @@ struct SiblingSyncReceiveTests {
     private let bob = Data(repeating: 0xB2, count: 33)
 
     private func freshStore() throws -> ChatStore {
+        SealingTestSupport.install()
         SQLiteStorage._resetForTesting()
         let path = NSTemporaryDirectory() + "pizzini-sibling-\(UUID()).sqlite"
         _ = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: Data(repeating: 0xC7, count: 32))
@@ -160,7 +161,7 @@ struct SiblingSyncReceiveTests {
         let info = try #require(row.attachment)
         #expect(info.attachmentId == aid && info.byteSize == 9 && info.isInbound == false, "behaves like the sender's own copy")
         let url = try #require(store.attachmentURL(for: info))
-        #expect(try Data(contentsOf: url) == Data("voicenote".utf8))
+        #expect(try SealingTestSupport.read(url) == Data("voicenote".utf8))
         // The same chunks again add nothing.
         for (i, part) in parts.enumerated() {
             let env = FileChunkEnvelope(attachmentId: aid, totalSize: 9, chunkIndex: UInt32(i), chunkCount: 2, mime: "audio/x-caf", filename: "voice-note.caf", chunkBytes: part)

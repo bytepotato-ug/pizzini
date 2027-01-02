@@ -93,6 +93,17 @@ nonisolated struct HeldSessionReplacements {
         return true
     }
 
+    /// The held frames of one contact device, oldest first. They stay held.
+    mutating func frames(identity: Data, device: UInt8, now: Date) -> [Frame] {
+        prune(now: now)
+        return entries.filter { $0.identity == identity && $0.device == device }.map(\.frame)
+    }
+
+    /// Strike the frames that were processed.
+    mutating func remove(identity: Data, device: UInt8, sealed: Set<Data>) {
+        entries.removeAll { $0.identity == identity && $0.device == device && sealed.contains($0.frame.sealed) }
+    }
+
     /// Contact devices with at least one held frame, oldest first.
     mutating func devices(now: Date) -> [(identity: Data, device: UInt8)] {
         prune(now: now)

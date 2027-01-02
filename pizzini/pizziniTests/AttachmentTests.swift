@@ -146,8 +146,9 @@ struct AttachmentSandboxTests {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    @Test("writeAssembledFile round-trips bytes")
+    @Test("writeAssembledFile round-trips bytes and stores them sealed")
     func writeAssembled() throws {
+        SealingTestSupport.install()
         let id = Data(repeating: 0xCD, count: 16)
         let url = try AttachmentSandbox.writeAssembledFile(
             attachmentId: id,
@@ -155,8 +156,8 @@ struct AttachmentSandboxTests {
             contents: Data("hi".utf8),
         )
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let read = try Data(contentsOf: url)
-        #expect(read == Data("hi".utf8))
+        #expect(try Data(contentsOf: url).range(of: Data("hi".utf8)) == nil, "the file on disk is not plaintext")
+        #expect(try SealingTestSupport.read(url) == Data("hi".utf8))
         #expect(url.lastPathComponent == "hello.txt")
     }
 }
@@ -261,13 +262,14 @@ struct MetadataStripperTests {
         #expect(out == original)
     }
 
-    @Test("PDF (Tier 4): pass-through — we don't strip what we don't understand")
-    func passThroughPDF() throws {
+    @Test("PDF (Tier 4): a header-only PDF PDFKit cannot read is refused")
+    func unreadablePDFIsRefused() {
         let original = Data([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x37]) // %PDF-1.7
-        let out = try MetadataStripper.stripped(
-            original, filename: "report.pdf", mimeType: "application/pdf"
-        )
-        #expect(out == original)
+        #expect(throws: MetadataStripper.StripError.decodeFailed) {
+            _ = try MetadataStripper.stripped(
+                original, filename: "report.pdf", mimeType: "application/pdf"
+            )
+        }
     }
 }
 
@@ -402,6 +404,7 @@ struct AttachmentReassemblerTests {
 
     @Test("two chunks land out of order, file assembles correctly")
     func reassembleTwoChunksOutOfOrder() throws {
+        SealingTestSupport.install()
         let r = AttachmentReassembler()
         let aid = Data((0..<16).map { _ in UInt8.random(in: 0...UInt8.max) })
         let peer = Data(repeating: 0xBB, count: 33)
@@ -426,7 +429,7 @@ struct AttachmentReassemblerTests {
         ), fromPeer: peer)
         switch r0 {
         case .complete(let comp):
-            let assembled = try Data(contentsOf: comp.url)
+            let assembled = try SealingTestSupport.read(comp.url)
             #expect(assembled == part0 + part1)
             #expect(comp.sanitizedFilename == "doc.pdf")
             #expect(comp.tier == .authorLeakingDoc)
@@ -443,6 +446,7 @@ struct AttachmentReassemblerTests {
     /// with a custom now and confirm `staleEntries(now:)` flags it.
     @Test("partial transfer (1 of 64) flagged stale and discarded")
     func adversarialPartial() throws {
+        SealingTestSupport.install()
         let r = AttachmentReassembler()
         let aid = Data((0..<16).map { _ in UInt8.random(in: 0...UInt8.max) })
         let peer = Data(repeating: 0xCC, count: 33)
@@ -481,6 +485,7 @@ struct AttachmentReassemblerTests {
 
     @Test("rejects mid-transfer if sender flips total_size")
     func rejectsTotalSizeFlip() {
+        SealingTestSupport.install()
         let r = AttachmentReassembler()
         let aid = Data((0..<16).map { _ in UInt8.random(in: 0...UInt8.max) })
         let peer = Data(repeating: 0xDD, count: 33)
@@ -501,6 +506,7 @@ struct AttachmentReassemblerTests {
 
     @Test("rejects when bytes summed don't match total_size")
     func rejectsSizeMismatch() {
+        SealingTestSupport.install()
         let r = AttachmentReassembler()
         let aid = Data((0..<16).map { _ in UInt8.random(in: 0...UInt8.max) })
         let peer = Data(repeating: 0xEE, count: 33)

@@ -1,0 +1,421 @@
+{
+ "about": "Hand written vectors of the media rules (policy, content sniffing, safe MIME). Replayed by client-core/tests/attachment_media_vectors.rs and by the Swift and Kotlin tests. Hex strings are lower case.",
+ "media_policy": [
+  {
+   "filename": "a.jpg",
+   "expected": "clean"
+  },
+  {
+   "filename": "A.JPG",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.jfif",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.jpe",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.heic",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.mov",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.m4a",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.mp3",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.aac",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.wav",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.caf",
+   "expected": "clean"
+  },
+  {
+   "filename": ".jpg",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.mp4",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.m4v",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.png",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.webp",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.gif",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.heif",
+   "expected": "clean"
+  },
+  {
+   "filename": "a.tif",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.tiff",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.dng",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.cr3",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.avif",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.3gp",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.mkv",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.webm",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.avi",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.flac",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.ogg",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.opus",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.aiff",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.heics",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.bmp",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.jp2",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.jxl",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.psd",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.nef",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.raf",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.3g2",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.wmv",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.mid",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.amr",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.qt",
+   "expected": "refuse"
+  },
+  {
+   "filename": "a.pdf",
+   "expected": "other"
+  },
+  {
+   "filename": "a.zip",
+   "expected": "other"
+  },
+  {
+   "filename": "a.txt",
+   "expected": "other"
+  },
+  {
+   "filename": "photo",
+   "expected": "other"
+  },
+  {
+   "filename": "a.tar.gz",
+   "expected": "other"
+  },
+  {
+   "filename": "a.jpg.",
+   "expected": "other"
+  },
+  {
+   "filename": "a.jpg.exe",
+   "expected": "other"
+  },
+  {
+   "filename": "",
+   "expected": "other"
+  },
+  {
+   "filename": "a.docx",
+   "expected": "other"
+  }
+ ],
+ "sniff_refused": [
+  {
+   "head": "49492a00",
+   "expected": true
+  },
+  {
+   "head": "4d4d002a",
+   "expected": true
+  },
+  {
+   "head": "4f676753",
+   "expected": true
+  },
+  {
+   "head": "664c6143",
+   "expected": true
+  },
+  {
+   "head": "1a45dfa3",
+   "expected": true
+  },
+  {
+   "head": "3026b2758e66cf11",
+   "expected": true
+  },
+  {
+   "head": "524946460000000041564920",
+   "expected": true
+  },
+  {
+   "head": "464f524d0000000041494646",
+   "expected": true
+  },
+  {
+   "head": "464f524d0000000041494643",
+   "expected": true
+  },
+  {
+   "head": "4d546864",
+   "expected": true
+  },
+  {
+   "head": "0000000c6a502020",
+   "expected": true
+  },
+  {
+   "head": "ff0a",
+   "expected": true
+  },
+  {
+   "head": "0000000c4a584c20",
+   "expected": true
+  },
+  {
+   "head": "ffd8ff",
+   "expected": false
+  },
+  {
+   "head": "89504e470d0a1a0a",
+   "expected": false
+  },
+  {
+   "head": "524946460000000057415645",
+   "expected": false
+  },
+  {
+   "head": "524946460000000057454250",
+   "expected": false
+  },
+  {
+   "head": "00000018667479706d703432",
+   "expected": false
+  },
+  {
+   "head": "",
+   "expected": false
+  },
+  {
+   "head": "49492a",
+   "expected": false
+  },
+  {
+   "head": "52494646000000",
+   "expected": false
+  },
+  {
+   "head": "fffb9000",
+   "expected": false
+  },
+  {
+   "head": "494433",
+   "expected": false
+  }
+ ],
+ "safe_mime": [
+  {
+   "input": "image/png",
+   "expected": "image/png"
+  },
+  {
+   "input": "IMAGE/PNG",
+   "expected": "image/png"
+  },
+  {
+   "input": "",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "image",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "image/",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "/png",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "image/png; charset=binary",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "a/b/c",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "image/ png",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "text/plain\n",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "image/péng",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "-a/b",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "x/y",
+   "expected": "x/y"
+  },
+  {
+   "input": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+   "expected": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  },
+  {
+   "input": "audio/opus",
+   "expected": "audio/opus"
+  },
+  {
+   "input": "image/svg+xml",
+   "expected": "image/svg+xml"
+  },
+  {
+   "input": "a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "expected": "a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+   "input": "a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c",
+   "expected": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c"
+  },
+  {
+   "input": "abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/c",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "a/b.c+d_e-f",
+   "expected": "a/b.c+d_e-f"
+  },
+  {
+   "input": "a/.b",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "a/b\u0000",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "Text/Html",
+   "expected": "text/html"
+  },
+  {
+   "input": "İ/a",
+   "expected": "application/octet-stream"
+  },
+  {
+   "input": "audio/x-m4a",
+   "expected": "audio/x-m4a"
+  }
+ ]
+}

@@ -426,7 +426,7 @@ impl ChatGroup {
             }
             GroupOpKind::RemoveMember { peer_id } => self.mutate_remove_member(peer_id, sx),
             GroupOpKind::Rename { new_name } => {
-                self.display_name = new_name.clone();
+                self.display_name = crate::text_clean::clean_group_name(new_name);
                 Mutation::Ok
             }
             GroupOpKind::PromoteAdmin { peer_id } => {
@@ -463,7 +463,7 @@ impl ChatGroup {
     ) -> Mutation {
         let row = GroupMember {
             peer_id: *peer,
-            display_name: display_name.to_string(),
+            display_name: crate::text_clean::clean_member_name(display_name),
             role,
             joined_at_epoch: epoch,
             status: MemberStatus::PendingSkdm,
@@ -563,7 +563,7 @@ impl ChatGroup {
             .iter()
             .map(|spec| GroupMember {
                 peer_id: spec.peer_id,
-                display_name: spec.display_name.clone(),
+                display_name: crate::text_clean::clean_member_name(&spec.display_name),
                 role: if spec.peer_id == op.operator_identity { GroupRole::Admin } else { spec.role },
                 joined_at_epoch: 0,
                 status: MemberStatus::PendingSkdm,
@@ -573,7 +573,7 @@ impl ChatGroup {
         let digest = blake3_hash(signed_bytes);
         // The operator picked the timestamp; the receiver keeps it no later than its own clock.
         let created_at = crate::clock_clamp::foreign_millis_to_secs(op.timestamp_millis, now);
-        let mut g = ChatGroup::fresh(op.group_id, name.clone(), members, created_at, 0, digest);
+        let mut g = ChatGroup::fresh(op.group_id, crate::text_clean::clean_group_name(name), members, created_at, 0, digest);
         g.pq = op.version == OP_VERSION_PQ;
         Some(g)
     }

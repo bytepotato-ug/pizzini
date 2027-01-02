@@ -70,4 +70,32 @@ class EngineStateTest {
         assertTrue(PizziniEngine.decodeGroups(null).isEmpty())
         assertThrows(Exception::class.java) { PizziniEngine.decodeGroups(byteArrayOf(0x7F, 0x7F, 0x7F, 0x7F)) }
     }
+
+    @Test
+    fun theStateOfAFileSurvivesARoundTrip() {
+        val s = EngineState()
+        s.attachments["r"] = AttachmentMeta("f", "image/png", 5, "t", FileState.SAVE_FAILED, "ab", 77)
+        val read = EngineState.decode(s.encode()).attachments.getValue("r")
+        assertEquals(FileState.SAVE_FAILED, read.state)
+        assertEquals("ab", read.fromHex)
+        assertEquals(77L, read.storedAtMillis)
+    }
+
+    @Test
+    fun aVersion4StateReadsItsFilesAsStored() {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(bytes).use { o ->
+            fun str(v: String) { o.writeInt(v.length); o.writeBytes(v) }
+            o.writeByte(4)
+            o.writeBoolean(false)
+            o.writeBoolean(false)
+            o.writeInt(0)
+            o.writeInt(1)
+            str("r"); str("f"); str("image/png"); o.writeLong(5); str("t")
+            repeat(4) { o.writeInt(0) }
+        }
+        val read = EngineState.decode(bytes.toByteArray()).attachments.getValue("r")
+        assertEquals(FileState.STORED, read.state)
+        assertEquals(0L, read.storedAtMillis)
+    }
 }

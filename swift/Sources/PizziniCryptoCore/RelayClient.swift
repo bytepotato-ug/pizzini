@@ -383,6 +383,15 @@ public final class RelayClient: @unchecked Sendable {
     /// relay clamps to this server-side too. 7 days.
     public static let maxTTLSeconds: UInt32 = 7 * 24 * 60 * 60
 
+    /// How a relay is named in the system log.
+    nonisolated private static func logName(_ host: String) -> String {
+        #if DEBUG
+        return "\(host.prefix(12))…"
+        #else
+        return "relay"
+        #endif
+    }
+
     public weak var delegate: RelayClientDelegate?
     /// The onion host this client was last asked to dial. Captured in
     /// `connect(to:port:)` so per-transition diagnostic log lines can
@@ -406,17 +415,12 @@ public final class RelayClient: @unchecked Sendable {
             // anything, so the only signal in the Console.app dump
             // is the perRelayState dict mutating in ChatStore, which
             // is too far downstream to tell us WHICH write fired.
-            // %{public}@ formatting because the relay onion is a
-            // public address (already on the wire in the SOCKS
-            // CONNECT) and the transition itself is the entire
-            // diagnostic value.
-            // info level (not notice) — onion hostnames stay out of
-            // release sysdiagnose archives by default. Local Console
-            // debugging keeps the same diagnostic value because info
-            // is still streamed live.
-            let hostPrefix = lastTargetHost.prefix(12)
+            // The transition is public; which relay it was is only
+            // named in a debug build (`logName`), so a release log
+            // does not record who this phone talks to.
+            let name = Self.logName(lastTargetHost)
             relayLog.info(
-                "state: \(hostPrefix, privacy: .public)… \(String(describing: oldValue), privacy: .public) → \(String(describing: snapshot), privacy: .public)"
+                "state: \(name, privacy: .public) \(String(describing: oldValue), privacy: .public) → \(String(describing: snapshot), privacy: .public)"
             )
             let delegate = self.delegate
             let client = self
@@ -712,8 +716,8 @@ public final class RelayClient: @unchecked Sendable {
         Task { [weak self] in
             guard let self else { return }
             let dialStart = Date()
-            let hostPrefix = target.prefix(8)
-            relayLog.info("dial: start host=\(hostPrefix, privacy: .public)…:\(targetPort)")
+            let name = Self.logName(target)
+            relayLog.info("dial: start host=\(name, privacy: .public):\(targetPort)")
 
             // Already bootstrapped? Skip the Tor UI phase entirely.
             // RelayClient's caller already moved state to .connecting;
@@ -880,7 +884,9 @@ public final class RelayClient: @unchecked Sendable {
         }
         let conn = NWConnection(to: nwEndpoint, using: endpoint.nwParameters)
         self.connection = conn
+        #if DEBUG
         relayLog.debug("socks: open → \(endpoint.description, privacy: .public)")
+        #endif
 
         conn.stateUpdateHandler = { [weak self] s in
             guard let self else { return }
@@ -900,7 +906,7 @@ public final class RelayClient: @unchecked Sendable {
                     targetPort: targetPort
                 )
             case .cancelled:
-                relayLog.info("nwconn → .cancelled — setting state=.idle on \(self.lastTargetHost.prefix(12), privacy: .public)…")
+                relayLog.info("nwconn → .cancelled — setting state=.idle on \(Self.logName(self.lastTargetHost), privacy: .public)")
                 self.state = .idle
             default:
                 break
@@ -1292,7 +1298,7 @@ public final class RelayClient: @unchecked Sendable {
     public func registerPush(token: Data) {
         pushToken = token
         let st = state
-        relayLog.info("registerPush called on \(self.lastTargetHost.prefix(12), privacy: .public)… (state=\(String(describing: st), privacy: .public), token=\(token.count) bytes)")
+        relayLog.info("registerPush called on \(Self.logName(self.lastTargetHost), privacy: .public) (state=\(String(describing: st), privacy: .public), token=\(token.count) bytes)")
         if state == .connected {
             sendRegisterPush(token: token)
         }
@@ -1340,13 +1346,13 @@ public final class RelayClient: @unchecked Sendable {
             // is worth a line.
             if hadToken {
                 relayLog.info(
-                    "deregisterPush: cleared cached token on \(self.lastTargetHost.prefix(12), privacy: .public)… (offline — no frame sent)"
+                    "deregisterPush: cleared cached token on \(Self.logName(self.lastTargetHost), privacy: .public) (offline — no frame sent)"
                 )
             }
             return false
         }
         relayLog.info(
-            "deregisterPush → \(self.lastTargetHost.prefix(12), privacy: .public)… (connected — sending DEREGISTER_PUSH)"
+            "deregisterPush → \(Self.logName(self.lastTargetHost), privacy: .public) (connected — sending DEREGISTER_PUSH)"
         )
         return writeFrame(RelayWire.deregisterPush(), on: connection, onSent: onSent)
     }
@@ -1362,10 +1368,7 @@ public final class RelayClient: @unchecked Sendable {
         // F-203: build the possession-proof payload and sign with the
         // IdentityKey private half before assembling the wire frame.
         let timestampSecs = UInt64(Date().timeIntervalSince1970)
-        var nonce = Data(count: Self.helloNonceLen)
-        _ = nonce.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
+        guard let nonce = try? randomBytes(Self.helloNonceLen) else { return false }
         // The `signer` closure now signs via the domain-
         // separated v2 FFI, which prepends `u16_be(tag_len) || tag`
         // to the payload internally. The relay's verify reconstructs
@@ -1573,8 +1576,8 @@ public final class RelayClient: @unchecked Sendable {
         let frame = wire
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
             if let error {
-                let host = self?.lastTargetHost.prefix(12) ?? ""
-                relayLog.error("writeFrame send error on \(host, privacy: .public)…: \(String(describing: error), privacy: .public)")
+                let name = Self.logName(self?.lastTargetHost ?? "")
+                relayLog.error("writeFrame send error on \(name, privacy: .public): \(String(describing: error), privacy: .public)")
                 self?.state = .failed("\(error)")
             }
             guard let onSent else { return }
@@ -1630,15 +1633,8 @@ public final class RelayClient: @unchecked Sendable {
         guard state == .connected, let connection else { return }
         let elapsed = Date().timeIntervalSince(lastFrameSentAt)
         guard elapsed >= Self.coverInterval else { return }
-        // Random body. SecRandomCopyBytes returns errSecSuccess on
-        // every supported iOS device; a hypothetical failure is
-        // benign — we'd just send a zero-filled frame, which the
-        // relay accepts (it doesn't validate the body), and the
-        // timing-mask property still holds.
-        var random = Data(count: Self.coverPayloadLen)
-        _ = random.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
+        // No random body, no cover frame this time.
+        guard let random = try? randomBytes(Self.coverPayloadLen) else { return }
         writeFrame(RelayWire.cover(body: random), on: connection)
     }
 
@@ -1720,7 +1716,7 @@ public final class RelayClient: @unchecked Sendable {
                     self.state = .failed(Self.refusedStateText(reason: refusal.reason))
                     return
                 }
-                relayLog.info("receive isComplete=true — peer sent FIN — setting state=.idle on \(self.lastTargetHost.prefix(12), privacy: .public)… (buffer=\(self.readBuffer.count) bytes pending)")
+                relayLog.info("receive isComplete=true — peer sent FIN — setting state=.idle on \(Self.logName(self.lastTargetHost), privacy: .public) (buffer=\(self.readBuffer.count) bytes pending)")
                 self.state = .idle
                 return
             }

@@ -5,6 +5,7 @@ import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.storage.LegacyNames
 import app.pizzini.android.storage.StoredContact
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.trust.Verdict
 import app.pizzini.ffi.ClientOptions
 import app.pizzini.ffi.ClientTiming
 import app.pizzini.ffi.ClientTransport
@@ -29,6 +30,8 @@ import app.pizzini.ffi.postImportRun
 import app.pizzini.ffi.safetyNumber
 import app.pizzini.ffi.safetyNumberV2
 import app.pizzini.ffi.trustedRelays
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +60,8 @@ class EngineOptions(
     val groupFanoutJitterMs: ULong? = null,
     /** Tests only: runs before the ACK of a received message leaves, so a test can hold it back and "kill" the engine meanwhile. */
     val ackGate: (suspend () -> Unit)? = null,
+    /** Tests shorten the pause after a failed round of the connection loop. */
+    val failurePauseMillis: Long = 5_000,
     /**
      * The main device keeps the signed list of the account's devices and has a post-quantum identity (the default, as on iOS). A test of
      * the older session rules switches it off.
@@ -99,9 +104,19 @@ class PizziniEngine(
     override val keyProtection: KeyProtection,
     private val options: EngineOptions = EngineOptions(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     override val keyBoundToUnlockedDevice: Boolean = true,
 ) : Messaging {
+    private val failures = Failures()
+
+    /** Whatever a coroutine of the engine throws ends here, not the process. */
+    private val scope = CoroutineScope(
+        parentScope.coroutineContext + CoroutineExceptionHandler { _, e ->
+            failures.report("engine", e)
+            _connection.update { it.copy(failed = true) }
+        },
+    )
+
     /** The database of stage 3, or null in the interim mode. */
     private val db: PizziniStorage? = storage.database
 
@@ -125,7 +140,10 @@ class PizziniEngine(
     private val lock = Any()
     private val flushLock = Any()
 
-    private class Meta(var name: String, val added: Long, var readUpTo: Long, var source: Int = 0, var verifiedAt: Long = 0L)
+    private class Meta(var name: String, val added: Long, var readUpTo: Long, var source: Int = 0, var verifiedAt: Long = 0L) {
+        /** The core brought this contact and this app never saved anything about it. Not persisted. */
+        var fromCore = false
+    }
 
     /** Database mode: the app's view of a contact the core holds. Caller holds [lock] or is the constructor. */
     private fun metaOf(c: ContactStateRecord): Meta {
@@ -175,6 +193,8 @@ class PizziniEngine(
     private val ownListEnsured = java.util.concurrent.atomic.AtomicBoolean(false)
     private val _ownDevices = MutableStateFlow<List<OwnDeviceInfo>>(emptyList())
     override val ownDevices: StateFlow<List<OwnDeviceInfo>> = _ownDevices.asStateFlow()
+    private val _restoreReport = MutableStateFlow<RestoreReportInfo?>(null)
+    override val restoreReport: StateFlow<RestoreReportInfo?> = _restoreReport.asStateFlow()
     private val _removedFromAccount = MutableStateFlow<String?>(null)
     override val removedFromAccount: StateFlow<String?> = _removedFromAccount.asStateFlow()
     private val _incoming = MutableSharedFlow<String>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -468,7 +488,7 @@ class PizziniEngine(
     }
 
     private suspend fun run() {
-        _connection.update { it.copy(running = true, torPercent = 0, torReady = false, torFailed = false) }
+        _connection.update { it.copy(running = true, torPercent = 0, torReady = false, torFailed = false, failed = false) }
         var failed = false
         try {
             tor.start()
@@ -479,44 +499,59 @@ class PizziniEngine(
         var connected = false
         var polls = 0
         var statusAsked = false
+        val limit = RestartLimit(pauseMillis = options.failurePauseMillis)
         while (true) {
-            val t = if (failed) TorState(0, false, true, "failed") else tor.status()
-            if (!connected && (t.ready || t.blocked || polls > BOOTSTRAP_WAIT_POLLS)) {
-                check(restored) { "connect before the state was loaded" }
-                m.connect()
-                connected = true
-                // The main device keeps a signed list of the account's devices, and makes its post-quantum identity and the keys
-                // that sign it on the first run of this version (PROTOCOL 11.9, 11.11, 11.12). Never while a store is only loaded.
-                if (options.manageOwnDeviceList && localDeviceId == 1.toUByte() && ownListEnsured.compareAndSet(false, true)) {
-                    scope.launch {
-                        try {
-                            m.ensureOwnDeviceList()
-                            refreshOwnDevices()
-                            persistSignal.trySend(Unit)
-                        } catch (e: Exception) {
-                            ownListEnsured.set(false)
+            try {
+                val t = if (failed) TorState(0, false, true, "failed") else tor.status()
+                if (!connected && (t.ready || t.blocked || polls > BOOTSTRAP_WAIT_POLLS)) {
+                    check(restored) { "connect before the state was loaded" }
+                    m.connect()
+                    connected = true
+                    // The main device keeps a signed list of the account's devices, and makes its post-quantum identity and the keys
+                    // that sign it on the first run of this version (PROTOCOL 11.9, 11.11, 11.12). Never while a store is only loaded.
+                    if (options.manageOwnDeviceList && localDeviceId == 1.toUByte() && ownListEnsured.compareAndSet(false, true)) {
+                        scope.launch {
+                            try {
+                                m.ensureOwnDeviceList()
+                                refreshOwnDevices()
+                                persistSignal.trySend(Unit)
+                            } catch (e: Exception) {
+                                ownListEnsured.set(false)
+                            }
                         }
                     }
                 }
+                val online = m.connectedRelays().toInt()
+                _connection.update { it.copy(running = true, torPercent = t.percent, torReady = t.ready, torFailed = t.blocked || failed, relaysOnline = online) }
+                if (online > 0 && (!statusAsked || polls % STATUS_EVERY_POLLS == 0)) {
+                    statusAsked = true
+                    m.requestRelayStatus()
+                }
+                if (polls % TICK_EVERY_POLLS == 0) {
+                    m.tick()
+                    // A sweep as a safety net: nothing that changed without an event stays unwritten for long.
+                    markAllDirty()
+                    persistSignal.trySend(Unit)
+                }
+                push.sync(online)
+                if (online > 0) retryBundleRequests()
+                if (online > 0 && db != null) sendOwedAcks()
+                if (online > 0 && rollbackTaskOwed) runRollbackTask()
+                publishContacts()
+                polls++
+                limit.succeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures.report("connection", e)
+                val pause = limit.failed()
+                if (pause == null) {
+                    // No endless retrying: the screen says that something is wrong, and the next start tries again.
+                    _connection.update { it.copy(running = false, relaysOnline = 0, failed = true) }
+                    return
+                }
+                delay(pause)
             }
-            val online = m.connectedRelays().toInt()
-            _connection.update { it.copy(running = true, torPercent = t.percent, torReady = t.ready, torFailed = t.blocked || failed, relaysOnline = online) }
-            if (online > 0 && (!statusAsked || polls % STATUS_EVERY_POLLS == 0)) {
-                statusAsked = true
-                m.requestRelayStatus()
-            }
-            if (polls % TICK_EVERY_POLLS == 0) {
-                m.tick()
-                // A sweep as a safety net: nothing that changed without an event stays unwritten for long.
-                markAllDirty()
-                persistSignal.trySend(Unit)
-            }
-            push.sync(online)
-            if (online > 0) retryBundleRequests()
-            if (online > 0 && db != null) sendOwedAcks()
-            if (online > 0 && rollbackTaskOwed) runRollbackTask()
-            publishContacts()
-            polls++
             delay(POLL_MILLIS)
         }
     }
@@ -624,7 +659,7 @@ class PizziniEngine(
         while (System.nanoTime() < deadline && System.nanoTime() - lastEventNanos < QUIET_MILLIS * 1_000_000L) Thread.sleep(25)
     }
 
-    private fun handle(ev: MessengerEventRecord) {
+    internal fun handle(ev: MessengerEventRecord) {
         lastEventNanos = System.nanoTime()
         eventSink?.invoke(ev.toString().take(160))
         when (ev) {
@@ -653,6 +688,7 @@ class PizziniEngine(
             is MessengerEventRecord.System -> touch(hex(ev.scope))
             is MessengerEventRecord.ReadReceipt -> touch(hex(ev.peer))
             is MessengerEventRecord.AttachmentComplete -> onAttachment(ev)
+            is MessengerEventRecord.AccountSynced -> if (ev.kind == "contactAdded") onContactFromSibling()
             is MessengerEventRecord.GroupInvitation, is MessengerEventRecord.GroupChanged, is MessengerEventRecord.GroupRemoved -> {
                 refreshGroups()
                 persistSignal.trySend(Unit)
@@ -733,11 +769,42 @@ class PizziniEngine(
         val rid = ev.rowId
         // No row: the message was deleted for everyone before the file arrived. The file is not kept.
         if (rid != null) {
-            storage.saveAttachment(rid, ev.data)
-            synchronized(lock) { state.attachments[rid] = AttachmentMeta(ev.filename, ev.mime, ev.totalSize.toLong(), ev.tier) }
+            val saved = saveWithRetry { storage.saveAttachment(rid, ev.data) }
+            synchronized(lock) {
+                state.attachments[rid] = AttachmentMeta(
+                    ev.filename, ev.mime, ev.totalSize.toLong(), ev.tier,
+                    if (saved) FileState.STORED else FileState.SAVE_FAILED, hex(ev.from), clock(),
+                )
+            }
+            enforceBudget()
             persistSignal.trySend(Unit)
         }
         touch(hex(ev.scope))
+    }
+
+    private fun enforceBudget() {
+        val gone = synchronized(lock) { AttachmentBudget.evictions(state.attachments, ownHex) }
+        for (rid in gone) {
+            runCatching { storage.deleteAttachment(rid) }
+            synchronized(lock) { state.attachments[rid]?.let { state.attachments[rid] = it.inState(FileState.EVICTED) } }
+        }
+    }
+
+    /**
+     * Another device of this account added a contact. Nobody met that person in front of this phone, so the chat says the card
+     * was pasted, not that it was first seen online. The event names nobody: it applies to every contact the core brought that has
+     * no origin yet.
+     */
+    private fun onContactFromSibling() {
+        refreshStates()
+        synchronized(lock) {
+            for (meta in metas.values) {
+                if (meta.fromCore && meta.source == 0) meta.source = SOURCE_PASTED
+                meta.fromCore = false
+            }
+        }
+        publishContacts()
+        persistSignal.trySend(Unit)
     }
 
     private fun onQueuedSent(ev: MessengerEventRecord.QueuedSent) {
@@ -767,8 +834,11 @@ class PizziniEngine(
             crateVersion = s.crateVersion,
             gitSha = s.gitSha,
             binarySha256Hex = hex(s.binarySha256),
-            inTransparencyLog = trust.contains(s.binarySha256),
+            verdict = trust.verdict(s.binarySha256),
         )
+        // A build the operator withdrew gets nothing from us but status requests. Anything else, also "unknown" and
+        // "no usable log", only warns, and a later report of such a build lifts the block.
+        m.setOutboundBlocked(ev.relay, r.verdict == Verdict.REVOKED)
         _reports.update { list -> list.filter { it.host != r.host } + r }
         // The relay answers again: whatever it remembered no longer applies.
         _refusals.update { it - r.host }
@@ -792,6 +862,14 @@ class PizziniEngine(
             return
         }
         _ownDevices.value = rows
+        // The report is written when the restored list is published, which is also when the list of devices changes.
+        _restoreReport.value = try { restoreReportOf(m.restoreReport()) } catch (e: Exception) { _restoreReport.value }
+    }
+
+    override fun dismissRestoreReport() {
+        _restoreReport.value = null
+        try { m.dismissRestoreReport() } catch (e: Exception) { return }
+        persistSignal.trySend(Unit)
     }
 
     /** The list of devices changed outside an event (a link just finished): read it again. */
@@ -950,7 +1028,7 @@ class PizziniEngine(
                 nameOf = { peer -> nameFor(peer, group) },
                 stateOf = { r -> (r.groupMessageId ?: r.messageId ?: r.attachmentId)?.let { state.statuses[hex(it)] } ?: MessageState.RELAYED },
                 attachmentOf = { state.attachments[it] },
-                fileAvailable = { state.attachments.containsKey(it) },
+                fileAvailable = { state.attachments[it]?.state == FileState.STORED },
                 receiptsShown = receiptsShown,
                 readByAll = { r -> r.groupMessageId?.let { hex(it) in readByAllGroups } == true },
                 nowMillis = clock(),
@@ -1017,7 +1095,7 @@ class PizziniEngine(
             lastAttempt[peerHex] = clock()
         }
         return try {
-            val added = m.addContactCard(cardText.trim(), inPerson)
+            val added = m.addNamedContactCard(cardText.trim(), name.trim(), inPerson)
             // The core reports `alreadyPaired` for every known contact; only a scan in person may go on to replace pins.
             if (added.alreadyPaired && !inPerson) {
                 // A pasted card for a contact the user has: the core repeated the bundle request and nothing else. The name and
@@ -1040,7 +1118,7 @@ class PizziniEngine(
             AddResult.Added(peerHex)
         } catch (e: PizziniException) {
             // `MessengerError::Blocked`: the identity is a blocked contact (the meta above exists already, so nothing was invented).
-            if ("blocked" in e.message.orEmpty()) AddResult.Blocked else AddResult.Failed(e.message ?: "failed")
+            if ("blocked" in e.message.orEmpty()) AddResult.Blocked else AddResult.Failed(errorKind(e))
         }
     }
 
@@ -1173,7 +1251,10 @@ class PizziniEngine(
             // The sender keeps its own copy, sealed like a received one, so the chat can show it.
             storage.saveAttachment(rowId, file.bytes)
             synchronized(lock) {
-                state.attachments[rowId] = AttachmentMeta(r.sanitizedFilename, file.mime, file.bytes.size.toLong(), attachmentTier(r.sanitizedFilename))
+                state.attachments[rowId] = AttachmentMeta(
+                    r.sanitizedFilename, file.mime, file.bytes.size.toLong(), attachmentTier(r.sanitizedFilename),
+                    FileState.STORED, ownHex, clock(),
+                )
             }
             afterSend(scopeHex)
             FileResultUi.Sent
@@ -1543,7 +1624,7 @@ class PizziniEngine(
             for ((h, s) in fresh) {
                 if (h !in metas) {
                     // The messenger learned a contact the app did not name (database mode: it was loaded or imported just now).
-                    metas[h] = if (db != null) metaOf(s) else Meta("", clock(), clock())
+                    metas[h] = if (db != null) metaOf(s).also { it.fromCore = h !in state.contactMeta } else Meta("", clock(), clock())
                     chats.getOrPut(h) { Chat(s.identity) }
                 } else if (db != null && s.displayName.isBlank() && metas[h]?.name.orEmpty().isNotBlank()) {
                     // The contact has reached the core after the user named it: the core gets the name now.

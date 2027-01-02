@@ -99,6 +99,7 @@ fun SettingsScreen(
                         },
                     )
                 }
+                NotificationHint(wanted = stay)
             }
             HorizontalDivider()
             Section(stringResource(R.string.push_notifications_a1fa44)) { PushSection(graph) }
@@ -161,6 +162,7 @@ fun SettingsScreen(
                     Text(stringResource(R.string.this_phone_does_not_release_keys_ea8850), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
                 Text(stringResource(R.string.messages_and_keys_are_stored_44d47c), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                DeviceWarningLines(graph, Modifier.padding(top = 4.dp))
             }
             HorizontalDivider()
             PasscodeSection(graph, engine)

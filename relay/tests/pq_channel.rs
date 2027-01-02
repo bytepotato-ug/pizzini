@@ -575,13 +575,52 @@ fn a_relay_without_a_key_closes_on_a_channel_client_and_serves_plain_ones() {
 #[test]
 fn a_relay_that_requires_the_channel_refuses_plain_connections() {
     let (relay, pinned) = Relay::start(true, &[("PIZZINI_RELAY_REQUIRE_CHANNEL", "1")]);
+    let pinned = pinned.unwrap();
     let a = Identity::new();
+    let q = a.pq();
     let mut c = Client::plain(&relay);
     c.send(&a.hello_v3());
     assert!(!c.alive());
-    let mut c = Client::channel(&relay, &pinned.unwrap()).unwrap();
-    c.send(&a.hello_v4());
+    // Inside a channel only v5 gets in; the others are told why.
+    for hello in [a.hello_v3(), a.hello_v4()] {
+        let mut c = Client::channel(&relay, &pinned).unwrap();
+        c.send(&hello);
+        assert_eq!(c.read_frame(5000), Some(vec![14, 4, 0]));
+        assert!(!c.alive());
+    }
+    let mut c = Client::channel(&relay, &pinned).unwrap();
+    let hello = a.hello_v5(&q, &c.binding());
+    c.send(&hello);
     assert!(c.alive());
+    // With a pin in force the reason is still this one, not "wait for the pin".
+    let mut c = Client::channel(&relay, &pinned).unwrap();
+    c.send(&a.hello_v4());
+    assert_eq!(c.read_frame(5000), Some(vec![14, 4, 0]));
+}
+
+#[test]
+fn a_plain_hello_seen_at_one_relay_is_useless_at_a_requiring_relay() {
+    let (open, _) = Relay::start(true, &[]);
+    let (requiring, pinned) = Relay::start(true, &[("PIZZINI_RELAY_REQUIRE_CHANNEL", "1")]);
+    let hello = Identity::new().hello_v4();
+    let mut c = Client::plain(&open);
+    c.send(&hello);
+    assert!(c.alive());
+    let mut c = Client::channel(&requiring, &pinned.unwrap()).unwrap();
+    c.send(&hello);
+    assert_eq!(c.read_frame(5000), Some(vec![14, 4, 0]));
+    assert!(!c.alive());
+}
+
+#[test]
+fn the_v5_notice_is_only_written_after_the_possession_proof() {
+    let (relay, pinned) = Relay::start(true, &[("PIZZINI_RELAY_REQUIRE_CHANNEL", "1")]);
+    let mut hello = Identity::new().hello_v4();
+    let last = hello.len() - 1;
+    hello[last] ^= 1;
+    let mut c = Client::channel(&relay, &pinned.unwrap()).unwrap();
+    c.send(&hello);
+    assert_eq!(c.read_frame(5000), None);
 }
 
 #[test]

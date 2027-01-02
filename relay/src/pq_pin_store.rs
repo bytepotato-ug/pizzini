@@ -39,6 +39,9 @@ const FILE_NAME: &str = "pq_pins.bin";
 const KEY_FILE_NAME: &str = "pq_pins.key";
 const AAD: &[u8] = b"pizzini.relay.pq-pins.v1";
 
+/// On-disk document version.
+const DOC_VERSION: u32 = 1;
+
 /// A pin not renewed by a v5 HELLO of the SAME `F` for this long no longer binds (see the module comment). Seven days is the
 /// lifetime of an offline queued frame (docs/PROTOCOL.md 7.5): by then nothing is left at the relay that a takeover or a
 /// reset could touch, so a longer pin protects nothing more. It counts from the last HELLO with the pinned `F` only, never from
@@ -88,6 +91,8 @@ impl Refusal {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Doc {
+    /// Absent in nothing this relay ever wrote; read as 0 if it is.
+    #[serde(default)]
     version: u32,
     peers: HashMap<String, (String, u64)>,
     /// Standing per peer (`first`, `last_day`, `days`, see `standing`). A pin without an entry comes from before standing was
@@ -128,13 +133,16 @@ impl PqPinStore {
         fs::create_dir_all(state_dir)?;
         encrypted_file::restrict_permissions(state_dir, 0o700);
         let path = state_dir.join(FILE_NAME);
+        encrypted_file::tidy(&state_dir.join(FILE_NAME));
+        encrypted_file::tidy(&state_dir.join(KEY_FILE_NAME));
         let key = encrypted_file::load_or_create_key(&state_dir.join(KEY_FILE_NAME), "pq-pins")?;
         let max_peers = standing::max_peers_from_env();
         let mut pins = HashMap::new();
         match fs::read(&path) {
             Ok(bytes) => {
-                let plain = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)?;
+                let plain = encrypted_file::open_state(&key, &bytes, AAD, &path)?;
                 let doc: Doc = serde_json::from_slice(&plain).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &path)?;
                 let cutoff = encrypted_file::unix_now().saturating_sub(MAX_AGE_SECS);
                 let mut seen = doc.seen;
                 for (peer_hex, (fp_hex, last_seen)) in doc.peers {
@@ -264,7 +272,7 @@ impl PqPinStore {
     /// file. The document is built here, under the caller's lock.
     fn write_job(&self) -> Option<WriteJob> {
         let path = self.path.as_ref()?;
-        let mut doc = Doc { version: 1, peers: HashMap::new(), seen: HashMap::new() };
+        let mut doc = Doc { version: DOC_VERSION, peers: HashMap::new(), seen: HashMap::new() };
         for (peer, p) in &self.pins {
             doc.peers.insert(encrypted_file::hex_encode(peer), (encrypted_file::hex_encode(&p.fp), p.last_seen));
             doc.seen.insert(encrypted_file::hex_encode(peer), (p.seen.first, p.seen.last_day, p.seen.days));
@@ -519,7 +527,7 @@ mod tests {
             let mut st = PqPinStore::load_or_create(dir.path()).unwrap();
             st.admit_v5(&peer, &[3u8; 32], now).unwrap();
             // Rewrite the file the way an older relay did: no standing.
-            let mut doc = Doc { version: 1, peers: HashMap::new(), seen: HashMap::new() };
+            let mut doc = Doc { version: DOC_VERSION, peers: HashMap::new(), seen: HashMap::new() };
             doc.peers.insert(encrypted_file::hex_encode(&peer), (encrypted_file::hex_encode(&[3u8; 32]), now));
             let plain = serde_json::to_vec(&doc).unwrap();
             let cipher = encrypted_file::encrypt_with_aad(&st.key, &plain, AAD).unwrap();

@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,7 +71,7 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
             Spacer(Modifier.height(8.dp))
             CameraPart(enabled = state == AddState.Idle, onCode = { vm.submit(it, name, inPerson = true) })
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
+            PrivateTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
@@ -95,7 +94,7 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
                 AddState.NotACard -> stringResource(R.string.this_is_not_a_pizzini_contact_900d10)
                 AddState.OwnCard -> stringResource(R.string.that_s_your_own_card_72757f)
                 AddState.Blocked -> stringResource(R.string.you_blocked_this_contact_424287) + " " + stringResource(R.string.unblock_them_from_settings_9b6828)
-                is AddState.Failed -> s.message
+                is AddState.Failed -> stringResource(errorText(s.kind))
                 is AddState.AlreadyPaired -> stringResource(R.string.you_re_already_paired_with_a13398, s.name.ifBlank { stringResource(R.string.contact_d3347e, s.idHex.drop(2).take(8)) })
                 else -> if (clipboardEmpty) stringResource(R.string.your_clipboard_is_empty_7939cd) else null
             }

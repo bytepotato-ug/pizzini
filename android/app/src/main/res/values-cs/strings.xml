@@ -5,6 +5,7 @@
     <string name="a_new_recovery_key_does_not_open_2734d2">"Nový klíč pro obnovení neotevře zálohy vytvořené dříve. Ty zůstanou zamčené starým klíčem, takže starý klíč uchovejte, dokud je budete potřebovat."</string>
     <string name="a_new_secure_session_from_this_ddf582">"Nová zabezpečená relace od tohoto kontaktu čeká na rozhodnutí. Nové zprávy od kontaktu počkají, než se rozhodnete."</string>
     <string name="a_received_file_is_stored_203283">"Přijatý soubor se uloží zašifrovaný uvnitř Pizzini v okamžiku, kdy dorazí, ještě než váš telefon potvrdí příjem. Nic soubor samo neotevře.\n\nObrázky se v konverzaci zobrazí jako malý náhled. Pizzini obrázek dekóduje sám dekodérem obrázků Androidu, jen u obrázků do 16 MB, zmenšených nejvýše na 512 pixelů, a náhled drží jen v paměti. Každý jiný soubor zobrazí svůj název a velikost. V této verzi není přepínač, kterým by se náhledy vypnuly.\n\nKlepnutí na soubor otevře dialog s jeho názvem, velikostí a případným varováním. Jeho jedinou akcí je „Uložit kopii“: Pizzini zapíše dešifrované bajty na místo, které vyberete výběrem souborů v Androidu. Pizzini nikdy sám nepředá soubor jiné aplikaci a nemá poskytovatele souborů, takže o soubor nemůže Pizzini požádat žádná jiná aplikace.\n\nProč tolik opatrnosti: útoky jako Pegasus (2021) převzaly telefon pomocí záměrně vytvořeného obrázku ve chvíli, kdy ho komunikátor zobrazil v náhledu, a oběť na nic neklepla. Jakýkoli kód, který zpracovává příchozí bajty, je potenciální plocha pro exploit. Náhled je jediné místo, kde Pizzini dekóduje přijaté bajty, a vyměňuje část tohoto zabezpečení za pohodlí. Aplikace pro iPhone z tohoto důvodu drží náhledy ve výchozím stavu vypnuté."</string>
+    <string name="a_security_check_failed_so_this_14e2eb">"Bezpečnostní kontrola selhala, a proto to nebylo přijato."</string>
     <string name="accept_new_session_555e4c">"Přijmout novou relaci"</string>
     <string name="add_9fd728">"Přidat"</string>
     <string name="add_contact_a02ce0">"Přidat kontakt"</string>
@@ -12,6 +13,7 @@
     <string name="added_4faf1b">"Přidáno: %1$s"</string>
     <string name="added_by_another_admin_not_134c67">"přidáno jiným správcem, osobně neověřeno"</string>
     <string name="added_by_not_verified_in_person_f9ded9">"přidáno: %1$s, osobně neověřeno"</string>
+    <string name="added_from_your_other_device_not_50fc00">"Přidáno z vašeho druhého zařízení. Tady neověřeno."</string>
     <string name="admin_8c6976">"správce"</string>
     <string name="advanced_9f088d">"Pokročilé"</string>
     <string name="after_15_minutes_a93357">"Po 15 minutách"</string>
@@ -260,6 +262,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"Vytvořit nový klíč pro obnovení?"</string>
     <string name="make_a_new_recovery_key_5edcc0">"Vytvořit nový klíč pro obnovení"</string>
     <string name="mark_as_not_verified_54d86d">"Označit jako neověřené"</string>
+    <string name="matches_a_signed_build_67b964">"Odpovídá podepsanému sestavení"</string>
     <string name="mechanism_primitives_and_code_990e12">"Mechanismus, primitiva a podrobnosti na úrovni kódu. Zahrnuje vše ze Základů."</string>
     <string name="members_1044a4">"Členové"</string>
     <string name="messages_04d7b4">"Zprávy"</string>
@@ -299,6 +302,7 @@
     <string name="not_a_contact_card_301fcb">"Není to kontaktní karta"</string>
     <string name="not_now_a0e63d">"Teď ne"</string>
     <string name="nothing_to_paste_2076bf">"Není co vložit"</string>
+    <string name="notifications_are_off_for_ca9848">"Oznámení pro Pizzini jsou vypnutá, takže se o nových zprávách nedozvíte."</string>
     <string name="off_ca7981">"Vypnuto"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Zapnuto"</string>
@@ -309,6 +313,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Správcem můžete jmenovat jen člena, který je ve skupině kratší dobu než vy."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"To může udělat jen správce, který je ve skupině déle."</string>
     <string name="only_this_device_keeps_your_683a7c">"Jen toto zařízení si ponechá váš účet."</string>
+    <string name="open_notification_settings_c6885c">"Otevřít nastavení oznámení"</string>
     <string name="open_settings_3f9401">"Otevřít Nastavení"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Volitelné. Pokud někdy na zamykací obrazovce zadáte tento kód, Pizzini smaže každou zprávu, kontakt i klíč a otevře se v prázdném stavu. Použijte ho, kdyby vás někdo nutil aplikaci odemknout proti vaší vůli."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Volitelné. Po nastavení Pizzini žádá o tento kód při každém otevření po uplynutí doby automatického zámku."</string>
@@ -329,8 +334,10 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokuje snímky vlastní obrazovky. Android místo vašich konverzací, kontaktů nebo QR kódu zachytí jednolitě černý snímek. Totéž platí pro nahrávání obrazovky, odesílání obrazovky na jiný displej a přehled nedávných aplikací, kde Pizzini nezobrazuje žádný náhled.\n\nTýká se to každého okna Pizzini včetně jeho dialogů a nabídek. Obrazovky jiných aplikací, které Pizzini otevírá, například výběr souborů v Androidu, nejsou okna Pizzini, a Pizzini je proto chránit nemůže.\n\nCo to zastavit nemůže: druhý fotoaparát namířený na vaši obrazovku. To v telefonu nezastaví nic. Telefon s rootem nebo upravený systém mohou tuto ochranu také ignorovat. V situacích s nejvyšším rizikem veďte rozhovor tam, kde žádná obrazovka není, osobně.\n\nŠifrování tím není nijak dotčeno. Není žádný přepínač, kterým by se ochrana vypnula."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Z tohoto typu souboru Pizzini neumí odstranit skryté údaje, proto nebyl odeslán. Pošlete místo něj JPEG, PNG, MP4 nebo M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini na tomto zařízení nemůže odemknout svou databázi."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini teď nepozná, kdyby někdo vrátil starší kopii jeho dat. Zkontrolujte, zda je v telefonu volné místo."</string>
     <string name="pizzini_contact_qr_e1977d">"QR kód kontaktu Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini se nepodařilo spustit"</string>
+    <string name="pizzini_couldnt_read_its_saved_b3e4a6">"Pizzini nedokázalo přečíst svá data uložená v tomto telefonu."</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini se neptá na telefonní číslo. Žádná registrace, žádný účet, žádný centrální adresář.\n\nVaší identitou je náhodné ID vygenerované ve vašem telefonu. Přátelům ho předáte tak, že si osobně navzájem naskenujete QR kódy. To je celý postup párování.\n\nCo vám to přináší:\n\n• Není co si vyžádat od mobilního operátora.\n• Útoky výměnou SIM karty proti vašemu účtu nejsou možné, protože není číslo, které by se dalo přesměrovat.\n• Znovu přidělená telefonní čísla nemohou zdědit cizí konverzace.\n\nAby se konverzace odemkla, musí si oba navzájem naskenovat kód. Jednostranné naskenování relaci nenaváže."</string>
     <string name="pizzini_for_android_has_two_ways_1550a7">"Pizzini pro Android má dva způsoby mazání:\n\n• Smazat pro všechny (podržte jednu ze svých zpráv) požádá druhý telefon, aby zprávu také odebral. Co to dělá a co ne, viz „Hlasové zprávy, odpovědi, reakce, úpravy“.\n• Resetovat identitu (Nastavení, úplně dole) vytvoří nový pár klíčů a vymaže všechno: kontakty, konverzace, skupiny, soubory, zašifrovanou databázi a klíče, které ji chrání. Všichni, s nimiž mluvíte, vás musí naskenovat znovu.\n\nV této verzi není mazání jednotlivé konverzace ani kontaktu a není „smazat jen u mě“. Propojené zařízení, které odeberete na hlavním zařízení, se při příštím připojení samo vymaže.\n\nŽádnou z těchto věcí nelze obnovit. Žádné „vrácení smazání“ neexistuje. Soubor zálohy, který jste si sami uložili, reset nezasáhne, takže ho ponechte, jen dokud chcete, aby tento obsah existoval."</string>
     <string name="pizzini_found_that_the_saved_c07bd3">"Pizzini zjistilo, že uložená data v tomto zařízení jsou starší než poslední změna provedená zde. Nejspíš byla vrácena stará kopie. Pro jistotu se nyní obnovují vaše zabezpečené relace s jednotlivými kontakty. Zprávy z mezidobí mohou chybět."</string>
@@ -460,11 +467,13 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Ukažte to jen osobě, s níž chcete komunikovat."</string>
     <string name="slide_to_cancel_9dbad6">"Posunutím zrušíte"</string>
     <string name="software_only_this_phone_does_1d8742">"Pouze software: tento telefon nechrání hardwarově klíč, který střeží vaše data."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Na pozadí se něco pokazilo. Zavřete Pizzini a otevřete ho znovu."</string>
     <string name="source_commit_08bcf7">"Zdrojový commit"</string>
     <string name="start_3_day_free_trial_626ce5">"Vyzkoušet 3 dny zdarma"</string>
     <string name="starting_tor_0b3bc8">"Spouštění Toru…"</string>
     <string name="stay_reachable_c22550">"Trvalá dostupnost"</string>
     <string name="stop_this_is_not_my_phone_c82e22">"Stop, tohle není můj telefon"</string>
+    <string name="that_didnt_work_please_try_again_e03813">"To se nepovedlo. Zkuste to znovu."</string>
     <string name="that_is_not_a_code_from_pizzini_ec9145">"To není kód z Pizzini. Na novém zařízení zvolte „Propojit s mým hlavním zařízením“ a naskenujte kód, který zobrazí."</string>
     <string name="that_is_not_a_transfer_code_from_88a4a7">"Toto není přenosový kód z Pizzini. Na novém telefonu zvolte „Přenést ze starého telefonu“ a naskenujte kód, který zobrazí."</string>
     <string name="that_isn_t_your_current_passcode_9347e5">"To není váš aktuální kód."</string>
@@ -500,6 +509,7 @@
     <string name="the_numbers_are_different_85cddf">"Čísla se liší"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"Čísla se neshodovala, proto byl přenos zastaven. Nic nebylo smazáno."</string>
     <string name="the_numbers_match_14908c">"Čísla se shodují"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"Provozovatel odvolal sestavení, které na tomto relayi běží."</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"Druhé zařízení má úplnou kopii vašich konverzací a vaší identity. Pokud to nebyl váš vlastní nový telefon, vytvořte nyní novou identitu: vaše kontakty vás budou muset přidat znovu. Tento telefon zůstane offline, dokud se nerozhodnete."</string>
     <string name="the_other_phone_has_a_newer_a7f322">"Druhý telefon má novější verzi Pizzini. Aktualizujte tento telefon a zkuste to znovu."</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"Druhý telefon není ve vaší místní síti. Přenos funguje jen přímo mezi dvěma telefony, které jsou blízko sebe."</string>
@@ -507,11 +517,13 @@
     <string name="the_recovery_key_has_32_7c723c">"Klíč pro obnovení má 32 znaků v 8 skupinách po 4. Zkontrolujte, zda jsou zadány všechny."</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"Binární soubor relaye je reprodukovatelný v pevně daném toolchainu Dockeru (`scripts/build-relay-release.sh`):\n\n• Kontejner `rust:1.95.0-bookworm`, zafixovaný podle digestu.\n• `cargo vendor` pro řešení závislostí offline.\n• `--remap-path-prefix` pro odstranění cest sestavovacího hostitele z binárního souboru.\n• `SOURCE_DATE_EPOCH` zafixovaný na časové razítko zdrojového commitu.\n\nKdokoli se zdrojovým kódem může sestavit přesně stejné bajty a ověřit SHA-256 zveřejněný v `transparency-log.ndjson`. Každý záznam protokolu transparentnosti je provozovatelem podepsán dvakrát, klíčem Ed25519 a klíčem SLH-DSA-SHA2-128s.\n\nCo vám to dává: záměnu binárního souboru relaye nelze tiše podstrčit auditorům. Co vám to nedává: ochranu před tím, že provozovatel spouští fork zdrojového kódu. Řetězec podepsaných binárních souborů říká jen „tohle provozovatel prohlásil, že nasadil“, ne „to, co provozovatel nasadil, je open source kód“. Porovnávání zdrojového kódu je odpovědností uživatele."</string>
     <string name="the_relay_fleet_b385c2">"Sada relayů"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"Relay sám o sobě hlásí sestavení, které provozovatel podepsal do protokolu."</string>
     <string name="the_relay_s_source_code_is_e88eec">"Zdrojový kód relaye je veřejný pod licencí AGPL-3.0. Provozovat ho může kdokoli: bez poplatku, bez tokenu, bez dodavatele.\n\nPizzini pro Android komunikuje jen se třemi relayi, které obsahuje, v současnosti všemi na jednom serveru v Německu. Tato verze nemá pole pro vlastní adresu relaye; aplikace pro iPhone ho má.\n\nJeden operátor v současnosti provozuje všechny tři vestavěné relaye na jednom serveru. Tři relaye chrání před výpadkem jednoho procesu relaye, ne před tímto serverem ani jeho operátorem; viz „Co Pizzini zatím nedělá“ níže."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"Relay přenáší šifrované bajty z vašeho telefonu do telefonu vašeho kontaktu. Může vidět:\n\n• Které ID je připojeno. Vaše ID je veřejný klíč vaší identity a je stejné pro všechny vaše kontakty\n• Komu je zpráva URČENA (ID příjemce)\n• Že byla zpráva odeslána, včetně času a velikosti\n• Pozná tedy, které ID posílá kterému ID: zpráva neobsahuje pole odesílatele, ale přichází po spojení odesílajícího ID\n\nNemůže vidět:\n\n• Vaši IP adresu, protože ji Tor skrývá\n• Co říkáte ani co obsahují vaše přílohy\n• Vaše jméno, telefonní číslo ani seznam kontaktů\n• Jakoukoli historii účtu (žádný účet neexistuje)\n\nDnes tvoří sadu tři onion služby Toru, všechny běží na jednom serveru v Německu. Váš telefon se připojuje ke všem třem najednou; vyhrává ten, který doručí první. Rozprostření do více zemí a mezi nezávislé provozovatele je v plánu."</string>
     <string name="the_safety_number_with_this_935295">"Bezpečnostní číslo s tímto kontaktem se změnilo, protože nyní zahrnuje vaše postkvantové identity. Pro ověření ho porovnejte s kontaktem znovu."</string>
     <string name="the_safety_number_with_this_a47562">"Bezpečnostní číslo s tímto kontaktem se změnilo, protože jste naskenovali nový kód. Pro ověření ho porovnejte s kontaktem znovu."</string>
     <string name="the_safety_number_with_this_bab18b">"Bezpečnostní číslo s tímto kontaktem se změnilo, protože nyní zahrnuje vaše postkvantové identity."</string>
+    <string name="the_saved_data_is_from_a_newer_23a5bc">"Uložená data pocházejí z novější verze Pizzini. Aktualizujte aplikaci."</string>
     <string name="the_secure_session_was_renewed_80a521">"Zabezpečená relace byla obnovena. Zprávy odeslané v posledních chvílích mohou chybět. Vaše bezpečnostní číslo se nezměnilo."</string>
     <string name="the_sensor_fingerprint_warning_f825d9">"Upozornění na otisk snímače"</string>
     <string name="the_text_is_a_pizzini1_link_the_df5955">"Text je odkaz `pizzini1://`: 33bajtový klíč identity v šestnáctkovém zápisu, `@`, prázdný hostitel a port, potom volitelná pole `l` (16bajtový otisk klíče seznamu zařízení) a `q` (32bajtový postkvantový otisk). Hostitel je vždy prázdný, takže přijímající telefon použije vlastní kopii důvěryhodné flotily. Karta nikdy nepřipne osobu, která ji skenuje, k jednomu relayi, což by zúžilo její množinu anonymity."</string>
@@ -534,6 +546,7 @@
     <string name="this_device_d05257">"Toto zařízení"</string>
     <string name="this_device_is_linked_your_96b600">"Toto zařízení je propojeno. Vaše kontakty jsou tady. Vaše hlavní zařízení funguje dál. Zprávy od vašich kontaktů se na toto zařízení dostanou, jakmile uvidí aktualizaci, což může chvíli trvat."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Toto zařízení bylo odebráno z vašeho účtu Pizzini a smazalo svá data."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Tento soubor se do telefonu nepodařilo uložit. Požádejte odesílatele, ať ho pošle znovu."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tento soubor je spustitelný. Neotevírejte ho."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Tento soubor není záloha Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tento soubor může obsahovat skryté údaje o autorovi."</string>
@@ -544,13 +557,14 @@
     <string name="this_message_was_deleted_877be1">"Tato zpráva byla smazána"</string>
     <string name="this_phone_does_not_have_enough_ebdacd">"V tomto telefonu není dost volného místa pro vaše data Pizzini. Uvolněte místo a zkuste to znovu."</string>
     <string name="this_phone_does_not_release_keys_ea8850">"Tento telefon po odemknutí obličejem nebo otiskem prstu klíče nevydává. Klíč aplikace Pizzini je stále uložen v zabezpečeném hardwarovém čipu, ale už není vázán na odemčený stav telefonu."</string>
+    <string name="this_phone_has_no_screen_lock_so_452225">"Tento telefon nemá zámek obrazovky, takže klíče Pizzini žádný zámek obrazovky nechrání. Nastavte si ho v nastavení telefonu."</string>
+    <string name="this_phone_may_be_rooted_apps_c761df">"Tento telefon možná má root. Aplikace s právy root mohou číst, co Pizzini zobrazuje a ukládá. Tato kontrola nemusí nic odhalit a může se mýlit."</string>
     <string name="this_phone_only_releases_pizzini_4f649a">"Tento telefon vydá klíč aplikace Pizzini jen po odemknutí pomocí PIN kódu, gesta nebo hesla. Zamkněte telefon, odemkněte ho pomocí PIN kódu, gesta nebo hesla a klepněte na Zkusit znovu. Pizzini to příště opraví."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"Tento klíč pro obnovení tuto zálohu neotevře, nebo je soubor poškozený. Použijte klíč, který se zobrazil při vytvoření této zálohy."</string>
     <string name="this_relay_can_t_accept_another_271544">"Tento relay teď nemůže přijmout další postkvantovou identitu. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"Tento relay NENÍ v žádném podepsaném záznamu protokolu."</string>
-    <string name="this_relay_matches_a_signed_f89c51">"Tento relay odpovídá podepsanému záznamu v protokolu provozovatele."</string>
     <string name="this_relay_remembers_a_different_25d8a5">"Tento relay si pro tento účet pamatuje jinou postkvantovou identitu, například po obnovení starší zálohy. Sám ji zapomene, pokud se tato identita několik dní nepřipojí. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."</string>
     <string name="this_relay_remembers_a_different_2e5cac">"Tento relay si pro tento účet pamatuje jinou postkvantovou identitu. To se může stát po obnovení starší zálohy nebo po přeinstalaci. Pokud se tato identita znovu nepřipojí, relay ji sám zapomene. Přibližná doba: %1$s. Poté se tento účet připojí normálně. Vaše ostatní relaye mohou stále fungovat. Pizzini to zkouší znovu zhruba jednou za hodinu."</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"Na tomto relayi běží sestavení, které tato verze aplikace nezná. Aktualizujte aplikaci."</string>
     <string name="three_file_types_mobileconfig_5a1b39">"Tři typy souborů, `.mobileconfig`, `.shortcut` a `.svg`, po klepnutí na iPhonu spustí kód. Konfigurační profil může změnit nastavení sítě a zabezpečení; zkratka může spustit libovolný skript; SVG může nést vložený JavaScript, který prohlížeč provede.\n\nPizzini je neodešle, přestože váš vlastní telefon je nespouští: lidé, s nimiž mluvíte, mohou používat Pizzini na iPhonu. Kontrola probíhá na názvu souboru hned po jeho výběru, než se cokoli přečte nebo odešle, takže cílevědomý odesílatel nemůže potvrzení předběhnout.\n\nPokud takový soubor opravdu potřebujete kolegovi předat, pošlete ho jinou cestou a výslovně k tomu vysvětlete souvislosti."</string>
     <string name="time_for_a_backup_31c53d">"Čas na zálohu"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"Pro kontrolu, že je klíč zapsán správně, zadejte tyto tři skupiny."</string>

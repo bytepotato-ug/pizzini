@@ -74,8 +74,7 @@ pub fn migrate_to(conn: &Connection, target: i32) -> Result<()> {
     };
     match run() {
         Ok(()) => {
-            conn.execute_batch("COMMIT;")?;
-            Ok(())
+            crate::repo::commit(conn)
         }
         Err(e) => {
             let _ = conn.execute_batch("ROLLBACK;");

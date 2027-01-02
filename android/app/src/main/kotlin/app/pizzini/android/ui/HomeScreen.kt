@@ -47,6 +47,7 @@ import app.pizzini.android.engine.ContactInfo
 import app.pizzini.android.engine.GroupInfo
 import app.pizzini.android.engine.Messaging
 import app.pizzini.android.search.ChatSearch
+import app.pizzini.android.trust.Verdict
 
 /** The line under the title that says how far the connection is. Null when nothing is running. */
 @Composable
@@ -70,6 +71,8 @@ fun HomeScreen(
     onNewGroup: () -> Unit = {},
     onOpenHit: (String, ChatSearch.Focus) -> Unit = { _, _ -> },
     storageNotice: Boolean = false,
+    backgroundFailed: Boolean = false,
+    counterWarning: Boolean = false,
     rollbackNotice: Boolean = false,
     onRollbackNoticeSeen: () -> Unit = {},
     lockResetNotice: Boolean = false,
@@ -84,6 +87,7 @@ fun HomeScreen(
     val invitations = groups.filter { it.invitation }
     val chats = (contacts.map { it.lastTimeMillis to (it as Any) } + groups.filter { !it.invitation }.map { it.lastTimeMillis to (it as Any) }).sortedByDescending { it.first }.map { it.second }
     val connection by messaging.connection.collectAsState()
+    val relayReports by messaging.relayReports.collectAsState()
     // The search of the chat list. The query is plain state: it is not saved with the screen.
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -100,6 +104,22 @@ fun HomeScreen(
                     stringResource(R.string.your_messages_are_kept_the_old_9b7f3e),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (backgroundFailed || connection.failed) {
+                Text(
+                    stringResource(R.string.something_went_wrong_in_the_b5d5eb),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (counterWarning) {
+                Text(
+                    stringResource(R.string.pizzini_cant_currently_notice_if_d2485b),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -134,6 +154,18 @@ fun HomeScreen(
                     )
                     TextButton(onClick = onKeyMoveNoticeSeen) { Text(stringResource(R.string.dismiss_48845b)) }
                 }
+            }
+            // A relay that says it runs a withdrawn or an unknown program: told where the chats are, not only in Settings.
+            relayWarning(relayReports)?.let { verdict ->
+                Text(
+                    stringResource(
+                        if (verdict == Verdict.REVOKED) R.string.the_operator_withdrew_the_build_9072cb
+                        else R.string.this_relay_runs_a_build_this_app_0e536e,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
             banner()
             connectionLabel(connection)?.let {

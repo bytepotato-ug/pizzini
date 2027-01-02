@@ -46,6 +46,8 @@ mod messaging;
 mod persist;
 mod storage;
 mod store;
+mod transparency_ffi;
+pub use transparency_ffi::*;
 pub mod transparency;
 pub mod transparency_rules;
 
@@ -95,6 +97,10 @@ pub enum PizziniError {
     /// The database was written by a newer build (`on_disk` is its schema version, `code` this build's). Nothing was
     /// changed; the user must install the current version.
     StorageNewer { on_disk: i32, code: i32 },
+    /// A transparency log that was refused as a whole. `code` is one of `empty`, `too_large`, `too_many_lines`,
+    /// `bad_shape`, `bad_time`, `bad_seq`, `bad_prev`, `bad_rule` or `bad_signature`; `line` is the 1-based line it
+    /// concerns, 0 for faults of the whole file.
+    TransparencyLog { code: String, line: u32 },
     /// Anything else, including a poisoned lock.
     Internal,
 }
@@ -117,6 +123,7 @@ impl fmt::Display for PizziniError {
             Self::StorageWrongKey => f.write_str("the database key does not open this file"),
             Self::StorageCorrupt => f.write_str("the database is damaged"),
             Self::StorageNewer { on_disk, code } => write!(f, "the database is newer than this build ({on_disk} > {code})"),
+            Self::TransparencyLog { code, line } => write!(f, "transparency log refused: {code} at line {line}"),
             Self::Internal => f.write_str("internal error"),
         }
     }
@@ -249,15 +256,6 @@ pub struct TorStatus {
     pub blocked: bool,
     /// `starting`, `conn`, `loading_status`, `done`, `blocked` or `failed`.
     pub label: String,
-}
-
-/// A transparency-log entry whose two signatures verified.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct TransparencyEntry {
-    pub binary_sha256: String,
-    pub binary_size: u64,
-    pub git_sha: String,
-    pub signed_at: String,
 }
 
 fn body_to_record(b: dl::ListBody) -> DeviceListBody {
@@ -539,110 +537,6 @@ pub fn public_key_from_pem(pem: String) -> Result<Vec<u8>, PizziniError> {
     Err(invalid(
         "PEM is not an Ed25519 or SLH-DSA-SHA2-128s public key",
     ))
-}
-
-/// FIPS 205 context string of the second transparency-log signature.
-const TRANSPARENCY_SLH_CONTEXT: &[u8] = b"pizzini-transparency-log-v1";
-
-/// Verify one line of `transparency-log.ndjson` with both operator keys, with
-/// the rule of scripts/verify-transparency-log.sh and the app: the signed
-/// message is the entry as compact JSON with sorted keys (`jq -cS`), a
-/// newline, then the `signed_at` string; BOTH the Ed25519 signature
-/// (`sig_b64`) and the SLH-DSA signature (`sig_slh_dsa_b64`) must verify, and a
-/// missing second signature fails. Keys are the raw 32 bytes (see
-/// `public_key_from_pem`).
-#[uniffi::export]
-pub fn transparency_verify_entry(
-    line: String,
-    ed25519_public_key: Vec<u8>,
-    slh_dsa_public_key: Vec<u8>,
-) -> Result<TransparencyEntry, PizziniError> {
-    use base64::Engine as _;
-    use serde_json::Value;
-    let v: Value = serde_json::from_str(&line).map_err(|_| invalid("log line is not JSON"))?;
-    let entry = v
-        .get("entry")
-        .ok_or_else(|| invalid("log line has no entry"))?;
-    let signed_at = v
-        .get("signed_at")
-        .and_then(Value::as_str)
-        .ok_or_else(|| invalid("log line has no signed_at"))?;
-    let b64 = |key: &str| -> Result<Vec<u8>, PizziniError> {
-        let s = v
-            .get(key)
-            .and_then(Value::as_str)
-            .ok_or(PizziniError::BadSignature)?;
-        base64::engine::general_purpose::STANDARD
-            .decode(s)
-            .map_err(|_| PizziniError::BadSignature)
-    };
-    let ed_sig = b64("sig_b64")?;
-    let slh_sig = b64("sig_slh_dsa_b64")?;
-
-    let mut msg = String::new();
-    canonical_json(entry, &mut msg)?;
-    msg.push('\n');
-    msg.push_str(signed_at);
-
-    ed25519_verify(ed25519_public_key, msg.clone().into_bytes(), ed_sig)?;
-    slh_dsa_sha2_128s_verify(
-        slh_dsa_public_key,
-        TRANSPARENCY_SLH_CONTEXT.to_vec(),
-        msg.into_bytes(),
-        slh_sig,
-    )?;
-
-    let text = |k: &str| {
-        entry
-            .get(k)
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| invalid("entry field missing"))
-    };
-    Ok(TransparencyEntry {
-        binary_sha256: text("binary_sha256")?,
-        binary_size: entry
-            .get("binary_size")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| invalid("entry field missing"))?,
-        git_sha: text("git_sha")?,
-        signed_at: signed_at.to_string(),
-    })
-}
-
-/// `jq -cS`: compact output, object keys sorted. Written out instead of
-/// relying on serde_json's map order, which a feature elsewhere in the
-/// workspace (`preserve_order`) can change.
-fn canonical_json(v: &serde_json::Value, out: &mut String) -> Result<(), PizziniError> {
-    use serde_json::Value;
-    match v {
-        Value::Object(m) => {
-            let mut keys: Vec<&String> = m.keys().collect();
-            keys.sort();
-            out.push('{');
-            for (i, k) in keys.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&serde_json::to_string(k).map_err(|_| PizziniError::Internal)?);
-                out.push(':');
-                canonical_json(&m[*k], out)?;
-            }
-            out.push('}');
-        }
-        Value::Array(a) => {
-            out.push('[');
-            for (i, x) in a.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                canonical_json(x, out)?;
-            }
-            out.push(']');
-        }
-        other => out.push_str(&serde_json::to_string(other).map_err(|_| PizziniError::Internal)?),
-    }
-    Ok(())
 }
 
 // ───── Device list (stateless half) ────────────────────────────────────

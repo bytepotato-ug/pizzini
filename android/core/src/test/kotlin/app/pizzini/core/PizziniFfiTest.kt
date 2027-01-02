@@ -22,7 +22,7 @@ import app.pizzini.ffi.slhDsaSha2128sVerify
 import app.pizzini.ffi.torStart
 import app.pizzini.ffi.torStatus
 import app.pizzini.ffi.torStop
-import app.pizzini.ffi.transparencyVerifyEntry
+import app.pizzini.ffi.transparencyEvaluateLog
 import app.pizzini.ffi.verifyDeliveryToken
 import app.pizzini.ffi.verifyIdentitySignature
 import org.junit.Assert.assertArrayEquals
@@ -525,48 +525,60 @@ class PizziniFfiTest {
         publicKeyFromPem(repoFile("operator-key.pub.pem").readText()) to
             publicKeyFromPem(repoFile("operator-key-slh-dsa.pub.pem").readText())
 
+    /** The log judged with the repository's primary keys; no recovery pair exists, so 32 zero bytes stand in for it. */
+    private fun evaluate(lines: List<String>, ed: ByteArray, slh: ByteArray) =
+        transparencyEvaluateLog(lines.joinToString("") { "$it\n" }.toByteArray(), ed, slh, ByteArray(32), ByteArray(32))
+
+    private fun assertRefused(code: String, lines: List<String>, ed: ByteArray, slh: ByteArray) {
+        val e = assertThrows(PizziniException.TransparencyLog::class.java) { evaluate(lines, ed, slh) }
+        assertEquals(code, e.code)
+    }
+
     @Test
     fun everyRealTransparencyLogEntryVerifiesWithBothKeys() {
         val (ed, slh) = operatorKeys()
         val lines = logLines()
         // Grows with every relay release; entries 1 to 6 existed when this test was written.
         assertTrue("the log lost entries: ${lines.size}", lines.size >= 6)
-        val seen = lines.map { transparencyVerifyEntry(it, ed, slh) }
-        for (e in seen) {
-            assertEquals(64, e.binarySha256.length)
-            assertTrue(e.binarySize > 0uL)
-            assertEquals(40, e.gitSha.length)
+        val state = evaluate(lines, ed, slh)
+        assertEquals(lines.size.toUInt(), state.headSeq)
+        for (b in state.builds) {
+            assertEquals(64, b.binarySha256.length)
+            assertTrue(b.binarySize > 0uL)
+            assertEquals(40, b.gitSha.length)
         }
-        assertEquals("every entry names a different binary", lines.size, seen.map { it.binarySha256 }.toSet().size)
+        assertTrue(state.builds.isNotEmpty())
     }
 
     @Test
     fun tamperedTransparencyEntriesAreRejected() {
         val (ed, slh) = operatorKeys()
-        val line = logLines().first()
-        transparencyVerifyEntry(line, ed, slh)
+        val lines = logLines()
+        val line = lines.first()
+        evaluate(listOf(line), ed, slh)
 
         // One hex digit of the binary hash changed.
         val sha = Regex("\"binary_sha256\":\"([0-9a-f])").find(line)!!
         val c = sha.groupValues[1]
         val tampered = line.replaceFirst("\"binary_sha256\":\"$c", "\"binary_sha256\":\"${if (c == "0") "1" else "0"}")
         assertNotEquals(line, tampered)
-        assertThrows(PizziniException.BadSignature::class.java) { transparencyVerifyEntry(tampered, ed, slh) }
+        assertRefused("bad_signature", listOf(tampered), ed, slh)
 
         // signed_at changed.
         val later = line.replaceFirst("\"signed_at\":\"2026", "\"signed_at\":\"2027")
         assertNotEquals(line, later)
-        assertThrows(PizziniException.BadSignature::class.java) { transparencyVerifyEntry(later, ed, slh) }
+        assertRefused("bad_signature", listOf(later), ed, slh)
 
         // The hash-based signature missing: the rule is "both or nothing".
         val noSlh = line.replace(Regex(",\"sig_slh_dsa_b64\":\"[^\"]*\""), "")
         assertNotEquals(line, noSlh)
-        assertThrows(PizziniException.BadSignature::class.java) { transparencyVerifyEntry(noSlh, ed, slh) }
+        assertRefused("bad_shape", listOf(noSlh), ed, slh)
 
-        // Keys swapped, wrong key, and garbage input.
-        assertThrows(PizziniException::class.java) { transparencyVerifyEntry(line, slh, ed) }
-        assertThrows(PizziniException.BadSignature::class.java) { transparencyVerifyEntry(line, ByteArray(32) { 1 }, slh) }
-        assertThrows(PizziniException.InvalidArgument::class.java) { transparencyVerifyEntry("not json", ed, slh) }
+        // Keys swapped, wrong key, a wrong key length and garbage input.
+        assertRefused("bad_signature", listOf(line), slh, ed)
+        assertRefused("bad_signature", listOf(line), ByteArray(32) { 1 }, slh)
+        assertThrows(PizziniException.InvalidArgument::class.java) { evaluate(listOf(line), ByteArray(31), slh) }
+        assertRefused("bad_shape", listOf("not json"), ed, slh)
     }
 
     // ── Device lists ─────────────────────────────────────────────────

@@ -13,7 +13,7 @@ use pizzini_client_core::client::Timing;
 use pizzini_client_core::connector::Connector;
 use pizzini_client_core::fleet::trusted_relays;
 use pizzini_review_contact::probe::{run, ProbeConfig, Steps};
-use pizzini_review_contact::socks::SocksConnector;
+use pizzini_review_contact::socks::{socks_address, SocksConnector};
 
 #[tokio::main]
 async fn main() {
@@ -24,7 +24,14 @@ async fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--socks" => socks = args.next().and_then(|v| v.parse().ok()),
+            // A typo must not quietly dial another way.
+            "--socks" => match socks_address(args.next()) {
+                Ok(addr) => socks = Some(addr),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                }
+            },
             "--no-group" => steps.group = false,
             "--no-file" => steps.file = false,
             "--timeout-secs" => timeout = args.next().and_then(|v| v.parse().ok()).unwrap_or(240),
@@ -61,7 +68,11 @@ async fn main() {
 fn arti_connector() -> Arc<dyn Connector> {
     let dir = std::env::temp_dir().join(format!("pizzini-probe-{}", std::process::id()));
     let (state, cache) = (dir.join("state"), dir.join("cache"));
-    std::fs::create_dir_all(&state).and_then(|_| std::fs::create_dir_all(&cache)).expect("temp dirs");
+    // Mode 0700 whatever the umask: the Tor client refuses a socket directory that others can enter.
+    use std::os::unix::fs::DirBuilderExt;
+    let mut private = std::fs::DirBuilder::new();
+    private.mode(0o700);
+    private.create(&dir).and_then(|_| private.create(&state)).and_then(|_| private.create(&cache)).expect("temp dirs");
     let sock = dir.join("s");
     if let Err(e) = pizzini_crypto_core::tor::start(&state, &cache, &sock) {
         eprintln!("could not start the embedded Tor client: {e:?}");

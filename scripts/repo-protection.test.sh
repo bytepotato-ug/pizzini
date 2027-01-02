@@ -48,6 +48,10 @@ else
   required=(
     .github/workflows/ci.yml
     .github/workflows/relay-build.yml
+    .github/workflows/audit-weekly.yml
+    deny.toml
+    .cargo/audit.toml
+    scripts/check-audit-config.sh
     scripts/relay-build-pins.env
     scripts/build-relay-release.sh
     scripts/release-gate.sh
@@ -79,6 +83,7 @@ must_ignore=(
   android/app/release/app-release.aab
   app-release.apk
   android/mapping.txt
+  .cargo/config-vendor.toml
 )
 for f in "${must_ignore[@]}"; do
   if git check-ignore --no-index -q -- "$f"; then ok "ignored: $f"; else bad "not ignored: $f"; fi
@@ -89,6 +94,7 @@ must_track=(
   operator-key-slh-dsa.pub.pem
   android/app/src/main/kotlin/app/pizzini/android/security/KeystoreEpochKeys.kt
   android/gradle/verification-metadata.xml
+  .cargo/audit.toml
 )
 for f in "${must_track[@]}"; do
   if git check-ignore --no-index -q -- "$f"; then bad "wrongly ignored: $f"; else ok "not ignored: $f"; fi

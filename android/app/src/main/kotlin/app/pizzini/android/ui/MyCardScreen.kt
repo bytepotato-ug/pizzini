@@ -1,10 +1,14 @@
 package app.pizzini.android.ui
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -86,12 +90,18 @@ fun MyCardScreen(messaging: Messaging, onBack: () -> Unit) {
     }
 }
 
-/** Copy [text] and tell Android it is sensitive: the keyboard and the clipboard preview do not show it (API 33). */
+/**
+ * Copy [text], tell Android it is sensitive (the keyboard and the clipboard preview do not show it), and take it off the
+ * clipboard again after [ClipboardExpiry.LIFETIME_MILLIS].
+ */
 fun copySensitive(context: Context, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText("Pizzini", text)
-    if (Build.VERSION.SDK_INT >= 33) {
-        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    }
+    val cm = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    // The label tells our copy apart later without reading the content, which Android would announce to the user.
+    val label = "Pizzini-${SystemClock.elapsedRealtimeNanos()}"
+    val clip = ClipData.newPlainText(label, text)
+    val sensitive = if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE"
+    clip.description.extras = PersistableBundle().apply { putBoolean(sensitive, true) }
     cm.setPrimaryClip(clip)
+    copiedCard.copied(label, { cm.primaryClipDescription?.label?.toString() }, cm::clearPrimaryClip)
+    Handler(Looper.getMainLooper()).postDelayed({ copiedCard.check() }, ClipboardExpiry.LIFETIME_MILLIS)
 }

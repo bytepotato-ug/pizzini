@@ -444,10 +444,12 @@ struct BackupGoldenVectorTests {
     }
 
     private static func attachmentRoot(size: Int, in dir: URL) throws -> URL {
+        SealingTestSupport.install()
         let root = dir.appendingPathComponent("att-\(size)", isDirectory: true)
         let f = root.appendingPathComponent("incoming/abc123/photo.jpg")
         try FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try pattern(size).write(to: f)
+        // Stored attachments are sealed; the stream still carries the plaintext, so the vectors do not change.
+        try SealedFile.write(pattern(size), to: f, root: root, key: SealingTestSupport.key)
         return root
     }
 
@@ -606,7 +608,8 @@ struct BackupGoldenVectorTests {
         for case let url as URL in it {
             guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
             let rel = String(url.path.dropFirst(root.path.count + 1))
-            out[rel] = hex(sha((try? Data(contentsOf: url)) ?? Data()))
+            // The import seals the files it places: compare their plaintext.
+            out[rel] = hex(sha((try? SealedFile.read(url: url, root: root, key: SealingTestSupport.key)) ?? Data()))
         }
         return out
     }
@@ -618,6 +621,7 @@ struct BackupGoldenVectorTests {
     private static func importScenario(
         _ name: String, chunks: [Data], nowMs: Int, accept: Bool = false, preloadContact: Bool = false, free: UInt64? = nil, dir: URL,
     ) throws -> Obj {
+        SealingTestSupport.install()
         let id = UUID().uuidString
         let target = try Database(path: dir.appendingPathComponent("t-\(id).sqlite").path, rawKey: Data(repeating: 0x22, count: 32))
         try Migrator.run(on: target)

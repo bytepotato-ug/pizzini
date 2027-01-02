@@ -96,7 +96,7 @@ struct VoiceNoteBubble: View {
         .task(id: info.attachmentId) {
             if let url = resolveURL(info) {
                 available = true
-                let header = CAFAudio.info(ofFileAt: url)
+                let header = CAFAudio.info(ofSealedFileAt: url)
                 duration = header?.duration
                 // A header that does not describe a short voice note (for
                 // example a data chunk far larger than its length allows)

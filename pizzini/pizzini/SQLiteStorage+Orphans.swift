@@ -13,6 +13,11 @@ extension SQLiteStorage {
         /// Keychain and can outlive a reinstall like the code rows do; left
         /// behind it would throttle the next code the user sets.
         var resetLockoutCounter: () -> Void = {}
+        /// Removes the attachment tree and the staging folder. Their files are
+        /// sealed under a key derived from the key material, so without that
+        /// material they are unreadable, and with no database nothing refers
+        /// to them: the tree only exists while database and key both do.
+        var eraseAttachments: () -> Void = {}
 
         static let live = OrphanActions(
             unlinkDatabase: { SQLiteStorage.unlinkDatabaseFiles() },
@@ -20,6 +25,10 @@ extension SQLiteStorage {
             eraseAllPasscodes: { AppPasscode.eraseAll() },
             passcodeRowsPresent: { AppPasscode.anyRowPresent() },
             resetLockoutCounter: { PasscodeLockoutStore.reset() },
+            eraseAttachments: {
+                AttachmentSandbox.eraseEverything()
+                AttachmentStaging.purge()
+            },
         )
     }
 
@@ -46,6 +55,10 @@ extension SQLiteStorage {
     /// - Reconciliation 3: no file, no key material, passcode slots still
     ///   there (a wipe killed between the slot erase and the unlink, or any
     ///   partial variant): drop the slots so the surface equals a clean install.
+    ///
+    /// Whatever the case, unless the database file AND the key material are
+    /// both present, the attachment tree goes too: a wipe that stopped after
+    /// the keys but before the files must not leave them behind.
     static func reconcileOrphans(
         path: String,
         keyState: () -> DBKey.KeyMaterialState = { DBKey.keyMaterialState },
@@ -68,6 +81,9 @@ extension SQLiteStorage {
             throw BootstrapError.keychainUnavailable(status: protectedDataUnavailableStatus)
         }
 
+        if try !(fileExists(path) && keyMaterialPresent()) {
+            actions.eraseAttachments()
+        }
         if fileExists(path), try !keyMaterialPresent() {
             actions.unlinkDatabase()
             actions.eraseAllPasscodes()

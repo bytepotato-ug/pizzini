@@ -5,8 +5,9 @@
 //!
 //! 1. `on_event(Received { receipt, .. })`: the listener stores the message, and the ratchet snapshot that went with it
 //!    (`StatePersister.save_snapshot` was called before the event);
-//! 2. `confirm_received(receipt)`: only now does the ACK leave. A crash before this call means no ACK, and the
-//!    sender's TTL or its own retry settles it.
+//! 2. `confirm_received(receipt)`: only now does the ACK leave. A crash before this call means no ACK. The sender's
+//!    entry then stays `relayed`, which is never sent again: it ends as failed when its TTL runs out, and the
+//!    message is lost for the recipient.
 //!
 //! Threading and delivery order are those of `PizziniClient` (one blocking thread per event, in order).
 
@@ -216,6 +217,11 @@ pub enum MessengerEventRecord {
     QueuedSent { peer: Vec<u8>, message_id: Option<Vec<u8>>, error: Option<String> },
     /// Contacts, outbox or refresh log changed.
     StateChanged,
+    /// Saving failed (`failing`) or works again. While it fails, what arrived is shown but only in memory: tell the person
+    /// (a banner). The core saves again by itself and sends this once per change.
+    StorageHealth { failing: bool },
+    InternalError { poisoned: bool },
+    ClockCheck { peer: Vec<u8> },
     Diag { line: String },
     /// The relay's self report on one link; compare `binary_sha256` with the transparency log.
     RelayStatus { relay: String, status: crate::client::RelayStatusRecord },
@@ -497,6 +503,9 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
             Err(e) => MessengerEventRecord::QueuedSent { peer, message_id: None, error: Some(format!("{e:?}")) },
         },
         MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
+        MessengerEvent::StorageHealth { failing } => MessengerEventRecord::StorageHealth { failing },
+        MessengerEvent::InternalError { poisoned } => MessengerEventRecord::InternalError { poisoned },
+        MessengerEvent::ClockCheck { peer } => MessengerEventRecord::ClockCheck { peer },
         MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
         MessengerEvent::RelayStatus { relay, status } => MessengerEventRecord::RelayStatus { relay, status: status.into() },
         MessengerEvent::RelayPqRefused { relay, reason, days } => MessengerEventRecord::RelayPqRefused { relay, reason, days },
@@ -691,6 +700,13 @@ impl PizziniMessenger {
         self.client.connected_links().len() as u32
     }
 
+    /// Refuse (`true`) or allow (`false`) everything but STATUS_REQUEST on the link to `relay` (its host name). The app
+    /// blocks a relay whose build the transparency log marks as revoked. False for an unknown relay.
+    pub fn set_outbound_blocked(&self, relay: String, blocked: bool) -> bool {
+        let _runtime = self.handle.enter();
+        self.messenger.set_outbound_blocked(&relay, blocked)
+    }
+
     /// Ask every relay for its self report. Each answer arrives as `MessengerEventRecord::RelayStatus`: the app
     /// compares `binary_sha256` with the transparency log, and an answer also proves that the relay has registered
     /// this connection (connected only means the HELLO is written).
@@ -752,11 +768,17 @@ impl PizziniMessenger {
     /// `in_person`: the card was scanned in front of the user. Only then may it replace the pins of an existing contact;
     /// a pasted card for an existing contact comes back with `already_paired` and changes nothing.
     pub async fn add_contact_card(&self, card: String, in_person: bool) -> Result<ContactCardRecord, PizziniError> {
+        self.add_named_contact_card(card, String::new(), in_person).await
+    }
+
+    /// `add_contact_card` with the name the user typed: a new contact gets it, and our other devices learn the contact
+    /// under that name.
+    pub async fn add_named_contact_card(&self, card: String, name: String, in_person: bool) -> Result<ContactCardRecord, PizziniError> {
         let c = ContactCard::validate(&card).map_err(card_error)?;
         let m = self.messenger.clone();
         let id = c.peer_id.to_vec();
         let (pq, list) = (c.pq_fingerprint, c.list_fingerprint);
-        let out = self.handle.spawn(async move { m.add_contact_with_card(&id, pq, list, in_person).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        let out = self.handle.spawn(async move { m.add_named_contact(&id, &name, pq, list, in_person).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
         Ok(ContactCardRecord {
             peer_id: c.peer_id.to_vec(),
             host: c.host,
@@ -1232,7 +1254,9 @@ impl PizziniMessenger {
                 // With a store, whatever changed is committed before the host hears of the event (rows before the ACK).
                 let _ = tokio::task::spawn_blocking(move || {
                     if has_store {
-                        let _ = f.flush_state();
+                        // A failed commit is not hidden: `flush_state` records it, the core sends `StorageHealth` and saves
+                        // again on its walk. The event still goes out, so nothing the person has not seen is held back.
+                        let _saved = f.flush_state();
                     }
                     l.on_event(rec)
                 })
@@ -1248,6 +1272,13 @@ impl PizziniMessenger {
 mod tests {
     use super::*;
     use cc::group::ActionRefusal;
+
+    /// A save that fails reaches the host as its own event, with the state it announces.
+    #[test]
+    fn a_storage_health_change_reaches_the_host() {
+        assert!(matches!(event_record(MessengerEvent::StorageHealth { failing: true }), MessengerEventRecord::StorageHealth { failing: true }));
+        assert!(matches!(event_record(MessengerEvent::StorageHealth { failing: false }), MessengerEventRecord::StorageHealth { failing: false }));
+    }
 
     /// The two seniority refusals reach the host as text with their name in it, like every other group refusal.
     #[test]

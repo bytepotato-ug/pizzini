@@ -1,5 +1,6 @@
 package app.pizzini.android.lock
 
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -242,7 +243,11 @@ class LockController(
 
     private fun writeLockout(lockout: LockoutState): Boolean {
         val next = state.copy(lockout = lockout)
-        if (!store.save(next)) return false
+        if (!store.save(next)) {
+            // No notice on screen (as on iOS); the line is there for a bug report.
+            Log.w("Pizzini", "the lock state could not be saved")
+            return false
+        }
         state = next
         return true
     }

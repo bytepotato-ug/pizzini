@@ -5,7 +5,7 @@
 //! same contact device step down, because until then the contact still holds, and uses, the old one.
 
 use super::*;
-use crate::issued::ChainId;
+use crate::issued::{ChainId, ChainState};
 
 impl Messenger {
     /// The id of `base` as each relay knows it (PROTOCOL 8.4), keyed by relay host.
@@ -79,6 +79,82 @@ impl Messenger {
                 m.withdraw_chain(id, 0).await;
             }
         });
+    }
+
+    /// `peer` was unblocked: every device of it is owed a new chain. Served at once when a relay is connected, otherwise
+    /// by a later [`Messenger::tick`].
+    pub(super) fn owe_chains(&self, peer: &[u8]) {
+        {
+            let mut st = self.st();
+            for device in st.dev.dir.devices_of(peer) {
+                st.chains_owed.insert((peer.to_vec(), device));
+            }
+        }
+        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        let m = self.clone();
+        rt.spawn(async move { m.serve_owed_chains().await });
+    }
+
+    /// The (contact, device) pairs that need a new chain: those noted by an unblock, and those whose rows in the register
+    /// are revoked with no active one beside them. Only contacts that are not blocked and devices with a session.
+    fn owed_chains(&self) -> Vec<(Vec<u8>, u8)> {
+        let st = self.st();
+        let mut owed: HashSet<(Vec<u8>, u8)> = st.chains_owed.clone();
+        let active = |p: &[u8], d: u8| {
+            st.issued.iter().any(|r| r.state == ChainState::Active && r.owner_identity == p && r.owner_device == d)
+        };
+        for r in st.issued.iter().filter(|r| r.state == ChainState::Revoked) {
+            if !active(&r.owner_identity, r.owner_device) {
+                owed.insert((r.owner_identity.clone(), r.owner_device));
+            }
+        }
+        let mut owed: Vec<_> = owed
+            .into_iter()
+            .filter(|(p, d)| {
+                st.contacts.get(p).is_some_and(|c| {
+                    !c.blocked
+                        && st.dev.dir.devices_of(p).contains(d)
+                        && if *d == 1 { c.session_established } else { st.dev.dir.channel(p, *d).session_established }
+                })
+            })
+            .collect();
+        owed.sort();
+        owed
+    }
+
+    /// Serve what [`Messenger::owed_chains`] names. One pass at a time, so that two passes never replace each other's chain.
+    pub(super) async fn serve_owed_chains(&self) {
+        let _pass = self.0.owed_pass.lock().await;
+        for (peer, device) in self.owed_chains() {
+            if !self.connected() {
+                return;
+            }
+            let served = if device == 1 {
+                self.serve_chain_gated(&peer, None).await
+            } else {
+                self.serve_device_chain(&peer, device).await
+            };
+            if !served {
+                continue;
+            }
+            let now = self.now();
+            let blocked_meanwhile = {
+                let mut st = self.st();
+                st.chains_owed.remove(&(peer.clone(), device));
+                let contact = st.contacts.get_mut(&peer);
+                contact.is_some_and(|c| {
+                    if device == 1 {
+                        c.last_chain_served_at.get_or_insert(now);
+                    }
+                    c.blocked
+                })
+            };
+            if blocked_meanwhile {
+                let revoked = self.issued_revoke_contact(&peer);
+                self.withdraw_revoked(revoked);
+            }
+            self.changed();
+        }
     }
 
     /// DEREGISTER_CHAIN for `base` at every relay with that relay's own id for it.

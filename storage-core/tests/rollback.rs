@@ -287,7 +287,8 @@ fn a_commit_that_fails_halfway_raises_nothing() {
     // A foreign key failure rolls the whole transaction back, the bump included.
     let r = s.with_db(|db| Ok(db.conn().execute_batch("BEGIN; INSERT INTO blocked_identities (identity_pub, blocked_at) VALUES (x'aa', 1); INSERT INTO messages (id) VALUES (x'00'); COMMIT;")));
     assert!(r.unwrap().is_err());
-    exec(&s, "ROLLBACK;");
+    // The failed commit left its transaction open; the store rolls it back when the use ends.
+    assert_eq!(s.healed_transactions(), 1);
     assert_eq!(s.generation().unwrap(), g);
     assert_eq!(rig.outside(), outside);
 }

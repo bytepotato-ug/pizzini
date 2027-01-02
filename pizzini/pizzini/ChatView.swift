@@ -495,6 +495,7 @@ struct ChatView: View {
                     Button("Done") { repairCode = nil }.buttonStyle(.borderedProminent)
                 }
                 .padding(24)
+                .screenCaptureShielded()
                 .presentationDetents([.medium])
             }
             #if os(iOS)
@@ -510,6 +511,7 @@ struct ChatView: View {
             #endif
             .sheet(isPresented: $showSafetyNumber) {
                 SafetyNumberView(store: store, contactID: contactID)
+                    .screenCaptureShielded()
             }
             .alert("Rename contact", isPresented: $renaming) {
                 TextField("name", text: $renameDraft)
@@ -1372,9 +1374,12 @@ struct ChatRow: View {
     let onRetry: (() -> Void)?
     /// User taps "Try Again" on a TTL-expired row (S5).
     let onTryAgain: (() -> Void)?
-    /// Resolves an inbound attachment's sandbox-relative path back to a
-    /// concrete URL. Closure rather than direct ChatStore access so the
-    /// row stays cheap to construct in tests / previews.
+    /// Resolves an attachment's sandbox-relative path to the URL of its
+    /// stored file. That file is sealed: the URL says where it is and
+    /// whether the row still has one, and is never handed to a viewer or the
+    /// share menu (those get a short lived copy made on tap). Closure rather
+    /// than direct ChatStore access so the row stays cheap to construct in
+    /// tests / previews.
     let resolveURL: (AttachmentInfo) -> URL?
     /// Three-tier attachment-preview opt-in. `.off` is the strict
     /// default. `.quickLook` adds the QLPreviewController button.
@@ -1771,6 +1776,10 @@ struct AttachmentRowCard: View {
 
     @State private var presentingShare = false
     @State private var presentingPreview = false
+    /// The plaintext copy the open viewer or menu works on. It exists only
+    /// from the tap until the sheet or menu closes (see `AttachmentViewCopy`).
+    @State private var viewCopyURL: URL?
+    @State private var preparingCopy = false
 
     init(
         info: AttachmentInfo,
@@ -1873,8 +1882,39 @@ struct AttachmentRowCard: View {
         .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
         .quickLookPreview(
             $presentingPreview,
-            url: resolveURL(info),
+            url: viewCopyURL,
+            onDismiss: { discardViewCopy() },
         )
+    }
+
+    /// Makes the plaintext copy for one tap, then runs `present`. A copy that
+    /// cannot be made (the file is gone or does not open) leaves
+    /// `viewCopyURL` nil, which the preview sheet shows as "no longer
+    /// available".
+    private func openViewCopy(then present: @escaping () -> Void) {
+        guard !preparingCopy else { return }
+        preparingCopy = true
+        let source = resolveURL(info)
+        Task {
+            let url = await AttachmentViewCopy.makeInBackground(from: source)
+            preparingCopy = false
+            discardViewCopy()
+            viewCopyURL = url
+            if url == nil {
+                presentingPreview = true
+            } else {
+                present()
+            }
+        }
+    }
+
+    /// Deletes the copy when its sheet or menu has closed. `keep` leaves the
+    /// file for the age sweep: an "Open in" target may still be copying it.
+    private func discardViewCopy(keep: Bool = false) {
+        if let url = viewCopyURL, !keep {
+            AttachmentStaging.remove(url)
+        }
+        viewCopyURL = nil
     }
 
     /// In-app preview via `QLPreviewController`. The actual rendering
@@ -1884,7 +1924,7 @@ struct AttachmentRowCard: View {
     /// the bytes still aren't parsed by us.
     private var previewButton: some View {
         Button {
-            presentingPreview = true
+            openViewCopy { presentingPreview = true }
         } label: {
             Label("Preview", systemImage: "eye")
                 .font(.callout)
@@ -1972,7 +2012,7 @@ struct AttachmentRowCard: View {
     /// surface) and do NOT auto-open.
     private var saveToFilesButton: some View {
         Button {
-            presentingShare = true
+            openViewCopy { presentingShare = true }
         } label: {
             Label("Save to Files", systemImage: "square.and.arrow.down")
                 .font(.callout)
@@ -1981,8 +2021,9 @@ struct AttachmentRowCard: View {
         .background(
             DocumentInteractionPresenter(
                 isPresented: $presentingShare,
-                url: resolveURL(info),
+                url: viewCopyURL,
                 allowPreviewFallback: previewMode.allowsInAppRender,
+                onFinished: { keep in discardViewCopy(keep: keep) },
             )
         )
     }
@@ -1997,9 +2038,10 @@ struct AttachmentRowCard: View {
 extension View {
     fileprivate func quickLookPreview(
         _ isPresented: Binding<Bool>,
-        url: URL?
+        url: URL?,
+        onDismiss: (() -> Void)? = nil
     ) -> some View {
-        sheet(isPresented: isPresented) {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) {
             if let url {
                 QLPreviewWrapper(url: url) {
                     isPresented.wrappedValue = false
@@ -2068,16 +2110,23 @@ struct DocumentInteractionPresenter: UIViewControllerRepresentable {
     /// fallback is suppressed so a "Save to Files" tap can never render
     /// received bytes (F-ATT-01).
     var allowPreviewFallback: Bool = false
+    /// Called once the menu or preview has closed, with `true` when the file
+    /// may still be read by the chosen action (always after the options
+    /// menu). The caller deletes its plaintext copy of `url` only on `false`
+    /// and leaves the rest to the age sweep.
+    var onFinished: ((_ handedToApp: Bool) -> Void)?
 
     func makeUIViewController(context: Context) -> UIViewController {
         UIViewController()
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        context.coordinator.onFinished = onFinished
         guard isPresented, let url, uiViewController.view.window != nil else { return }
         let controller = UIDocumentInteractionController(url: url)
         controller.delegate = context.coordinator
         context.coordinator.controller = controller
+        context.coordinator.handedToApp = false
         let presented = controller.presentOptionsMenu(
             from: uiViewController.view.bounds,
             in: uiViewController.view,
@@ -2088,8 +2137,10 @@ struct DocumentInteractionPresenter: UIViewControllerRepresentable {
         // rendering. Under `.off`, `presentPreview` would render the bytes
         // via QuickLook — exactly what the strict posture forbids — so we
         // suppress it (F-ATT-01).
-        if !presented, allowPreviewFallback {
-            _ = controller.presentPreview(animated: true)
+        let previewing = !presented && allowPreviewFallback && controller.presentPreview(animated: true)
+        if !presented, !previewing {
+            // Nothing came up, so no delegate callback will follow.
+            DispatchQueue.main.async { onFinished?(false) }
         }
         DispatchQueue.main.async {
             isPresented = false
@@ -2100,6 +2151,28 @@ struct DocumentInteractionPresenter: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, UIDocumentInteractionControllerDelegate {
         var controller: UIDocumentInteractionController?
+        var onFinished: ((_ handedToApp: Bool) -> Void)?
+        var handedToApp = false
+
+        func documentInteractionController(
+            _ controller: UIDocumentInteractionController,
+            willBeginSendingToApplication application: String?
+        ) {
+            handedToApp = true
+        }
+
+        func documentInteractionControllerDidDismissOptionsMenu(_ controller: UIDocumentInteractionController) {
+            // The menu closes before Save to Files or Copy read the file, and
+            // not every action reports `willBeginSendingToApplication`. The
+            // copy therefore always stays for the age sweep (10 minutes)
+            // instead of vanishing under the action that was just chosen.
+            onFinished?(true)
+        }
+
+        func documentInteractionControllerDidEndPreview(_ controller: UIDocumentInteractionController) {
+            onFinished?(false)
+        }
+
         func documentInteractionControllerViewControllerForPreview(
             _ controller: UIDocumentInteractionController
         ) -> UIViewController {
@@ -2167,6 +2240,9 @@ struct DocumentInteractionPresenter: View {
     let url: URL?
     /// Not used on the Mac: there is no preview fallback to suppress.
     var allowPreviewFallback: Bool = false
+    /// Called once the panel has closed; the file is copied by then, so the
+    /// caller can delete its plaintext copy of `url`.
+    var onFinished: ((_ handedToApp: Bool) -> Void)?
 
     var body: some View {
         Color.clear
@@ -2179,13 +2255,18 @@ struct DocumentInteractionPresenter: View {
 
     private func present() {
         defer { isPresented = false }
-        guard let url else { return }
+        guard let url else {
+            onFinished?(false)
+            return
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = url.lastPathComponent
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         let source = url
+        let done = onFinished
         let finish: (NSApplication.ModalResponse) -> Void = { response in
+            defer { done?(false) }
             guard response == .OK, let destination = panel.url else { return }
             do {
                 if FileManager.default.fileExists(atPath: destination.path) {

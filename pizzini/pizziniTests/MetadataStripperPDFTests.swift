@@ -66,12 +66,13 @@ struct MetadataStripperPDFTests {
         #expect(strippedDoc.pageCount == 1)
     }
 
-    @Test("bytes that aren't a PDF (mislabeled .pdf) pass through unchanged")
-    func nonPDFPassesThrough() throws {
+    @Test("bytes that aren't a PDF (mislabeled .pdf) are refused, not sent unchanged")
+    func nonPDFIsRefused() {
         let garbage = Data("this is definitely not a pdf".utf8)
-        let out = try MetadataStripper.stripped(
-            garbage, filename: "x.pdf", mimeType: "application/pdf"
-        )
-        #expect(out == garbage)
+        #expect(throws: MetadataStripper.StripError.decodeFailed) {
+            _ = try MetadataStripper.stripped(
+                garbage, filename: "x.pdf", mimeType: "application/pdf"
+            )
+        }
     }
 }

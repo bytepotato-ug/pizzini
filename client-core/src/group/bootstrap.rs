@@ -191,8 +191,8 @@ impl GroupBootstrap {
         }
         let mut g = ChatGroup::fresh(
             self.group_id,
-            self.display_name.clone(),
-            self.members.clone(),
+            crate::text_clean::clean_group_name(&self.display_name),
+            self.members.iter().cloned().map(|mut m| { m.display_name = crate::text_clean::clean_member_name(&m.display_name); m }).collect(),
             // Chosen by the operator: clamped to the receiver's clock, as for a Create.
             crate::clock_clamp::foreign_millis_to_secs(self.timestamp_millis, now),
             self.current_epoch,

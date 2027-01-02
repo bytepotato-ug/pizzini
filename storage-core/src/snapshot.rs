@@ -106,7 +106,7 @@ impl SnapshotSource for DbSnapshotSource<'_> {
         self.conn.execute_batch("BEGIN;").map_err(storage)?;
         let result = f(&mut Reader { conn: self.conn });
         // A read transaction: commit and rollback end it the same way; roll back so a failure leaves nothing behind.
-        let _ = self.conn.execute_batch(if result.is_ok() { "COMMIT;" } else { "ROLLBACK;" });
+        let _ = if result.is_ok() { crate::repo::commit(self.conn) } else { self.conn.execute_batch("ROLLBACK;").map_err(Into::into) };
         result
     }
 }
@@ -116,11 +116,19 @@ pub struct DbSnapshotTarget<'a> {
     conn: &'a Connection,
     insert_sql: Option<String>,
     begun: bool,
+    /// Drop the restored sessions inside the import transaction, right before its commit (a restored backup).
+    invalidate: bool,
 }
 
 impl<'a> DbSnapshotTarget<'a> {
     pub fn new(db: &'a Database) -> Self {
-        Self { conn: db.conn(), insert_sql: None, begun: false }
+        Self { conn: db.conn(), insert_sql: None, begun: false, invalidate: false }
+    }
+
+    /// A target for a snapshot of this kind: a restored backup never keeps its sessions (PROTOCOL 11.8), and dropping them
+    /// belongs to the same transaction as the import, so no crash can leave the old ratchets behind.
+    pub fn for_kind(db: &'a Database, kind: SnapshotKind) -> Self {
+        Self { invalidate: kind == SnapshotKind::Backup, ..Self::new(db) }
     }
 }
 
@@ -172,9 +180,14 @@ impl SnapshotTarget for DbSnapshotTarget<'_> {
     }
 
     fn commit(&mut self) -> std::result::Result<(), SnapshotError> {
-        self.conn.execute_batch("COMMIT;").map_err(storage)?;
+        if self.invalidate {
+            // A failure leaves the transaction open on purpose: `apply` calls `rollback` next, and nothing was committed.
+            Store::invalidate_in_tx(self.conn).map_err(storage)?;
+        }
+        // Whatever the outcome the transaction is over: `commit` rolls back a commit that failed and left it open.
+        let r = crate::repo::commit(self.conn).map_err(storage);
         self.begun = false;
-        Ok(())
+        r
     }
 
     fn rollback(&mut self) {
@@ -215,7 +228,7 @@ impl Store {
     ) -> std::result::Result<SnapshotSummary, SnapshotError> {
         let result = self
             .with_db(|db| {
-                let mut target = DbSnapshotTarget::new(db);
+                let mut target = DbSnapshotTarget::for_kind(db, summary.kind);
                 Ok(snapshot::apply(source, summary, &mut target, files, opts))
             })
             .map_err(storage)
@@ -224,33 +237,17 @@ impl Store {
         result
     }
 
-    /// After a restored backup (PROTOCOL 11.8): drop every libsignal session, mark each contact as needing a new PreKey
-    /// session, forget the delivery token chain of each contact and the own sender key chain of each group. A dropped session
-    /// cannot encrypt, so no code path can send with a restored ratchet. One transaction.
+    /// After a restored backup (PROTOCOL 11.8): drop every libsignal session, including the ones to the own other devices, mark
+    /// each contact as needing a new PreKey session, forget the delivery token chain of each contact and device and the own
+    /// sender key chain of each group. A dropped session cannot encrypt, so no code path can send with a restored ratchet. One
+    /// transaction. [`Store::import_snapshot`] of a backup does all of this inside its own transaction already; this is for
+    /// hosts that import by other means.
     pub fn invalidate_restored_sessions(&self) -> Result<()> {
         self.with_db(|db| {
             let conn = db.conn();
             conn.execute_batch("BEGIN IMMEDIATE;")?;
-            let run = || -> Result<()> {
-                let mut stmt = conn.prepare("SELECT identity_pub FROM contacts;")?;
-                let peers: Vec<Vec<u8>> = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?.collect::<std::result::Result<_, _>>()?;
-                drop(stmt);
-                if let Some(blob) = crate::repo::load_device_store(conn)? {
-                    let dropped = pizzini_client_core::backup::restore::drop_restored_sessions(&blob, &peers)
-                        .map_err(|_| Error::Invalid("the restored device store could not be read"))?;
-                    conn.execute("UPDATE device_store SET blob = ?1", [dropped])?;
-                }
-                conn.execute_batch(
-                    "UPDATE contacts SET session_established = 0, outbound_token_chain = NULL;
-                     UPDATE groups SET my_current_distribution_id = NULL, my_skdm_recipients = x'', sent_since_rotation = 0;",
-                )?;
-                Ok(())
-            };
-            match run() {
-                Ok(()) => {
-                    conn.execute_batch("COMMIT;")?;
-                    Ok(())
-                }
+            match Self::invalidate_in_tx(conn) {
+                Ok(()) => crate::repo::commit(conn),
                 Err(e) => {
                     let _ = conn.execute_batch("ROLLBACK;");
                     Err(e)
@@ -260,5 +257,26 @@ impl Store {
         self.reset_shadow();
         Ok(())
     }
-}
 
+    /// The steps of [`Store::invalidate_restored_sessions`] inside a transaction the caller has opened and ends: no BEGIN and no
+    /// COMMIT here, so the import and the fail-safe can make them part of their own.
+    pub(crate) fn invalidate_in_tx(conn: &Connection) -> Result<()> {
+        let mut stmt = conn.prepare("SELECT identity_pub FROM contacts;")?;
+        let peers: Vec<Vec<u8>> = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?.collect::<std::result::Result<_, _>>()?;
+        drop(stmt);
+        if let Some(blob) = crate::repo::load_device_store(conn)? {
+            let dropped = pizzini_client_core::backup::restore::drop_restored_sessions(&blob, &peers)
+                .map_err(|_| Error::Invalid("the restored device store could not be read"))?;
+            conn.execute("UPDATE device_store SET blob = ?1", [dropped])?;
+        }
+        // The group column keeps the version marker (a trailing byte 3 behind whole 33 byte recipients, see `repo.rs`): a group
+        // is on one version for good, and without the marker it would fall back to version 2 and refuse every later operation.
+        conn.execute_batch(
+            "UPDATE contacts SET session_established = 0, outbound_token_chain = NULL;
+             UPDATE device_peers SET session_established = 0, outbound_token_chain = NULL, last_chain_served_at = NULL, last_bundle_served_at = NULL;
+             UPDATE groups SET my_current_distribution_id = NULL, sent_since_rotation = 0,
+                 my_skdm_recipients = CASE WHEN length(my_skdm_recipients) % 33 = 1 AND substr(my_skdm_recipients, -1, 1) = x'03' THEN x'03' ELSE x'' END;",
+        )?;
+        Ok(())
+    }
+}

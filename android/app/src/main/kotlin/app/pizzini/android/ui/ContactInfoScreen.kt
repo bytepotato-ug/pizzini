@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +50,7 @@ fun ContactInfoScreen(messaging: Messaging, peerHex: String, onBack: () -> Unit,
             VerificationBannerBox(contact?.verification ?: Verification.UNKNOWN, who0, contact?.verifiedAtMillis ?: 0L)
             Text(stringResource(R.string.name_dcd1d5), style = MaterialTheme.typography.labelLarge)
             Row {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text(stringResource(R.string.name_e_g_alice_880ffb)) })
+                PrivateTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text(stringResource(R.string.name_e_g_alice_880ffb)) })
             }
             Button(onClick = { vm.rename(name) }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.rename_3064d7)) }
 

@@ -11,6 +11,7 @@ import app.pizzini.ffi.PizziniStore
 import app.pizzini.ffi.RelayDescriptorRecord
 import app.pizzini.ffi.StatePersister
 import app.pizzini.ffi.contactCardEncode
+import app.pizzini.ffi.contactCardEncodePq
 import app.pizzini.ffi.contactCardParse
 import app.pizzini.ffi.defaultClientTiming
 import kotlinx.coroutines.runBlocking
@@ -121,7 +122,7 @@ class PizziniMessengerTest {
         val id: ByteArray = store.identityPublic()
     }
 
-    private fun peer(port: Int): Peer {
+    private fun peer(port: Int, helloVersion: UByte = 3u): Peer {
         val store = PizziniStore.create()
         cleanup += { store.close() }
         val events = Events()
@@ -132,7 +133,7 @@ class PizziniMessengerTest {
             ClientOptions(
                 relays = listOf(RelayDescriptorRecord("local", "127.0.0.1", port.toUShort())),
                 deviceId = 1u,
-                helloVersion = 3u,
+                helloVersion = helloVersion,
                 transport = ClientTransport.LOOPBACK,
                 timing = timing,
             ),
@@ -206,6 +207,50 @@ class PizziniMessengerTest {
         // Empty text and an unknown contact are refused.
         assertThrows(PizziniException::class.java) { runBlocking { alice.messenger.sendText(bob.id, "   ") } }
         assertThrows(PizziniException::class.java) { runBlocking { alice.messenger.sendText(ByteArray(33) { 5 }, "x") } }
+    }
+
+    /**
+     * The first contact between two accounts that both carry a post-quantum identity and a device list, then the
+     * biggest attachment chunk as the first message of the session (the PreKey envelope with its Kyber ciphertext and
+     * proofs, in the 64 KiB bucket) and a reply, all against a real relay with its per frame type read limits. The
+     * relay ends a connection that sends a frame above the limit of its type, so a frame the core builds that is too
+     * big shows here as a link that drops and a message that never arrives. The sizes themselves are measured by
+     * client-core/tests/frame_sizes.rs; the bindings do not expose a frame length.
+     */
+    @Test
+    fun theBiggestEnvelopesOfAFirstContactReachTheRelayWithoutEndingTheLink() {
+        val port = startRelay()
+        val alice = peer(port, 4u)
+        val bob = peer(port, 4u)
+        runBlocking {
+            alice.messenger.ensureOwnDeviceList()
+            bob.messenger.ensureOwnDeviceList()
+        }
+        fun pqCard(p: Peer): String =
+            contactCardEncodePq(p.id, p.store.ownListFingerprint() ?: ByteArray(0), p.store.ownPqFingerprint() ?: ByteArray(0), false)
+        assertNotNull("the account has a post-quantum identity", alice.store.ownPqFingerprint())
+        runBlocking {
+            bob.messenger.addContactCard(pqCard(alice), false)
+            alice.messenger.addContactCard(pqCard(bob), false)
+        }
+        // The chain seeds travel as CHAIN_SEED_DELIVERY frames; a refused seed would leave the chain missing.
+        alice.events.next("Alice: chain from Bob") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(bob.id) } }
+        bob.events.next("Bob: chain from Alice") { (it as? MessengerEventRecord.ChainInstalled)?.takeIf { e -> e.peer.contentEquals(alice.id) } }
+
+        // The longest file name and media type the core accepts, in a 64 KiB chunk, as the first message of the session.
+        val name = "n".repeat(1024 - 4) + ".bin"
+        val mime = "application/" + "m".repeat(256 - "application/".length)
+        val chunk = ByteArray(65_536) { (it % 251).toByte() }
+        val sent = runBlocking { alice.messenger.sendFile(bob.id, name, mime, chunk, "caption") }
+        assertEquals(1u, sent.chunks)
+        val done = bob.events.next("Bob: the chunk") { it as? MessengerEventRecord.AttachmentComplete }
+        assertArrayEquals(chunk, done.data)
+
+        // The link survived every frame: both stay connected and a message still goes through afterwards.
+        assertEquals(1u, alice.messenger.connectedRelays())
+        assertEquals(1u, bob.messenger.connectedRelays())
+        runBlocking { bob.messenger.sendText(alice.id, "after the biggest frames") }
+        alice.events.next("Alice: the reply") { (it as? MessengerEventRecord.Received)?.takeIf { r -> r.text == "after the biggest frames" } }
     }
 
     @Test

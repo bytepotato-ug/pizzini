@@ -1,6 +1,6 @@
 [package]
 name = "pizzini-relay"
-description = "Pizzini stateless relay (dev: LAN TCP; prod target: Tor onion)."
+description = "Pizzini relay (account-free, bounded encrypted state)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

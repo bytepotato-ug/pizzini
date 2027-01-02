@@ -116,40 +116,18 @@ jobs:
         # that a new upstream release cannot change what this gate
         # accepts without a reviewed edit here.
         run: cargo install --locked cargo-audit --version "=0.22.2"
-      - name: cargo audit --deny warnings
-        # Scoped exception: RUSTSEC-2026-0173 flags `proc-macro-error2`
-        # as "unmaintained" (NOT a vulnerability) as of 2026-06-07. It is
-        # a build-time proc-macro dependency pulled in transitively by the
-        # verified post-quantum crypto stack:
-        #   proc-macro-error2 ← hax-lib-macros 0.3.6 ← hax-lib 0.3.6
-        #     ← libcrux-ml-kem / libcrux-sha3 / spqr  (ML-KEM-1024 + SPQR)
-        # It is never reached at runtime and cannot be dropped without
-        # bumping the pinned libcrux/hax verification stack. `--deny
-        # warnings` stays in force for every other advisory; revisit this
-        # single ID when the crypto stack updates hax-lib past
-        # proc-macro-error2.
-        run: |
-          cargo audit --deny warnings \
-            --ignore RUSTSEC-2026-0173 \
-            --ignore RUSTSEC-2026-0459 \
-            --ignore RUSTSEC-2025-0141 \
-            --ignore RUSTSEC-2026-0543 \
-            --ignore RUSTSEC-2026-0542 \
-            --ignore RUSTSEC-2024-0436
-        # The five additional IDs all arrive with arti-client 0.48.0 (the
-        # `arti` feature of crypto-core, the app's Tor transport), reviewed
-        # 2026-12-02 and written up in docs/ARTI-BINARY-PROVENANCE.md:
-        # (RUSTSEC-2023-0071 rsa and RUSTSEC-2026-0387 crypto-bigint are
-        # fixed since 2027-01-02: rsa 0.10 through the backport in
-        # third_party/tor-llcrypto. Do not put them back.)
-        #   RUSTSEC-2026-0459  libsqlite3-sys (bundled C SQLite). Linked ONLY
-        #                      into host test builds (static-sqlite, non-iOS
-        #                      target); the iOS library resolves sqlite3_*
-        #                      against the app's SQLCipher amalgamation.
-        #   RUSTSEC-2025-0141 / 2026-0543 / 2026-0542 / 2024-0436
-        #                      bincode, chrono, humantime, paste: "no longer
-        #                      maintained" notices, no vulnerability.
-        # Re-check each when arti-client is bumped.
+      - name: Audit exceptions have a reason and a valid expiry
+        run: scripts/check-audit-config.sh
+      - name: cargo audit (root lockfile)
+        # The exceptions, their reasons and expiry dates live in
+        # .cargo/audit.toml, which also turns every warning into a failure.
+        # No --ignore flag belongs here: the previous step fails on one.
+        run: cargo audit
+      - name: cargo audit (binding generator lockfile)
+        # android/uniffi-bindgen is its own workspace with its own lockfile
+        # (a build tool, never linked into a shipped binary), so it is not
+        # covered by the root run. Same configuration, run from the root.
+        run: cargo audit --file android/uniffi-bindgen/Cargo.lock
 
   arti-tests:
     # The `arti` feature is off by default so the workspace job above stays
@@ -421,6 +399,8 @@ jobs:
         run: scripts/build-relay-release.test.sh
       - name: Cache purge workflow (protected environment, missing token fails)
         run: scripts/web-purge.test.sh
+      - name: Dependency audit setup (exception expiry, weekly run, source rules)
+        run: scripts/check-audit-config.test.sh
 
   relay-reproducibility:
     # The relay is built twice on separate runners from the pins of the

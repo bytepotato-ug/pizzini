@@ -16,8 +16,10 @@ import app.pizzini.android.engine.ConnectionState
 import app.pizzini.android.engine.ContactInfo
 import app.pizzini.android.engine.MessageState
 import app.pizzini.android.engine.Messaging
+import app.pizzini.android.engine.RestoreReportInfo
 import app.pizzini.android.engine.RelayRef
 import app.pizzini.android.engine.RelayReport
+import app.pizzini.android.trust.Verdict
 import app.pizzini.android.engine.SendResultUi
 import app.pizzini.android.security.KeyProtection
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +71,8 @@ internal class FakeMessaging : Messaging {
     val added = mutableListOf<Pair<String, String>>()
     val addedInPerson = mutableListOf<Boolean>()
     val notedHow = mutableListOf<Pair<String, Boolean>>()
+    override val restoreReport = MutableStateFlow<RestoreReportInfo?>(null)
+    override fun dismissRestoreReport() { restoreReport.value = null }
     override fun noteAddedHow(peerHex: String, inPerson: Boolean) { notedHow += peerHex to inPerson }
     var read = 0
     override fun chat(scopeHex: String): StateFlow<List<ChatRow>> = rows
@@ -225,11 +229,11 @@ class ViewModelsTest {
         advanceUntilIdle()
         assertEquals(AddState.OwnCard, vm.state.value)
 
-        m.addResult = AddResult.Failed("boom")
+        m.addResult = AddResult.Failed(app.pizzini.android.engine.ErrorKind.GENERAL)
         vm.reset()
         vm.submit("x", "")
         advanceUntilIdle()
-        assertEquals(AddState.Failed("boom"), vm.state.value)
+        assertEquals(AddState.Failed(app.pizzini.android.engine.ErrorKind.GENERAL), vm.state.value)
     }
 
     @Test
@@ -271,8 +275,8 @@ class ViewModelsTest {
         assertEquals(RelayLinkState.CONNECTING, RelayStatusViewModel.buildRows(m, m.connection.value, emptyList())[0].state)
 
         m.connection.value = ConnectionState(running = true, torReady = true, relaysOnline = 2, relaysTotal = 3)
-        val good = RelayReport("a.onion", 3, 0, "1.0.0", "abc", "aa".repeat(32), true)
-        val bad = RelayReport("b.onion", 3, 0, "1.0.0", "abc", "bb".repeat(32), false)
+        val good = RelayReport("a.onion", 3, 0, "1.0.0", "abc", "aa".repeat(32), Verdict.VERIFIED)
+        val bad = RelayReport("b.onion", 3, 0, "1.0.0", "abc", "bb".repeat(32), Verdict.MISMATCH)
         val rows = RelayStatusViewModel.buildRows(m, m.connection.value, listOf(good, bad))
         assertEquals(RelayLinkState.VERIFIED, rows[0].state)
         assertEquals(RelayLinkState.NOT_IN_LOG, rows[1].state)

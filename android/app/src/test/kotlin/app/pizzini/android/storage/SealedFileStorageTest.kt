@@ -47,6 +47,24 @@ class SealedFileStorageTest {
     }
 
     @Test
+    fun aChainOfEitherVersionIsKeptAsAnOpaqueBlob() {
+        val dir = tempDir()
+        val w = PlainKeyWrapper()
+        val chains = listOf(ByteArray(0), ByteArray(88) { 3 }, ByteArray(89) { (it + 1).toByte() })
+        SealedFileStorage(dir, w).saveContacts(
+            chains.mapIndexed { i, chain ->
+                StoredContact(
+                    ByteArray(33) { (it + i).toByte() }, "C$i", 1000L, 2000L, false, true, chain, ByteArray(32) { 4 }, null, null, 604800,
+                )
+            },
+        )
+        val back = SealedFileStorage(dir, w).loadContacts()
+        // The version byte of a version 1 chain is part of the 89 bytes and must come back untouched.
+        assertEquals(chains.size, back.size)
+        chains.forEachIndexed { i, chain -> assertArrayEquals(chain, back[i].outboundChain) }
+    }
+
+    @Test
     fun notExistsOnly() {
         val dir = tempDir()
         val w = PlainKeyWrapper()

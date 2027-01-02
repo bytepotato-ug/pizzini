@@ -97,9 +97,8 @@ extension ChatStore {
             guard requestedId.count == GroupOp.groupIdSize, groupIndex(forId: requestedId) == nil else { return nil }
             groupId = requestedId
         } else {
-            var gidBytes = [UInt8](repeating: 0, count: 16)
-            _ = SecRandomCopyBytes(kSecRandomDefault, 16, &gidBytes)
-            groupId = Data(gidBytes)
+            guard let fresh = try? randomBytes(16) else { return nil }
+            groupId = fresh
         }
 
         // Build the Create op header. Operator = self; initial
@@ -573,10 +572,13 @@ extension ChatStore {
     func deleteGroupChat(groupId: Data) {
         guard let gIdx = groupIndex(forId: groupId) else { return }
         let clearedAt = Date()
+        guard Storage.deleteAllGroupMessages(groupId: groupId) else {
+            appendGroupSystem(groupAt: gIdx, Self.notDeletedText())
+            return
+        }
         state.groups[gIdx].log.removeAll()
         state.groups[gIdx].lastMessageAt = nil
         state.groups[gIdx].lastSeenAt = clearedAt
-        Storage.deleteAllGroupMessages(groupId: groupId)
         Storage.upsertGroup(state.groups[gIdx])
         sendAccountSync(.chatCleared(scope: groupId), at: clearedAt)
     }
@@ -595,7 +597,6 @@ extension ChatStore {
     @discardableResult
     func leaveGroup(groupId: Data, syncToSiblings: Bool = true) -> Bool {
         guard let gIdx = groupIndex(forId: groupId) else { return false }
-        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .left)) }
         // Best-effort rotation before we drop the group. If we have
         // no chain yet (never sent a message) the rotation is a
         // no-op.
@@ -603,10 +604,15 @@ extension ChatStore {
             rotateMyGroupChain(groupId: groupId)
         }
         // Re-lookup; rotateMyGroupChain may have mutated the array.
-        guard let gIdx2 = groupIndex(forId: groupId) else { return true }
-        state.groups.remove(at: gIdx2)
-        forgetActionLedger(scope: groupId)
-        Storage.deleteGroup(id: groupId)
+        if let gIdx2 = groupIndex(forId: groupId) {
+            guard Storage.deleteGroup(id: groupId) else {
+                appendGroupSystem(groupAt: gIdx2, Self.notDeletedText())
+                return false
+            }
+            state.groups.remove(at: gIdx2)
+            forgetActionLedger(scope: groupId)
+        }
+        if syncToSiblings { sendAccountSync(.groupDecision(groupId: groupId, decision: .left)) }
         return true
     }
 
@@ -958,21 +964,23 @@ extension ChatStore {
                 return
             }
             let bytes: Data
+            let attachmentId: Data
             do {
+                attachmentId = try randomBytes(16)
                 bytes = try MetadataStripper.stripped(
                     raw, filename: safeName, mimeType: mime
                 )
+            } catch MetadataStripper.StripError.unsupportedMedia {
+                Task { @MainActor [weak self] in
+                    self?.appendGroupSystem(groupId: groupId, text: String(localized: "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead.", comment: "System line shown inside a group conversation when a photo, video or audio file is refused because its hidden information (location, time, device) cannot be removed"))
+                }
+                return
             } catch {
                 Task { @MainActor [weak self] in
                     self?.appendGroupSystem(groupId: groupId, text: String(localized: "Couldn't process \(safeName) before sending. Try a different file.", comment: "System line shown inside a group conversation when removing metadata from an attachment failed. The placeholder is the file name"))
                 }
                 return
             }
-            var aidBytes = [UInt8](repeating: 0, count: 16)
-            _ = aidBytes.withUnsafeMutableBufferPointer { ptr in
-                SecRandomCopyBytes(kSecRandomDefault, ptr.count, ptr.baseAddress!)
-            }
-            let attachmentId = Data(aidBytes)
             let chunkSize = FileChunkEnvelope.maxChunkPlaintextBytes
             let totalSize = bytes.count
             let chunkCount = max(1, (totalSize + chunkSize - 1) / chunkSize)
@@ -995,27 +1003,11 @@ extension ChatStore {
             // Stage a sender-side sandbox copy so the local row can
             // present Save-to-Files / Preview after send. Subject to
             // the 7d sandbox TTL like inbound attachments — chat row
-            // stays past that, just without the bytes.
-            let outboundRelPath: String? = {
-                guard let dir = try? AttachmentSandbox.outboundDirectory(
-                    forAttachmentId: attachmentId,
-                ) else { return nil }
-                let url = dir.appending(path: safeName, directoryHint: .notDirectory)
-                do {
-                    try bytes.write(
-                        to: url,
-                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication],
-                    )
-                } catch {
-                    pzLog("[pizzini] outbound sandbox write failed: \(error)")
-                    return nil
-                }
-                guard let root = try? AttachmentSandbox.root() else { return nil }
-                let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-                return url.path.hasPrefix(rootPath)
-                    ? String(url.path.dropFirst(rootPath.count))
-                    : nil
-            }()
+            // stays past that, just without the bytes. The copy is sealed
+            // like received files; there is no plaintext fallback.
+            let outboundRelPath = AttachmentSandbox.storeOutboundCopy(
+                attachmentId: attachmentId, safeName: safeName, bytes: bytes,
+            )
             let preparedChunks = working
             Task { @MainActor [weak self] in
                 self?.shipPreparedGroupAttachment(
@@ -1323,33 +1315,13 @@ extension ChatStore {
             )
             return
         }
-        // First-chunk capture / subsequent-chunk verify of
-        // `(peer, attachmentId) → groupId`. A sender who flips the
-        // groupId mid-transfer is hostile (or buggy); drop the chunk
-        // and the prior reassembly state to fail the transfer cleanly.
-        let routingKey = sender + envelope.attachmentId
-        if let prior = groupAttachmentRouting[routingKey] {
-            if prior != groupId {
-                pzLog(
-                    "[pizzini.group] groupFileChunk ← \(short(sender)):"
-                        + " groupId flip mid-attachment for aid=\(short(envelope.attachmentId))"
-                        + " (prior=\(short(prior)) new=\(short(groupId))) — discarding partial",
-                )
-                groupReassembler.discard(peer: sender, attachmentId: envelope.attachmentId)
-                groupAttachmentRouting.removeValue(forKey: routingKey)
-                return
-            }
-        } else {
-            groupAttachmentRouting[routingKey] = groupId
-        }
-        let outcome = groupReassembler.feed(envelope: envelope, fromPeer: sender)
+        guard let outcome = feedGroupChunk(envelope, fromPeer: sender, groupId: groupId) else { return }
         switch outcome {
         case .progress:
             // Mid-attachment — quiet. The completion arm renders the
             // single chat row when every chunk has landed.
             break
         case .complete(let completion):
-            groupAttachmentRouting.removeValue(forKey: routingKey)
             let safeName = completion.sanitizedFilename
             let relPath = sandboxRelativePath(forURL: completion.url)
             if isTombstoned(scope: groupId, refs: [completion.attachmentId], author: sender) {
@@ -1368,8 +1340,10 @@ extension ChatStore {
                 sandboxRelativePath: relPath,
                 senderPeerId: sender,
             )
+            Storage.appendGroupMessage(groupId: groupId, newRow)
             Storage.upsertGroup(state.groups[gIdx])
             applyPendingActions(forNewRowId: newRow.id, groupAt: gIdx)
+            enforceReceivedAttachmentBudget()
             maybeFireBackgroundHaptic(forIncoming: .group(groupId: groupId))
             pzLog(
                 "[pizzini.group] received attachment \(safeName) (\(completion.totalSize) bytes,"
@@ -1377,7 +1351,44 @@ extension ChatStore {
             )
         case .rejected(let reason):
             pzLog("[pizzini.group] group reassembler rejected chunk: \(reason)")
+            if reason == .storageFailed, shouldReportStorageFailure(envelope.attachmentId) {
+                let name = state.groups[gIdx].members.first { $0.peerId == sender }?.displayName ?? short(sender)
+                appendGroupSystem(groupAt: gIdx, Self.fileNotSavedText(from: name))
+            }
         }
+    }
+
+    /// Route one group chunk to the reassembler. The first chunk of a transfer
+    /// fixes the group it belongs to; a sender who changes it mid-transfer
+    /// loses the transfer (nil). An entry exists only while the reassembler
+    /// holds the transfer open, so its limits bound this table too.
+    func feedGroupChunk(
+        _ envelope: FileChunkEnvelope, fromPeer sender: Data, groupId: Data
+    ) -> AttachmentReassembler.FeedResult? {
+        let routingKey = sender + envelope.attachmentId
+        if let prior = groupAttachmentRouting[routingKey], prior != groupId {
+            pzLog(
+                "[pizzini.group] groupFileChunk ← \(short(sender)):"
+                    + " groupId flip mid-attachment for aid=\(short(envelope.attachmentId))"
+                    + " (prior=\(short(prior)) new=\(short(groupId))) — discarding partial",
+            )
+            groupReassembler.discard(peer: sender, attachmentId: envelope.attachmentId)
+            groupAttachmentRouting.removeValue(forKey: routingKey)
+            return nil
+        }
+        let outcome = groupReassembler.feed(envelope: envelope, fromPeer: sender)
+        switch outcome {
+        case .progress:
+            groupAttachmentRouting[routingKey] = groupId
+        case .complete:
+            groupAttachmentRouting.removeValue(forKey: routingKey)
+        case .rejected:
+            // A duplicate of an open transfer leaves it open.
+            if !groupReassembler.isOpen(peer: sender, attachmentId: envelope.attachmentId) {
+                groupAttachmentRouting.removeValue(forKey: routingKey)
+            }
+        }
+        return outcome
     }
 
     // MARK: - Restore: never reuse a restored sender-key chain
@@ -2741,8 +2752,7 @@ extension ChatStore {
     }
 
     static func makeGroupMessageId() -> Data {
-        var bytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, 16, &bytes)
-        return Data(bytes)
+        // Nothing can be sent without an id; stop rather than reuse zeros.
+        try! randomBytes(16)
     }
 }

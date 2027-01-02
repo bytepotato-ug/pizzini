@@ -51,6 +51,7 @@ pub struct BuildRecord {
     pub git_sha: String,
     pub binary_size: u64,
     pub seq: u32,
+    pub signed_at: String,
 }
 
 /// The state a valid log leads to.
@@ -168,6 +169,7 @@ pub(crate) fn evaluate_with(
                         git_sha: git_sha.clone(),
                         binary_size: *binary_size,
                         seq: n as u32,
+                        signed_at: line.signed_at.clone(),
                     },
                 )),
             ),
@@ -188,6 +190,7 @@ pub(crate) fn evaluate_with(
                         git_sha: git_sha.clone(),
                         binary_size: *binary_size,
                         seq: *seq,
+                        signed_at: line.signed_at.clone(),
                     },
                 )),
             ),

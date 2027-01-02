@@ -107,12 +107,15 @@ tor-rtcompat = { version = "=0.48.0", optional = true, default-features = false,
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std"] }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 
+# Already in the graph through tokio; used for the effective user id when the SOCKS socket directory is checked.
+libc = { version = "0.2", optional = true }
+
 [features]
 default = []
 # Embedded Arti Tor client plus the in-process SOCKS5 server on a Unix
 # domain socket (module `tor`). Without it the `pizzini_tor_*` C ABI is
 # still exported but every call returns PIZZINI_ERR_UNSUPPORTED.
-arti = ["dep:arti-client", "dep:tor-rtcompat", "dep:tokio", "dep:rustls"]
+arti = ["dep:arti-client", "dep:tor-rtcompat", "dep:tokio", "dep:rustls", "dep:libc"]
 
 [build-dependencies]
 cbindgen = "0.29"

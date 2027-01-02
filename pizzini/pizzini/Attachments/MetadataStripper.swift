@@ -29,22 +29,61 @@ import PDFKit
 /// cleanly; we do not claim a fully-scrubbed PDF. Office formats
 /// (doc/docx/…) remain warn-only (no reliable in-process scrubber).
 enum MetadataStripper {
-    enum StripError: Error {
+    enum StripError: Error, Equatable {
         case decodeFailed
         case encodeFailed
+        /// A photo, video or audio format whose hidden information the app
+        /// cannot remove. The file is not sent; the caller shows a line that
+        /// names the formats which do work.
+        case unsupportedMedia
         case underlying(String)
     }
 
-    /// Top-level entry. Inspects extension/mime to decide which path,
-    /// returns the bytes to put on the wire (which may be the input
-    /// unchanged for pass-through tiers).
+    /// Top-level entry. Decides from the first bytes first and from the
+    /// extension second, because a renamed file keeps its metadata, and
+    /// returns the bytes to put on the wire (unchanged only for files that
+    /// are neither photo, video nor audio).
     static func stripped(_ data: Data, filename: String, mimeType: String) throws -> Data {
         let lowerExt = (FilenameSanitizer.trailingExtension(of: filename) ?? "")
             .lowercased()
+        let policy = MediaSniff.policy(forFilename: filename)
+        // Known formats that cannot be cleaned are refused whatever the
+        // file is called.
+        if policy == .refuse || MediaSniff.isRefused(data) || MediaSniff.isRefusedBrand(data) {
+            throw StripError.unsupportedMedia
+        }
+        if let container = MediaSniff.container(of: data) {
+            switch container {
+            case .jpeg, .png, .webp, .heif:
+                return try stripImageMetadata(data)
+            case .gif:
+                // PZ-L5: GIF gets a dedicated path, because its frame
+                // timing and loop count must survive the rebuild.
+                return try stripGIFMetadata(data)
+            case .isoMedia(let ext):
+                // AV stripping is async and needs a temp file round trip.
+                // The synchronous wrapper blocks the caller;
+                // ChatStore.sendFile dispatches off the main thread.
+                return try awaitAVStrip(data, ext: ext)
+            case .wave:
+                return try stripAudio(data, with: AudioTagStripper.stripWAV)
+            case .id3:
+                return try stripAudio(data, with: AudioTagStripper.stripID3)
+            }
+        }
+        // Raw MPEG and ADTS frames carry no magic number, so the name
+        // decides: tags are cut from both ends.
+        if lowerExt == "mp3" || lowerExt == "aac" {
+            return try stripAudio(data, with: AudioTagStripper.stripID3)
+        }
+        // A photo or video extension on bytes that match no container the
+        // app can clean: refuse, because what cannot be read cannot be cleaned.
+        if policy == .clean && lowerExt != "caf" {
+            throw StripError.decodeFailed
+        }
         // PZ-L5: PDF stays Tier-4 (authorLeakingDoc) for the attach-time
-        // warning, but we now strip its document-info dictionary on the
-        // way out. Handled before the media-tier guard since PDF is not a
-        // mediaStripAndWarn tier.
+        // warning, but its document-info dictionary is stripped on the way
+        // out.
         if lowerExt == "pdf" {
             return try stripPDFMetadata(data)
         }
@@ -60,33 +99,22 @@ enum MetadataStripper {
                 throw StripError.decodeFailed
             }
         }
-        let tier = AttachmentTierClassifier.tier(forFilename: filename)
-        guard tier == .mediaStripAndWarn else {
-            // Tier 1, 2, the rest of Tier 4 (Office), 5 → pass-through.
-            // We don't strip what we don't understand; the warning copy
-            // at attach/receive time is the user-facing safety net.
-            return data
-        }
-        if lowerExt == "gif" {
-            // PZ-L5: GIF gets a dedicated path — it can carry XMP /
-            // comment-extension author/software tags, but its frame
-            // timing + loop count live in the GIF property dictionary
-            // and must be preserved or the animation breaks.
-            return try stripGIFMetadata(data)
-        }
-        if Self.imageExtensions.contains(lowerExt) {
-            return try stripImageMetadata(data)
-        }
-        if Self.audioVideoExtensions.contains(lowerExt) {
-            // AV stripping is async + needs a temp file round-trip.
-            // The synchronous wrapper `awaitAVStrip` blocks the caller;
-            // ChatStore.sendFile dispatches off the main thread before
-            // calling.
-            return try awaitAVStrip(data, ext: lowerExt)
-        }
-        // Fall-through: a media-ish extension we don't have a pipeline
-        // for. Return as-is; the warning copy still applies.
+        // Tier 1, 2, the rest of Tier 4 (Office), 5: pass through. We do
+        // not strip what we do not understand; the warning copy at attach
+        // and receive time is the user-facing safety net.
         return data
+    }
+
+    // MARK: - Audio strip
+
+    private static func stripAudio(
+        _ data: Data, with rule: (Data) throws -> Data
+    ) throws -> Data {
+        do {
+            return try rule(data)
+        } catch {
+            throw StripError.decodeFailed
+        }
     }
 
     // MARK: - Image strip
@@ -258,10 +286,10 @@ enum MetadataStripper {
     /// can cleanly strip; we do not claim a fully-scrubbed PDF.
     private static func stripPDFMetadata(_ data: Data) throws -> Data {
         guard let doc = PDFDocument(data: data) else {
-            // Not a parseable PDF (corrupt, or mislabeled). Don't
-            // transform bytes we can't open — pass through; the
-            // attach-time warning still applies.
-            return data
+            // Not a parseable PDF (corrupt, or mislabeled). It may carry
+            // author and producer data that cannot be removed, and the
+            // sender would not learn that, so it is not sent.
+            throw StripError.decodeFailed
         }
         // Empty (not nil) so the re-serialized PDF carries an empty Info
         // dictionary instead of the original author/app/date fields.
@@ -315,7 +343,12 @@ enum MetadataStripper {
         // creation times the exporter writes anew.
         session.metadata = []
         session.metadataItemFilter = AVMetadataItemFilter.forSharing()
-        let outputFileType = avFileType(forExt: ext)
+        // An output type the exporter does not support must be an error,
+        // not an uncatchable Objective-C exception inside `export`.
+        guard let outputFileType = avFileType(forExt: ext),
+              session.supportedFileTypes.contains(outputFileType) else {
+            throw StripError.encodeFailed
+        }
 
         let semaphore = DispatchSemaphore(value: 0)
         var exportError: Error?
@@ -351,27 +384,24 @@ enum MetadataStripper {
         return out
     }
 
-    private static func avFileType(forExt ext: String) -> AVFileType {
+    private static func avFileType(forExt ext: String) -> AVFileType? {
         switch ext.lowercased() {
         case "mov": return .mov
         case "mp4", "m4v": return .mp4
         case "m4a": return .m4a
-        case "wav": return .wav
-        case "aac": return .m4a // .aac as MP4 audio container; bare ADTS .aac is rare on iOS.
-        case "mp3": return .mp3
-        default:    return .mp4
+        default:    return nil
         }
     }
 
     // MARK: - Extension sets
 
-    private static let imageExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "heic", "heif", "tiff", "tif", "webp",
+    /// Extensions of the still image formats the ImageIO rebuild cleans.
+    /// TIFF is not among them: its rebuild keeps tags the app cannot
+    /// reliably drop, so it is refused instead.
+    static let imageExtensions: Set<String> = [
+        "jpg", "jpeg", "jpe", "jfif", "png", "heic", "heif", "webp",
     ]
     private static let isoBaseMediaExtensions: Set<String> = [
         "mov", "mp4", "m4v", "m4a",
-    ]
-    private static let audioVideoExtensions: Set<String> = [
-        "mov", "mp4", "m4v", "m4a", "mp3", "wav", "aac",
     ]
 }

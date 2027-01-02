@@ -188,7 +188,9 @@ struct AttachmentThumbnailGuardsTests {
     private func writeFixture(bytes: Data, ext: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("pz-thumb-\(UUID().uuidString).\(ext)")
-        try bytes.write(to: url)
+        // Stored attachments are sealed; the guard reads the size from the
+        // sealed file, so the fixture is one.
+        try SealedFile.write(bytes, to: url, root: FileManager.default.temporaryDirectory, key: SealingTestSupport.key)
         return url
     }
 }

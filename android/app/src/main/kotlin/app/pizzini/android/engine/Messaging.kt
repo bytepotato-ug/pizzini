@@ -1,5 +1,6 @@
 package app.pizzini.android.engine
 
+import app.pizzini.android.trust.Verdict
 import app.pizzini.android.security.KeyProtection
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,8 @@ data class ConnectionState(
     val torPercent: Int = 0,
     val torReady: Boolean = false,
     val torFailed: Boolean = false,
+    /** Background work gave up; the app has to be opened again. */
+    val failed: Boolean = false,
     val relaysOnline: Int = 0,
     val relaysTotal: Int = 0,
 )
@@ -47,6 +50,8 @@ data class AttachmentInfo(
     val isImage: Boolean,
     val available: Boolean,
     val warning: FileWarning,
+    /** The phone could not write the file when it arrived. */
+    val saveFailed: Boolean = false,
 )
 
 sealed interface ChatRow {
@@ -170,7 +175,7 @@ data class RelayReport(
     val crateVersion: String,
     val gitSha: String,
     val binarySha256Hex: String,
-    val inTransparencyLog: Boolean,
+    val verdict: Verdict,
 )
 
 sealed interface AddResult {
@@ -183,7 +188,7 @@ sealed interface AddResult {
     /** The card is of a contact the user blocked (`MessengerError::Blocked`): unblock first. */
     data object Blocked : AddResult
     data object NotACard : AddResult
-    data class Failed(val message: String) : AddResult
+    data class Failed(val kind: ErrorKind) : AddResult
 }
 
 sealed interface SendResultUi {
@@ -392,6 +397,15 @@ interface Messaging {
     suspend fun removeLinkedDevice(id: Int): Boolean = false
     suspend fun removeAllOtherDevices(): Boolean = false
 
+    /**
+     * What a restored main device did with the devices its backup named, until the person has read it (null when there is nothing to
+     * tell). The notice sits on the linked devices screen.
+     */
+    val restoreReport: StateFlow<RestoreReportInfo?> get() = MutableStateFlow(null)
+
+    /** The person read the restore notice: the core forgets it and it does not come back. */
+    fun dismissRestoreReport() {}
+
     /** Set (`list` or `link`) when this device was removed from the account or a link was never confirmed: erase it. */
     val removedFromAccount: StateFlow<String?> get() = MutableStateFlow(null)
 }
@@ -409,6 +423,12 @@ data class IdentityLines(
     val pqFromCard: Boolean,
     val numberIsV2: Boolean,
 )
+
+/**
+ * After a restore on the main device: [kept] are the device numbers (2 to 5) that answered while the account was restored and stay on
+ * the list, [dropped] those of the backup's list that did not and were left off it.
+ */
+data class RestoreReportInfo(val kept: List<Int>, val dropped: List<Int>)
 
 /** One row of the list of linked devices. */
 data class OwnDeviceInfo(val id: Int, val name: String, val addedMillis: Long, val isLocal: Boolean)

@@ -16,6 +16,12 @@ use tokio::net::TcpStream;
 /// Tor can take a minute to build a rendezvous circuit; the client's own dial budget cuts in first.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The value of `--socks`.
+pub fn socks_address(value: Option<String>) -> Result<SocketAddr, String> {
+    let value = value.ok_or("--socks needs an address (host:port)")?;
+    value.parse().map_err(|_| format!("--socks: not an IP address and port: {value}"))
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct SocksConnector {
     pub proxy: SocketAddr,
@@ -82,6 +88,14 @@ async fn handshake(proxy: SocketAddr, host: &str, port: u16) -> io::Result<TcpSt
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_socks_address_that_cannot_be_read_is_an_error() {
+        assert!(super::socks_address(Some("127.0.0.1:9050".into())).is_ok());
+        for bad in [None, Some(String::new()), Some("localhost".into()), Some("127.0.0.1".into())] {
+            assert!(super::socks_address(bad.clone()).is_err(), "{bad:?}");
+        }
+    }
+
     use super::*;
     use tokio::net::TcpListener;
 

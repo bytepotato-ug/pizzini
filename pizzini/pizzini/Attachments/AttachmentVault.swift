@@ -15,8 +15,18 @@ import Foundation
 /// (the next `key()` derives again) or after it (the cache is cleared), and
 /// can never be overtaken by a stale store.
 nonisolated final class AttachmentVault: @unchecked Sendable {
-    /// The vault the app uses.
-    static let shared = AttachmentVault()
+    /// The vault the app uses. Only a debug build can swap it, so tests can
+    /// run without the real Keychain; a release build always has the one
+    /// vault that derives from the database seed.
+    nonisolated(unsafe) private(set) static var shared = AttachmentVault()
+
+    #if DEBUG
+    /// Replaces the shared vault. Meant to be called once, early, with a
+    /// fixed test key, so every file the process seals uses the same key.
+    static func installForTesting(_ vault: AttachmentVault) {
+        shared = vault
+    }
+    #endif
 
     private let lock = NSLock()
     private var cached: SymmetricKey?

@@ -17,6 +17,7 @@ import app.pizzini.android.storage.StorageMode
 import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.tempDir
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.trust.Verdict
 import app.pizzini.ffi.ClientTransport
 import app.pizzini.ffi.PizziniStorage
 import app.pizzini.ffi.PizziniStore
@@ -73,12 +74,14 @@ class PizziniEngineTest {
         fresh: Boolean = true,
         ownList: Boolean = true,
         counter: app.pizzini.ffi.RollbackCounterHost? = null,
+        trust: TransparencyLog = TransparencyLog.EMPTY,
+        wrapStorage: (app.pizzini.android.storage.AppStorage) -> app.pizzini.android.storage.AppStorage = { it },
     ): Node {
         val opened = StorageOpener.open(dir, wrapper, counter = counter)
         assertEquals(StorageMode.DATABASE, opened.mode)
-        val storage = opened.storage
+        val storage = wrapStorage(opened.storage)
         val store = if (fresh) PizziniEngine.createIdentity(storage) else PizziniEngine.restoreIdentity(storage)
-        val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(port, ownList))
+        val engine = PizziniEngine(store, storage, NoTor, trust, KeyProtection.SOFTWARE, options(port, ownList))
         cleanup += { engine.close() }
         engine.start()
         await("relay link") { engine.connection.value.takeIf { it.relaysOnline >= 1 } }
@@ -351,6 +354,36 @@ class PizziniEngineTest {
             send(bob, alice.id, "and me")
             await("Alice got the text under the old session") { msgs(alice, bob.id).singleOrNull { !it.outgoing && it.text == "and me" } }
             assertTrue(bob.engine.chat(alice.id).value.none { it is ChatRow.Session && it.renewed })
+        }
+    }
+
+    @Test
+    fun aRelayWithAWithdrawnBuildGetsNothingUntilItReportsAnotherOne() {
+        LoopbackRelay().use { relay ->
+            // The set the log of `a` reads: the test withdraws the running relay build and takes that back.
+            val withdrawn = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            val a = node(relay.port, trust = TransparencyLog(emptySet(), withdrawn, true, null))
+            val b = node(relay.port)
+            assertEquals(AddResult.Added(b.id), runBlocking { a.engine.addContact(b.card, "B") })
+            assertEquals(AddResult.Added(a.id), runBlocking { b.engine.addContact(a.card, "A") })
+            await("sessions") { a.engine.contacts.value.firstOrNull { it.sessionReady } }
+            await("sessions") { b.engine.contacts.value.firstOrNull { it.sessionReady } }
+            fun atB(text: String) = b.engine.chat(a.id).value.filterIsInstance<ChatRow.Message>().firstOrNull { it.text == text }
+            runBlocking { a.engine.sendText(b.id, "before") }
+            await("delivery") { atB("before") }
+
+            withdrawn += a.engine.relayReports.value.single().binarySha256Hex
+            a.engine.requestRelayStatus()
+            await("revoked") { a.engine.relayReports.value.firstOrNull { it.verdict == Verdict.REVOKED } }
+            runBlocking { a.engine.sendText(b.id, "held back") }
+            Thread.sleep(3_000)
+            assertNull(atB("held back"))
+
+            withdrawn.clear()
+            a.engine.requestRelayStatus()
+            await("no longer revoked") { a.engine.relayReports.value.firstOrNull { it.verdict == Verdict.MISMATCH } }
+            runBlocking { a.engine.sendText(b.id, "after") }
+            await("delivery after the block") { atB("after") }
         }
     }
 
@@ -657,10 +690,78 @@ class PizziniEngineTest {
         }
     }
 
+    /** Fails the first [failures] writes of a file, like a disk that is briefly or lastingly full. */
+    private class FullDisk(private val inner: app.pizzini.android.storage.AppStorage, var failures: Int) : app.pizzini.android.storage.AppStorage by inner {
+        override fun saveAttachment(id: String, data: ByteArray) {
+            if (failures-- > 0) throw java.io.IOException("no space left")
+            inner.saveAttachment(id, data)
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeWrittenIsSaidSoAndABriefFailureIsRetried() {
+        LoopbackRelay().use { relay ->
+            var disk: FullDisk? = null
+            val alice = node(relay.port)
+            val bob = node(relay.port, wrapStorage = { FullDisk(it, 0).also { d -> disk = d } })
+            pair(alice, bob, "Bob", "Alice")
+            val doc = ByteArray(2000) { 7 }
+            fun send(name: String): ChatRow.Message {
+                val file = (AttachmentPrep.prepare(name, null, doc.size.toLong()) { ByteArrayInputStream(doc) } as AttachmentPrep.Outcome.Ready).file
+                assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(bob.id, file, "") })
+                return await(name) { msgs(bob, alice.id).firstOrNull { it.attachment?.filename == name } }
+            }
+            disk!!.failures = 1
+            val retried = send("once.bin")
+            assertTrue(retried.attachment!!.available && !retried.attachment!!.saveFailed)
+            disk!!.failures = 2
+            val lost = send("twice.bin")
+            assertTrue(!lost.attachment!!.available && lost.attachment!!.saveFailed)
+        }
+    }
+
     /**
      * A voice note is the attachment iOS sends (PROTOCOL 12.4): `voice-note.caf`, `audio/opus`, only the chunks that play.
      * The note here is a real one from Apple's AudioToolbox, so this is also what an iPhone's note looks like on arrival.
      */
+    @Test
+    fun aContactBroughtByAnotherDeviceOfTheAccountCountsAsPasted() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            val bob = node(relay.port)
+            val carol = node(relay.port)
+            assertEquals(AddResult.Added(bob.id), runBlocking { alice.engine.addContact(bob.card, "Bob", true) })
+            alice.engine.noteAddedHow(bob.id, true)
+            // What the core does when the other device names a contact: it adds it without the app.
+            runBlocking { alice.engine.core.addContactCard(carol.card, false) }
+            alice.engine.handle(app.pizzini.ffi.MessengerEventRecord.AccountSynced("contactAdded"))
+            fun at(id: String) = alice.engine.contacts.value.firstOrNull { it.idHex == id }
+            assertEquals(Verification.PASTED, await("carol") { at(carol.id)?.takeIf { it.verification != Verification.UNKNOWN } }.verification)
+            assertEquals("a contact the app added keeps its origin", Verification.SCANNED, at(bob.id)!!.verification)
+        }
+    }
+
+    @Test
+    fun aConnectionLoopThatKeepsFailingGivesUpInsteadOfEndingTheProcess() {
+        val broken = object : TorRuntime by NoTor {
+            @Volatile var calls = 0
+            override fun status(): TorState {
+                calls++
+                error("broken")
+            }
+        }
+        val opened = StorageOpener.open(tempDir(), PlainKeyWrapper())
+        val store = PizziniEngine.createIdentity(opened.storage)
+        val engine = PizziniEngine(
+            store, opened.storage, broken, TransparencyLog.EMPTY, KeyProtection.SOFTWARE,
+            EngineOptions(transport = ClientTransport.LOOPBACK, failurePauseMillis = 1),
+        )
+        cleanup += { engine.close() }
+        engine.start()
+        await("the engine to give up") { engine.connection.value.takeIf { it.failed && !it.running } }
+        assertEquals("the first try and five more", 6, broken.calls)
+    }
+
     @Test
     fun aVoiceNoteTravelsAsTheAttachmentAnIphoneSends() {
         LoopbackRelay().use { relay ->

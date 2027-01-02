@@ -214,6 +214,9 @@ pub(crate) struct Tracker {
     /// The last generation handed to the counter (0 = none yet).
     pub written: std::sync::atomic::AtomicU64,
     pub failing: std::sync::atomic::AtomicBool,
+    /// While the fail-safe of a regression runs the outside value must stay where it is: the database is older than it, and a
+    /// push of the database's generation after a failed attempt would lower it and make the next open look in sync.
+    pub held: std::sync::atomic::AtomicBool,
 }
 
 impl Tracker {
@@ -223,6 +226,7 @@ impl Tracker {
             seen_changes: std::sync::atomic::AtomicI64::new(0),
             written: std::sync::atomic::AtomicU64::new(0),
             failing: std::sync::atomic::AtomicBool::new(false),
+            held: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -230,6 +234,9 @@ impl Tracker {
     /// reported through [`Status::counter_failing`] and tried again at the next commit.
     pub fn push(&self, generation: u64) {
         use std::sync::atomic::Ordering::SeqCst;
+        if self.held.load(SeqCst) {
+            return;
+        }
         if self.written.load(SeqCst) == generation && !self.failing.load(SeqCst) {
             return;
         }

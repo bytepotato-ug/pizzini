@@ -1,7 +1,7 @@
 //! Persistent push-token store.
 //!
 //! The relay's primary trust posture is "minimise forensic surface" —
-//! several in-memory maps (`routes`, `verify_keys`, `replays`,
+//! several in-memory maps (`routes`, `replays`,
 //! `hello_replays`) are still deliberately wiped on restart. Push
 //! tokens are one of two places where that posture costs the user
 //! something tangible: when the relay restarts, every paired device
@@ -245,19 +245,16 @@ impl PushTokenStore {
         let tokens_path = state_dir.join(TOKENS_FILE_NAME);
         let key_path = state_dir.join(KEY_FILE_NAME);
 
+        encrypted_file::tidy(&tokens_path);
+        encrypted_file::tidy(&key_path);
         let key = encrypted_file::load_or_create_key(&key_path, "push-token")?;
 
         let mut migrated = false;
         let map = match fs::read(&tokens_path) {
             Ok(bytes) => {
-                // Try the domain-AAD decrypt first; on failure (pre-
-                // file written without AAD), fall back to
-                // the no-AAD decrypt. Either way, the next persist
-                // writes the file back with AAD so subsequent reads
-                // take the fast path.
-                let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
-                    .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
+                let plaintext = encrypted_file::open_state(&key, &bytes, AAD, &tokens_path)?;
                 let doc: StoreDoc = serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &tokens_path)?;
                 if doc.version < DOC_VERSION {
                     // Written by a relay older than protocol version 4: every
                     // entry is for device 1. Keep the old file once.
@@ -402,6 +399,18 @@ impl PushTokenStore {
     /// re-registered a new endpoint in the meantime keeps it.
     pub fn remove_unified_push_if(&mut self, peer_id: &[u8], endpoint: &str) -> bool {
         let same = matches!(self.map.get(peer_id), Some(Entry { target: PushTarget::UnifiedPush(e), .. }) if e == endpoint);
+        if same {
+            self.map.remove(peer_id);
+            self.dirty = true;
+        }
+        same
+    }
+
+    /// Remove an APNs registration after APNs declared the token dead, but only
+    /// if it still holds that token: a device that registered a new one in the
+    /// meantime keeps it.
+    pub fn remove_apns_if(&mut self, peer_id: &[u8], token: &[u8]) -> bool {
+        let same = matches!(self.map.get(peer_id), Some(Entry { target: PushTarget::Apns(t), .. }) if t == token);
         if same {
             self.map.remove(peer_id);
             self.dirty = true;

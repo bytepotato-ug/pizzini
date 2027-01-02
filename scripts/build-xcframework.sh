@@ -204,4 +204,29 @@ xcodebuild -create-xcframework \
     ${mac_args[@]+"${mac_args[@]}"} \
     -output "$BUILD_DIR/$FRAMEWORK.xcframework"
 
+# Bind the finished framework to the source it was built from. The app's
+# build phase compares git_sha with HEAD and refuses a dirty or stale
+# build/ folder, so a framework from another commit (or edited after the
+# build) is not linked unnoticed. One line per slice library lets that
+# check, or a person, confirm the bytes too. The sha256 lines are sorted
+# by path in the C locale so the file is stable for the same inputs.
+echo "==> Writing build stamp"
+stamp_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
+    stamp_dirty=1
+else
+    stamp_dirty=0
+fi
+{
+    echo "git_sha=$stamp_sha"
+    echo "dirty=$stamp_dirty"
+    (
+        cd "$BUILD_DIR/$FRAMEWORK.xcframework"
+        find . -name "$LIB_NAME" -type f | sed 's|^\./||' | LC_ALL=C sort |
+            while IFS= read -r lib; do
+                echo "sha256=$(shasum -a 256 "$lib" | cut -d' ' -f1) $lib"
+            done
+    )
+} > "$BUILD_DIR/$FRAMEWORK.xcframework/PizziniBuildStamp.txt"
+
 echo "==> Done: $BUILD_DIR/$FRAMEWORK.xcframework"

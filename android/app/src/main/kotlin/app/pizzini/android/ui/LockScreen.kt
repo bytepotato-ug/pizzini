@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,19 +121,17 @@ fun LockScreen(lock: LockCoordinator) {
             modifier = Modifier.padding(top = 8.dp),
         )
         Spacer(Modifier.height(24.dp))
-        NoKeyboardLearning {
-            OutlinedTextField(
-                value = entry,
-                onValueChange = { if (!working) entry = it },
-                label = { Text(stringResource(R.string.passcode_56c371)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = { submit() }),
-                enabled = !working,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
-        }
+        PrivateTextField(
+            value = entry,
+            onValueChange = { if (!working) entry = it },
+            label = { Text(stringResource(R.string.passcode_56c371)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onGo = { submit() }),
+            enabled = !working,
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
         error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }

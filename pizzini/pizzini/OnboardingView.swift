@@ -89,24 +89,27 @@ struct OnboardingView: View {
             if allowed, step == .trial { step = .network }
         }
         .fullScreenCover(item: $restoreSheet) { sheet in
-            switch sheet {
-            case .transfer:
-                TransferFromOldPhoneView(
-                    onFinished: { restoreSheet = nil; step = .notifications },
-                    onCancel: { restoreSheet = nil },
-                )
-            case .link:
-                TransferFromOldPhoneView(
-                    kind: .linkedDevice,
-                    onFinished: { restoreSheet = nil; step = .notifications },
-                    onCancel: { restoreSheet = nil },
-                )
-            case .backup:
-                RestoreFromBackupView(
-                    onFinished: { restoreSheet = nil; step = .notifications },
-                    onCancel: { restoreSheet = nil },
-                )
+            Group {
+                switch sheet {
+                case .transfer:
+                    TransferFromOldPhoneView(
+                        onFinished: { restoreSheet = nil; step = .notifications },
+                        onCancel: { restoreSheet = nil },
+                    )
+                case .link:
+                    TransferFromOldPhoneView(
+                        kind: .linkedDevice,
+                        onFinished: { restoreSheet = nil; step = .notifications },
+                        onCancel: { restoreSheet = nil },
+                    )
+                case .backup:
+                    RestoreFromBackupView(
+                        onFinished: { restoreSheet = nil; step = .notifications },
+                        onCancel: { restoreSheet = nil },
+                    )
+                }
             }
+            .screenCaptureShielded()
         }
     }
 

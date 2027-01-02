@@ -46,13 +46,16 @@ impl PostImportTask {
 }
 
 /// Drop every libsignal session of `blob` (a persisted `DeviceStore`) and register each of `peers` again, so they stay known
-/// peers that need a new PreKey session. Returns the new blob. The identity key pair, the pre keys and everything that is not a
-/// session of a peer stay.
+/// peers that need a new PreKey session; the sessions to the own other devices go as well. Returns the new blob. The identity
+/// key pair, the pre keys and everything that is not a session of a peer stay.
 pub fn drop_restored_sessions(blob: &[u8], peers: &[Vec<u8>]) -> Result<Vec<u8>, SnapshotError> {
     let mut store = DeviceStore::from_serialized(blob).map_err(|_| SnapshotError::Storage("device store".into()))?;
     for peer in peers {
         store.invalidate_restored_peer(peer);
     }
+    // The sessions to the own other devices are as old as the backup as well.
+    let own = store.identity_public_bytes();
+    store.invalidate_restored_peer(&own);
     store.serialize().map_err(|_| SnapshotError::Storage("device store".into()))
 }
 

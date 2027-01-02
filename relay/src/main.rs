@@ -6,8 +6,9 @@
 //! - No client accounts and no plaintext message bodies.
 //! - Persist only encrypted restart-survival state needed for offline
 //!   delivery, APNs wakeups, and delivery-token/rate-limit continuity.
-//! - Keep peer-id-aware diagnostics behind `debug_assertions` so a release
-//!   relay does not write routing metadata to stdout/stderr.
+//! - Keep peer-id-aware diagnostics off unless the operator sets
+//!   `PIZZINI_RELAY_DIAG`, in every build profile, so a relay does not write
+//!   routing metadata to stdout/stderr.
 //!
 //! Dev workflows can override `PIZZINI_RELAY_BIND` for simulator/LAN
 //! testing. That exposes routing identifiers to the chosen network even
@@ -26,8 +27,8 @@
 //!   u8  protocol_version       (= 2; v1 clients are rejected)
 //!   u16 peer_id_len + peer_id_bytes
 //!   u16 verify_key_len + verify_key_bytes  (33 B; libsignal PublicKey
-//!                                            serialize() — recipient's
-//!                                            delivery-token verify key)
+//!                                            serialize(); signed as part of
+//!                                            the HELLO, not kept)
 //!
 //! SEND  (type = 2) — bidirectional. The payload is a sealed-sender
 //!                    envelope; the relay never sees from_id, message
@@ -125,11 +126,16 @@ mod devices;
 mod encrypted_file;
 mod out_queue;
 mod persist;
+mod persist_health;
+#[cfg(test)]
+mod provenance;
 mod pending_store;
 mod pq_pin_store;
 mod pq_verify;
 mod push_token_store;
 mod standing;
+#[cfg(test)]
+mod state_load_tests;
 mod unified_push;
 #[cfg(test)]
 mod up_e2e_tests;
@@ -138,6 +144,7 @@ mod wake_limit;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -326,8 +333,7 @@ const FRAME_RATE_REFILL_PER_SEC: f64 = 64.0;
 /// Protocol v3 adds the F-203 HELLO possession proof. The added fields
 /// (timestamp, nonce, signature) prevent a network-positioned attacker
 /// from squatting another peer's `peer_id` to drain that peer's queued
-/// mail or DoS third-party token-bearing SENDs by registering a wrong
-/// verify_key.
+/// mail or DoS third-party token-bearing SENDs.
 const PROTOCOL_VERSION: u8 = 3;
 /// Protocol v4 adds linked devices: HELLO carries a device id (inside the
 /// signed bytes, under its own tag) and every per-recipient piece of relay
@@ -724,6 +730,33 @@ struct PushSenders {
     /// Upper bound of the random delay before a wake-up (`PUSH_JITTER_MAX` in
     /// production; tests set it to zero).
     jitter_max: Duration,
+    stats: Arc<PushStats>,
+}
+
+/// How often the same APNs key rejection is written to the log.
+const AUTH_LOG_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// What became of the wake-ups. Counts only, for the report line.
+#[derive(Default)]
+struct PushStats {
+    ok: AtomicU64,
+    removed: AtomicU64,
+    failed: AtomicU64,
+    auth_rejected: AtomicU64,
+    auth_logged: std::sync::Mutex<Option<Instant>>,
+}
+
+impl PushStats {
+    /// Count a rejected provider token and say whether it is time for a log line.
+    fn note_auth_rejected(&self, now: Instant) -> bool {
+        self.auth_rejected.fetch_add(1, Ordering::Relaxed);
+        let mut last = self.auth_logged.lock().unwrap_or_else(|e| e.into_inner());
+        let due = last.is_none_or(|at| now.saturating_duration_since(at) >= AUTH_LOG_INTERVAL);
+        if due {
+            *last = Some(now);
+        }
+        due
+    }
 }
 
 /// REGISTER_PUSH kind byte (docs/PROTOCOL.md 7.10a). The legacy layout has no
@@ -750,43 +783,6 @@ struct ChannelConfig {
     /// Refuse legacy (plain) connections. Off until the operator decides that old apps are cut off.
     require: bool,
 }
-/// Per-recipient delivery-token verify key. Populated by the
-/// recipient's HELLO and refreshed on every successful
-/// `check_delivery_token` lookup. The value's `Instant` is the last
-/// time we touched the entry; the periodic GC prunes anything older
-/// than `VERIFY_KEY_TTL`.
-///
-/// Why time-based instead of remove-on-disconnect (the F-204 fix
-/// before fix-review): a SEND aimed at a recently-disconnected peer
-/// still needs the recipient's verify_key to pass `check_delivery_token`
-/// — otherwise the frame is dropped before reaching `enqueue_pending`,
-/// breaking the offline-message-delivery feature. Time-based GC
-/// preserves the verify_key for the full token TTL window AND bounds
-/// memory + linkability the same way: an attacker padding peer_ids
-/// gets entries that age out in `VERIFY_KEY_TTL`. N-002.
-type VerifyKeys = Arc<Mutex<HashMap<PeerId, (Vec<u8>, Instant)>>>;
-/// How long a verify_key entry lives without being touched. v1
-/// delivery tokens are gone, but verify_keys are still used for the
-/// sealed-sender `SenderCertificate` validation in libsignal and for
-/// matching BUNDLE_REQUEST → BUNDLE_RESPONSE. 30 days matches the
-/// previous baseline.
-const VERIFY_KEY_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// How often the GC walks the verify_keys table.
-const VERIFY_KEY_GC_INTERVAL: Duration = Duration::from_secs(60 * 60);
-/// PZ-M7: hard cardinality cap on the verify_keys table. Until now it was
-/// bounded only by `VERIFY_KEY_TTL` (30 days), so a sustained flood of
-/// fabricated identities — each landing one signed HELLO — could pile up
-/// entries that linger for a month. At the cap we refuse to register a
-/// *new* identity's verify_key (the HELLO still succeeds for online
-/// routing; only the persistent offline-delivery registration is
-/// deferred) but never evict an existing one: evicting would break the
-/// N-002 guarantee that a peer disconnected for under `VERIFY_KEY_TTL`
-/// keeps its key so inbound SENDs can still be queued. Same fail-closed
-/// shape as the `chain_seed_rate` / `PendingStore` distinct-key caps.
-/// 100k entries are a few MB: far more than the identities an honest relay
-/// sees (a handful to a few thousand), and the memory an attacker can make
-/// the process hold with fabricated identities stays small.
-const MAX_VERIFY_KEYS: usize = 100_000;
 type ChainValidators = Arc<Mutex<chain_validator_store::ChainValidatorStore>>;
 /// HELLO replay set: (peer_id, nonce) keys. Lookup runs on every
 /// HELLO (not every SEND), so the table stays in-memory and cheap.
@@ -815,19 +811,6 @@ const MAX_HELLO_REPLAYS: usize = 100_000;
 /// peer's own oldest entry is evicted, so one identity can only displace
 /// itself and a flood that wants to reach the global cap needs many identities.
 const MAX_HELLO_REPLAYS_PER_PEER: usize = 16;
-
-/// PZ-M7: admission rule shared by the two age-only anti-abuse tables
-/// (`verify_keys`, `hello_replays`). A key already present is always
-/// admitted (it is a refresh/update, not growth); a *new* key is
-/// admitted only while the table is below `cap`. At capacity the new key
-/// is refused rather than evicting an existing one — see the per-table
-/// constants for why eviction is the wrong call in each case. Pure +
-/// inlined so the boundary is one tested expression, not duplicated at
-/// each call site.
-#[inline]
-fn admits_new_soft_state(is_known: bool, current_len: usize, cap: usize) -> bool {
-    is_known || current_len < cap
-}
 
 /// SEND dedupe table: blake3 hash of sealed_ciphertext → Instant.
 /// Keyed under the HELLO-authenticated sender, so two distinct
@@ -1246,7 +1229,10 @@ async fn main() -> std::io::Result<()> {
                     pizzini_relay_channel::hex(&k.public().fingerprint()),
                 );
             }
-            println!("  post-quantum channel: plain connections {}", if require { "REFUSED" } else { "accepted (old apps)" });
+            println!(
+                "  post-quantum channel: plain connections {}",
+                if require { "REFUSED, HELLO v5 required" } else { "accepted (old apps)" }
+            );
         }
         Arc::new(ChannelConfig { keys, require })
     };
@@ -1292,17 +1278,32 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
+    let unified_hosts = match std::env::var("PIZZINI_RELAY_UNIFIED_PUSH_HOSTS") {
+        Err(std::env::VarError::NotPresent) => None,
+        value => Some(
+            value
+                .map_err(|_| "not readable as text".to_string())
+                .and_then(|v| unified_push::parse_allowed_hosts(&v))
+                .map_err(|e| {
+                    eprintln!("[pizzini-relay] FATAL: PIZZINI_RELAY_UNIFIED_PUSH_HOSTS: {e}");
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad PIZZINI_RELAY_UNIFIED_PUSH_HOSTS")
+                })?,
+        ),
+    };
     let unified = match std::env::var("PIZZINI_RELAY_UNIFIED_PUSH").ok().as_deref() {
         Some("off") | Some("0") | Some("false") => {
             println!("  unified push: disabled (PIZZINI_RELAY_UNIFIED_PUSH=off)");
             None
         }
         _ => {
-            println!("  unified push: enabled (https endpoints on port 443 of public hosts only)");
-            Some(Arc::new(UnifiedPushClient::new()))
+            match &unified_hosts {
+                Some(hosts) => println!("  unified push: enabled (https endpoints on port 443 of these hosts only: {})", hosts.join(", ")),
+                None => println!("  unified push: enabled (https endpoints on port 443 of public hosts only)"),
+            }
+            Some(Arc::new(UnifiedPushClient::new().restricted_to(unified_hosts)))
         }
     };
-    let senders = PushSenders { apns, unified, jitter_max: PUSH_JITTER_MAX };
+    let senders = PushSenders { apns, unified, jitter_max: PUSH_JITTER_MAX, stats: Arc::default() };
 
     let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
     // Persistent push-token store. Built before the listener starts so
@@ -1373,7 +1374,6 @@ async fn main() -> std::io::Result<()> {
         pending_store_inst.peers_with_queues(),
     );
     let pending: Pending = Arc::new(Mutex::new(pending_store_inst));
-    let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
     let hello_replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
     // SEND dedupe across client reconnects. In-memory only; a
     // process bounce wipes the table, which is fine — a SEND that
@@ -1436,6 +1436,7 @@ async fn main() -> std::io::Result<()> {
     let chain_validators: ChainValidators = Arc::new(Mutex::new(chain_validator_inst));
     // Read once; a rollout switch, off unless set.
     let hashcash_accept_v1 = parse_hashcash_accept_v1(std::env::var("PIZZINI_RELAY_HASHCASH_ACCEPT_V1").ok().as_deref());
+    println!("  peer diagnostics: {}", if relay_diag_enabled() { "ON (PIZZINI_RELAY_DIAG)" } else { "OFF" });
     println!(
         "  hashcash: requester-bound proofs; previous (recipient and hour only) proofs {} (override: PIZZINI_RELAY_HASHCASH_ACCEPT_V1=1)",
         if hashcash_accept_v1 { "accepted" } else { "refused" },
@@ -1481,7 +1482,6 @@ async fn main() -> std::io::Result<()> {
     spawn_pending_gc(pending.clone());
     spawn_chain_validator_gc(chain_validators.clone());
     spawn_hello_replay_gc(hello_replays.clone());
-    spawn_verify_keys_gc(verify_keys.clone());
     spawn_push_tokens_gc(push_tokens.clone());
     spawn_bundle_req_rate_gc(bundle_req_rate.clone());
     spawn_chain_seed_rate_gc(chain_seed_rate.clone());
@@ -1517,17 +1517,12 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    spawn_stats(conns.clone(), pending.clone(), chain_validators.clone(), device_auth.clone(), pq_pins.clone(), push_tokens.clone());
+    spawn_stats(conns.clone(), pending.clone(), chain_validators.clone(), device_auth.clone(), pq_pins.clone(), push_tokens.clone(), senders.stats.clone());
 
-    // Graceful-shutdown signal. SIGINT (Ctrl-C) and SIGTERM (systemd
-    // `systemctl stop`) both end the accept loop and let spawned
-    // per-connection tasks drain naturally as their clients close
-    // sockets. Previous behaviour was `loop { accept }` with no
-    // signal handling — `systemctl stop` waited the full
-    // `TimeoutStopSec` and then SIGKILLed, losing whatever frames
-    // were in flight. New shape: select between accept and signal;
-    // signal-side branch breaks the loop, the function returns, and
-    // tokio's runtime drop waits for in-flight tasks to finish.
+    // SIGINT (Ctrl-C) and SIGTERM (`systemctl stop`) end the accept loop.
+    // The function then returns and the runtime drops every task where it
+    // stands, open connections included; a store that has unwritten changes
+    // writes them when it is dropped.
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     // Registered once: a signal that arrives while the loop pauses after a
     // failed accept is still seen on the next turn.
@@ -1581,7 +1576,6 @@ async fn main() -> std::io::Result<()> {
                 let routes = routes.clone();
                 let push_tokens = push_tokens.clone();
                 let pending = pending.clone();
-                let verify_keys = verify_keys.clone();
                 let chain_validators_h = chain_validators.clone();
                 let hello_replays = hello_replays.clone();
                 let bundle_req_rate_h = bundle_req_rate.clone();
@@ -1605,7 +1599,6 @@ async fn main() -> std::io::Result<()> {
                         routes,
                         push_tokens,
                         pending,
-                        verify_keys,
                         chain_validators_h,
                         hello_replays,
                         bundle_req_rate_h,
@@ -1625,7 +1618,7 @@ async fn main() -> std::io::Result<()> {
                     )
                     .await
                     {
-                        eprintln!("[{peer_addr}] connection closed: {e}");
+                        dev_peer_elog!("[{peer_addr}] connection closed: {e}");
                     }
                 });
             }
@@ -1635,11 +1628,12 @@ async fn main() -> std::io::Result<()> {
 }
 
 /// Minimal HTTP/1.1 health endpoint. Replies with one of:
-///   `GET /healthz`  → `200 {"status":"ok"}`
+///   `GET /healthz`  → `200 {"status":"ok"}`, or `503 {"status":"degraded"}`
+///                     while a state file cannot be written
 ///   anything else   → `404 not found`
 ///
 /// PZ-M4 + PRIVACY: this used to take five hot-path locks per request
-/// (routes, pending, push_tokens, verify_keys, chain_validators) and
+/// (routes, pending, push_tokens, chain validators and one more) and
 /// return their counts. Two problems with that:
 ///   - Lock contention. The relay's hot paths (frame dispatch, token
 ///     validation, offline-queue mutation) compete for those same
@@ -1647,12 +1641,12 @@ async fn main() -> std::io::Result<()> {
 ///     each. A monitoring agent polling /healthz at any meaningful
 ///     frequency could DoS legitimate traffic.
 ///   - User-population leak. `connections`, `pending_frames`,
-///     `push_tokens`, `verify_keys`, `chain_validators` together
+///     `push_tokens`, `chain_validators` together
 ///     publish live deployment scale + activity to anyone who can
 ///     reach the health bind. The health endpoint is loopback-only by
 ///     default, but the leak is unnecessary either way — liveness
 ///     does not require population data.
-/// Returning a static `{"status":"ok"}` removes both. A monitoring
+/// An answer that takes no store lock and holds no count removes both. A monitoring
 /// agent that needs counters can run a privileged sidecar that reads
 /// process metrics; the relay itself doesn't publish them.
 async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
@@ -1700,13 +1694,12 @@ async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
                 .next()
                 .map(|line| line.starts_with("GET /healthz"))
                 .unwrap_or(false);
-            let body = if is_healthz {
-                // Static — no locks, no user-population data.
-                String::from("{\"status\":\"ok\"}\n")
-            } else {
-                String::from("not found\n")
+            // No user-population data: only whether the state reaches the disk.
+            let (status_line, body) = match (is_healthz, persist_health::HEALTH.degraded()) {
+                (false, _) => ("404 Not Found", "not found\n"),
+                (true, false) => ("200 OK", "{\"status\":\"ok\"}\n"),
+                (true, true) => ("503 Service Unavailable", "{\"status\":\"degraded\"}\n"),
             };
-            let status_line = if is_healthz { "200 OK" } else { "404 Not Found" };
             let resp = format!(
                 "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
@@ -1742,7 +1735,8 @@ fn spawn_pending_gc(pending: Pending) {
             match store.gc_expired() {
                 Ok(0) => {}
                 Ok(n) => dev_peer_log!("pending: GC dropped {n} expired frames"),
-                Err(e) => eprintln!("[pizzini-relay] warn: pending GC persist failed: {e}"),
+                // Reported by `persist_health`.
+                Err(_) => {}
             }
         }
     });
@@ -1758,6 +1752,7 @@ fn spawn_stats(
     device_auth: DeviceAuth,
     pq_pins: PqPins,
     push_tokens: PushTokens,
+    push: Arc<PushStats>,
 ) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CONN_STATS_INTERVAL);
@@ -1766,7 +1761,10 @@ fn spawn_stats(
         loop {
             tick.tick().await;
             let p = pending.lock().await.stats();
-            let chains_evicted = chain_validators.lock().await.evicted();
+            let (chains_evicted, journal_damaged_bytes) = {
+                let c = chain_validators.lock().await;
+                (c.evicted(), c.journal_damaged_bytes())
+            };
             let auth_evicted = device_auth.lock().await.evicted();
             let pins_evicted = pq_pins.lock().await.evicted();
             let (push_evicted, push_refused) = {
@@ -1778,10 +1776,16 @@ fn spawn_stats(
                 pool_refused: p.pool_refused,
                 queue_evicted: p.queue_evicted,
                 chains_evicted,
+                journal_damaged_bytes,
+                persist_failures: persist_health::HEALTH.failures(),
                 pins_evicted,
                 auth_evicted,
                 push_evicted,
                 push_refused,
+                push_ok: push.ok.load(Ordering::Relaxed),
+                push_removed: push.removed.load(Ordering::Relaxed),
+                push_failed: push.failed.load(Ordering::Relaxed),
+                push_auth_rejected: push.auth_rejected.load(Ordering::Relaxed),
                 accept_errors: accept_policy::accept_errors(),
             };
             println!("stats: {}", conns.stats.line(&stores));
@@ -1808,9 +1812,9 @@ fn spawn_store_flush(
         tick.tick().await;
         loop {
             tick.tick().await;
-            persist::flush_off_lock(&pending, "pending").await;
-            persist::flush_off_lock(&bundle_req_rate, "bundle-req-rate").await;
-            persist::flush_off_lock(&push_tokens, "push-tokens").await;
+            persist::flush_off_lock(&pending).await;
+            persist::flush_off_lock(&bundle_req_rate).await;
+            persist::flush_off_lock(&push_tokens).await;
         }
     });
 }
@@ -1823,6 +1827,36 @@ struct Handshaken {
     /// Devices a newer list took out of the account.
     removed_devices: Vec<u8>,
     tier: Tier,
+}
+
+/// Add one to a counter of the report line.
+fn count(counter: &std::sync::atomic::AtomicU64) {
+    counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Counts one refusal when dropped: in the class named last, or in none.
+struct Tally<'a>(std::cell::Cell<Option<&'a std::sync::atomic::AtomicU64>>);
+
+impl<'a> Tally<'a> {
+    fn new(class: &'a std::sync::atomic::AtomicU64) -> Self {
+        Self(std::cell::Cell::new(Some(class)))
+    }
+
+    fn is(&self, class: &'a std::sync::atomic::AtomicU64) {
+        self.0.set(Some(class));
+    }
+
+    fn dismiss(&self) {
+        self.0.set(None);
+    }
+}
+
+impl Drop for Tally<'_> {
+    fn drop(&mut self) {
+        if let Some(class) = self.0.get() {
+            count(class);
+        }
+    }
 }
 
 /// Everything from the first byte up to and including the admission of the
@@ -1838,6 +1872,8 @@ async fn handshake(
     pq_pins: &PqPins,
     channel: &Arc<ChannelConfig>,
     peer_addr: SocketAddr,
+    stats: &conn_registry::ConnStats,
+    saw_byte: &mut bool,
 ) -> std::io::Result<Handshaken> {
     stream.set_nodelay(true)?;
     // The first byte tells the two kinds of client apart (docs/PROTOCOL.md 7.14.2): a legacy stream starts with the high byte
@@ -1846,10 +1882,17 @@ async fn handshake(
     let mut first_byte = [0u8; 1];
     let peeked = tokio::time::timeout(HELLO_READ_TIMEOUT, stream.peek(&mut first_byte))
         .await
-        .map_err(|_| invalid("first byte timed out"))??;
+        .map_err(|_| {
+            count(&stats.first_byte_timeouts);
+            invalid("first byte timed out")
+        })??;
     if peeked == 0 {
+        count(&stats.closed_before_first_byte);
         return Err(invalid("closed before the first byte"));
     }
+    *saw_byte = true;
+    // Anything that ends the HELLO phase from here on without a class of its own.
+    let other = Tally::new(&stats.hello_refused_other);
     let mut channel_binding: Option<[u8; 32]> = None;
     let (mut reader, mut writer): (Box<dyn tokio::io::AsyncRead + Unpin + Send>, Box<dyn tokio::io::AsyncWrite + Unpin + Send>) =
         if first_byte[0] == pizzini_relay_channel::MAGIC {
@@ -1859,7 +1902,10 @@ async fn handshake(
             // The handshake is bounded by the same timeout as a legacy HELLO.
             let (ch, _key_id) = tokio::time::timeout(HELLO_READ_TIMEOUT, pizzini_relay_channel::stream::accept(stream, &channel.keys))
                 .await
-                .map_err(|_| invalid("channel handshake timed out"))?
+                .map_err(|_| {
+                    other.is(&stats.hello_timeouts);
+                    invalid("channel handshake timed out")
+                })?
                 .map_err(|e| {
                     eprintln!("[{peer_addr}] channel handshake refused: {e}");
                     e
@@ -1891,7 +1937,13 @@ async fn handshake(
             idle_closed: None,
         },
     )
-    .await?;
+    .await
+    .inspect_err(|e| {
+        // The frame's own time limit runs out together with the phase's.
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            other.is(&stats.hello_timeouts);
+        }
+    })?;
     if first.is_empty() || first[0] != FRAME_TYPE_HELLO {
         return Err(invalid("first frame must be HELLO"));
     }
@@ -1903,7 +1955,7 @@ async fn handshake(
         e
     })?;
     // F-203: verify the possession proof BEFORE writing anything to the
-    // global routes / verify_keys tables. A failure here means the
+    // routing table. A failure here means the
     // HELLO came from someone who doesn't hold the IdentityKey private
     // half — typically a network attacker squatting another peer's
     // peer_id to drain queued mail or DoS token verification.
@@ -1912,6 +1964,7 @@ async fn handshake(
         (Some(pq), Some(binding)) => match verify_hello_v5(&parsed_hello, pq, &binding, &hello_replays).await {
             Ok(f) => Some(f),
             Err(e) => {
+                other.is(&stats.hello_refused_proof);
                 eprintln!("[{peer_addr}] HELLO v5 proof rejected: {e}");
                 return Err(invalid(&format!("HELLO v5 proof failed: {e}")));
             }
@@ -1922,12 +1975,23 @@ async fn handshake(
         }
         (None, _) => {
             if let Err(e) = verify_hello_possession_proof(&parsed_hello, &hello_replays).await {
+                other.is(&stats.hello_refused_proof);
                 eprintln!("[{peer_addr}] HELLO possession proof rejected: {e}");
                 return Err(invalid(&format!("HELLO possession proof failed: {e}")));
             }
             None
         }
     };
+    // A relay that requires the channel takes only HELLO v5: v3 and v4 name no
+    // channel, so their bytes, seen at one relay, would be good inside a channel
+    // of this one. Only a peer that proved its identity key is told, and this
+    // stands before the pin check, whose notice would suggest that waiting helps.
+    if channel.require && proven_fingerprint.is_none() {
+        other.is(&stats.hello_refused_v5);
+        eprintln!("[{peer_addr}] HELLO v{} refused: this relay requires v5", parsed_hello.version);
+        send_refusal(&mut writer, REFUSED_V5_REQUIRED, 0).await;
+        return Err(invalid("HELLO refused: this relay requires v5"));
+    }
     // A HELLO that the post-quantum pin refuses (v3 or v4 for a pinned peer, v5 with another `F`) is refused HERE, before device admission, so that the
     // client gets the notice of 7.14.5a (the device-auth refusal is silent). Read only: nothing is committed.
     {
@@ -1938,6 +2002,7 @@ async fn handshake(
             None => pins.admit_plain(&parsed_hello.peer_id, now),
         };
         if let Err(r) = early {
+            other.is(&stats.hello_refused_pin);
             eprintln!("[{peer_addr}] HELLO refused by the post-quantum pin: {}", r.text());
             let days = pins.days_left(&parsed_hello.peer_id, now);
             drop(pins);
@@ -1952,6 +2017,7 @@ async fn handshake(
     let (removed_devices, tier) = match admit_hello_devices(&parsed_hello, device_auth).await {
         Ok(r) => r,
         Err(why) => {
+            other.is(&stats.hello_refused_device);
             eprintln!("[{peer_addr}] HELLO refused by device authentication: {why}");
             return Err(invalid(&format!("HELLO refused: {why}")));
         }
@@ -1966,6 +2032,7 @@ async fn handshake(
             None => pins.admit_plain(&parsed_hello.peer_id, now),
         };
         if let Err(r) = verdict {
+            other.is(&stats.hello_refused_pin);
             eprintln!("[{peer_addr}] HELLO refused by the post-quantum pin: {}", r.text());
             // Tell the client WHY before closing (docs/PROTOCOL.md 7.14.5a), so it can show a calm explanation and back off
             // instead of looping. Only a peer that proved possession of its identity key (and `Q_id`) ever gets here, and the
@@ -1976,6 +2043,7 @@ async fn handshake(
             return Err(invalid(&format!("HELLO refused: {}", r.text())));
         }
     }
+    other.dismiss();
     Ok(Handshaken { reader, writer, hello: parsed_hello, removed_devices, tier })
 }
 
@@ -1985,7 +2053,6 @@ async fn handle_connection(
     routes: Routes,
     push_tokens: PushTokens,
     pending: Pending,
-    verify_keys: VerifyKeys,
     chain_validators: ChainValidators,
     hello_replays: HelloReplays,
     bundle_req_rate: BundleReqRate,
@@ -2010,16 +2077,19 @@ async fn handle_connection(
     // One time limit for the whole of the HELLO phase, and the same `kill`
     // that ends a connection later ends it here: without it making room would
     // not reach a connection that is stalled in the handshake.
+    let mut saw_byte = false;
     let hs = tokio::select! {
         r = tokio::time::timeout(
             HELLO_READ_TIMEOUT,
-            handshake(stream, &hello_replays, &device_auth, &pq_pins, &channel, peer_addr),
-        ) => r.map_err(|_| invalid("HELLO phase timed out"))??,
+            handshake(stream, &hello_replays, &device_auth, &pq_pins, &channel, peer_addr, &conns.stats, &mut saw_byte),
+        ) => r.map_err(|_| {
+            count(if saw_byte { &conns.stats.hello_timeouts } else { &conns.stats.first_byte_timeouts });
+            invalid("HELLO phase timed out")
+        })??,
         _ = kill.notified() => return Err(invalid("closed to make room")),
     };
     let Handshaken { mut reader, mut writer, hello: parsed_hello, removed_devices, tier } = hs;
     let peer_id = parsed_hello.peer_id;
-    let verify_key = parsed_hello.verify_key;
     // The version of the connection is the layout of its addressed frames: a v5 connection addresses like v4.
     let version = parsed_hello.version.min(PROTOCOL_VERSION_V4);
     let device = parsed_hello.device_id;
@@ -2052,37 +2122,9 @@ async fn handle_connection(
         let _ = push_tokens.lock().await.remove(&k);
     }
     let peer_hex = hex(&peer_id);
-    // Register / overwrite the recipient's verify key. Token-bearing
-    // SENDs/ACKs to this peer get verified against the latest entry,
-    // so a peer rotating its identity wipes any older stash without a
-    // separate revocation flow. The `Instant` is the GC's last-touched
-    // marker; refreshed on every successful check_delivery_token
-    // lookup so a peer with active inbound traffic stays cached even
-    // when offline themselves.
-    {
-        let mut vk = verify_keys.lock().await;
-        // PZ-M7: refuse a brand-new identity once the table is full,
-        // rather than evicting an existing recipient (which would break
-        // N-002 offline delivery). An already-known peer always refreshes.
-        let is_known = vk.contains_key(&peer_id);
-        if admits_new_soft_state(is_known, vk.len(), MAX_VERIFY_KEYS) {
-            vk.insert(peer_id.clone(), (verify_key, Instant::now()));
-        } else {
-            dev_peer_elog!(
-                "[{peer_addr}] verify-key table at cap ({MAX_VERIFY_KEYS}); refusing new \
-                 identity {} — online routing still works, offline-delivery registration \
-                 deferred until TTL frees a slot",
-                short_hex(&peer_id),
-            );
-        }
-    }
-    // Gate peer-id-bearing log lines behind
-    // `dev_peer_log!` so the relay's "no per-peer log lines in
-    // production" hard rule is enforced in code, not just policy.
-    // `dev_peer_log!` is a no-op when `debug_assertions` is off
-    // (i.e. `cargo build --release`). Operators who want full logs
-    // can run debug builds.
-    dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified, verify key registered)", short_hex(&peer_id));
+    // Peer-id-bearing lines go through `dev_peer_log!`, which prints only
+    // with `PIZZINI_RELAY_DIAG` set.
+    dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified)", short_hex(&peer_id));
 
     // The standing of the identity at the time of its HELLO decides which share
     // of the outbound budget the connection counts against.
@@ -2146,6 +2188,10 @@ async fn handle_connection(
         }
     };
 
+    if read_result.is_err() {
+        count(&conns.stats.connection_errors);
+    }
+
     // Read side closed → this connection is done. Remove our route entry
     // *if* it still belongs to us (a newer HELLO from the same peer would
     // have replaced it). Then cancel the writer task. After both Senders
@@ -2160,16 +2206,6 @@ async fn handle_connection(
             map.remove(&route_key);
         }
     }
-    // N-002: verify_keys[peer_id] is NOT eagerly removed on disconnect.
-    // The pre-fix-review F-204 patch did that, which broke offline
-    // delivery — incoming SENDs to a recently-disconnected peer rely
-    // on `check_delivery_token` finding the recipient's verify_key,
-    // and a missing key dropped the frame BEFORE `enqueue_pending`
-    // could queue it. Verify_keys lifetime is now governed by
-    // `spawn_verify_keys_gc`, which prunes entries unused for
-    // `VERIFY_KEY_TTL` (= token TTL = 30d). This bounds memory and
-    // post-mortem linkability the same way (entries age out) without
-    // breaking delivery to peers in their first 30d of disconnect.
     // The pump is asked to stop, not aborted: one that holds frames taken out
     // of the offline queue must put the ones the connection did not take back
     // first. The wait is bounded; the pump only waits for short locks.
@@ -2410,7 +2446,8 @@ async fn read_loop(
                 let registration = match parse_register_push(&frame[1..], senders.unified.as_deref()) {
                     Ok(t) => t,
                     Err(e) => {
-                        eprintln!("malformed REGISTER_PUSH: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed REGISTER_PUSH: {e}");
                         continue;
                     }
                 };
@@ -2457,7 +2494,8 @@ async fn read_loop(
                 let reg = match parse_register_chain(&frame[1..], self_id) {
                     Ok(r) => r,
                     Err(e) => {
-                        eprintln!("malformed REGISTER_CHAIN: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed REGISTER_CHAIN: {e}");
                         // A body of the right shape with a step version byte
                         // that does not exist is answered; any other malformed
                         // body is not, there is no chain to name.
@@ -2489,6 +2527,7 @@ async fn read_loop(
                         short_hex(self_id),
                     ),
                     chain_validator_store::RegisterOutcome::Conflict => {
+                        count(&conns.stats.register_conflict);
                         dev_peer_elog!(
                             "REGISTER_CHAIN from {}: chain_id conflict; ignoring",
                             short_hex(self_id),
@@ -2496,6 +2535,7 @@ async fn read_loop(
                         notices.try_notice(NOTICE_REG_CONFLICT, &reg.chain_id);
                     }
                     chain_validator_store::RegisterOutcome::BadLength => {
+                        count(&conns.stats.register_refused);
                         dev_peer_elog!(
                             "REGISTER_CHAIN from {}: bad length {} (max {})",
                             short_hex(self_id),
@@ -2504,11 +2544,12 @@ async fn read_loop(
                         );
                         notices.try_notice(NOTICE_REG_BAD_LENGTH, &reg.chain_id);
                     }
-                    chain_validator_store::RegisterOutcome::BadDevice => dev_peer_elog!(
-                        "REGISTER_CHAIN from {}: bad device id",
-                        short_hex(self_id),
-                    ),
+                    chain_validator_store::RegisterOutcome::BadDevice => {
+                        count(&conns.stats.register_refused);
+                        dev_peer_elog!("REGISTER_CHAIN from {}: bad device id", short_hex(self_id));
+                    }
                     chain_validator_store::RegisterOutcome::BadVersion => {
+                        count(&conns.stats.register_refused);
                         dev_peer_elog!(
                             "REGISTER_CHAIN from {}: chain step version {} not accepted",
                             short_hex(self_id),
@@ -2524,14 +2565,16 @@ async fn read_loop(
                 // stays, as for the other malformed small frames.
                 let body = &frame[1..];
                 if body.len() != DEREGISTER_CHAIN_BODY_LEN {
-                    eprintln!("malformed DEREGISTER_CHAIN: {} body bytes", body.len());
+                    count(&conns.stats.malformed_frames);
+                    dev_peer_elog!("malformed DEREGISTER_CHAIN: {} body bytes", body.len());
                     continue;
                 }
                 let mut chain_id = [0u8; chain_validator_store::CHAIN_ID_LEN];
                 chain_id.copy_from_slice(&body[..chain_validator_store::CHAIN_ID_LEN]);
                 let mode = body[chain_validator_store::CHAIN_ID_LEN];
                 if mode > chain_validator_store::DEREGISTER_RETIRE {
-                    eprintln!("malformed DEREGISTER_CHAIN: unknown mode {mode}");
+                    count(&conns.stats.malformed_frames);
+                    dev_peer_elog!("malformed DEREGISTER_CHAIN: unknown mode {mode}");
                     continue;
                 }
                 match deregister_chain(chain_validators, self_id, self_device, &chain_id, mode).await {
@@ -2566,12 +2609,14 @@ async fn read_loop(
                         PUSH_KIND_APNS => Some(PushKind::Apns),
                         PUSH_KIND_UNIFIED_PUSH => Some(PushKind::UnifiedPush),
                         k => {
-                            eprintln!("malformed DEREGISTER_PUSH: unknown kind {k}");
+                            count(&conns.stats.malformed_frames);
+                            dev_peer_elog!("malformed DEREGISTER_PUSH: unknown kind {k}");
                             continue;
                         }
                     },
                     n => {
-                        eprintln!("malformed DEREGISTER_PUSH: trailing {} bytes", n - 1);
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed DEREGISTER_PUSH: trailing {} bytes", n - 1);
                         continue;
                     }
                 };
@@ -2601,7 +2646,8 @@ async fn read_loop(
                 let parsed = match parse_sealed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed sealed frame: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed sealed frame: {e}");
                         continue;
                     }
                 };
@@ -2735,10 +2781,10 @@ async fn read_loop(
                             short_hex(&parsed.to_id),
                             parsed.ttl_seconds,
                         );
-                        if maybe_send_push(&to_key, &chain_id, push_tokens, &senders, push_gate).await
-                            == WakeOutcome::Limited
+                        if let WakeOutcome::Limited(kind) =
+                            maybe_send_push(&to_key, &chain_id, push_tokens, &senders, push_gate).await
                         {
-                            defer_wake(&to_key, chain_id, push_tokens, &senders, push_gate, routes, pending);
+                            defer_wake(&to_key, chain_id, kind, push_tokens, &senders, push_gate, routes, pending);
                         }
                     }
                 } else {
@@ -2755,7 +2801,8 @@ async fn read_loop(
                 let parsed = match parse_bundle_request_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed bundle request: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed bundle request: {e}");
                         continue;
                     }
                 };
@@ -2763,6 +2810,7 @@ async fn read_loop(
                     continue;
                 }
                 if parsed.from_id != self_id || parsed.from_device != self_device {
+                    count(&conns.stats.spoofed_from);
                     dev_peer_elog!(
                         "rejecting bundle request with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -2779,12 +2827,12 @@ async fn read_loop(
                     hashcash_accept_v1,
                 ) {
                     Some(HashcashProof::Current) => {}
-                    Some(HashcashProof::Legacy) => {
-                        // No peer in the line: it only tells the operator
-                        // when the transition switch can be removed.
-                        eprintln!("hashcash v1 proof accepted (legacy)");
-                    }
+                    // Tells the operator when the transition switch can be removed.
+                    Some(HashcashProof::Legacy) => count(&conns.stats.hashcash_v1_accepted),
                     None => {
+                        let v1 = !hashcash_accept_v1
+                            && verify_hashcash(&parsed.to_id, &parsed.from_id, parsed.hashcash_nonce, true).is_some();
+                        count(if v1 { &conns.stats.hashcash_v1_refused } else { &conns.stats.hashcash_invalid });
                         dev_peer_elog!(
                             "rejecting bundle request {} → {}: invalid hashcash (need {HASHCASH_BITS} zero bits)",
                             short_hex(&parsed.from_id),
@@ -2799,8 +2847,7 @@ async fn read_loop(
                 // target in one hour. Increment-and-check is atomic
                 // under the Mutex; the cap is checked AFTER the
                 // increment so the counter records the attempt either
-                // way (a flood that fails the cap still shows up in GC
-                // logs / operator monitoring).
+                // way; refused requests are counted in the report line.
                 let bucket = current_hour_bucket();
                 let refusal = {
                     let mut store = bundle_req_rate.lock().await;
@@ -2814,6 +2861,7 @@ async fn read_loop(
                     .err()
                 };
                 if let Some(why) = refusal {
+                    count(&conns.stats.hourly_limited);
                     dev_peer_elog!(
                         "rejecting bundle request {} → {}: {:?} hourly cap exceeded",
                         short_hex(&parsed.from_id),
@@ -2853,7 +2901,8 @@ async fn read_loop(
                 let parsed = match parse_routed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed bundle frame: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed bundle frame: {e}");
                         continue;
                     }
                 };
@@ -2861,6 +2910,7 @@ async fn read_loop(
                     continue;
                 }
                 if parsed.from_id != self_id || parsed.from_device != self_device {
+                    count(&conns.stats.spoofed_from);
                     dev_peer_elog!(
                         "rejecting bundle frame with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -2900,7 +2950,8 @@ async fn read_loop(
                 let parsed = match parse_routed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed CHAIN_SEED_DELIVERY frame: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed CHAIN_SEED_DELIVERY frame: {e}");
                         continue;
                     }
                 };
@@ -2908,6 +2959,7 @@ async fn read_loop(
                     continue;
                 }
                 if parsed.from_id != self_id || parsed.from_device != self_device {
+                    count(&conns.stats.spoofed_from);
                     dev_peer_elog!(
                         "rejecting CHAIN_SEED_DELIVERY with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -2990,10 +3042,7 @@ async fn read_loop(
                     // that said HELLO v4 or v5 here, or registered a chain. An
                     // honest counterpart that wants to be reached on this relay
                     // has done that, and the seed also goes out through the
-                    // other relays. The table of verify keys is not a mark of
-                    // that: it is never read, and it refuses new identities once
-                    // full, which is what an attacker with many identities makes
-                    // it do.
+                    // other relays.
                     if !recipient_known(&to_key, device_auth, chain_validators).await {
                         conns.stats.seeds_dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         continue;
@@ -3129,12 +3178,10 @@ fn clamp_ttl(ttl_seconds: u32) -> Duration {
 /// installed. Forwards every non-expired queued frame to their writer
 /// task in arrival order, then drops the (now-empty) queue entry.
 ///
-/// `PendingStore::drain` removes the peer's queue from the store AND
-/// atomically persists the new (queue-removed) state before returning
-/// the live frames — so even if the writer task drops mid-loop and
-/// we discard the remaining entries, the disk reflects a "delivered"
-/// queue state. A subsequent relay restart will NOT re-deliver the
-/// same frames to the same peer.
+/// `PendingStore::drain` removes the peer's queue in memory; the flush task
+/// writes that to disk afterwards, so a crash in between delivers the frames
+/// once more (clients drop the duplicates). Frames the connection does not
+/// take are put back.
 ///
 /// Expired frames are filtered out inside `drain`; this loop only
 /// sees live entries.
@@ -3205,13 +3252,8 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
         let mut store = pending.lock().await;
         match store.drain(route_key) {
             Ok(q) => q,
-            Err(e) => {
-                eprintln!("[pizzini-relay] warn: pending drain persist failed: {e}");
-                // The in-memory state may still hold the queue (drain
-                // returns Err only on the post-persist path). Return
-                // empty here rather than partially forward; the
-                // recipient will retry on their next HELLO. Cleaner
-                // than risking a half-drained state on disk.
+            Err(_) => {
+                // Forward nothing; the next HELLO tries again.
                 return DrainOutcome::Empty;
             }
         }
@@ -3242,7 +3284,8 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
         match store.restore_front(route_key, queue, out.tier()) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} queued frames did not fit back into the offline queue"),
-            Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
+            // `restore_front` writes nothing; the flush task does.
+            Err(_) => {}
         }
     }
     dev_peer_log!(
@@ -3295,7 +3338,8 @@ async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes,
         match store.restore_front(route_key, queue, tier) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} unwritten frames did not fit back into the offline queue"),
-            Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
+            // `restore_front` writes nothing; the flush task does.
+            Err(_) => {}
         }
     }
     if let Some(route) = routes.lock().await.get(route_key) {
@@ -3395,8 +3439,14 @@ async fn check_delivery_token(
             .map_err(|e| TokenRefusal::plain(format!("chain-validator persist failed: {e}")))?
     };
     if let Some(ticket) = ticket {
-        persist::blocking(|| ticket.wait())
-            .map_err(|e| TokenRefusal::plain(format!("chain-validator persist failed: {e}")))?;
+        let undo = ticket.undo();
+        if let Err(e) = persist::blocking(|| ticket.wait()) {
+            // The token is refused, so the cursor must not keep it spent.
+            if let Some(undo) = undo {
+                chain_validators.lock().await.take_back(&undo);
+            }
+            return Err(TokenRefusal::plain(format!("chain-validator persist failed: {e}")));
+        }
     }
     let chain_id = v2.chain_id;
     match outcome {
@@ -3478,12 +3528,15 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
                 }
                 last_gc = Instant::now();
             }
-            persist::flush_off_lock(&auth, "device-auth").await;
+            persist::flush_off_lock(&auth).await;
         }
     });
 }
 
 /// Flush the post-quantum pin store and age out records unseen for 90 days.
+/// Reason of the refusal notice (frame 14) of a relay that takes only HELLO v5.
+const REFUSED_V5_REQUIRED: u8 = 4;
+
 /// The refusal notice of docs/PROTOCOL.md 7.14.5a: frame 14, `u8 reason`, `u8 days`, then a short pause so that a channel's pump
 /// has sealed and written it before the connection is dropped. Best effort: the close follows either way.
 async fn send_refusal(writer: &mut (impl AsyncWriteExt + Unpin), reason: u8, days: u8) {
@@ -3511,7 +3564,7 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
                 }
                 last_gc = Instant::now();
             }
-            persist::flush_off_lock(&pins, "pq-pin").await;
+            persist::flush_off_lock(&pins).await;
         }
     });
 }
@@ -3525,7 +3578,8 @@ fn spawn_push_tokens_gc(push_tokens: PushTokens) {
             match store.gc_expired(push_token_store::MAX_TOKEN_AGE) {
                 Ok(0) => {}
                 Ok(n) => println!("push-token GC: pruned {n} → {} entries", store.len()),
-                Err(e) => eprintln!("[pizzini-relay] push-token GC persist failed: {e}"),
+                // Reported by `persist_health`.
+                Err(_) => {}
             }
         }
     });
@@ -3578,7 +3632,8 @@ async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
     let mut store = validators.lock().await;
     match persist::blocking(|| store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL)) {
         Ok(n) => println!("{}", chain_gc_line(n, store.len(), store.count_by_version(), store.evicted())),
-        Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
+        // Reported by `persist_health`.
+        Err(_) => {}
     }
     store.evicted()
 }
@@ -3616,11 +3671,7 @@ fn spawn_chain_validator_gc(validators: ChainValidators) {
     });
 }
 
-/// N-002: prune verify_keys entries unused for `VERIFY_KEY_TTL`. Bounds
-/// memory growth (the F-204 concern) and post-mortem linkability (a
-/// memory dump reveals only peers active in the last `VERIFY_KEY_TTL`)
-/// without breaking offline-message delivery for recently-disconnected
-/// recipients.
+/// The instant `window` ago, for the sweeps of the in-memory tables.
 fn instant_cutoff(window: Duration) -> Instant {
     // Bare `Instant::now() - window` PANICS on underflow when host
     // uptime < window. tokio intervals fire their first tick
@@ -3628,23 +3679,6 @@ fn instant_cutoff(window: Duration) -> Instant {
     // abort on its first run on any freshly-booted relay — and die
     // silently, leaving its table unpruned. Clamp to now instead.
     Instant::now().checked_sub(window).unwrap_or_else(Instant::now)
-}
-
-fn spawn_verify_keys_gc(verify_keys: VerifyKeys) {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(VERIFY_KEY_GC_INTERVAL);
-        loop {
-            tick.tick().await;
-            let cutoff = instant_cutoff(VERIFY_KEY_TTL);
-            let mut table = verify_keys.lock().await;
-            let before = table.len();
-            table.retain(|_, (_, last_touched)| *last_touched > cutoff);
-            let after = table.len();
-            if before != after {
-                println!("verify-keys GC: pruned {} → {after}", before - after);
-            }
-        }
-    });
 }
 
 /// Build the hashcash challenge bound to recipient, requester and hour.
@@ -3821,12 +3855,10 @@ const OWED_WAIT_MAX: Duration = Duration::from_secs(120);
 /// otherwise suppress that recipient's future wake-ups, with no task
 /// left to clear the marker.
 struct PushGate {
-    limit: Arc<Semaphore>,
-    /// The share of the places that wake-ups for devices of new identities
-    /// may use between them. A wake-up for such a device needs a place here
-    /// and one in `limit`, one for an established identity only the latter,
-    /// so a crowd of new identities cannot take the places of honest ones.
-    new_limit: Arc<Semaphore>,
+    /// Places and catch-up tasks, apart per kind of push service, so that a
+    /// slow or flooded service leaves the wake-ups of the other untouched.
+    apns: PushLane,
+    unified: PushLane,
     /// Recipients with a wake-up task currently in flight. A plain
     /// `std::sync` mutex (not tokio): each critical section is one set
     /// probe/insert/remove, never held across an `.await`, and
@@ -3838,10 +3870,30 @@ struct PushGate {
     target_budget: std::sync::Mutex<wake_limit::WakeLimit>,
     /// Time limits per (recipient, chain) and per recipient.
     buckets: std::sync::Mutex<wake_buckets::WakeBuckets>,
+}
+
+/// The bounds of one kind of push service.
+struct PushLane {
+    limit: Arc<Semaphore>,
+    /// The share of the places that wake-ups for devices of new identities
+    /// may use between them. A wake-up for such a device needs a place here
+    /// and one in `limit`, one for an established identity only the latter,
+    /// so a crowd of new identities cannot take the places of honest ones.
+    new_limit: Arc<Semaphore>,
     /// Recipients whose wake-up was held back by an empty bucket and that
     /// have one catch-up task waiting. One task per recipient, at most
     /// `MAX_OWED_WAKEUPS` of them.
     owed: std::sync::Mutex<HashSet<PeerId>>,
+}
+
+impl PushLane {
+    fn new(max_inflight: usize) -> Self {
+        Self {
+            limit: Arc::new(Semaphore::new(max_inflight)),
+            new_limit: Arc::new(Semaphore::new((max_inflight / 4).max(1))),
+            owed: std::sync::Mutex::new(HashSet::new()),
+        }
+    }
 }
 
 impl PushGate {
@@ -3852,9 +3904,8 @@ impl PushGate {
     fn with_buckets(max_inflight: usize, buckets: wake_buckets::WakeBuckets) -> Arc<Self> {
         Arc::new(Self {
             buckets: std::sync::Mutex::new(buckets),
-            owed: std::sync::Mutex::new(HashSet::new()),
-            limit: Arc::new(Semaphore::new(max_inflight)),
-            new_limit: Arc::new(Semaphore::new((max_inflight / 4).max(1))),
+            apns: PushLane::new(max_inflight),
+            unified: PushLane::new(max_inflight),
             in_flight: std::sync::Mutex::new(HashSet::new()),
             target_budget: std::sync::Mutex::new(wake_limit::WakeLimit::new()),
         })
@@ -3887,13 +3938,20 @@ impl PushGate {
     /// Notes that `recipient` is owed a wake-up and says whether the caller
     /// should start the catch-up task for it: false if one is waiting
     /// already or the set is full.
-    fn owe(&self, recipient: &[u8]) -> bool {
-        let mut owed = self.owed.lock().unwrap();
+    fn owe(&self, recipient: &[u8], kind: PushKind) -> bool {
+        let mut owed = self.lane(kind).owed.lock().unwrap();
         owed.len() < MAX_OWED_WAKEUPS && owed.insert(recipient.to_vec())
     }
 
-    fn settle_owed(&self, recipient: &[u8]) {
-        self.owed.lock().unwrap().remove(recipient);
+    fn lane(&self, kind: PushKind) -> &PushLane {
+        match kind {
+            PushKind::Apns => &self.apns,
+            PushKind::UnifiedPush => &self.unified,
+        }
+    }
+
+    fn settle_owed(&self, recipient: &[u8], kind: PushKind) {
+        self.lane(kind).owed.lock().unwrap().remove(recipient);
     }
 
     /// Try to admit a wake-up for `recipient`. Returns a guard if a
@@ -3901,14 +3959,15 @@ impl PushGate {
     /// because a wake-up for this recipient is already in flight
     /// (coalesced) or the global ceiling is reached (dropped). On
     /// `None` the in-flight set is left exactly as it was.
-    fn try_admit(self: &Arc<Self>, recipient: &[u8], tier: Tier) -> Option<PushAdmit> {
+    fn try_admit(self: &Arc<Self>, recipient: &[u8], tier: Tier, kind: PushKind) -> Option<PushAdmit> {
+        let lane = self.lane(kind);
         // Permits first: if a ceiling is hit we return without ever
         // inserting into the in-flight set (see the type docs for why
         // that ordering matters). The share of the new identities is taken
         // first; if the global ceiling then refuses, it is given back by
         // the drop.
-        let new_permit = if tier.is_new() { Some(Arc::clone(&self.new_limit).try_acquire_owned().ok()?) } else { None };
-        let permit = Arc::clone(&self.limit).try_acquire_owned().ok()?;
+        let new_permit = if tier.is_new() { Some(Arc::clone(&lane.new_limit).try_acquire_owned().ok()?) } else { None };
+        let permit = Arc::clone(&lane.limit).try_acquire_owned().ok()?;
         let key = recipient.to_vec();
         {
             let mut in_flight = self.in_flight.lock().unwrap();
@@ -3932,12 +3991,12 @@ impl PushGate {
 
     #[cfg(test)]
     fn available_permits(&self) -> usize {
-        self.limit.available_permits()
+        self.apns.limit.available_permits().min(self.unified.limit.available_permits())
     }
 
     #[cfg(test)]
     fn available_new_permits(&self) -> usize {
-        self.new_limit.available_permits()
+        self.apns.new_limit.available_permits().min(self.unified.new_limit.available_permits())
     }
 }
 
@@ -3969,8 +4028,9 @@ enum WakeOutcome {
     /// budget of the push target.
     Skipped,
     /// The time limit of the chain or of the recipient is used up. The
-    /// message stays queued; the caller may owe the recipient a later wake-up.
-    Limited,
+    /// message stays queued; the caller may owe the recipient a later wake-up
+    /// through the named service.
+    Limited(PushKind),
 }
 
 /// Look up the recipient's push registration; if present and the matching
@@ -4012,7 +4072,7 @@ async fn maybe_send_push(
     // the device after this message is queued) or when the global
     // in-flight ceiling is reached. Push is best-effort, so a skipped
     // wake-up just relies on the recipient's next reconnect.
-    let Some(admit) = push_gate.try_admit(recipient, tier) else {
+    let Some(admit) = push_gate.try_admit(recipient, tier, target.kind()) else {
         dev_peer_log!(
             "push: skipped wake-up for {} (coalesced or at in-flight ceiling)",
             short_hex(recipient),
@@ -4027,7 +4087,7 @@ async fn maybe_send_push(
     // stays in the queue.
     if push_gate.take_buckets(recipient, chain, std::time::Instant::now()) != wake_buckets::Take::Granted {
         dev_peer_log!("push: skipped wake-up (time limit)");
-        return WakeOutcome::Limited;
+        return WakeOutcome::Limited(target.kind());
     }
     // Per target budget, after the admission so that only wake-ups that
     // would really start are counted. A skipped one drops `admit` on the
@@ -4046,6 +4106,7 @@ async fn maybe_send_push(
         Duration::from_millis(if max_ms == 0 { 0 } else { rand::rng().random_range(0..=max_ms) })
     };
     let push_tokens = push_tokens.clone();
+    let stats = senders.stats.clone();
     let recipient_key = recipient.to_vec();
     tokio::spawn(async move {
         // Hold the admission guard for the whole task: on completion it
@@ -4053,14 +4114,36 @@ async fn maybe_send_push(
         // the in-flight set, reopening it for a future wake-up.
         let _admit = admit;
         tokio::time::sleep(jitter).await;
+        let count = |c: &AtomicU64| {
+            c.fetch_add(1, Ordering::Relaxed);
+        };
         match sender {
             Sender::Apns(client, token) => match client.send_wakeup(&token).await {
-                Ok(_) => dev_peer_log!("push: sent wake-up to {recipient_dbg}"),
-                Err(e) => dev_peer_elog!("push: failed for {recipient_dbg}: {e}"),
+                apns::ApnsOutcome::Delivered => {
+                    count(&stats.ok);
+                    dev_peer_log!("push: sent wake-up to {recipient_dbg}")
+                }
+                apns::ApnsOutcome::Gone => {
+                    let dropped = push_tokens.lock().await.remove_apns_if(&recipient_key, &token);
+                    if dropped {
+                        count(&stats.removed);
+                    }
+                    dev_peer_log!("push: token of {recipient_dbg} is gone (registration dropped: {dropped})");
+                }
+                apns::ApnsOutcome::AuthRejected(reason) => {
+                    if stats.note_auth_rejected(Instant::now()) {
+                        eprintln!("[pizzini-relay] apns auth rejected: {reason}");
+                    }
+                }
+                apns::ApnsOutcome::Failed(why) => {
+                    count(&stats.failed);
+                    dev_peer_elog!("push: failed for {recipient_dbg}: {why}")
+                }
             },
             // The endpoint URL is never logged, only the outcome class.
             Sender::Unified(client, endpoint) => match client.send_wakeup(&endpoint).await {
                 unified_push::WakeOutcome::Delivered => {
+                    count(&stats.ok);
                     dev_peer_log!("push: sent unified wake-up to {recipient_dbg}")
                 }
                 unified_push::WakeOutcome::Gone => {
@@ -4068,14 +4151,19 @@ async fn maybe_send_push(
                         .lock()
                         .await
                         .remove_unified_push_if(&recipient_key, &endpoint);
+                    if dropped {
+                        count(&stats.removed);
+                    }
                     dev_peer_log!(
                         "push: unified endpoint of {recipient_dbg} is gone (registration dropped: {dropped})"
                     );
                 }
                 unified_push::WakeOutcome::Refused(why) => {
+                    count(&stats.failed);
                     dev_peer_elog!("push: unified wake-up for {recipient_dbg} refused: {why}")
                 }
                 unified_push::WakeOutcome::Failed(why) => {
+                    count(&stats.failed);
                     dev_peer_elog!("push: unified wake-up for {recipient_dbg} failed: {why}")
                 }
             },
@@ -4097,13 +4185,14 @@ async fn maybe_send_push(
 fn defer_wake(
     recipient: &[u8],
     chain: [u8; TOKEN_V2_CHAIN_ID_LEN],
+    kind: PushKind,
     push_tokens: &PushTokens,
     senders: &PushSenders,
     push_gate: &Arc<PushGate>,
     routes: &Routes,
     pending: &Pending,
 ) {
-    if !push_gate.owe(recipient) {
+    if !push_gate.owe(recipient, kind) {
         return;
     }
     let wait = push_gate.buckets.lock().unwrap().wait_for(
@@ -4123,7 +4212,7 @@ fn defer_wake(
     tokio::spawn(async move {
         // A little over the refill time, so that the unit is really there.
         tokio::time::sleep(wait + Duration::from_millis(50)).await;
-        push_gate.settle_owed(&recipient);
+        push_gate.settle_owed(&recipient, kind);
         if settle_enqueued(&routes, &recipient).await != RouteState::Gone {
             return;
         }
@@ -4735,9 +4824,8 @@ fn spawn_bundle_req_rate_gc(rate: BundleReqRate) {
                         store.len(),
                     );
                 }
-                Err(e) => {
-                    eprintln!("[pizzini-relay] warn: bundle-req-rate GC persist failed: {e}");
-                }
+                // Reported by `persist_health`.
+                Err(_) => {}
             }
             // Pressure on the table as a count only, and only when it changed.
             let refused = store.counts_refused();
@@ -5478,7 +5566,7 @@ mod tests {
 
     #[test]
     fn instant_cutoff_clamps_oversized_window_without_panic() {
-        // Regression: bare `Instant::now() - VERIFY_KEY_TTL` PANICS when
+        // Regression: bare `Instant::now() - window` PANICS when
         // host uptime is below the window (the common fresh-boot case),
         // which killed the GC tasks on their first tick. `instant_cutoff`
         // must clamp instead of panic — for any window, up to absurd.
@@ -6461,43 +6549,6 @@ mod tests {
         assert_ne!(good, *bad.as_bytes());
     }
 
-    // ─── N-002 verify_keys lifetime ───────────────────────────────────────
-
-    /// N-002: the periodic GC prunes verify_keys entries unused for
-    /// `VERIFY_KEY_TTL`. Simulates an old entry by inserting with
-    /// last_touched = `now - VERIFY_KEY_TTL - 1s`.
-    #[tokio::test]
-    async fn n002_verify_keys_gc_prunes_stale_entries() {
-        let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
-        let stale_pid = vec![0xAAu8; 33];
-        let fresh_pid = vec![0xBBu8; 33];
-        // Stale entry: simulate "30d + 1s ago".
-        let stale_ts = Instant::now()
-            .checked_sub(VERIFY_KEY_TTL + Duration::from_secs(1))
-            .expect("clock arithmetic");
-        verify_keys
-            .lock()
-            .await
-            .insert(stale_pid.clone(), (vec![1u8; 33], stale_ts));
-        verify_keys
-            .lock()
-            .await
-            .insert(fresh_pid.clone(), (vec![2u8; 33], Instant::now()));
-        // Run the GC loop body inline (the real spawn is on a 1h
-        // tick; we just want to test the retain logic).
-        {
-            let cutoff = Instant::now() - VERIFY_KEY_TTL;
-            let mut table = verify_keys.lock().await;
-            table.retain(|_, (_, last_touched)| *last_touched > cutoff);
-        }
-        let table = verify_keys.lock().await;
-        assert!(!table.contains_key(&stale_pid), "stale entry must be GC'd");
-        assert!(
-            table.contains_key(&fresh_pid),
-            "fresh entry must survive GC"
-        );
-    }
-
     /// Attack on the old design: one requester spent the recipient's whole
     /// hourly budget and blocked everybody. Now it only blocks itself.
     #[test]
@@ -6977,14 +7028,14 @@ mod tests {
         let a = b"recipient-A".as_slice();
 
         // First wake-up for A is admitted and holds a permit.
-        let admit1 = gate.try_admit(a, Tier::Established).expect("first wake-up admitted");
+        let admit1 = gate.try_admit(a, Tier::Established, PushKind::Apns).expect("first wake-up admitted");
         assert_eq!(gate.in_flight_len(), 1);
         assert_eq!(gate.available_permits(), 3);
 
         // A second offline SEND to A while the first is still in flight is
         // coalesced: no new task, no second permit consumed.
         assert!(
-            gate.try_admit(a, Tier::Established).is_none(),
+            gate.try_admit(a, Tier::Established, PushKind::Apns).is_none(),
             "a wake-up already in flight for A must coalesce",
         );
         assert_eq!(gate.in_flight_len(), 1, "coalesce must not grow the set");
@@ -6999,7 +7050,7 @@ mod tests {
         drop(admit1);
         assert_eq!(gate.in_flight_len(), 0);
         assert_eq!(gate.available_permits(), 4);
-        let _admit2 = gate.try_admit(a, Tier::Established).expect("wake-up admitted again after drop");
+        let _admit2 = gate.try_admit(a, Tier::Established, PushKind::Apns).expect("wake-up admitted again after drop");
         assert_eq!(gate.in_flight_len(), 1);
         assert_eq!(gate.available_permits(), 3);
     }
@@ -7012,15 +7063,15 @@ mod tests {
         let b = b"recipient-B".as_slice();
         let c = b"recipient-C".as_slice();
 
-        let admit_a = gate.try_admit(a, Tier::Established).expect("A admitted");
-        let _admit_b = gate.try_admit(b, Tier::Established).expect("B admitted");
+        let admit_a = gate.try_admit(a, Tier::Established, PushKind::Apns).expect("A admitted");
+        let _admit_b = gate.try_admit(b, Tier::Established, PushKind::Apns).expect("B admitted");
         assert_eq!(gate.available_permits(), 0);
         assert_eq!(gate.in_flight_len(), 2);
 
         // C arrives at the ceiling: dropped (best-effort). Crucially, the
         // rejection must NOT mark C in-flight — otherwise C's future
         // wake-ups would be suppressed forever with no task to clear it.
-        assert!(gate.try_admit(c, Tier::Established).is_none(), "C must be dropped at the ceiling");
+        assert!(gate.try_admit(c, Tier::Established, PushKind::Apns).is_none(), "C must be dropped at the ceiling");
         assert_eq!(
             gate.in_flight_len(),
             2,
@@ -7031,7 +7082,7 @@ mod tests {
         drop(admit_a);
         assert_eq!(gate.available_permits(), 1);
         assert_eq!(gate.in_flight_len(), 1);
-        let _admit_c = gate.try_admit(c, Tier::Established).expect("C admitted once a permit frees");
+        let _admit_c = gate.try_admit(c, Tier::Established, PushKind::Apns).expect("C admitted once a permit frees");
         assert_eq!(gate.in_flight_len(), 2);
         assert_eq!(gate.available_permits(), 0);
     }
@@ -7041,9 +7092,9 @@ mod tests {
         // Coalescing is per-recipient, not a global single-flight: distinct
         // recipients each get their own wake-up while permits remain.
         let gate = PushGate::new(4);
-        let _a = gate.try_admit(b"A", Tier::Established).expect("A admitted");
-        let _b = gate.try_admit(b"B", Tier::Established).expect("B admitted");
-        let _c = gate.try_admit(b"C", Tier::Established).expect("C admitted");
+        let _a = gate.try_admit(b"A", Tier::Established, PushKind::Apns).expect("A admitted");
+        let _b = gate.try_admit(b"B", Tier::Established, PushKind::Apns).expect("B admitted");
+        let _c = gate.try_admit(b"C", Tier::Established, PushKind::Apns).expect("C admitted");
         assert_eq!(gate.in_flight_len(), 3);
         assert_eq!(gate.available_permits(), 1);
     }
@@ -7215,22 +7266,6 @@ mod tests {
             rl.throttle(after_idle) > Duration::ZERO,
             "the 5th post-idle frame exceeds the capped burst and throttles",
         );
-    }
-
-    #[test]
-    fn pzm7_soft_state_admission_refuses_new_at_cap_keeps_known() {
-        // PZ-M7 boundary shared by the verify_keys + hello_replays caps.
-        // Below cap: a new key is admitted.
-        assert!(admits_new_soft_state(false, 0, 4), "new key admitted when empty");
-        assert!(admits_new_soft_state(false, 3, 4), "new key admitted just under cap");
-        // At or over cap: a NEW key is refused (fail-closed).
-        assert!(!admits_new_soft_state(false, 4, 4), "new key refused at cap");
-        assert!(!admits_new_soft_state(false, 99, 4), "new key refused over cap");
-        // A KNOWN key is ALWAYS admitted — it is a refresh, not growth —
-        // so an existing recipient's verify_key is never evicted/refused
-        // even at the cap (preserves the N-002 offline-delivery guarantee).
-        assert!(admits_new_soft_state(true, 4, 4), "known key refreshes at cap");
-        assert!(admits_new_soft_state(true, 99, 4), "known key refreshes over cap");
     }
 
     // =================================================================
@@ -7901,21 +7936,21 @@ mod tests {
     #[test]
     fn push_gate_keeps_places_for_established_identities() {
         let gate = PushGate::new(8);
-        let n1 = gate.try_admit(b"n1", Tier::New).expect("first new admitted");
-        let n2 = gate.try_admit(b"n2", Tier::New).expect("second new admitted");
-        assert!(gate.try_admit(b"n3", Tier::New).is_none(), "a third new one is turned away with six places free");
+        let n1 = gate.try_admit(b"n1", Tier::New, PushKind::Apns).expect("first new admitted");
+        let n2 = gate.try_admit(b"n2", Tier::New, PushKind::Apns).expect("second new admitted");
+        assert!(gate.try_admit(b"n3", Tier::New, PushKind::Apns).is_none(), "a third new one is turned away with six places free");
         assert_eq!(gate.available_permits(), 6);
         assert_eq!(gate.available_new_permits(), 0);
         assert_eq!(gate.in_flight_len(), 2, "a turned-away wake-up leaves no marker");
         let mut established = Vec::new();
         for i in 0..6u8 {
-            established.push(gate.try_admit(&[i], Tier::Established).expect("established admitted"));
+            established.push(gate.try_admit(&[i], Tier::Established, PushKind::Apns).expect("established admitted"));
         }
-        assert!(gate.try_admit(b"e7", Tier::Established).is_none(), "the seventh established one hits the ceiling");
+        assert!(gate.try_admit(b"e7", Tier::Established, PushKind::Apns).is_none(), "the seventh established one hits the ceiling");
         // Giving a new one back lets the next new one in, and no more.
         drop(n1);
-        let n4 = gate.try_admit(b"n4", Tier::New).expect("a new one is admitted once its share has room");
-        assert!(gate.try_admit(b"n5", Tier::New).is_none());
+        let n4 = gate.try_admit(b"n4", Tier::New, PushKind::Apns).expect("a new one is admitted once its share has room");
+        assert!(gate.try_admit(b"n5", Tier::New, PushKind::Apns).is_none());
         drop((n2, n4, established));
         assert_eq!(gate.available_permits(), 8);
         assert_eq!(gate.available_new_permits(), 2);
@@ -7926,8 +7961,8 @@ mod tests {
     #[test]
     fn push_gate_returns_the_new_share_when_the_ceiling_refuses() {
         let gate = PushGate::new(4);
-        let held: Vec<_> = (0..4u8).map(|i| gate.try_admit(&[i], Tier::Established).unwrap()).collect();
-        assert!(gate.try_admit(b"n", Tier::New).is_none());
+        let held: Vec<_> = (0..4u8).map(|i| gate.try_admit(&[i], Tier::Established, PushKind::Apns).unwrap()).collect();
+        assert!(gate.try_admit(b"n", Tier::New, PushKind::Apns).is_none());
         assert_eq!(gate.available_new_permits(), 1);
         drop(held);
     }
@@ -7960,9 +7995,9 @@ mod tests {
         let peer = [0x43u8; 33];
         let d1 = devices::store_key(&peer, 1);
         let d2 = devices::store_key(&peer, 2);
-        let a1 = gate.try_admit(&d1, Tier::Established).expect("device 1 admitted");
-        assert!(gate.try_admit(&d1, Tier::Established).is_none(), "second wake-up for device 1 coalesces");
-        let a2 = gate.try_admit(&d2, Tier::Established).expect("device 2 admitted independently");
+        let a1 = gate.try_admit(&d1, Tier::Established, PushKind::Apns).expect("device 1 admitted");
+        assert!(gate.try_admit(&d1, Tier::Established, PushKind::Apns).is_none(), "second wake-up for device 1 coalesces");
+        let a2 = gate.try_admit(&d2, Tier::Established, PushKind::Apns).expect("device 2 admitted independently");
         assert_eq!(gate.in_flight_len(), 2);
         drop((a1, a2));
         assert_eq!(gate.in_flight_len(), 0);

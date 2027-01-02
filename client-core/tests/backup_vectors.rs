@@ -29,126 +29,6 @@ use serde_json::{json, Value as J};
 /// Cases where Rust cannot or must not match Swift: (vector name, reason). Empty means every vector matches.
 const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
     (
-        "snapshot_export_kind_1",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "snapshot_export_kind_2",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "snapshot_export_kind_3",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "snapshot_export_large",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "snapshot_export_missing_file",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "import_big_normal",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_happy",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_wrong_echoed_hash",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_rejected",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_abort_answer",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_unexpected_answer",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_close_after_end",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_send_before_end_fails",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_ask_echo",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_ask_wrong_hash",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_ask_rejected",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_ask_abort",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_ask_other_frame",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_ask_closed",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "late_answer_right_hash",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_happy",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_happy_any_kind",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_not_empty",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_newer",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_no_space",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_malformed",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_hash",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_storage",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_apply_list_key",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
-        "session_receive_space_exactly_enough",
-        "the device store snapshot is version 6 (a 32-byte checksum at the end, so its bytes and every hash over them change); Swift's recording still holds a version 5 blob and needs to be recorded again",
-    ),
-    (
         "backup_writer_short_salt",
         "a salt that is not 32 bytes cannot be passed: the Rust writer takes a [u8; 32], the type system refuses what Swift checks at run time",
     ),
@@ -540,7 +420,16 @@ fn import_scenario(v: &J, big: &[Vec<u8>]) -> J {
     let free = i["free_space"].as_u64();
     let mut sink = FsAttachmentSink::new(&root, &staging).with_free_space(Arc::new(move || free));
     let opts = ApplyOptions { now_ms: i["now_ms"].as_i64().unwrap(), accept_new_list_key: i["accept_new_list_key"] == true };
-    match target.import_snapshot(&source, &summary, &mut sink, opts) {
+    // The rows as the Swift importer leaves them: it does not drop the sessions of a backup in its own transaction, the plain
+    // target (no dropping in its commit) is what these vectors record.
+    let applied = target
+        .with_db(|db| {
+            let mut t = pizzini_storage::snapshot::DbSnapshotTarget::new(db);
+            Ok(snapshot::apply(&source, &summary, &mut t, &mut sink, opts))
+        })
+        .unwrap();
+    target.reset_shadow();
+    match applied {
         Ok(_) => {
             out["apply"] = json!("ok");
             out["dump"] = dump(&target);
