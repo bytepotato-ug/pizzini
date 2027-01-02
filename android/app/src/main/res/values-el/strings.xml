@@ -532,6 +532,7 @@
     <string name="this_device_d05257">"Αυτή η συσκευή"</string>
     <string name="this_device_is_linked_your_96b600">"Αυτή η συσκευή συνδέθηκε. Οι επαφές σας είναι εδώ. Η κύρια συσκευή σας συνεχίζει να λειτουργεί. Τα μηνύματα των επαφών σας φτάνουν σε αυτή τη συσκευή αφού δουν την ενημέρωση, κάτι που μπορεί να πάρει λίγο."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Αυτή η συσκευή αφαιρέθηκε από τον λογαριασμό σας στο Pizzini και διέγραψε τα δεδομένα της."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Αυτό το αρχείο δεν μπόρεσε να αποθηκευτεί στο τηλέφωνο. Ζητήστε από τον αποστολέα να το στείλει ξανά."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Αυτό το αρχείο είναι εκτελέσιμο. Μην το ανοίξετε."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Αυτό το αρχείο δεν είναι αντίγραφο ασφαλείας του Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Αυτό το αρχείο μπορεί να περιέχει κρυφά στοιχεία συγγραφέα."</string>

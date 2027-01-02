@@ -648,7 +648,7 @@ private fun AttachmentTile(rowId: String, a: AttachmentInfo, showThumbnails: Boo
         } else {
             Column(Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).padding(10.dp)) {
                 Text(a.filename, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                if (!a.available) Text(stringResource(if (a.saveFailed) R.string.this_file_could_not_be_saved_on_099486 else R.string.attachment_is_no_longer_8f1127), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
         Text(
@@ -703,7 +703,7 @@ private fun FileDialog(row: ChatRow.Message, vm: ChatViewModel, onDismiss: () ->
                 FileWarning.AUTHOR_INFO -> Text(stringResource(R.string.this_file_may_contain_hidden_4b2f91), modifier = Modifier.padding(top = 8.dp))
                 FileWarning.NONE -> Unit
             }
-            if (!a.available) Text(stringResource(R.string.attachment_is_no_longer_8f1127), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+            if (!a.available) Text(stringResource(if (a.saveFailed) R.string.this_file_could_not_be_saved_on_099486 else R.string.attachment_is_no_longer_8f1127), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
             if (failed) Text(stringResource(R.string.couldn_t_save_this_file_940df9), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
         }
     }

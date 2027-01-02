@@ -528,6 +528,7 @@
     <string name="this_device_d05257">"這台裝置"</string>
     <string name="this_device_is_linked_your_96b600">"這台裝置已連結。你的聯絡人都在這裡。你的主要裝置仍會繼續運作。聯絡人看到更新之後，他們的訊息才會送到這台裝置，這可能需要一點時間。"</string>
     <string name="this_device_was_removed_from_2a0f9f">"這台裝置已從你的 Pizzini 帳號移除，並已抹除其資料。"</string>
+    <string name="this_file_could_not_be_saved_on_099486">"無法將這個檔案儲存到手機。請傳送者再傳一次。"</string>
     <string name="this_file_is_executable_do_not_801f8e">"這個檔案可以執行。請勿開啟。"</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"這個檔案不是 Pizzini 備份。"</string>
     <string name="this_file_may_contain_hidden_4b2f91">"這個檔案可能含有隱藏的作者資訊。"</string>

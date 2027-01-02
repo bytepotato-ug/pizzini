@@ -7,9 +7,33 @@ import java.io.DataOutputStream
 import java.io.EOFException
 
 /** The file of an attachment row as the engine keeps it next to the bytes (which sit in their own sealed file). */
-class AttachmentMeta(val filename: String, mime: String, val size: Long, val tier: String) {
+/** What became of the bytes of a file. */
+enum class FileState {
+    STORED,
+
+    /** Writing it to the phone failed: the row says so, the sender has to send it again. */
+    SAVE_FAILED,
+
+    /** Removed to stay within the space the app gives received files ([AttachmentBudget]). */
+    EVICTED,
+}
+
+/**
+ * [fromHex] and [storedAtMillis] are what the space budget goes by; a file saved before they were recorded has "" and 0.
+ */
+class AttachmentMeta(
+    val filename: String,
+    mime: String,
+    val size: Long,
+    val tier: String,
+    val state: FileState = FileState.STORED,
+    val fromHex: String = "",
+    val storedAtMillis: Long = 0,
+) {
     /** The sender's type, reduced to a plain `type/subtype` or `application/octet-stream` (older saved states pass through here too). */
     val mime: String = MimeRule.safe(mime)
+
+    fun inState(state: FileState) = AttachmentMeta(filename, mime, size, tier, state, fromHex, storedAtMillis)
 }
 
 /** A text that is waiting for a chain of delivery tokens (the core holds it in memory). After a restart it is [failed]. */
@@ -74,6 +98,7 @@ class EngineState {
             o.writeInt(attachments.size)
             for ((k, a) in attachments) {
                 o.str(k); o.str(a.filename); o.str(a.mime); o.writeLong(a.size); o.str(a.tier)
+                o.writeByte(a.state.ordinal); o.str(a.fromHex); o.writeLong(a.storedAtMillis)
             }
             o.writeInt(notes.size)
             for (n in notes) {
@@ -96,7 +121,7 @@ class EngineState {
     }
 
     companion object {
-        private const val VERSION = 4
+        private const val VERSION = 5
         private const val MAX_STATUSES = 4000
         private const val MAX_ITEMS = 100_000
 
@@ -116,7 +141,14 @@ class EngineState {
                         val state = MessageState.entries.getOrNull(i.readUnsignedByte()) ?: MessageState.FAILED
                         st.statuses[k] = state
                     }
-                    repeat(i.count()) { st.attachments[i.str()] = AttachmentMeta(i.str(), i.str(), i.readLong(), i.str()) }
+                    repeat(i.count()) {
+                        val key = i.str()
+                        val file = AttachmentMeta(i.str(), i.str(), i.readLong(), i.str())
+                        st.attachments[key] = if (version < 5) file else AttachmentMeta(
+                            file.filename, file.mime, file.size, file.tier,
+                            FileState.entries.getOrNull(i.readUnsignedByte()) ?: FileState.SAVE_FAILED, i.str(), i.readLong(),
+                        )
+                    }
                     repeat(i.count()) { st.notes.add(SessionNote(i.str(), i.readLong(), i.readBoolean(), if (version >= 3) i.readUnsignedByte() else 0)) }
                     repeat(i.count()) { st.pending.add(PendingText(i.str(), i.str(), i.readLong(), i.readBoolean())) }
                     repeat(i.count()) { st.groupRead[i.str()] = i.readLong() }

@@ -532,6 +532,7 @@
     <string name="this_device_d05257">"Questo dispositivo"</string>
     <string name="this_device_is_linked_your_96b600">"Questo dispositivo è collegato. I tuoi contatti sono qui. Il tuo dispositivo principale continua a funzionare. I messaggi dei tuoi contatti arrivano su questo dispositivo dopo che hanno visto l’aggiornamento, e può volerci un momento."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Questo dispositivo è stato rimosso dal tuo account Pizzini e ha cancellato i suoi dati."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Non è stato possibile salvare questo file sul telefono. Chiedi a chi l’ha inviato di inviarlo di nuovo."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Questo file è eseguibile. Non aprirlo."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Questo file non è un backup di Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Questo file potrebbe contenere informazioni nascoste sull’autore."</string>

@@ -532,6 +532,7 @@
     <string name="this_device_d05257">"Denne enheten"</string>
     <string name="this_device_is_linked_your_96b600">"Denne enheten er tilknyttet. Kontaktene dine er her. Hovedenheten din fungerer fortsatt. Meldinger fra kontaktene dine til denne enheten så snart de har sett oppdateringen, og det kan ta litt tid."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Denne enheten ble fjernet fra Pizzini-kontoen din og har slettet dataene sine."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Filen kunne ikke lagres på denne telefonen. Be avsenderen om å sende den på nytt."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Denne filen er kjørbar. Ikke åpne den."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Denne filen er ikke en Pizzini-sikkerhetskopi."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Denne filen kan inneholde skjult forfatterinfo."</string>

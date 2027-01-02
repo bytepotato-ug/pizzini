@@ -537,6 +537,7 @@
     <string name="this_device_d05257">"To urządzenie"</string>
     <string name="this_device_is_linked_your_96b600">"To urządzenie jest połączone. Twoje kontakty są tutaj. Twoje główne urządzenie nadal działa. Wiadomości od kontaktów dotrą na to urządzenie, gdy zobaczą aktualizację, co może chwilę potrwać."</string>
     <string name="this_device_was_removed_from_2a0f9f">"To urządzenie zostało usunięte z twojego konta Pizzini i wymazało swoje dane."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Nie udało się zapisać tego pliku w telefonie. Poproś nadawcę o ponowne wysłanie."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Ten plik jest wykonywalny. Nie otwieraj."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Ten plik nie jest kopią zapasową Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Ten plik może zawierać ukryte informacje o autorze."</string>

@@ -537,6 +537,7 @@
     <string name="this_device_d05257">"Toto zariadenie"</string>
     <string name="this_device_is_linked_your_96b600">"Toto zariadenie je prepojené. Vaše kontakty sú tu. Vaše hlavné zariadenie funguje ďalej. Správy od vašich kontaktov sa dostanú na toto zariadenie, keď kontakty uvidia aktualizáciu, čo môže chvíľu trvať."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Toto zariadenie bolo odstránené z vášho účtu Pizzini a vymazalo svoje dáta."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Tento súbor sa nepodarilo uložiť do telefónu. Požiadajte odosielateľa, aby ho poslal znova."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tento súbor je spustiteľný. Neotvárajte."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Tento súbor nie je záloha Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tento súbor môže obsahovať skryté údaje o autorovi."</string>

@@ -531,6 +531,7 @@
     <string name="this_device_d05257">"Dit apparaat"</string>
     <string name="this_device_is_linked_your_96b600">"Dit apparaat is gekoppeld. Je contacten zijn er. Je hoofdapparaat blijft werken. Berichten van je contacten bereiken dit apparaat zodra zij de update hebben gezien, en dat kan even duren."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Dit apparaat is verwijderd uit je Pizzini-account en heeft zijn gegevens gewist."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Dit bestand kon niet op deze telefoon worden opgeslagen. Vraag de afzender om het opnieuw te sturen."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Dit bestand is uitvoerbaar. Niet openen."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Dit bestand is geen Pizzini-back-up."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Dit bestand kan verborgen informatie over de auteur bevatten."</string>

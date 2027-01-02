@@ -535,6 +535,7 @@
     <string name="this_device_d05257">"This device"</string>
     <string name="this_device_is_linked_your_96b600">"This device is linked. Your contacts are here. Your main device keeps working. Messages from your contacts reach this device once they have seen the update, which can take a moment."</string>
     <string name="this_device_was_removed_from_2a0f9f">"This device was removed from your Pizzini account and has erased its data."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"This file could not be saved on this phone. Ask the sender to send it again."</string>
     <string name="this_file_is_executable_do_not_801f8e">"This file is executable. Do not open."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"This file is not a Pizzini backup."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"This file may contain hidden author info."</string>

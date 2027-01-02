@@ -531,6 +531,7 @@
     <string name="this_device_d05257">"Bu cihaz"</string>
     <string name="this_device_is_linked_your_96b600">"Bu cihaz bağlandı. Kişileriniz burada. Ana cihazınız çalışmaya devam ediyor. Kişilerinizin mesajları, güncellemeyi gördükten sonra bu cihaza ulaşır; bu biraz sürebilir."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Bu cihaz Pizzini hesabınızdan kaldırıldı ve verilerini sildi."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Bu dosya telefona kaydedilemedi. Gönderenden yeniden göndermesini isteyin."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Bu dosya çalıştırılabilir. Açmayın."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Bu dosya bir Pizzini yedeği değil."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Bu dosya gizli yazar bilgisi içerebilir."</string>

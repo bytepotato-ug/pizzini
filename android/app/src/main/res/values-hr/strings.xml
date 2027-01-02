@@ -534,6 +534,7 @@
     <string name="this_device_d05257">"Ovaj uređaj"</string>
     <string name="this_device_is_linked_your_96b600">"Ovaj je uređaj povezan. Vaši su kontakti ovdje. Vaš glavni uređaj i dalje radi. Poruke vaših kontakata stižu na ovaj uređaj kad vide ažuriranje, što može potrajati trenutak."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Ovaj je uređaj uklonjen s vašeg računa u aplikaciji Pizzini i izbrisao je svoje podatke."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Ovu datoteku nije bilo moguće spremiti na telefon. Zamolite pošiljatelja da je pošalje ponovno."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Ova datoteka je izvršna. Ne otvarajte."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Ova datoteka nije sigurnosna kopija aplikacije Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Ova datoteka može sadržavati skrivene podatke o autoru."</string>

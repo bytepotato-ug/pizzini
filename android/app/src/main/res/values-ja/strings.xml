@@ -528,6 +528,7 @@
     <string name="this_device_d05257">"この端末"</string>
     <string name="this_device_is_linked_your_96b600">"この端末をリンクしました。連絡先はこの端末にも表示されています。メインの端末もそのまま使えます。連絡先からのメッセージは、連絡先側が更新を認識したあとでこの端末に届きます。少し時間がかかることがあります。"</string>
     <string name="this_device_was_removed_from_2a0f9f">"この端末はPizziniアカウントから削除され、データを消去しました。"</string>
+    <string name="this_file_could_not_be_saved_on_099486">"このファイルはこのスマートフォンに保存できませんでした。送信者にもう一度送ってもらってください。"</string>
     <string name="this_file_is_executable_do_not_801f8e">"このファイルは実行可能です。開かないでください。"</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"このファイルはPizziniのバックアップではありません。"</string>
     <string name="this_file_may_contain_hidden_4b2f91">"このファイルには、作成者の情報が隠れている可能性があります。"</string>

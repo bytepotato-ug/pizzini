@@ -531,6 +531,7 @@
     <string name="this_device_d05257">"Ez az eszköz"</string>
     <string name="this_device_is_linked_your_96b600">"Ez az eszköz társítva van. A névjegyei itt vannak. A fő eszköze tovább működik. A névjegyeitől érkező üzenetek akkor érik el ezt az eszközt, ha már látták a frissítést, ami eltarthat egy ideig."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Ezt az eszközt eltávolították a Pizzini-fiókjából, és törölte az adatait."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Ezt a fájlt nem sikerült menteni a telefonra. Kérd meg a feladót, hogy küldje el újra."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Ez a fájl futtatható. Ne nyissa meg."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Ez a fájl nem Pizzini-mentés."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Ez a fájl rejtett szerzői adatokat tartalmazhat."</string>

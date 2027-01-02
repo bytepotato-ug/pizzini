@@ -537,6 +537,7 @@
     <string name="this_device_d05257">"Цей пристрій"</string>
     <string name="this_device_is_linked_your_96b600">"Цей пристрій пов’язано. Ваші контакти тут. Ваш основний пристрій продовжує працювати. Повідомлення від ваших контактів дійдуть до цього пристрою, коли вони побачать оновлення, а це може зайняти трохи часу."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Цей пристрій вилучено з вашого облікового запису Pizzini, і він стер свої дані."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Не вдалося зберегти цей файл на телефоні. Попросіть відправника надіслати його ще раз."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Цей файл виконуваний. Не відкривайте."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Цей файл не є резервною копією Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Цей файл може містити приховані дані про автора."</string>

@@ -537,6 +537,7 @@
     <string name="this_device_d05257">"Ta naprava"</string>
     <string name="this_device_is_linked_your_96b600">"Ta naprava je povezana. Vaši stiki so tukaj. Vaša glavna naprava še naprej deluje. Sporočila vaših stikov dosežejo to napravo, ko stiki vidijo posodobitev, kar lahko traja nekaj časa."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Ta naprava je bila odstranjena iz vašega računa Pizzini in je izbrisala svoje podatke."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Te datoteke ni bilo mogoče shraniti v telefon. Prosite pošiljatelja, naj jo pošlje znova."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Ta datoteka je izvršljiva. Ne odpirajte je."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Ta datoteka ni varnostna kopija Pizzini."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Ta datoteka lahko vsebuje skrite podatke o avtorju."</string>

@@ -73,10 +73,11 @@ class PizziniEngineTest {
         fresh: Boolean = true,
         ownList: Boolean = true,
         counter: app.pizzini.ffi.RollbackCounterHost? = null,
+        wrapStorage: (app.pizzini.android.storage.AppStorage) -> app.pizzini.android.storage.AppStorage = { it },
     ): Node {
         val opened = StorageOpener.open(dir, wrapper, counter = counter)
         assertEquals(StorageMode.DATABASE, opened.mode)
-        val storage = opened.storage
+        val storage = wrapStorage(opened.storage)
         val store = if (fresh) PizziniEngine.createIdentity(storage) else PizziniEngine.restoreIdentity(storage)
         val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(port, ownList))
         cleanup += { engine.close() }
@@ -654,6 +655,36 @@ class PizziniEngineTest {
             await("Bob got the new chain's message") { msg(bob, gid, "with the new chain") }
             send(bob, gid, "and back")
             await("Alice got it") { msg(alice, gid, "and back") }
+        }
+    }
+
+    /** Fails the first [failures] writes of a file, like a disk that is briefly or lastingly full. */
+    private class FullDisk(private val inner: app.pizzini.android.storage.AppStorage, var failures: Int) : app.pizzini.android.storage.AppStorage by inner {
+        override fun saveAttachment(id: String, data: ByteArray) {
+            if (failures-- > 0) throw java.io.IOException("no space left")
+            inner.saveAttachment(id, data)
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeWrittenIsSaidSoAndABriefFailureIsRetried() {
+        LoopbackRelay().use { relay ->
+            var disk: FullDisk? = null
+            val alice = node(relay.port)
+            val bob = node(relay.port, wrapStorage = { FullDisk(it, 0).also { d -> disk = d } })
+            pair(alice, bob, "Bob", "Alice")
+            val doc = ByteArray(2000) { 7 }
+            fun send(name: String): ChatRow.Message {
+                val file = (AttachmentPrep.prepare(name, null, doc.size.toLong()) { ByteArrayInputStream(doc) } as AttachmentPrep.Outcome.Ready).file
+                assertEquals(FileResultUi.Sent, runBlocking { alice.engine.sendFile(bob.id, file, "") })
+                return await(name) { msgs(bob, alice.id).firstOrNull { it.attachment?.filename == name } }
+            }
+            disk!!.failures = 1
+            val retried = send("once.bin")
+            assertTrue(retried.attachment!!.available && !retried.attachment!!.saveFailed)
+            disk!!.failures = 2
+            val lost = send("twice.bin")
+            assertTrue(!lost.attachment!!.available && lost.attachment!!.saveFailed)
         }
     }
 

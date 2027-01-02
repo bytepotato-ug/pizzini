@@ -248,6 +248,7 @@ fun VoiceNoteTile(rowId: String, a: AttachmentInfo, onFile: () -> Unit, bytes: (
             )
             Text(
                 when {
+                    a.saveFailed -> stringResource(R.string.this_file_could_not_be_saved_on_099486)
                     !a.available -> stringResource(R.string.audio_is_no_longer_on_this_phone_21c782)
                     failed || (header != null && !playable) -> stringResource(R.string.can_t_play_this_voice_message_19855a)
                     else -> header?.durationSeconds?.let(VoiceNotes::format) ?: stringResource(R.string.voice_message_f6933d)

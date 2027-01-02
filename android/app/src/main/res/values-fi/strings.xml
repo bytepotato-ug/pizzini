@@ -532,6 +532,7 @@
     <string name="this_device_d05257">"Tämä laite"</string>
     <string name="this_device_is_linked_your_96b600">"Tämä laite on yhdistetty. Yhteystietosi ovat täällä. Päälaitteesi toimii edelleen. Yhteystietojesi viestit saapuvat tälle laitteelle, kun he ovat nähneet päivityksen, mikä voi kestää hetken."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Tämä laite poistettiin Pizzini-tilistäsi, ja se pyyhki tietonsa."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Tiedostoa ei voitu tallentaa tähän puhelimeen. Pyydä lähettäjää lähettämään se uudelleen."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Tämä tiedosto on suoritettava. Älä avaa."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Tämä tiedosto ei ole Pizzinin varmuuskopio."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Tämä tiedosto voi sisältää piilotettuja tekijätietoja."</string>

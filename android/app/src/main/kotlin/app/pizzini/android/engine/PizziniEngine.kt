@@ -735,11 +735,25 @@ class PizziniEngine(
         val rid = ev.rowId
         // No row: the message was deleted for everyone before the file arrived. The file is not kept.
         if (rid != null) {
-            storage.saveAttachment(rid, ev.data)
-            synchronized(lock) { state.attachments[rid] = AttachmentMeta(ev.filename, ev.mime, ev.totalSize.toLong(), ev.tier) }
+            val saved = saveWithRetry { storage.saveAttachment(rid, ev.data) }
+            synchronized(lock) {
+                state.attachments[rid] = AttachmentMeta(
+                    ev.filename, ev.mime, ev.totalSize.toLong(), ev.tier,
+                    if (saved) FileState.STORED else FileState.SAVE_FAILED, hex(ev.from), clock(),
+                )
+            }
+            enforceBudget()
             persistSignal.trySend(Unit)
         }
         touch(hex(ev.scope))
+    }
+
+    private fun enforceBudget() {
+        val gone = synchronized(lock) { AttachmentBudget.evictions(state.attachments, ownHex) }
+        for (rid in gone) {
+            runCatching { storage.deleteAttachment(rid) }
+            synchronized(lock) { state.attachments[rid]?.let { state.attachments[rid] = it.inState(FileState.EVICTED) } }
+        }
     }
 
     private fun onQueuedSent(ev: MessengerEventRecord.QueuedSent) {
@@ -960,7 +974,7 @@ class PizziniEngine(
                 nameOf = { peer -> nameFor(peer, group) },
                 stateOf = { r -> (r.groupMessageId ?: r.messageId ?: r.attachmentId)?.let { state.statuses[hex(it)] } ?: MessageState.RELAYED },
                 attachmentOf = { state.attachments[it] },
-                fileAvailable = { state.attachments.containsKey(it) },
+                fileAvailable = { state.attachments[it]?.state == FileState.STORED },
                 receiptsShown = receiptsShown,
                 readByAll = { r -> r.groupMessageId?.let { hex(it) in readByAllGroups } == true },
                 nowMillis = clock(),
@@ -1183,7 +1197,10 @@ class PizziniEngine(
             // The sender keeps its own copy, sealed like a received one, so the chat can show it.
             storage.saveAttachment(rowId, file.bytes)
             synchronized(lock) {
-                state.attachments[rowId] = AttachmentMeta(r.sanitizedFilename, file.mime, file.bytes.size.toLong(), attachmentTier(r.sanitizedFilename))
+                state.attachments[rowId] = AttachmentMeta(
+                    r.sanitizedFilename, file.mime, file.bytes.size.toLong(), attachmentTier(r.sanitizedFilename),
+                    FileState.STORED, ownHex, clock(),
+                )
             }
             afterSend(scopeHex)
             FileResultUi.Sent

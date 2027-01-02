@@ -28,6 +28,7 @@ import app.pizzini.android.security.CompatState
 import app.pizzini.android.security.KeyUnavailableException
 import app.pizzini.android.security.KeyUnavailableReason
 import app.pizzini.android.security.KeystoreCompat
+import app.pizzini.android.storage.sweepLeftovers
 import app.pizzini.android.storage.SealedFileStorage
 import app.pizzini.android.service.Notifications
 import app.pizzini.android.service.ReachabilityService
@@ -290,7 +291,14 @@ class AppGraph(private val app: Application) {
         mutex.withLock { loadLocked() }
     }
 
+    /** Leftovers are swept once per process: later loads may run while a transfer is using its spool. */
+    private var swept = false
+
     private fun loadLocked() {
+        if (!swept) {
+            swept = true
+            sweepLeftovers(app.noBackupFilesDir)
+        }
         if (phase.value is Phase.Ready || phase.value is Phase.Onboarding) return
         try {
             val w = wrapper ?: newWrapper().also { wrapper = it }

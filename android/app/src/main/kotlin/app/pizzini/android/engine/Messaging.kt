@@ -48,6 +48,8 @@ data class AttachmentInfo(
     val isImage: Boolean,
     val available: Boolean,
     val warning: FileWarning,
+    /** The phone could not write the file when it arrived. */
+    val saveFailed: Boolean = false,
 )
 
 sealed interface ChatRow {

@@ -531,6 +531,7 @@
     <string name="this_device_d05257">"Dieses Gerät"</string>
     <string name="this_device_is_linked_your_96b600">"Dieses Gerät ist verknüpft. Deine Kontakte sind hier. Dein Hauptgerät funktioniert weiter. Nachrichten von deinen Kontakten erreichen dieses Gerät, sobald sie das Update gesehen haben, was einen Moment dauern kann."</string>
     <string name="this_device_was_removed_from_2a0f9f">"Dieses Gerät wurde aus deinem Pizzini-Konto entfernt und hat seine Daten gelöscht."</string>
+    <string name="this_file_could_not_be_saved_on_099486">"Diese Datei konnte auf diesem Telefon nicht gespeichert werden. Bitte die Person, sie noch einmal zu senden."</string>
     <string name="this_file_is_executable_do_not_801f8e">"Diese Datei ist ausführbar. Nicht öffnen."</string>
     <string name="this_file_is_not_a_pizzini_f708fa">"Diese Datei ist kein Pizzini-Backup."</string>
     <string name="this_file_may_contain_hidden_4b2f91">"Diese Datei kann versteckte Angaben zur Urheberschaft enthalten."</string>
