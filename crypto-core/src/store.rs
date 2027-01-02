@@ -7222,6 +7222,44 @@ mod tests {
         assert!(!ct_peer_contains(&[], &first)); // empty contact list
     }
 
+    /// The Kyber pre-key is the post-quantum half of the handshake. The wire form has fixed fields, so a bundle built
+    /// without it is a different byte string that the parser refuses; libsignal's `PreKeyBundle` has no form without one.
+    #[test]
+    fn a_bundle_without_the_post_quantum_pre_key_starts_no_session() {
+        let mut alice = DeviceStore::fresh().unwrap();
+        let mut bob = DeviceStore::fresh().unwrap();
+        let bob_id = bob.identity_public_bytes();
+        let bundle = bob.publish_bundle().unwrap();
+
+        // The byte range of the three Kyber fields: id, public key (u32 length), signature (u16 length).
+        let mut r = Cursor::new(&bundle);
+        r.u8().unwrap();
+        r.u32().unwrap();
+        r.u32().unwrap();
+        r.u8().unwrap();
+        r.u32().unwrap();
+        r.u16_blob().unwrap();
+        r.u32().unwrap();
+        r.u16_blob().unwrap();
+        r.u16_blob().unwrap();
+        let start = bundle.len() - r.buf.len();
+        r.u32().unwrap();
+        let key_len = r.u32_blob().unwrap().len();
+        r.u16_blob().unwrap();
+        let end = bundle.len() - r.buf.len();
+        assert!(key_len > 1000, "the range holds the Kyber key");
+
+        let classical = [&bundle[..start], &bundle[end..]].concat();
+        // The same with the three fields present but the key and signature empty.
+        let emptied = [&bundle[..start + 4], &[0u8; 6][..], &bundle[end..]].concat();
+        for bytes in [classical, emptied] {
+            assert!(decode_bundle(&bytes).is_err());
+            assert!(alice.initiate_session(&bob_id, &bytes).is_err());
+            assert!(alice.seal_send(&bob_id, &[1; 16], b"x").is_err(), "no session was opened");
+        }
+        alice.initiate_session(&bob_id, &bundle).unwrap();
+    }
+
     #[test]
     fn an_expired_sender_certificate_is_taken_within_the_tolerance_only() {
         let mut sender = DeviceStore::fresh().unwrap();
