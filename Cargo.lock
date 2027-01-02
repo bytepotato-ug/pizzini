@@ -3474,6 +3474,7 @@ dependencies = [
  "cbindgen",
  "futures-util",
  "hkdf 0.12.4",
+ "libc",
  "libcrux-ml-dsa",
  "libsignal-protocol",
  "ml-dsa",

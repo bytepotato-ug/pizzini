@@ -159,6 +159,19 @@ impl Upstream for ArtiUpstream {
     }
 }
 
+/// The directory of the socket must be a real directory of this user that nobody else can enter. With that in place
+/// nobody else can reach or swap the socket, also not between `bind` and the `chmod` that follows it.
+fn require_private_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let md = std::fs::symlink_metadata(dir)?;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    if !md.is_dir() || md.uid() != me || md.permissions().mode() & 0o077 != 0 {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "socket directory is not private to this user"));
+    }
+    Ok(())
+}
+
 /// Removes a stale socket file left by a previous process, but only if
 /// it really is a socket (never a regular file someone put there).
 fn remove_stale_socket(path: &Path) -> io::Result<()> {
@@ -181,6 +194,7 @@ fn bind_socket(path: &Path) -> io::Result<UnixListener> {
     }
     if let Some(parent) = path.parent() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
+        require_private_dir(parent)?;
     }
     remove_stale_socket(path)?;
     let listener = UnixListener::bind(path)?;
@@ -447,6 +461,56 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        // Short: a Unix socket path has about 100 bytes.
+        let dir = PathBuf::from(format!("/tmp/pz-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn mode_of(p: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[tokio::test]
+    async fn the_socket_is_bound_in_a_private_directory() {
+        let dir = scratch("ok");
+        let sock = dir.join("s");
+        let listener = bind_socket(&sock).unwrap();
+        assert_eq!((mode_of(&dir), mode_of(&sock)), (0o700, 0o600));
+        drop(listener);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_directory_others_can_enter_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o755, 0o710, 0o701] {
+            let dir = scratch("open");
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(bind_socket(&dir.join("s")).unwrap_err().kind(), io::ErrorKind::PermissionDenied, "{mode:o}");
+            assert!(!dir.join("s").exists());
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_directory_of_another_user_or_behind_a_link_is_refused() {
+        // `/usr` belongs to root; the tests do not run as root.
+        assert!(require_private_dir(Path::new("/usr")).is_err());
+        let (dir, link) = (scratch("real"), scratch("link"));
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        assert!(require_private_dir(&link).is_err());
+        assert!(require_private_dir(&dir).is_ok());
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn status_mapping() {
