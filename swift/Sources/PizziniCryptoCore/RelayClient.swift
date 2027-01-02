@@ -1362,10 +1362,7 @@ public final class RelayClient: @unchecked Sendable {
         // F-203: build the possession-proof payload and sign with the
         // IdentityKey private half before assembling the wire frame.
         let timestampSecs = UInt64(Date().timeIntervalSince1970)
-        var nonce = Data(count: Self.helloNonceLen)
-        _ = nonce.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
+        guard let nonce = try? randomBytes(Self.helloNonceLen) else { return false }
         // The `signer` closure now signs via the domain-
         // separated v2 FFI, which prepends `u16_be(tag_len) || tag`
         // to the payload internally. The relay's verify reconstructs
@@ -1630,15 +1627,8 @@ public final class RelayClient: @unchecked Sendable {
         guard state == .connected, let connection else { return }
         let elapsed = Date().timeIntervalSince(lastFrameSentAt)
         guard elapsed >= Self.coverInterval else { return }
-        // Random body. SecRandomCopyBytes returns errSecSuccess on
-        // every supported iOS device; a hypothetical failure is
-        // benign — we'd just send a zero-filled frame, which the
-        // relay accepts (it doesn't validate the body), and the
-        // timing-mask property still holds.
-        var random = Data(count: Self.coverPayloadLen)
-        _ = random.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
+        // No random body, no cover frame this time.
+        guard let random = try? randomBytes(Self.coverPayloadLen) else { return }
         writeFrame(RelayWire.cover(body: random), on: connection)
     }
 

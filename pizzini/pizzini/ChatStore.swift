@@ -2462,11 +2462,8 @@ final class ChatStore: NSObject {
 
     /// Random bytes of exactly the length a real answer to `requester` would have.
     nonisolated static func makeDecoyBundle(session: Session?, requester: Data) -> Data {
-        var decoy = Data(count: decoyBundleLength(session: session, requester: requester))
-        _ = decoy.withUnsafeMutableBytes { buf in
-            SecRandomCopyBytes(kSecRandomDefault, buf.count, buf.baseAddress!)
-        }
-        return decoy
+        // A decoy of zeros would tell the requester what it is.
+        try! randomBytes(decoyBundleLength(session: session, requester: requester))
     }
 
     /// Per-unknown-peer cooldown on the decoy emission. Mirrors the
@@ -2855,7 +2852,9 @@ final class ChatStore: NSObject {
                 return
             }
             let bytes: Data
+            let attachmentId: Data
             do {
+                attachmentId = try randomBytes(16)
                 bytes = try MetadataStripper.stripped(
                     raw, filename: safeName, mimeType: mime
                 )
@@ -2870,13 +2869,6 @@ final class ChatStore: NSObject {
                 }
                 return
             }
-            // Generate the attachmentId on the background hop — it's
-            // just 16 random bytes, no actor state needed.
-            var aidBytes = [UInt8](repeating: 0, count: 16)
-            _ = aidBytes.withUnsafeMutableBufferPointer { ptr in
-                SecRandomCopyBytes(kSecRandomDefault, ptr.count, ptr.baseAddress!)
-            }
-            let attachmentId = Data(aidBytes)
             // Slice into chunks. Last chunk may be shorter than the
             // target plaintext size; everything's u64 so a 4 GB-class
             // attachment still indexes cleanly.

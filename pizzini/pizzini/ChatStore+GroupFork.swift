@@ -51,9 +51,7 @@ extension ChatStore {
     @discardableResult
     func forwardGroupOp(groupId: Data, kind: GroupOpKind) -> Bool {
         guard let own = myIdentityPublicCached, (try? kind.encodedPayload()) != nil else { return false }
-        var requestBytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, 16, &requestBytes)
-        let requestId = Data(requestBytes)
+        guard let requestId = try? randomBytes(16) else { return false }
         let now = Date()
         let sync = AccountSync(
             stampMillis: UInt64(max(0, now.timeIntervalSince1970 * 1000)),

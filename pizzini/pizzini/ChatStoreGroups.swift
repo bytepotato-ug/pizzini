@@ -97,9 +97,8 @@ extension ChatStore {
             guard requestedId.count == GroupOp.groupIdSize, groupIndex(forId: requestedId) == nil else { return nil }
             groupId = requestedId
         } else {
-            var gidBytes = [UInt8](repeating: 0, count: 16)
-            _ = SecRandomCopyBytes(kSecRandomDefault, 16, &gidBytes)
-            groupId = Data(gidBytes)
+            guard let fresh = try? randomBytes(16) else { return nil }
+            groupId = fresh
         }
 
         // Build the Create op header. Operator = self; initial
@@ -965,7 +964,9 @@ extension ChatStore {
                 return
             }
             let bytes: Data
+            let attachmentId: Data
             do {
+                attachmentId = try randomBytes(16)
                 bytes = try MetadataStripper.stripped(
                     raw, filename: safeName, mimeType: mime
                 )
@@ -980,11 +981,6 @@ extension ChatStore {
                 }
                 return
             }
-            var aidBytes = [UInt8](repeating: 0, count: 16)
-            _ = aidBytes.withUnsafeMutableBufferPointer { ptr in
-                SecRandomCopyBytes(kSecRandomDefault, ptr.count, ptr.baseAddress!)
-            }
-            let attachmentId = Data(aidBytes)
             let chunkSize = FileChunkEnvelope.maxChunkPlaintextBytes
             let totalSize = bytes.count
             let chunkCount = max(1, (totalSize + chunkSize - 1) / chunkSize)
@@ -2756,8 +2752,7 @@ extension ChatStore {
     }
 
     static func makeGroupMessageId() -> Data {
-        var bytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, 16, &bytes)
-        return Data(bytes)
+        // Nothing can be sent without an id; stop rather than reuse zeros.
+        try! randomBytes(16)
     }
 }
