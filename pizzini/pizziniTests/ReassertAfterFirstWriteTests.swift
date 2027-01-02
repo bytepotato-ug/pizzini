@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct ReassertAfterFirstWriteTests {
     private func excluded(_ path: String) -> Bool {
-        (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == true
+        BackupExclusion.isSet(URL(fileURLWithPath: path))
     }
 
     @Test func aSecondPassCoversSidecarsThatAppearedAfterTheFirst() throws {
