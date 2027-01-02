@@ -125,6 +125,7 @@ mod devices;
 mod encrypted_file;
 mod out_queue;
 mod persist;
+mod persist_health;
 mod pending_store;
 mod pq_pin_store;
 mod pq_verify;
@@ -1683,7 +1684,8 @@ async fn main() -> std::io::Result<()> {
 }
 
 /// Minimal HTTP/1.1 health endpoint. Replies with one of:
-///   `GET /healthz`  → `200 {"status":"ok"}`
+///   `GET /healthz`  → `200 {"status":"ok"}`, or `503 {"status":"degraded"}`
+///                     while a state file cannot be written
 ///   anything else   → `404 not found`
 ///
 /// PZ-M4 + PRIVACY: this used to take five hot-path locks per request
@@ -1700,7 +1702,7 @@ async fn main() -> std::io::Result<()> {
 ///     reach the health bind. The health endpoint is loopback-only by
 ///     default, but the leak is unnecessary either way — liveness
 ///     does not require population data.
-/// Returning a static `{"status":"ok"}` removes both. A monitoring
+/// An answer that takes no store lock and holds no count removes both. A monitoring
 /// agent that needs counters can run a privileged sidecar that reads
 /// process metrics; the relay itself doesn't publish them.
 async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
@@ -1748,13 +1750,12 @@ async fn run_health_server(bind: SocketAddr) -> std::io::Result<()> {
                 .next()
                 .map(|line| line.starts_with("GET /healthz"))
                 .unwrap_or(false);
-            let body = if is_healthz {
-                // Static — no locks, no user-population data.
-                String::from("{\"status\":\"ok\"}\n")
-            } else {
-                String::from("not found\n")
+            // No user-population data: only whether the state reaches the disk.
+            let (status_line, body) = match (is_healthz, persist_health::HEALTH.degraded()) {
+                (false, _) => ("404 Not Found", "not found\n"),
+                (true, false) => ("200 OK", "{\"status\":\"ok\"}\n"),
+                (true, true) => ("503 Service Unavailable", "{\"status\":\"degraded\"}\n"),
             };
-            let status_line = if is_healthz { "200 OK" } else { "404 Not Found" };
             let resp = format!(
                 "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
@@ -1790,7 +1791,8 @@ fn spawn_pending_gc(pending: Pending) {
             match store.gc_expired() {
                 Ok(0) => {}
                 Ok(n) => dev_peer_log!("pending: GC dropped {n} expired frames"),
-                Err(e) => eprintln!("[pizzini-relay] warn: pending GC persist failed: {e}"),
+                // Reported by `persist_health`.
+                Err(_) => {}
             }
         }
     });
@@ -1831,6 +1833,7 @@ fn spawn_stats(
                 queue_evicted: p.queue_evicted,
                 chains_evicted,
                 journal_damaged_bytes,
+                persist_failures: persist_health::HEALTH.failures(),
                 pins_evicted,
                 auth_evicted,
                 push_evicted,
@@ -1865,9 +1868,9 @@ fn spawn_store_flush(
         tick.tick().await;
         loop {
             tick.tick().await;
-            persist::flush_off_lock(&pending, "pending").await;
-            persist::flush_off_lock(&bundle_req_rate, "bundle-req-rate").await;
-            persist::flush_off_lock(&push_tokens, "push-tokens").await;
+            persist::flush_off_lock(&pending).await;
+            persist::flush_off_lock(&bundle_req_rate).await;
+            persist::flush_off_lock(&push_tokens).await;
         }
     });
 }
@@ -3271,8 +3274,8 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
         let mut store = pending.lock().await;
         match store.drain(route_key) {
             Ok(q) => q,
-            Err(e) => {
-                eprintln!("[pizzini-relay] warn: pending drain persist failed: {e}");
+            Err(_) => {
+                // Reported by `persist_health`.
                 // The in-memory state may still hold the queue (drain
                 // returns Err only on the post-persist path). Return
                 // empty here rather than partially forward; the
@@ -3308,7 +3311,8 @@ async fn drain_pending(route_key: &[u8], pending: &Pending, out: &OutHandle) -> 
         match store.restore_front(route_key, queue, out.tier()) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} queued frames did not fit back into the offline queue"),
-            Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
+            // Reported by `persist_health`.
+                Err(_) => {}
         }
     }
     dev_peer_log!(
@@ -3361,7 +3365,8 @@ async fn requeue_unwritten(route_key: &[u8], pending: &Pending, routes: &Routes,
         match store.restore_front(route_key, queue, tier) {
             Ok(0) => {}
             Ok(dropped) => eprintln!("[pizzini-relay] warn: {dropped} unwritten frames did not fit back into the offline queue"),
-            Err(e) => eprintln!("[pizzini-relay] warn: pending restore persist failed: {e}"),
+            // Reported by `persist_health`.
+                Err(_) => {}
         }
     }
     if let Some(route) = routes.lock().await.get(route_key) {
@@ -3550,7 +3555,7 @@ fn spawn_device_auth_maintenance(auth: DeviceAuth) {
                 }
                 last_gc = Instant::now();
             }
-            persist::flush_off_lock(&auth, "device-auth").await;
+            persist::flush_off_lock(&auth).await;
         }
     });
 }
@@ -3586,7 +3591,7 @@ fn spawn_pq_pin_maintenance(pins: PqPins) {
                 }
                 last_gc = Instant::now();
             }
-            persist::flush_off_lock(&pins, "pq-pin").await;
+            persist::flush_off_lock(&pins).await;
         }
     });
 }
@@ -3600,7 +3605,8 @@ fn spawn_push_tokens_gc(push_tokens: PushTokens) {
             match store.gc_expired(push_token_store::MAX_TOKEN_AGE) {
                 Ok(0) => {}
                 Ok(n) => println!("push-token GC: pruned {n} → {} entries", store.len()),
-                Err(e) => eprintln!("[pizzini-relay] push-token GC persist failed: {e}"),
+                // Reported by `persist_health`.
+                Err(_) => {}
             }
         }
     });
@@ -3653,7 +3659,8 @@ async fn chain_validator_gc_once(validators: &ChainValidators) -> u64 {
     let mut store = validators.lock().await;
     match persist::blocking(|| store.gc_expired(CHAIN_VALIDATOR_IDLE_TTL)) {
         Ok(n) => println!("{}", chain_gc_line(n, store.len(), store.count_by_version(), store.evicted())),
-        Err(e) => eprintln!("[pizzini-relay] chain-validator GC persist failed: {e}"),
+        // Reported by `persist_health`.
+                Err(_) => {}
     }
     store.evicted()
 }
@@ -4865,9 +4872,8 @@ fn spawn_bundle_req_rate_gc(rate: BundleReqRate) {
                         store.len(),
                     );
                 }
-                Err(e) => {
-                    eprintln!("[pizzini-relay] warn: bundle-req-rate GC persist failed: {e}");
-                }
+                // Reported by `persist_health`.
+                Err(_) => {}
             }
             // Pressure on the table as a count only, and only when it changed.
             let refused = store.counts_refused();

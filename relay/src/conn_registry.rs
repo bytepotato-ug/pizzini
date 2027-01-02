@@ -128,6 +128,7 @@ pub struct StoreCounts {
     pub push_failed: u64,
     pub push_auth_rejected: u64,
     pub journal_damaged_bytes: u64,
+    pub persist_failures: u64,
     /// Offline pool: frames given up for room, frames turned away (warning
     /// fields) and frames given up because their own queue was full (not a
     /// sign of pressure on the relay).
@@ -154,7 +155,7 @@ impl ConnStats {
     pub fn line(&self, stores: &StoreCounts) -> String {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         format!(
-            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} pool_evicted={} pool_refused={} chains_evicted={} pins_evicted={} auth_evicted={} push_evicted={} push_refused={} accept_errors={} out_congested_kills={} journal_damaged_bytes={} push_auth_rejected={} | info: route_replaced={} idle_closed={} seeds_dropped={} queue_evicted={} register_push_dropped={} push_ok={} push_removed={} push_failed={}",
+            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} pool_evicted={} pool_refused={} chains_evicted={} pins_evicted={} auth_evicted={} push_evicted={} push_refused={} accept_errors={} out_congested_kills={} journal_damaged_bytes={} persist_failures={} push_auth_rejected={} | info: route_replaced={} idle_closed={} seeds_dropped={} queue_evicted={} register_push_dropped={} push_ok={} push_removed={} push_failed={}",
             g(&self.evicted_unbound),
             g(&self.evicted_new),
             g(&self.evicted_established),
@@ -169,6 +170,7 @@ impl ConnStats {
             stores.accept_errors,
             g(&self.out_congested_kills),
             stores.journal_damaged_bytes,
+            stores.persist_failures,
             stores.push_auth_rejected,
             g(&self.route_replaced),
             g(&self.idle_closed),
@@ -423,7 +425,7 @@ mod tests {
         let stores = StoreCounts { pool_evicted: 5, chains_evicted: 6, accept_errors: 7, queue_evicted: 8, push_ok: 9, push_auth_rejected: 10, ..Default::default() };
         let line = reg.stats.line(&stores);
         let (warn, info) = line.split_once(" | info: ").expect("the bar");
-        for field in ["conn_evicted_new=2", "pool_evicted=5", "chains_evicted=6", "accept_errors=7", "out_congested_kills=3", "conn_refused=0", "journal_damaged_bytes=0", "push_auth_rejected=10", "pins_evicted=0", "push_evicted=0"] {
+        for field in ["conn_evicted_new=2", "pool_evicted=5", "chains_evicted=6", "accept_errors=7", "out_congested_kills=3", "conn_refused=0", "journal_damaged_bytes=0", "persist_failures=0", "push_auth_rejected=10", "pins_evicted=0", "push_evicted=0"] {
             assert!(warn.split(' ').any(|f| f == field), "{field} in {warn}");
         }
         for field in ["idle_closed=4", "queue_evicted=8", "push_ok=9", "push_removed=0", "push_failed=0", "route_replaced=0", "seeds_dropped=0"] {

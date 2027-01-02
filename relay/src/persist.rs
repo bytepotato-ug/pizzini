@@ -97,8 +97,11 @@ impl WriteJob {
         // The nonce goes in front of the document, so the document is sealed
         // where it was written instead of being copied into a second buffer.
         let mut buf = vec![0u8; encrypted_file::NONCE_LEN];
-        (self.render)(&mut buf)?;
-        encrypted_file::seal_in_place(&self.key, &mut buf, self.aad)?;
+        let sealed = (self.render)(&mut buf).and_then(|()| encrypted_file::seal_in_place(&self.key, &mut buf, self.aad));
+        if sealed.is_err() {
+            crate::persist_health::note(&self.path, &sealed);
+        }
+        sealed?;
         encrypted_file::write_atomic(&self.path, &buf)?;
         *last = self.generation;
         Ok(())
@@ -116,19 +119,16 @@ pub trait Flushable {
 }
 
 /// Flush `store` without holding its lock during the file work.
-pub async fn flush_off_lock<S: Flushable + Send + 'static>(
-    store: &tokio::sync::Mutex<S>,
-    name: &str,
-) {
+pub async fn flush_off_lock<S: Flushable + Send + 'static>(store: &tokio::sync::Mutex<S>) {
     let Some(job) = store.lock().await.begin_flush() else { return };
-    let outcome = tokio::task::spawn_blocking(move || job.run()).await;
-    let error = match outcome {
+    let path = job.path.clone();
+    match tokio::task::spawn_blocking(move || job.run()).await {
+        // A job that ran has reported its own outcome.
         Ok(Ok(())) => return,
-        Ok(Err(e)) => e.to_string(),
-        Err(e) => format!("write task failed: {e}"),
-    };
+        Ok(Err(_)) => {}
+        Err(e) => crate::persist_health::note::<()>(&path, &Err(io::Error::other(e))),
+    }
     store.lock().await.flush_failed();
-    eprintln!("[pizzini-relay] warn: {name} flush failed: {error}");
 }
 
 /// Tests of the stores: flush `store` (whose writes the caller made slow) and
@@ -138,8 +138,7 @@ pub async fn assert_lock_free_during_flush<S: Flushable + Send + 'static>(store:
     let store = Arc::new(tokio::sync::Mutex::new(store));
     let flushing = {
         let store = store.clone();
-        let name = name.to_string();
-        tokio::spawn(async move { flush_off_lock(&store, &name).await })
+        tokio::spawn(async move { flush_off_lock(&store).await })
     };
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let started = std::time::Instant::now();
@@ -282,7 +281,7 @@ mod tests {
         let store = Arc::new(tokio::sync::Mutex::new(Slow { order, path: path.clone(), dirty: true, value: 1 }));
         let flushing = {
             let store = store.clone();
-            tokio::spawn(async move { flush_off_lock(&store, "slow").await })
+            tokio::spawn(async move { flush_off_lock(&store).await })
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         let started = Instant::now();
@@ -294,7 +293,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_millis(100), "the store lock waited for the disk: {:?}", started.elapsed());
         flushing.await.unwrap();
         assert_eq!(read(&path), b"1", "the write carries the state of its snapshot");
-        flush_off_lock(&store, "slow").await;
+        flush_off_lock(&store).await;
         assert_eq!(read(&path), b"2");
     }
 
@@ -303,10 +302,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gone").join("f.bin");
         let store = tokio::sync::Mutex::new(Slow { order: WriteOrder::new(), path: path.clone(), dirty: true, value: 5 });
-        flush_off_lock(&store, "slow").await;
+        flush_off_lock(&store).await;
         assert!(store.lock().await.dirty, "the state is not on disk, so it stays due");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        flush_off_lock(&store, "slow").await;
+        flush_off_lock(&store).await;
         assert_eq!(read(&path), b"5");
     }
 

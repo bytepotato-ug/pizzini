@@ -467,6 +467,7 @@ impl Journal {
             }
             synced
         })();
+        crate::persist_health::note(&file.path, &result);
         match result {
             Ok(()) => {
                 file.durable_seq = last;
@@ -1261,7 +1262,9 @@ impl ChainValidatorStore {
             self.journal.fsync_delay_ms.load(std::sync::atomic::Ordering::SeqCst),
         ));
         self.write_snapshot()?;
-        self.truncate_journal()?;
+        let truncated = self.truncate_journal();
+        crate::persist_health::note(&self.journal_path, &truncated);
+        truncated?;
         self.journal_len = 0;
         file.repair_len = None;
         let mut q = lock(&self.journal.queue);

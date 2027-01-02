@@ -2162,7 +2162,7 @@ mod tests {
         let store = Arc::new(tokio::sync::Mutex::new(store));
         let flushing = {
             let store = store.clone();
-            tokio::spawn(async move { crate::persist::flush_off_lock(&store, "pending").await })
+            tokio::spawn(async move { crate::persist::flush_off_lock(&store).await })
         };
         tokio::time::sleep(Duration::from_millis(150)).await;
         let started = std::time::Instant::now();
@@ -2179,7 +2179,7 @@ mod tests {
         assert_eq!(on_disk.total_frames(), 50);
         assert!(store.lock().await.dirty);
         drop(on_disk);
-        crate::persist::flush_off_lock(&*store, "pending").await;
+        crate::persist::flush_off_lock(&*store).await;
         let on_disk = PendingStore::load_or_create(&dir, 100, 1000, 8 * 1024 * 1024).unwrap();
         assert_eq!(on_disk.total_frames(), 50, "50 + 1 new - 1 drained");
         let _ = fs::remove_dir_all(&dir);
@@ -2271,7 +2271,7 @@ mod tests {
             })
         };
         let t = std::time::Instant::now();
-        crate::persist::flush_off_lock(&*store, "pending").await;
+        crate::persist::flush_off_lock(&*store).await;
         let took = t.elapsed();
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         sampler.join().unwrap();

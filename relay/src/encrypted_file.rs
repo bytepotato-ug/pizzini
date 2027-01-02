@@ -203,7 +203,9 @@ pub fn check_version(found: u32, known: u32, path: &Path) -> io::Result<()> {
 /// canonical file intact; the rename itself is atomic on POSIX (and on macOS
 /// APFS / Linux ext4 / btrfs / xfs).
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_atomic_with(path, |f| f.write_all(bytes))
+    let outcome = write_atomic_with(path, |f| f.write_all(bytes));
+    crate::persist_health::note(path, &outcome);
+    outcome
 }
 
 fn write_atomic_with(path: &Path, fill: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
