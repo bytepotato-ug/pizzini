@@ -11,6 +11,14 @@ const PQ_REG_TIMES: u8 = 4;
 const PQ3_MARKER_TIMES: u8 = 16;
 const MAX_STAGED: usize = 8;
 
+pub(super) struct ListState {
+    pq_lists: Vec<PqListPeer>,
+    pq_staged: Vec<PqStaged>,
+    pq_pending: Vec<(Vec<u8>, Vec<u8>)>,
+    peer_lists: Vec<PeerList>,
+    device_gate: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
 impl DeviceStore {
     // ───── keys ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -512,6 +520,26 @@ impl DeviceStore {
         pending_initiation(&record.serialize().ok()?)?;
         let object = self.own_pq_attestation()?;
         (object.len() <= pq_list::MAX_LIST_OBJECT_LEN).then_some((pq_list::TAIL_PQ_LIST_OBJECT, object))
+    }
+
+    /// What adopting an attached attestation can change, taken before a message is judged.
+    pub(super) fn list_state(&self) -> ListState {
+        ListState {
+            pq_lists: self.pq_lists.clone(),
+            pq_staged: self.pq_staged.clone(),
+            pq_pending: self.pq_pending.clone(),
+            peer_lists: self.peer_lists.clone(),
+            device_gate: self.device_gate.clone(),
+        }
+    }
+
+    /// Put back what was there before a message that ended up refused.
+    pub(super) fn restore_list_state(&mut self, before: ListState) {
+        self.pq_lists = before.pq_lists;
+        self.pq_staged = before.pq_staged;
+        self.pq_pending = before.pq_pending;
+        self.peer_lists = before.peer_lists;
+        self.device_gate = before.device_gate;
     }
 
     /// An attestation attached to a decrypted PreKey message: verify it, hold it, and adopt the classical list inside, so that the

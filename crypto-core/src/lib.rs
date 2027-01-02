@@ -33,7 +33,7 @@ pub use store::{
     DELIVERY_TOKEN_LEN, DELIVERY_TOKEN_NONCE_LEN, DELIVERY_TOKEN_SIG_LEN, DELIVERY_TOKEN_TTL_SECS,
     DELIVERY_TOKEN_VERIFY_KEY_LEN, PeerList, split_bundle_proof, split_bundle_extras, BUNDLE_TAG_FIELD_LEN, PAIR_AUTH_ERROR, PQ_AUTH_ERROR, session_replacement_decision, ReplacementVerdict,
     SessionFacts, ACCEPTED_REPLACEMENT_WINDOW_MS, SERVED_BUNDLE_WINDOW_MS, BUNDLE_LEN, BUNDLE_PROOF_FIELD_LEN,
-    PqDeviceSigner, PqGroupVerdict, PqListError,
+    PqDeviceSigner, PqGroupVerdict, PqListError, sender_key_distribution_id,
 };
 
 // ───── Error codes ─────────────────────────────────────────────────────

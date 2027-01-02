@@ -1222,6 +1222,13 @@ impl Messenger {
         // The chain of the sending DEVICE (13.9): libsignal keys a received chain by (identity, device). The envelope's device
         // was proven by the key the sender's signed list names, so only a listed device gets here.
         let device = self.st().dev.rx_device;
+        // Checked before libsignal sees the message: installing would add a chain under an id that another group holds.
+        if let Some(dist) = pizzini_crypto_core::sender_key_distribution_id(&skdm) {
+            if group::distribution_id_collides_across_groups(&self.st().groups, &gid, &sender_p, &dist) {
+                self.diag(format!("SKDM rejected: {:?}", group::SkdmDrop::DistIdBoundElsewhere));
+                return;
+            }
+        }
         let sender_ref = pizzini_crypto_core::peer_ref(sender, device);
         let dist = match self.0.store.lock().map(|mut s| s.sender_key_distribution_process(&sender_ref, &skdm)) {
             Ok(Ok(d)) => d,
@@ -1392,5 +1399,81 @@ impl Messenger {
     /// first) to a contact, sealed and sent like any other, so an end to end test can play a hostile or a lagging contact.
     pub async fn send_raw_inner_for_test(&self, peer: &[u8], inner: &[u8]) -> Result<(), MessengerError> {
         self.send_one(peer, inner, Extra::default()).await.map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use pizzini_crypto_core::DeviceStore;
+
+    use super::*;
+    use crate::client::{Client, ClientConfig};
+    use crate::connector::{ConnectFuture, Connector};
+    use crate::fleet::RelayDescriptor;
+    use crate::group::{GroupMember, GroupRole, MemberStatus};
+    use crate::messenger::StoreSigner;
+
+    struct NoNetwork;
+
+    impl Connector for NoNetwork {
+        fn connect<'a>(&'a self, _: &'a RelayDescriptor) -> ConnectFuture<'a> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    struct Save;
+
+    impl Persister for Save {
+        fn persist(&self, _: &[u8]) -> bool {
+            true
+        }
+    }
+
+    fn member(id: PeerId) -> GroupMember {
+        GroupMember { peer_id: id, display_name: String::new(), role: GroupRole::Admin, joined_at_epoch: 0, status: MemberStatus::Active, added_by: None }
+    }
+
+    fn group_of(tag: u8, members: Vec<GroupMember>) -> ChatGroup {
+        ChatGroup::fresh([tag; 16], "g".into(), members, 0.0, 0, [0; 32])
+    }
+
+    #[tokio::test]
+    async fn a_distribution_id_of_another_group_installs_no_chain() {
+        let store = Arc::new(Mutex::new(DeviceStore::fresh().unwrap()));
+        let (own, vk) = {
+            let s = store.lock().unwrap();
+            (s.identity_public_bytes(), s.delivery_token_verify_key_bytes().unwrap())
+        };
+        let (client, events) = Client::new(ClientConfig {
+            peer_id: own.clone(),
+            verify_key: vk,
+            device_id: 1,
+            hello_version: 3,
+            signer: Arc::new(StoreSigner::new(store.clone())),
+            relays: vec![RelayDescriptor::new("r.test", "r.test", 1)],
+            connector: Arc::new(NoNetwork),
+            timing: Default::default(),
+            event_capacity: 8,
+        })
+        .expect("client config");
+        let cfg = MessengerConfig { tick_interval: None, ..MessengerConfig::default() };
+        let (m, _out) = Messenger::start(Arc::new(client), events, store.clone(), Arc::new(Save), cfg).expect("messenger");
+
+        let mut sender = DeviceStore::fresh().unwrap();
+        let sender_id = sender.identity_public_bytes();
+        let (a, me) = (pid(&sender_id).unwrap(), pid(&own).unwrap());
+        let dist = [7; 16];
+        let skdm = sender.sender_key_distribution_create(dist).unwrap();
+        let mut first = group_of(1, vec![member(a), member(me)]);
+        first.member_distribution_ids.insert(a, dist);
+        assert!(m.import_group(first));
+        assert!(m.import_group(group_of(2, vec![member(a), member(me)])));
+
+        m.handle_group_skdm(&sender_id, &join_group_body(&[2; 16], &skdm)).await;
+
+        let sealed = sender.group_encrypt(dist, b"x").unwrap();
+        assert!(store.lock().unwrap().group_decrypt(&sender_id, &sealed).is_err(), "no chain was installed");
     }
 }

@@ -797,6 +797,11 @@ impl DeviceStore {
     }
 }
 
+/// The distribution id a sender key distribution message announces, read without installing anything.
+pub fn sender_key_distribution_id(skdm_bytes: &[u8]) -> Option<[u8; SENDER_KEY_DISTRIBUTION_ID_LEN]> {
+    SenderKeyDistributionMessage::try_from(skdm_bytes).ok()?.distribution_id().ok().map(|id| *id.as_bytes())
+}
+
 /// A signer for `Q_dev` that keeps the private key outside this process (CryptoKit's `SecureEnclave.MLDSA65` on iOS and macOS
 /// 26 and later). The core asks it for the public key once and for a signature whenever one is needed.
 pub trait PqDeviceSigner: Send + Sync {
@@ -3783,11 +3788,13 @@ impl DeviceStore {
                         usmc_is_prekey,
                     )?;
                     // An attestation attached to this PreKey message is adopted first: it may name the new `Q_dev` of a restored
-                    // primary that the proof below is checked against.
+                    // primary that the proof below is checked against. A refused message leaves the lists as they were.
+                    let before = self.list_state();
                     if !d.is_duplicate {
                         self.adopt_attached_pq_object(&claimed_bytes, &d);
                     }
                     if !d.is_duplicate && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d) {
+                        self.restore_list_state(before);
                         crypto_diag!(
                             "seal_receive: PreKey message from {} carries no valid pair tag or post-quantum proof, held",
                             hex_lower(&claimed_bytes)
@@ -3855,6 +3862,8 @@ impl DeviceStore {
                     Ok(d) => d,
                     Err(_) => return Err(gate_err),
                 };
+                // A refused message leaves the lists as they were.
+                let before = self.list_state();
                 if !d.is_duplicate {
                     self.adopt_attached_pq_object(&claimed_bytes, &d);
                 }
@@ -3862,6 +3871,7 @@ impl DeviceStore {
                     && !d.is_duplicate
                     && !self.init_proofs_valid(&claimed_bytes, sender_device, &inner_bytes, &d)
                 {
+                    self.restore_list_state(before);
                     return Err(gate_err);
                 }
                 let Some(tail) = d.attached_list.clone() else { return Err(gate_err) };

@@ -328,3 +328,21 @@ fn same_counter_attestation_cannot_remove_an_already_authenticated_device_key() 
     assert!(matches!(recipient.stage_pq_device_list(&identity, &original, NOW), Err(PqListError::Stale)));
     assert!(recipient.pq_dev_proof_required(&identity, 2));
 }
+
+#[test]
+fn a_held_pre_key_message_does_not_change_the_attested_list() {
+    let (mut alice, mut bob, a, b) = pair();
+    // A received list is judged by the real clock, so its counter lies in the past.
+    let then = 1_700_000_000u32;
+    let (_, obj1) = publish(&mut alice, then, &[]);
+    adopt(&mut bob, &a, &obj1).unwrap();
+    // A newer attested list travels with a new session whose pair tag is missing.
+    publish(&mut alice, then + 50, &[(2, DeviceStore::fresh().unwrap().device_public_bytes())]);
+    alice.pairs.clear();
+    alice.initiate_session(&b, &bob.publish_bundle_for(&a).unwrap()).unwrap();
+    let m = alice.seal_send(&b, &[9u8; 16], b"again").unwrap();
+    assert!(matches!(bob.seal_receive(&m), Err(SealReceiveError::SessionReplacement { .. })));
+    assert_eq!(bob.peer_list_counter(&a), Some(then));
+    assert_eq!(bob.pq_list_entry(&a).map(|e| e.counter), Some(then));
+    assert!(bob.pq_staged.is_empty() && bob.pq_pending.is_empty());
+}
