@@ -5995,36 +5995,21 @@ extension ChatStore: RelayClientDelegate {
                 return
             }
             do {
-                // F-202/F-401: stash the peer's verify_key. With v2
-                // hash-chain tokens this key isn't used for token
-                // authentication at the relay (the chain root is the
-                // capability), but it's still the libsignal verify
-                // key for sealed-sender certificates — keep it in
-                // step with the bundle.
+                // Kept for sealed-sender certificates; it decides nothing here.
                 let verifyKey = try Session.extractBundleVerifyKey(bundle)
-                let priorVerifyKey = self.state.contacts[idx].peerVerifyKey
 
                 // Idempotency gate against relay-queue redelivery.
                 // `BUNDLE_RESPONSE` is at-least-once: a single peer-
                 // side reply surfaces N times (once per ready relay
                 // whose queue still holds our session). libsignal's
                 // `initiateSession` consumes the bundle's one-time-
-                // prekey on the FIRST call; re-running on the same
-                // bytes throws `internalError` because the prekey is
-                // gone, and serves no purpose either way because we
-                // already have a working session. Skip when we have
-                // a session AND the bundle's verify_key matches what
-                // we stashed last time (peer has NOT rotated). If
-                // priorVerifyKey is nil (legacy pair predating the
-                // F-401 stash) we still call initiateSession; the
-                // verify_key compare below this site then catches
-                // any actual rotation. Same root-cause class as the
-                // duplicate-ACK runaway: relay's at-least-once
-                // redelivery hitting an idempotency boundary the
-                // earlier code didn't gate.
+                // prekey on the FIRST call, and a working session must
+                // not be replaced by a bundle nobody asked for, so with
+                // a session in place the bundle is skipped
+                // (`SessionBundleGate`).
                 // A session refresh we started overrides the gate: the
                 // existing session is the broken one, so the bundle must be
-                // processed even though the verify key did not change.
+                // processed although a session is in place.
                 // The wire format has no request id, so a relay could replay an
                 // old authentic bundle inside our pending window. A bundle we
                 // already used for this peer is never used again.
@@ -6043,14 +6028,14 @@ extension ChatStore: RelayClientDelegate {
                     }
                     refresh = late
                 }
-                if refresh == nil,
-                   self.state.contacts[idx].sessionEstablished,
-                   priorVerifyKey != nil,
-                   priorVerifyKey == verifyKey {
+                if !SessionBundleGate.mayInitiate(
+                    isRefresh: refresh != nil,
+                    sessionEstablished: self.state.contacts[idx].sessionEstablished,
+                ) {
                     pzLog(
                         "[pizzini] BUNDLE_RESPONSE from \(self.short(fromPeer))"
-                        + " — session already established with matching"
-                        + " verify_key, skipping initiateSession"
+                        + " — session already established,"
+                        + " skipping initiateSession"
                         + " (queue-redelivery idempotency)"
                     )
                     // Still drain any deferred chain serve — the peer
@@ -6063,15 +6048,6 @@ extension ChatStore: RelayClientDelegate {
 
                 try session.initiateSession(peerIdentity: fromPeer, bundle: bundle)
                 BundleReplayGuard.shared.markUsed(bundle, peer: fromPeer)
-                // A bundle from a peer who's rotated their identity
-                // invalidates our outbound chain to them: its root is
-                // registered with the relay under the peer's prior
-                // (peer_id, chain_id) state, and after the peer
-                // re-pairs they'll register a new one. Drop the chain
-                // here so the next send hits `refreshChainAndQueue`.
-                if priorVerifyKey != nil, priorVerifyKey != verifyKey {
-                    self.state.contacts[idx].outboundTokenChain = nil
-                }
                 self.state.contacts[idx].peerVerifyKey = verifyKey
                 self.state.contacts[idx].sessionEstablished = true
                 self.persistContactSlice(at: idx)

@@ -73,6 +73,18 @@ nonisolated enum SessionRefreshReceiver {
     }
 }
 
+/// Whether a received pre-key bundle may start a session (PROTOCOL.md 7.7).
+///
+/// With a session in place only a bundle we asked for, to refresh it, is used.
+/// Nothing in the bundle itself counts: the relay delivers it, possibly more
+/// than once, and the field that names the peer's delivery-token key is not
+/// signed, so a changed value says nothing about the peer.
+nonisolated enum SessionBundleGate {
+    static func mayInitiate(isRefresh: Bool, sessionEstablished: Bool) -> Bool {
+        isRefresh || !sessionEstablished
+    }
+}
+
 /// Remembers which pre-key bundles were already used to start a session with a
 /// peer. BUNDLE_RESPONSE carries no request id (PROTOCOL.md 7.7), so while a
 /// refresh is pending a relay could replay an OLD authentic bundle; using it
