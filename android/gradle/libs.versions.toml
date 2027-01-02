@@ -2,7 +2,7 @@
 # (2026-12-02) unless a comment says otherwise: AGP 9.5.1 (2026-11-05), Gradle 9.8.2 (2026-10-19, see
 # gradle-wrapper.properties), JNA 5.19.1.
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 # Kotlin 2.4.21 (2026-10-08). AGP 9.5.1 brings Kotlin 2.2.10 as its default; the root build.gradle.kts raises it, because
 # the Compose libraries below are compiled with a newer Kotlin than 2.2.10 can read.
 kotlin = "2.4.21"
