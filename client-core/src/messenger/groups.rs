@@ -1329,7 +1329,7 @@ impl Messenger {
     pub(super) fn handle_group_chat(&self, sender: &[u8], payload: &[u8], pairwise_mid: MessageId) {
         let Some((gid, ct, pt)) = self.receive_group_ciphertext(sender, payload, "groupChat") else { return };
         let Some(pt) = self.take_group_head(&gid, sender, pt, "groupChat") else { return };
-        let text = crate::envelope::foundation_utf8(&pt).unwrap_or_else(|| format!("<{} non-utf8 bytes>", pt.len()));
+        let text = crate::envelope::foundation_utf8(&pt).map(|t| crate::text_clean::clean_text(&t)).unwrap_or_else(|| format!("<{} non-utf8 bytes>", pt.len()));
         self.append_received_group_text(&gid, sender, text, &ct, pairwise_mid, None);
     }
 
@@ -1380,6 +1380,12 @@ impl Messenger {
     /// so a test can show that a message dropped before the decryption never reached it.
     pub fn group_decrypt_calls_for_test() -> u64 {
         GROUP_DECRYPT_CALLS.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Test hook, compiled only with the loopback transport: how many group transfers the routing table of incoming file
+    /// chunks holds. It must equal the number of open transfers in the reassembler, never more.
+    pub fn group_routing_entries_for_test(&self) -> usize {
+        self.st().group_routing.len()
     }
 
     /// Test hook, compiled only with the loopback transport (never in a shipped build): one raw inner message (kind byte

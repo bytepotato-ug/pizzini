@@ -412,6 +412,22 @@
  */
 #define PEER_REF_QUALIFIED_LEN 34
 
+/**
+ * How long a signed or ML-KEM pre-key is kept after it was made (see the module comment).
+ */
+#define PREKEY_RETENTION_MS ((((40 * 24) * 60) * 60) * 1000)
+
+/**
+ * Newest pre-keys of each kind that age never removes, so a clock that jumped forward cannot empty the store.
+ */
+#define PREKEY_KEEP_NEWEST 8
+
+/**
+ * Most pre-keys of each kind kept. 128 are about 0.65 MB of private ML-KEM keys, more than a person with 50
+ * contacts uses in 40 days. Pre-keys named by an open served-bundle window may exceed it by `MAX_SERVED_BUNDLES`.
+ */
+#define MAX_PREKEYS_KEPT 128
+
 typedef struct DeviceStore DeviceStore;
 
 /**

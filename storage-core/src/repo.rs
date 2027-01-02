@@ -74,6 +74,19 @@ pub fn row_id_from_bytes(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// End a transaction. A `COMMIT` can fail and leave the transaction open (a deferred foreign key violation does exactly
+/// that), and a connection stuck in a transaction turns every later single statement write into part of it, reported as
+/// done but never durable. So a failed commit is followed by a rollback and the original error is what the caller sees.
+pub fn commit(conn: &Connection) -> Result<()> {
+    if let Err(e) = conn.execute_batch("COMMIT;") {
+        if !conn.is_autocommit() {
+            let _ = conn.execute_batch("ROLLBACK;");
+        }
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 // ───── meta, device store ──────────────────────────────────────────────
 
 pub fn meta_get(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>> {

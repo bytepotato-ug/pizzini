@@ -31,9 +31,9 @@ enum AttachmentSandbox {
     /// folder. Created on demand; never written to directly.
     private nonisolated static let rootName = "attachments"
     /// Per-message subdirectory holding inbound chunks + assembled file.
-    private static let inboundName = "incoming"
+    nonisolated static let inboundName = "incoming"
     /// Per-message subdirectory holding outbound staged bytes.
-    private static let outboundName = "outgoing"
+    nonisolated static let outboundName = "outgoing"
 
     /// Root `attachments/` directory. Created on first call; idempotent.
     /// Excluded from iCloud backup so a user's iCloud-backed account
@@ -135,16 +135,9 @@ enum AttachmentSandbox {
         // sanitization), refuse the write.
         try assertContained(url: url, in: dir)
         do {
-            try contents.write(
-                to: url,
-                options: [
-                    .atomic,
-                    // Per-file protection on top of the directory-level
-                    // setting. iOS evaluates the most restrictive of
-                    // the two — having both is belt-and-suspenders.
-                    .completeFileProtectionUntilFirstUserAuthentication,
-                ],
-            )
+            // Sealed like every other file in the tree; there is no plaintext
+            // write path into `attachments/`.
+            try SealedFile.write(contents, to: url)
         } catch {
             throw SandboxError.writeFailed("\(error)")
         }

@@ -16,6 +16,7 @@ struct OwnDeviceSyncThreeDeviceTests {
 
     /// A1 has a session with B1 and with A2, A2 has one with B1 and with A1.
     private func connected() throws -> World {
+        SealingTestSupport.install()
         let w = try World()
         try w.installLists()
         try w.connect(asker: w.a1, answerer: w.b1, answererIdentity: w.bId)
@@ -25,6 +26,7 @@ struct OwnDeviceSyncThreeDeviceTests {
     }
 
     private func freshStore() throws -> ChatStore {
+        SealingTestSupport.install()
         SQLiteStorage._resetForTesting()
         let path = NSTemporaryDirectory() + "pizzini-3dev-\(UUID()).sqlite"
         _ = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: Data(repeating: 0xC9, count: 32))
@@ -121,9 +123,9 @@ struct OwnDeviceSyncThreeDeviceTests {
         ])
         #expect(summary(a2Log) == summary(a1Log))
         let voice = try #require(a2Log.first { $0.attachment?.filename == "voice-note.caf" }?.attachment)
-        #expect(try Data(contentsOf: try #require(a2Host.attachmentURL(for: voice))) == Data("aaabb".utf8) && !voice.isInbound)
+        #expect(try SealingTestSupport.read(try #require(a2Host.attachmentURL(for: voice))) == Data("aaabb".utf8) && !voice.isInbound)
         let file = try #require(a2Log.first { $0.attachment?.filename == "report.txt" }?.attachment)
-        #expect(try Data(contentsOf: try #require(a2Host.attachmentURL(for: file))) == Data("report body".utf8))
+        #expect(try SealingTestSupport.read(try #require(a2Host.attachmentURL(for: file))) == Data("report body".utf8))
         // Reactions are marked as ours.
         #expect(a2Log.first { $0.messageId == id(2) }?.reactions.first?.isMine == true)
     }

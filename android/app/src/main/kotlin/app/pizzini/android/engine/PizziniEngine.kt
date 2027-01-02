@@ -175,6 +175,8 @@ class PizziniEngine(
     private val ownListEnsured = java.util.concurrent.atomic.AtomicBoolean(false)
     private val _ownDevices = MutableStateFlow<List<OwnDeviceInfo>>(emptyList())
     override val ownDevices: StateFlow<List<OwnDeviceInfo>> = _ownDevices.asStateFlow()
+    private val _restoreReport = MutableStateFlow<RestoreReportInfo?>(null)
+    override val restoreReport: StateFlow<RestoreReportInfo?> = _restoreReport.asStateFlow()
     private val _removedFromAccount = MutableStateFlow<String?>(null)
     override val removedFromAccount: StateFlow<String?> = _removedFromAccount.asStateFlow()
     private val _incoming = MutableSharedFlow<String>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -792,6 +794,14 @@ class PizziniEngine(
             return
         }
         _ownDevices.value = rows
+        // The report is written when the restored list is published, which is also when the list of devices changes.
+        _restoreReport.value = try { restoreReportOf(m.restoreReport()) } catch (e: Exception) { _restoreReport.value }
+    }
+
+    override fun dismissRestoreReport() {
+        _restoreReport.value = null
+        try { m.dismissRestoreReport() } catch (e: Exception) { return }
+        persistSignal.trySend(Unit)
     }
 
     /** The list of devices changed outside an event (a link just finished): read it again. */

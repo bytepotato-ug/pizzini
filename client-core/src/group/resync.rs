@@ -133,6 +133,7 @@ impl ChatGroup {
 
         let mut members = b.members.clone();
         for m in members.iter_mut() {
+            m.display_name = crate::text_clean::clean_member_name(&m.display_name);
             let same_row = self.members.iter().find(|o| o.peer_id == m.peer_id).is_some_and(|o| o.joined_at_epoch == m.joined_at_epoch && o.status != MemberStatus::Removed);
             if m.status == MemberStatus::Removed || !same_row {
                 // Removed, or a member we did not hold this way: whatever chain we recorded is not his current one.
@@ -148,7 +149,7 @@ impl ChatGroup {
             self.forget_chains(&gone);
             self.my_skdm_recipients.remove(&gone);
         }
-        self.display_name = b.display_name.clone();
+        self.display_name = crate::text_clean::clean_group_name(&b.display_name);
         self.members = members;
         self.current_epoch = b.current_epoch;
         self.last_op_digest = b.last_op_digest;

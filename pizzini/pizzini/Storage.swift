@@ -91,6 +91,11 @@ enum Storage {
         unrecoverableKeyMaterialFailure = false
         dataNewerThanApp = false
         startupState = .ready
+        // Before anything reads an attachment: seal what an earlier build left
+        // as plaintext and drop partial receives (see `migrateToSealed`). Only
+        // for a store that is really open, so tests that fake `open` never
+        // touch the real attachment tree or the key derivation.
+        if SQLiteStorage.shared != nil { AttachmentSandbox.migrateToSealed() }
         try migrate()
     }
 

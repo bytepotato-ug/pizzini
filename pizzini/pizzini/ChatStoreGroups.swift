@@ -962,6 +962,11 @@ extension ChatStore {
                 bytes = try MetadataStripper.stripped(
                     raw, filename: safeName, mimeType: mime
                 )
+            } catch MetadataStripper.StripError.unsupportedMedia {
+                Task { @MainActor [weak self] in
+                    self?.appendGroupSystem(groupId: groupId, text: String(localized: "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead.", comment: "System line shown inside a group conversation when a photo, video or audio file is refused because its hidden information (location, time, device) cannot be removed"))
+                }
+                return
             } catch {
                 Task { @MainActor [weak self] in
                     self?.appendGroupSystem(groupId: groupId, text: String(localized: "Couldn't process \(safeName) before sending. Try a different file.", comment: "System line shown inside a group conversation when removing metadata from an attachment failed. The placeholder is the file name"))
@@ -995,27 +1000,11 @@ extension ChatStore {
             // Stage a sender-side sandbox copy so the local row can
             // present Save-to-Files / Preview after send. Subject to
             // the 7d sandbox TTL like inbound attachments — chat row
-            // stays past that, just without the bytes.
-            let outboundRelPath: String? = {
-                guard let dir = try? AttachmentSandbox.outboundDirectory(
-                    forAttachmentId: attachmentId,
-                ) else { return nil }
-                let url = dir.appending(path: safeName, directoryHint: .notDirectory)
-                do {
-                    try bytes.write(
-                        to: url,
-                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication],
-                    )
-                } catch {
-                    pzLog("[pizzini] outbound sandbox write failed: \(error)")
-                    return nil
-                }
-                guard let root = try? AttachmentSandbox.root() else { return nil }
-                let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-                return url.path.hasPrefix(rootPath)
-                    ? String(url.path.dropFirst(rootPath.count))
-                    : nil
-            }()
+            // stays past that, just without the bytes. The copy is sealed
+            // like received files; there is no plaintext fallback.
+            let outboundRelPath = AttachmentSandbox.storeOutboundCopy(
+                attachmentId: attachmentId, safeName: safeName, bytes: bytes,
+            )
             let preparedChunks = working
             Task { @MainActor [weak self] in
                 self?.shipPreparedGroupAttachment(

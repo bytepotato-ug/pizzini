@@ -20,7 +20,7 @@ use sha2::{Digest as _, Sha256};
 /// writing this was fixed on one side, for example a leading byte order mark in a name or a peer listed twice in a
 /// bootstrap). The only vector whose input cannot be built is `create_from_create_short_group_id` (a 15 byte group id does not exist
 /// in the Rust types); it is answered by the type, see `create_from_create`.
-const KNOWN_DIVERGENCES: &[(&str, &str)] = &[];
+const KNOWN_DIVERGENCES: &[(&str, &str)] = &[("walk_membership_rules", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records")];
 
 // ───── JSON helpers ─────
 

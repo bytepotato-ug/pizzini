@@ -513,7 +513,15 @@ fn import_and_dump(file: Vec<u8>, recovery: &RecoveryKey) -> serde_json::Value {
     let store = Store::open(&dir.path().join("fixture.db"), &KEY_NEW).unwrap();
     std::fs::create_dir_all(dir.path().join("staging")).unwrap();
     let mut sink = FsAttachmentSink::new(dir.path().join("attachments"), dir.path().join("staging"));
-    store.import_snapshot(&reader, &summary, &mut sink, ApplyOptions { now_ms: FIXTURE_NOW_MS, accept_new_list_key: false }).unwrap();
+    // The rows as the file holds them, like the Swift importer writes them: the sessions are dropped by the step after the
+    // import, which the Swift test of this fixture does not run, so the plain target (no dropping in its commit) is used.
+    store
+        .with_db(|db| {
+            let mut target = pizzini_storage::snapshot::DbSnapshotTarget::new(db);
+            Ok(snapshot::apply(&reader, &summary, &mut target, &mut sink, ApplyOptions { now_ms: FIXTURE_NOW_MS, accept_new_list_key: false }))
+        })
+        .unwrap()
+        .unwrap();
     backup_common::dump(&store)
 }
 

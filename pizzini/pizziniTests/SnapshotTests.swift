@@ -33,6 +33,7 @@ struct SnapshotTests {
     }
 
     func makeFixture() throws -> Fixture {
+        SealingTestSupport.install()
         SQLiteStorage._resetForTesting()
         let dir = try tempDir()
         let old = try SQLiteStorage._bootstrapForTesting(path: dir.appendingPathComponent("old.sqlite").path, rawKey: Data(repeating: 0x11, count: 32))
@@ -80,7 +81,7 @@ struct SnapshotTests {
         let rel = "incoming/abc123/photo.jpg"
         let fileURL = oldRoot.appendingPathComponent(rel)
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try attachmentBytes.write(to: fileURL)
+        try SealedFile.write(attachmentBytes, to: fileURL, root: oldRoot, key: SealingTestSupport.key)
         let text = PersistedMessage(side: .peer, text: "hello there", kind: .whisper, bytes: 5, messageId: Data(repeating: 9, count: 16))
         let att = PersistedMessage(
             side: .peer, text: "", kind: .attachment, bytes: attachmentBytes.count,
@@ -170,7 +171,8 @@ struct SnapshotTests {
         #expect(try f.new.loadBlockedIdentities() == [Data(repeating: 0x77, count: 33)])
 
         // The attachment file arrived byte for byte, and no staging directory is left behind.
-        let copied = try Data(contentsOf: f.newRoot.appendingPathComponent("incoming/abc123/photo.jpg"))
+        let copiedURL = f.newRoot.appendingPathComponent("incoming/abc123/photo.jpg")
+        let copied = try SealedFile.read(url: copiedURL, root: f.newRoot, key: SealingTestSupport.key)
         #expect(copied == f.attachmentBytes)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: f.newRoot.deletingLastPathComponent().path)
             .filter { $0.hasPrefix("pizzini-import-") }
@@ -395,7 +397,7 @@ struct SnapshotTests {
         #expect(order == ["old-confirmed", "apply", "old-may-wipe"])
         #expect(try f.new.loadDeviceStore() == (try Session.exportBlob(try #require(try f.old.loadDeviceStore()))), "the device store leaves without its device key")
         #expect(try f.new.loadContacts().count == 1)
-        let data = try Data(contentsOf: f.newRoot.appendingPathComponent("incoming/abc123/photo.jpg"))
+        let data = try SealedFile.read(url: f.newRoot.appendingPathComponent("incoming/abc123/photo.jpg"), root: f.newRoot, key: SealingTestSupport.key)
         #expect(data == f.attachmentBytes)
     }
 

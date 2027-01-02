@@ -181,7 +181,7 @@ enum AttachmentThumbnail {
     }
 
     /// One-shot guard: applies every pre-decode predicate (whitelist,
-    /// size cap, magic bytes) without ever invoking `UIImage(data:)`.
+    /// size cap) without ever invoking `UIImage(data:)`.
     /// Used by the row to decide whether to even show the "Show
     /// preview" affordance — a row whose filename or size disqualifies
     /// it falls back to the existing Save / QuickLook affordance set.
@@ -189,10 +189,12 @@ enum AttachmentThumbnail {
         guard isAllowedExtension(filename) else { return false }
         guard byteSize <= maxByteSize else { return false }
         guard let url else { return false }
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        guard let prefix = try? handle.read(upToCount: 16) else { return false }
-        return hasValidMagic(prefix: prefix)
+        // The stored file is sealed, so its content cannot be peeked at here
+        // without opening all of it, which a row must not do on every
+        // redraw. The sealed length gives the real size; the magic bytes are
+        // checked when the user taps, before anything is decoded.
+        guard let plainSize = SealedFile.plainSize(of: url) else { return false }
+        return plainSize <= maxByteSize
     }
 }
 
@@ -283,7 +285,7 @@ struct InlineThumbnailView: View {
             // and not user-writable, but the cost of re-checking is a
             // 16-byte read).
             let data: Data? = await Task.detached(priority: .utility) {
-                guard let bytes = try? Data(contentsOf: url) else { return Data?.none }
+                guard let bytes = try? SealedFile.read(url: url) else { return Data?.none }
                 guard bytes.count <= AttachmentThumbnail.maxByteSize else { return nil }
                 guard AttachmentThumbnail.hasValidMagic(prefix: bytes.prefix(16)) else { return nil }
                 return bytes

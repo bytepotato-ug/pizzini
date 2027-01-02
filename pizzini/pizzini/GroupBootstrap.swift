@@ -297,13 +297,14 @@ struct GroupBootstrap: Sendable, Equatable {
     /// 1:1-contact trust anchor. Returns nil if the local user is not
     /// listed in `members` (a snapshot the user can't actually be
     /// bootstrapped from).
-    func intoChatGroup(localIdentityPub: Data) -> ChatGroup? {
+    func intoChatGroup(localIdentityPub: Data, now: Date = Date()) -> ChatGroup? {
         guard members.contains(where: { $0.peerId == localIdentityPub }) else { return nil }
         // A hostile snapshot: a peer listed twice (a Create refuses that too; two rows keep the
         // member set root from ever matching the honest members again) and an epoch beyond
         // `groupEpochMax` (a group parked there takes no further op).
         guard Set(members.map(\.peerId)).count == members.count, currentEpoch <= ChatGroup.groupEpochMax else { return nil }
-        let createdAt = Date(timeIntervalSince1970: TimeInterval(timestampMillis) / 1000)
+        // The operator picks the timestamp; hold it to the local clock (see ForeignTime).
+        let createdAt = ForeignTime.date(milliseconds: timestampMillis, now: now)
         // We can't reconstruct true `createdAt`, so use the snapshot's
         // own timestamp. UI surfaces this as "Created" — a small white
         // lie compared to "we don't know" and consistent with what

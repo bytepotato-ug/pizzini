@@ -26,6 +26,7 @@ private struct TestFailure: Error, CustomStringConvertible {
 
 @MainActor
 private func freshStore() throws -> ChatStore {
+    SealingTestSupport.install()
     SQLiteStorage._resetForTesting()
     let path = NSTemporaryDirectory() + "pizzini-review-\(UUID()).sqlite"
     _ = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: Data(repeating: 0xC5, count: 32))
@@ -66,6 +67,7 @@ struct AttachmentOwnershipTests {
 
     @Test("two senders that use the same attachment id and file name get separate files")
     func separateFiles() throws {
+        SealingTestSupport.install()
         let r = AttachmentReassembler(namespace: Data("group".utf8))
         let aid = randomId()
         let ca = try completion(r.feed(envelope: chunk(aid, "alice audio"), fromPeer: alice))
@@ -75,17 +77,18 @@ struct AttachmentOwnershipTests {
             try? FileManager.default.removeItem(at: cb.url.deletingLastPathComponent())
         }
         #expect(ca.url != cb.url)
-        #expect(try String(contentsOf: ca.url, encoding: .utf8) == "alice audio")
-        #expect(try String(contentsOf: cb.url, encoding: .utf8) == "bob audio", "the second sender did not overwrite the first")
+        #expect(try SealingTestSupport.text(ca.url) == "alice audio")
+        #expect(try SealingTestSupport.text(cb.url) == "bob audio", "the second sender did not overwrite the first")
         // Erasing Bob's file by the path his row records leaves Alice's alone.
         #expect(AttachmentSandbox.eraseStoredFile(relativePath: try relativePath(cb.url)))
         #expect(!FileManager.default.fileExists(atPath: cb.url.path))
         #expect(FileManager.default.fileExists(atPath: ca.url.path))
-        #expect(try String(contentsOf: ca.url, encoding: .utf8) == "alice audio")
+        #expect(try SealingTestSupport.text(ca.url) == "alice audio")
     }
 
     @Test("discarding one sender's partial transfer leaves the other sender's partial transfer alone")
     func discardIsPerSender() throws {
+        SealingTestSupport.install()
         let r = AttachmentReassembler(namespace: Data("group".utf8))
         let aid = randomId()
         func half(_ peer: Data) {
@@ -100,7 +103,7 @@ struct AttachmentOwnershipTests {
             attachmentId: aid, totalSize: 8, chunkIndex: 1, chunkCount: 2, mime: "audio/opus",
             filename: "voice-note.caf", chunkBytes: Data("efgh".utf8)), fromPeer: alice))
         defer { try? FileManager.default.removeItem(at: done.url.deletingLastPathComponent()) }
-        #expect(try String(contentsOf: done.url, encoding: .utf8) == "abcdefgh")
+        #expect(try SealingTestSupport.text(done.url) == "abcdefgh")
     }
 
     @Test("a group member who reuses another member's attachment id cannot erase their file")

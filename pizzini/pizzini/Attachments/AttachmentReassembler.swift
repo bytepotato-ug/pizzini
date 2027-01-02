@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Receiver-side state machine for chunked file transfers.
@@ -11,8 +12,13 @@ import Foundation
 /// Disk-backed (not RAM-backed) for two reasons:
 ///   1. iOS suspending the app mid-receive shouldn't drop bytes the
 ///      relay is going to wash off its 24h queue.
-///   2. Memory bound: a 64 MB attachment held in RAM during reassembly
-///      meaningfully impacts memory pressure on older devices.
+///   2. Memory bound: a 64 MB attachment held in RAM during the whole
+///      transfer meaningfully impacts memory pressure on older devices.
+///      Only the last step joins the pieces in memory, once, to seal the
+///      finished file in a single pass.
+///
+/// Every file written here is sealed (`SealedFile`): the pieces and the
+/// finished attachment never exist as plaintext on disk.
 ///
 /// Adversarial bound: a malicious sender shipping `chunk_count = 1024`
 /// followed by 1 chunk would otherwise pin the partial directory until
@@ -277,11 +283,11 @@ final class AttachmentReassembler {
         ) else {
             return reject(.writeFailed)
         }
+        // Chunks wait on disk for up to a day, so they are sealed like the
+        // finished file: a copy of the container holds no readable part of
+        // a half received attachment.
         do {
-            try envelope.chunkBytes.write(
-                to: chunkURL,
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication],
-            )
+            try SealedFile.write(envelope.chunkBytes, to: chunkURL)
         } catch {
             return reject(.writeFailed)
         }
@@ -373,31 +379,38 @@ final class AttachmentReassembler {
         } catch {
             return .failure(.writeFailed)
         }
-        FileManager.default.createFile(atPath: outURL.path, contents: nil, attributes: [
-            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
-        ])
-        guard let handle = try? FileHandle(forWritingTo: outURL) else {
+        // The pieces are opened and joined in memory (at most 64 MiB, the
+        // codec's bound) and the result is sealed with one call, so no
+        // plaintext file exists at any point.
+        var assembled = Data()
+        assembled.reserveCapacity(Int(min(entry.totalSize, UInt64(SealedFile.maxPlainBytes))))
+        let key: SymmetricKey
+        let root: URL
+        do {
+            key = try AttachmentVault.shared.key()
+            root = try AttachmentSandbox.root()
+        } catch {
             return .failure(.writeFailed)
         }
-        defer { try? handle.close() }
-
-        var written: UInt64 = 0
         for i in 0..<entry.chunkCount {
             guard let cu = chunkFileURL(peer: entry.peer, attachmentId: entry.attachmentId, index: i) else {
                 return .failure(.writeFailed)
             }
             do {
-                let bytes = try Data(contentsOf: cu, options: [.mappedIfSafe])
-                try handle.write(contentsOf: bytes)
-                written += UInt64(bytes.count)
+                assembled.append(try SealedFile.read(url: cu, root: root, key: key))
             } catch {
                 return .failure(.writeFailed)
             }
         }
-        if written != entry.totalSize {
+        if UInt64(assembled.count) != entry.totalSize {
             // Sender lied about total_size or a chunk got truncated
             // somehow. Don't surface a corrupt file to the user.
             return .failure(.sizeMismatch)
+        }
+        do {
+            try SealedFile.write(assembled, to: outURL, root: root, key: key)
+        } catch {
+            return .failure(.writeFailed)
         }
 
         // Wipe the per-chunk staging files now that they're all

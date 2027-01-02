@@ -160,22 +160,62 @@ fn ed25519_rfc8032_vector_one() {
     ));
 }
 
+/// The operator keys the apps pin, as raw base64. Written out here, apart from the PEM files, so that
+/// a change of either one without the other fails a test.
+const PINNED_PRIMARY_ED_B64: &str = "QlHwZ2S6RoU2B4J7ucPYAZueCIbiJaFZsyVawnhylpg=";
+const PINNED_PRIMARY_SLH_B64: &str = "NH/CXOKZsf1k2y7IAeyKmk5u/Q67J+UefjwqIqLzj1k=";
+
+fn b64(raw: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(raw)
+}
+
+#[test]
+fn the_pinned_operator_keys_match_the_pem_files() {
+    let ed = public_key_from_pem(repo_file("operator-key.pub.pem")).unwrap();
+    let slh = public_key_from_pem(repo_file("operator-key-slh-dsa.pub.pem")).unwrap();
+    assert_eq!(b64(&ed), PINNED_PRIMARY_ED_B64);
+    assert_eq!(b64(&slh), PINNED_PRIMARY_SLH_B64);
+}
+
 #[test]
 fn real_transparency_log_verifies_and_a_tampered_line_does_not() {
     let ed = public_key_from_pem(repo_file("operator-key.pub.pem")).unwrap();
     let slh = public_key_from_pem(repo_file("operator-key-slh-dsa.pub.pem")).unwrap();
+    // The recovery pair is not in the repository; only a retire line is signed with it.
+    let (rec_ed, rec_slh) = (vec![7u8; 32], vec![9u8; 32]);
     let log = repo_file("transparency-log.ndjson");
-    let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
-    // Grows with every relay release; entries 1 to 6 existed when this test was written.
-    assert!(lines.len() >= 6, "the log lost entries: {}", lines.len());
-    for l in &lines {
-        let e = transparency_verify_entry(l.to_string(), ed.clone(), slh.clone()).unwrap();
-        assert_eq!(e.binary_sha256.len(), 64);
+    let snap = transparency_evaluate_log(
+        log.clone().into_bytes(),
+        ed.clone(),
+        slh.clone(),
+        rec_ed.clone(),
+        rec_slh.clone(),
+    )
+    .unwrap();
+    // Grows with every relay release; ten lines existed when this test was written.
+    assert!(snap.head_seq >= 10, "the log lost entries: {}", snap.head_seq);
+    assert_eq!(snap.builds.len() as u32, snap.head_seq);
+    assert!(snap.revoked.is_empty() && snap.retired_after.is_none());
+    for b in &snap.builds {
+        assert_eq!(b.binary_sha256.len(), 64);
+        assert_eq!(b.binary, "pizzini-relay");
     }
-    let bad = lines[0].replacen("\"git_sha\":\"", "\"git_sha\":\"0", 1);
+
+    // One hex digit of the signed entry of line 1 changed (same length, so the grammar still holds),
+    // signatures untouched: refused, with its line.
+    let at = log.find("\"git_sha\":\"").unwrap() + "\"git_sha\":\"".len();
+    let mut bad = log.clone().into_bytes();
+    bad[at] = if bad[at] == b'0' { b'1' } else { b'0' };
+    let bad = String::from_utf8(bad).unwrap();
+    match transparency_evaluate_log(bad.into_bytes(), ed.clone(), slh.clone(), rec_ed.clone(), rec_slh.clone()) {
+        Err(PizziniError::TransparencyLog { code, line }) => assert_eq!((code.as_str(), line), ("bad_signature", 1)),
+        other => panic!("expected a refusal at line 1, got {other:?}"),
+    }
+    // A key of the wrong length is the caller's fault, not a log fault.
     assert!(matches!(
-        transparency_verify_entry(bad, ed, slh),
-        Err(PizziniError::BadSignature)
+        transparency_evaluate_log(log.into_bytes(), ed[..31].to_vec(), slh, rec_ed, rec_slh),
+        Err(PizziniError::InvalidArgument { .. })
     ));
 }
 

@@ -5,8 +5,9 @@
 //!
 //! 1. `on_event(Received { receipt, .. })`: the listener stores the message, and the ratchet snapshot that went with it
 //!    (`StatePersister.save_snapshot` was called before the event);
-//! 2. `confirm_received(receipt)`: only now does the ACK leave. A crash before this call means no ACK, and the
-//!    sender's TTL or its own retry settles it.
+//! 2. `confirm_received(receipt)`: only now does the ACK leave. A crash before this call means no ACK. The sender's
+//!    entry then stays `relayed`, which is never sent again: it ends as failed when its TTL runs out, and the
+//!    message is lost for the recipient.
 //!
 //! Threading and delivery order are those of `PizziniClient` (one blocking thread per event, in order).
 
@@ -216,6 +217,9 @@ pub enum MessengerEventRecord {
     QueuedSent { peer: Vec<u8>, message_id: Option<Vec<u8>>, error: Option<String> },
     /// Contacts, outbox or refresh log changed.
     StateChanged,
+    /// Saving failed (`failing`) or works again. While it fails, what arrived is shown but only in memory: tell the person
+    /// (a banner). The core saves again by itself and sends this once per change.
+    StorageHealth { failing: bool },
     Diag { line: String },
     /// The relay's self report on one link; compare `binary_sha256` with the transparency log.
     RelayStatus { relay: String, status: crate::client::RelayStatusRecord },
@@ -497,6 +501,7 @@ fn event_record(ev: MessengerEvent) -> MessengerEventRecord {
             Err(e) => MessengerEventRecord::QueuedSent { peer, message_id: None, error: Some(format!("{e:?}")) },
         },
         MessengerEvent::StateChanged => MessengerEventRecord::StateChanged,
+        MessengerEvent::StorageHealth { failing } => MessengerEventRecord::StorageHealth { failing },
         MessengerEvent::Diag(line) => MessengerEventRecord::Diag { line },
         MessengerEvent::RelayStatus { relay, status } => MessengerEventRecord::RelayStatus { relay, status: status.into() },
         MessengerEvent::RelayPqRefused { relay, reason, days } => MessengerEventRecord::RelayPqRefused { relay, reason, days },
@@ -1232,7 +1237,9 @@ impl PizziniMessenger {
                 // With a store, whatever changed is committed before the host hears of the event (rows before the ACK).
                 let _ = tokio::task::spawn_blocking(move || {
                     if has_store {
-                        let _ = f.flush_state();
+                        // A failed commit is not hidden: `flush_state` records it, the core sends `StorageHealth` and saves
+                        // again on its walk. The event still goes out, so nothing the person has not seen is held back.
+                        let _saved = f.flush_state();
                     }
                     l.on_event(rec)
                 })
@@ -1248,6 +1255,13 @@ impl PizziniMessenger {
 mod tests {
     use super::*;
     use cc::group::ActionRefusal;
+
+    /// A save that fails reaches the host as its own event, with the state it announces.
+    #[test]
+    fn a_storage_health_change_reaches_the_host() {
+        assert!(matches!(event_record(MessengerEvent::StorageHealth { failing: true }), MessengerEventRecord::StorageHealth { failing: true }));
+        assert!(matches!(event_record(MessengerEvent::StorageHealth { failing: false }), MessengerEventRecord::StorageHealth { failing: false }));
+    }
 
     /// The two seniority refusals reach the host as text with their name in it, like every other group refusal.
     #[test]

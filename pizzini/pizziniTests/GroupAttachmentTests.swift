@@ -555,6 +555,8 @@ struct GroupAttachmentReassemblyTests {
         // Pre-condition for the test: log starts empty.
         #expect(group.log.isEmpty)
 
+        SealingTestSupport.install()
+
         let r = AttachmentReassembler()
         let aid = Data((0..<16).map { _ in UInt8.random(in: 0...UInt8.max) })
         let part0 = Data("hello-".utf8)
@@ -607,7 +609,7 @@ struct GroupAttachmentReassemblyTests {
         #expect(row.attachment?.byteSize == total)
         #expect(row.attachment?.isInbound == true)
         // The assembled bytes match what was fed in.
-        let assembled = try Data(contentsOf: completion.url)
+        let assembled = try SealingTestSupport.read(completion.url)
         #expect(assembled == part0 + part1)
     }
 }

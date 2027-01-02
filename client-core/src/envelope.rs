@@ -245,7 +245,7 @@ fn decode_text(bytes: &[u8]) -> Result<String, ActionError> {
     if bytes.len() > limits::MAX_TEXT_BYTES {
         return Err(ActionError::TextTooLong);
     }
-    let text = foundation_utf8(bytes).ok_or(ActionError::InvalidUtf8)?;
+    let text = crate::text_clean::clean_text(&foundation_utf8(bytes).ok_or(ActionError::InvalidUtf8)?);
     if blank(&text) {
         return Err(ActionError::EmptyText);
     }
@@ -787,7 +787,7 @@ pub fn decode_inner(plaintext: &[u8]) -> Result<Inner, Rejection> {
     let id16 = |b: &[u8]| <[u8; ID_LEN]>::try_from(b).ok();
     match kind {
         InnerKind::Chat => Ok(match foundation_utf8(body) {
-            Some(text) => Inner::Chat { text, was_utf8: true },
+            Some(text) => Inner::Chat { text: crate::text_clean::clean_text(&text), was_utf8: true },
             None => Inner::Chat { text: format!("<{} non-utf8 bytes>", body.len()), was_utf8: false },
         }),
         // handleAckPayload: exactly 16 bytes (ChatStore.swift:5358-5362).

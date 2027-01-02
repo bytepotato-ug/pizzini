@@ -12,6 +12,7 @@
 //! dropped), storage (stage 3: the host persists the snapshots and the state this hands out).
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -25,6 +26,7 @@ mod groups;
 mod issue;
 mod message_actions;
 mod siblings;
+mod storage_health;
 
 pub use devices::{bundle_device, default_device_name, PreparedLinking, RemovedReason};
 pub use files::SentFile;
@@ -285,6 +287,10 @@ pub enum MessengerEvent {
     QueuedSent { peer: Vec<u8>, outcome: Result<SendOutcome, MessengerError> },
     /// The contact table, outbox or refresh log changed: save `export_state`.
     StateChanged,
+    /// Saving the state failed (`failing: true`) or works again (`false`). One event per change, never one per attempt. While
+    /// it fails, what was received is still shown but is only in memory, and the host tells the person (a full disk, a locked
+    /// database). The core saves again by itself; nothing for the host to retry.
+    StorageHealth { failing: bool },
     /// A line for the host's diagnostic log (no key material, no content).
     Diag(String),
     /// The answer to `PizziniClient::request_status` on one relay link.
@@ -444,6 +450,12 @@ struct Inner_ {
     persister: Arc<dyn Persister>,
     /// A storage layer (stage 3). With a sink, the ratchet snapshot and the messenger state are committed together.
     sink: Mutex<Option<Arc<dyn StateSink>>>,
+    /// The last save failed (see `storage_health.rs`).
+    storage_failing: AtomicBool,
+    /// What the host was last told with `StorageHealth`.
+    storage_reported: AtomicBool,
+    /// When a failed save was last tried again by the maintenance walk.
+    storage_retry_at: Mutex<f64>,
     cfg: MessengerConfig,
     own: Vec<u8>,
     state: Mutex<State>,
@@ -493,6 +505,9 @@ impl Messenger {
             store,
             persister,
             sink: Mutex::new(None),
+            storage_failing: AtomicBool::new(false),
+            storage_reported: AtomicBool::new(false),
+            storage_retry_at: Mutex::new(0.0),
             cfg,
             own,
             state: Mutex::new(State {
@@ -595,9 +610,13 @@ impl Messenger {
             Err(_) => return false,
         };
         match self.sink() {
-            // One transaction for the ratchet and every other change made so far.
+            // One transaction for the ratchet and every other change made so far (`commit_to` records the outcome).
             Some(sink) => self.commit_to(&sink, Some(&snap)),
-            None => self.0.persister.persist(&snap),
+            None => {
+                let ok = self.0.persister.persist(&snap);
+                self.note_storage(ok);
+                ok
+            }
         }
     }
 
@@ -612,6 +631,7 @@ impl Messenger {
         if !ok {
             self.requeue_view(&view);
         }
+        self.note_storage(ok);
         ok
     }
 
@@ -1282,6 +1302,7 @@ impl Messenger {
     /// The outbox walk (`runRetryWalk`, ChatStore.swift:5397-5470): expire, retry, collect.
     pub async fn tick(&self) {
         let now = self.now();
+        self.retry_failed_storage().await;
         self.announce_due().await;
         self.device_maintenance().await;
         self.settle_group_requests();
@@ -1611,8 +1632,12 @@ impl Messenger {
     /// `handleSealedFrame` (ChatStore.swift:4935-5121).
     async fn handle_sealed(&self, sealed: &[u8]) {
         let Some(rx) = self.open(sealed, "sealed").await else { return };
-        // The ratchet advanced: save it before anything else (:4977-4982).
-        let _ = self.persist();
+        // The ratchet advanced: save it before anything else (:4977-4982). A failure is not fatal: the message is shown (the
+        // step is spent and the relay has let go of it), the host is told through `StorageHealth`, the save is retried, and no
+        // ACK leaves until a save worked (`emit_ack_to`).
+        if !self.persist() {
+            self.diag("received message not saved yet, will retry");
+        }
         let peer = rx.sender_identity_pub.clone();
         // The envelope may have carried a newer device list of its sender.
         self.sync_list_from_core(&peer).await;
@@ -1734,7 +1759,7 @@ impl Messenger {
                 match kind {
                     InnerKind::GroupChat => self.handle_group_chat(&peer, &payload, mid),
                     InnerKind::GroupAction => self.handle_group_action(&peer, &payload, mid),
-                    InnerKind::GroupFileChunk => self.handle_group_file_chunk(&peer, &payload),
+                    InnerKind::GroupFileChunk => self.handle_group_file_chunk(&peer, &payload).await,
                     InnerKind::GroupKeyDistribution => self.handle_group_skdm(&peer, &payload).await,
                     InnerKind::GroupBootstrap => self.handle_group_bootstrap(&peer, &payload).await,
                     _ => {}
@@ -1767,7 +1792,9 @@ impl Messenger {
     /// `handleChainSeedFrame` (ChatStore.swift:4758-4856): the no token pipe carries exactly two kinds.
     async fn handle_chain_seed_frame(&self, sealed: &[u8]) {
         let Some(rx) = self.open(sealed, "chain-seed-frame").await else { return };
-        let _ = self.persist();
+        if !self.persist() {
+            self.diag("received chain seed not saved yet, will retry");
+        }
         let peer = rx.sender_identity_pub.clone();
         self.sync_list_from_core(&peer).await;
         if rx.is_duplicate || self.is_blocked(&peer) {

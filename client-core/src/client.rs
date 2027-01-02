@@ -225,6 +225,10 @@ struct LinkInner {
     /// identity is not the one the relay remembers. Read once by `run_link`, which then waits much longer than the ordinary
     /// backoff before the next attempt (hammering changes nothing: the pin lapses with time, not with retries).
     refused: AtomicBool,
+    /// Set by the host when it must not hand this relay anything more to carry (the operator withdrew the build the relay
+    /// runs). The connection, the status request and every received frame stay as they are, so the warning that explains
+    /// the block stays visible; only frames the client would write are refused (see `Link::send`).
+    outbound_blocked: AtomicBool,
 }
 
 /// One relay. Cheap to clone.
@@ -238,6 +242,17 @@ impl Link {
 
     pub fn state(&self) -> LinkState {
         lock(&self.0.state).clone()
+    }
+
+    /// Refuse (`true`) or allow (`false`) every frame this client would send over this relay, except STATUS_REQUEST. A blocked
+    /// call returns `RelayOutcome::NotAttempted` without touching the connection, so a fanout is still delivered through the
+    /// other relays. The connection stays up and everything the relay sends keeps arriving. Takes effect for the next frame.
+    pub fn set_outbound_blocked(&self, blocked: bool) {
+        self.0.outbound_blocked.store(blocked, Ordering::SeqCst);
+    }
+
+    pub fn is_outbound_blocked(&self) -> bool {
+        self.0.outbound_blocked.load(Ordering::SeqCst)
     }
 
     /// Stable bytes scoping delivery token chain ids to this relay (PROTOCOL 8.4).
@@ -365,6 +380,11 @@ impl Link {
     }
 
     async fn send(&self, frame: Frame, device: Option<u8>) -> RelayOutcome {
+        // The status request is the one frame a blocked link still writes: it only reads, and the host needs the answer to keep
+        // the reason for the block current. Push registrations are held back too, they would tell the relay where to wake us.
+        if self.is_outbound_blocked() && !matches!(frame, Frame::StatusRequest) {
+            return RelayOutcome::NotAttempted;
+        }
         // Swift: `guard let connection, state == .connected, canAddress(device:)`.
         let (tx, version) = {
             let g = lock(&self.0.conn);
@@ -617,7 +637,9 @@ async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (E
     let writer: JoinHandle<Result<(), String>> = tokio::spawn(writer_task(wr, rx, inner.clone()));
     // Swift: HELLO, then REGISTER_PUSH if a token is cached, then `.connected`.
     let _ = tx.try_send(OutFrame { bytes: hello_frame, done: None });
-    let cached = lock(&inner.push_token).clone();
+    // A blocked relay is not told where to wake us; the cached registration is sent again once the block is lifted
+    // and the link reconnects (or the host registers again).
+    let cached = if inner.outbound_blocked.load(Ordering::SeqCst) { None } else { lock(&inner.push_token).clone() };
     if let Some(reg) = cached {
         if let Ok(b) = reg.frame().encode(wire).and_then(|p| encode_framed(&p)) {
             let _ = tx.try_send(OutFrame { bytes: b, done: None });
@@ -895,6 +917,7 @@ impl Client {
                 last_sent: Mutex::new(Instant::now()),
                 key_index: std::sync::atomic::AtomicUsize::new(0),
                 refused: AtomicBool::new(false),
+                outbound_blocked: AtomicBool::new(false),
             });
             tasks.push(tokio::spawn(supervise(inner.clone(), want_rx)));
             links.push(Link(inner));
@@ -936,6 +959,17 @@ impl Client {
     pub fn reconnect_now(&self) {
         for l in &self.links {
             l.0.kick.notify_one();
+        }
+    }
+
+    /// `Link::set_outbound_blocked` for the relay with this host. False when the fleet has no such relay.
+    pub fn set_outbound_blocked(&self, host: &str, blocked: bool) -> bool {
+        match self.link(host) {
+            Some(l) => {
+                l.set_outbound_blocked(blocked);
+                true
+            }
+            None => false,
         }
     }
 

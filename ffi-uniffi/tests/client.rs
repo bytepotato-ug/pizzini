@@ -83,3 +83,20 @@ fn a_refused_connection_is_reported_and_retried() {
     }
     client.shutdown();
 }
+
+#[cfg(feature = "loopback-transport")]
+#[test]
+fn the_outbound_block_is_set_per_relay_and_an_unknown_relay_is_reported() {
+    let store = PizziniStore::create().unwrap();
+    let sink = Arc::new(Collect(Mutex::new(Vec::new())));
+    let client = PizziniClient::new(
+        store,
+        options(ClientTransport::Loopback, vec![RelayDescriptorRecord { label: "x".into(), host: "127.0.0.1".into(), port: 9, pq_keys: vec![] }]),
+        sink,
+    )
+    .unwrap();
+    assert!(client.set_outbound_blocked("127.0.0.1".into(), true));
+    assert!(client.set_outbound_blocked("127.0.0.1".into(), false));
+    assert!(!client.set_outbound_blocked("not-a-relay.test".into(), true));
+    client.shutdown();
+}

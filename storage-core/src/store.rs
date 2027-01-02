@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::path::Path;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex};
 
@@ -209,6 +210,8 @@ pub struct Store {
     /// The counter outside the database (rollback detection, `rollback.rs`); `None` for a store opened without one.
     tracker: Option<Tracker>,
     verdict: Verdict,
+    /// How often a use of the connection ended, or the next one began, with a transaction still open that was rolled back.
+    healed: AtomicU64,
 }
 
 /// The connection, locked. When it is let go after a use that changed rows, the generation of the database goes out to the
@@ -227,9 +230,12 @@ impl Deref for Locked<'_> {
 
 impl Drop for Locked<'_> {
     fn drop(&mut self) {
-        let Some(t) = &self.store.tracker else { return };
         let conn = self.guard.conn();
-        // Inside an open transaction the generation is not committed yet: wait for the use that ends it.
+        // No transaction reaches over the end of a use. One that is still open was never committed: roll it back, so the
+        // next use does not write into it and report success for rows that no commit ever made durable.
+        self.store.heal(conn);
+        let Some(t) = &self.store.tracker else { return };
+        // Still inside a transaction (the rollback failed): the generation is not committed, wait for a later use.
         if !conn.is_autocommit() {
             return;
         }
@@ -281,7 +287,7 @@ impl Store {
         rollback::ensure_row(conn, 0)?;
         rollback::install_triggers(conn)?;
         let tracker = counter.map(Tracker::new);
-        let store = Store { db: Mutex::new(db), shadow: Mutex::new(Shadow::default()), now_ms, tracker, verdict };
+        let store = Store { db: Mutex::new(db), shadow: Mutex::new(Shadow::default()), now_ms, tracker, verdict, healed: AtomicU64::new(0) };
         if store.tracker.is_some() {
             if let Verdict::Regressed { database, seen } = verdict {
                 store.fail_safe(database, seen)?;
@@ -299,17 +305,44 @@ impl Store {
     }
 
     /// A database that is older than this device's own commits: drop every session (the steps of a restored backup), owe a
-    /// session refresh towards every contact and keep a notice for the user. One more commit of the same kind after a crash in the
-    /// middle does no harm: everything here can be done twice.
+    /// session refresh towards every contact and keep a notice for the user. All in one transaction.
     fn fail_safe(&self, database: Option<u64>, seen: Option<u64>) -> Result<()> {
-        self.invalidate_restored_sessions()?;
         // The new baseline lies above every generation this device ever wrote down, so no older copy (this one again, or another one
         // from between) can pass later as "in sync".
         let floor = database.unwrap_or(0).max(seen.unwrap_or(0)) + 1;
-        self.with_db(|db| rollback::ensure_row(db.conn(), floor).map(|_| ()))?;
         let notice = format!("{},{},{}", (self.now_ms)(), database.map_or(-1, |d| d as i64), seen.map_or(-1, |s| s as i64));
-        self.meta_put(rollback::NOTICE_KEY, notice.as_bytes())?;
-        self.meta_put(rollback::TASK_KEY, b"restore")?;
+        // One transaction: the dropped sessions, the baseline, the notice and the task become durable together. The baseline is what
+        // makes the next open "in sync", so it must never be written without the notice and the task, and a crash before the commit
+        // leaves everything as it was (the next open finds the same rollback and does it all again).
+        if let Some(t) = &self.tracker {
+            t.held.store(true, SeqCst);
+        }
+        self.with_db(|db| {
+            let conn = db.conn();
+            conn.execute_batch("BEGIN IMMEDIATE;")?;
+            let run = || -> Result<()> {
+                Self::invalidate_in_tx(conn)?;
+                rollback::ensure_row(conn, floor)?;
+                repo::meta_put(conn, rollback::NOTICE_KEY, notice.as_bytes())?;
+                repo::meta_put(conn, rollback::TASK_KEY, b"restore")?;
+                Ok(())
+            };
+            match run() {
+                Ok(()) => {
+                    repo::commit(conn)?;
+                    // The baseline is durable: the outside value may follow it now (the use ends right after this).
+                    if let Some(t) = &self.tracker {
+                        t.held.store(false, SeqCst);
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    let _ = conn.execute_batch("ROLLBACK;");
+                    Err(e)
+                }
+            }
+        })?;
+        self.reset_shadow();
         Ok(())
     }
 
@@ -360,7 +393,24 @@ impl Store {
     }
 
     fn lock(&self) -> Locked<'_> {
-        Locked { guard: self.db.lock().unwrap_or_else(|e| e.into_inner()), store: self }
+        let locked = Locked { guard: self.db.lock().unwrap_or_else(|e| e.into_inner()), store: self };
+        // A use that was cut short (a panic past the drop is the other way in) must not hand its transaction on.
+        self.heal(locked.guard.conn());
+        locked
+    }
+
+    /// Roll back a transaction left open on the connection and count it. Nothing that stood in it counts as written.
+    fn heal(&self, conn: &rusqlite::Connection) {
+        if !conn.is_autocommit() {
+            let _ = conn.execute_batch("ROLLBACK;");
+            self.healed.fetch_add(1, SeqCst);
+        }
+    }
+
+    /// How many open transactions were rolled back instead of being left on the connection (diagnostics and tests; a
+    /// value above zero means a commit failed or a use ended without one).
+    pub fn healed_transactions(&self) -> u64 {
+        self.healed.load(SeqCst)
     }
 
     /// Run `f` with the connection (read access for the host: counts, meta values, integrity).
@@ -580,7 +630,7 @@ impl Store {
         };
         match run() {
             Ok(()) => {
-                conn.execute_batch("COMMIT;")?;
+                repo::commit(conn)?;
                 Ok(d)
             }
             Err(e) => {

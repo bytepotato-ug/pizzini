@@ -636,6 +636,8 @@ fn session_facts(record: &[u8], incoming_base: &[u8]) -> Option<SessionFacts> {
 
 #[path = "store/pq_lists.rs"]
 mod pq_lists;
+#[path = "store/prekey_aging.rs"]
+mod prekey_aging;
 
 pub struct DeviceStore {
     inner: InMemSignalProtocolStore,
@@ -1272,6 +1274,7 @@ impl DeviceStore {
     }
 
     pub fn publish_bundle(&mut self) -> Result<Vec<u8>, SignalProtocolError> {
+        self.prune_prekeys(now_millis());
         let mut rng = OsRng.unwrap_err();
         let id_kp = self.local_identity_keypair();
         let token_verify_key = self.delivery_token_verify_key_bytes()?;
@@ -1479,7 +1482,19 @@ impl DeviceStore {
     }
 
     /// Discard a contact's old ratchets on backup restore without discarding established PQ list trust.
+    ///
+    /// Given the own identity, it drops the sessions to the sibling devices instead (every device but this one): their ratchets
+    /// are as old as the backup, and the siblings have moved on since. Nothing else of the own identity is touched, it is
+    /// neither forgotten nor registered as a peer.
     pub fn invalidate_restored_peer(&mut self, identity: &[u8]) {
+        if identity == self.identity_public_bytes().as_slice() {
+            for device in DEVICE_ID..=MAX_DEVICES {
+                if device != self.local_device {
+                    self.forget_device_state(identity, device);
+                }
+            }
+            return;
+        }
         if self.pq_list_required(identity) {
             for device in DEVICE_ID..=MAX_DEVICES {
                 self.forget_device_state(identity, device);
@@ -4949,7 +4964,7 @@ impl DeviceStore {
             // The host decides (`generate_list_key`, after telling the user).
         }
 
-        Ok(Self {
+        let mut loaded = Self {
             inner: store,
             next_pre_key_id,
             next_signed_pre_key_id,
@@ -5000,7 +5015,10 @@ impl DeviceStore {
             pq_own_obj: None,
             locally_signed_lists: std::sync::Mutex::default(),
             pq_pending: Vec::new(),
-        })
+        };
+        // A store that grew before ageing existed is cut down at the first load.
+        loaded.prune_prekeys(now_millis());
+        Ok(loaded)
     }
 }
 

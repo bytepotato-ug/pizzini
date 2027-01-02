@@ -98,7 +98,7 @@ impl Messenger {
                 }
                 other => self.apply_sibling_action(&scope, &other, sent_at_ms),
             },
-            Inner::FileChunk(bytes) => self.add_sibling_chunk(&scope, &bytes, when),
+            Inner::FileChunk(bytes) => self.add_sibling_chunk(&scope, &bytes, when).await,
             _ => {}
         }
     }
@@ -168,7 +168,7 @@ impl Messenger {
 
     /// One chunk of a file or voice note another device of ours sent. The finished file is stored like the sender's own copy
     /// (`is_inbound == false`): it was not received from a stranger.
-    fn add_sibling_chunk(&self, scope: &Scope, bytes: &[u8], when: f64) {
+    async fn add_sibling_chunk(&self, scope: &Scope, bytes: &[u8], when: f64) {
         let own = self.0.own.clone();
         let now = self.now();
         let Ok(env) = FileChunkEnvelope::decode(bytes) else { return };
@@ -205,7 +205,7 @@ impl Messenger {
             log.rows.sort_by(|a, b| a.timestamp.partial_cmp(&b.timestamp).unwrap_or(std::cmp::Ordering::Equal));
         }
         let _ = self.0.events.try_send(MessengerEvent::RowAdded { scope: scope.id.clone(), row_id: row_id.clone() });
-        let _ = self.0.events.try_send(MessengerEvent::AttachmentComplete { scope: scope.id.clone(), from: own, row_id: Some(row_id), completion: Box::new(done) });
+        self.emit(MessengerEvent::AttachmentComplete { scope: scope.id.clone(), from: own, row_id: Some(row_id), completion: Box::new(done) }).await;
         self.changed();
     }
 

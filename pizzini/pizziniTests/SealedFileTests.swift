@@ -33,6 +33,23 @@ nonisolated struct SealedFileTests {
         #expect(SealedFile.isSealed(url))
     }
 
+    @Test func sealingOverAPlaintextFileInPlaceKeepsItReadableAtThatPathOnly() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("incoming/aa/old.pdf")
+        let plain = Data("%PDF- plaintext from an earlier build".utf8)
+        try plain.write(to: url)
+        #expect(!SealedFile.isSealed(url))
+        #expect(SealedFile.plainSize(of: url) == nil)
+        try SealedFile.write(try Data(contentsOf: url), to: url, root: root, key: key)
+        #expect(SealedFile.isSealed(url))
+        #expect(try SealedFile.read(url: url, root: root, key: key) == plain)
+        // The path is part of what the seal binds: the same bytes elsewhere do not open.
+        let elsewhere = root.appendingPathComponent("incoming/bb/old.pdf")
+        try FileManager.default.copyItem(at: url, to: elsewhere)
+        #expect(throws: SealedFile.SealError.authenticationFailed) { _ = try SealedFile.read(url: elsewhere, root: root, key: key) }
+    }
+
     @Test func emptyPayloadRoundTrips() throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

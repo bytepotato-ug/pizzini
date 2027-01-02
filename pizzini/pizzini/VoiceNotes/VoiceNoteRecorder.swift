@@ -325,13 +325,17 @@ final class VoiceNotePlayer {
         failedId = nil
         // Header check in plain Swift first; the decoder only ever sees
         // a file that claims to be a short Opus voice note.
-        guard let info = CAFAudio.info(ofFileAt: url), CAFAudio.isPlayableVoiceNote(info) else {
+        // The stored file is sealed, so the player gets the opened bytes
+        // and no plaintext file is written for playback.
+        guard let data = CAFAudio.sealedContents(at: url),
+              let info = try? CAFAudio.info(of: data), CAFAudio.isPlayableVoiceNote(info)
+        else {
             failedId = id
             return
         }
         do {
             try PlatformAudioSession.beginPlayback()
-            let p = try AVAudioPlayer(contentsOf: url)
+            let p = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.caf.rawValue)
             guard p.play() else { failedId = id; return }
             player = p
             playingId = id

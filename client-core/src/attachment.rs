@@ -428,6 +428,11 @@ pub fn is_desktop_executable(filename: &str) -> bool {
     DESKTOP_EXECUTE.contains(&split_extension(&lowercased(filename)).as_str())
 }
 
+// The send side media policy and the received MIME rule live in their own file.
+#[path = "attachment_media.rs"]
+mod media;
+pub use media::{media_policy, safe_mime, sniff_refused, MediaPolicy};
+
 // ---------------------------------------------------------------------------------------------------------------
 // Receiver: the reassembler
 // ---------------------------------------------------------------------------------------------------------------
@@ -594,6 +599,12 @@ impl<S: ChunkStore> Reassembler<S> {
     /// Open (incomplete) transfers.
     pub fn pending_count(&self) -> usize {
         self.pending.len()
+    }
+
+    /// Whether a transfer of `peer` with this id is open. A rejected chunk closes the transfer only when it opened it, so
+    /// callers that keep side tables per transfer ask this instead of assuming.
+    pub fn is_open(&self, peer: &[u8], attachment_id: &[u8; 16]) -> bool {
+        self.pending.contains_key(&(peer.to_vec(), *attachment_id))
     }
 
     /// Feed one decoded chunk from the authenticated sender `peer` (`feed`, `AttachmentReassembler.swift:159`). The

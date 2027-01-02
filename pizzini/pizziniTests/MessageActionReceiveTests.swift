@@ -113,6 +113,7 @@ struct MessageActionReceiveTests {
 
     @Test("delete for everyone erases the stored attachment bytes")
     func deleteErasesAttachment() throws {
+        SealingTestSupport.install()
         let store = try freshStore()
         let aid = id(0x33)
         let url = try AttachmentSandbox.writeAssembledFile(attachmentId: aid, sanitizedFilename: "voice-note.caf", contents: Data("audio".utf8))

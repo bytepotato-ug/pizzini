@@ -1,0 +1,68 @@
+# Configuration read by `cargo audit` when it runs from the repository root
+# (CI and the weekly audit run both lockfiles from here: the root Cargo.lock
+# and, with `--file`, android/uniffi-bindgen/Cargo.lock).
+#
+# Every exception names the crate, the reason it does not reach a shipped
+# binary or has no fix, and an expiry date. cargo-audit has no notion of
+# expiry, so scripts/check-audit-config.sh (run by CI) fails once a date has
+# passed: re-read the advisory, extend the date with a new reason, or remove
+# the entry. Format of an entry: the comment lines, a line
+# `# expires: YYYY-MM-DD`, then the quoted identifier. New entries must follow
+# it and may not expire more than 120 days ahead.
+
+[advisories]
+ignore = [
+    # proc-macro-error2 2.0.1, "unmaintained" notice (no vulnerability). A
+    # build-time proc-macro dependency of the verified post-quantum stack:
+    # hax-lib-macros <- hax-lib <- libcrux-ml-kem, libcrux-sha3 and spqr.
+    # It cannot be dropped without bumping the pinned libcrux/hax stack.
+    # expires: 2027-03-16
+    "RUSTSEC-2026-0173",
+
+    # libsqlite3-sys, bundled C SQLite. The advisory matches the crate by
+    # version (affected up to 0.38.x, fixed from 0.39.0), but the patched crate
+    # in third_party/libsqlite3-sys is a 0.38.2 copy that builds the pinned
+    # SQLCipher amalgamation (SQLite 3.46.1), not the SQLite named in the
+    # advisory. The version can never reach 0.39, so the entry stays until the
+    # SQLite behind the amalgamation is bumped; whether 3.46.1 is itself
+    # affected has to be answered by that bump, not by this entry.
+    # expires: 2027-03-16
+    "RUSTSEC-2026-0459",
+
+    # bincode 2.0.1, "unmaintained" notice. Only in Cargo.lock, not in the
+    # build graph (cargo tree prints nothing).
+    # expires: 2027-03-16
+    "RUSTSEC-2025-0141",
+
+    # chrono 0.4.45, "unmaintained" notice. Only in Cargo.lock, not in the
+    # build graph (cargo tree prints nothing).
+    # expires: 2027-03-16
+    "RUSTSEC-2026-0543",
+
+    # humantime 2.4.0, "unmaintained" notice, linked through arti-client.
+    # No vulnerability; revisit when arti-client is bumped.
+    # expires: 2027-03-16
+    "RUSTSEC-2026-0542",
+
+    # paste 1.0.15, "unmaintained" notice. A proc-macro crate (build time
+    # only) reached via pwd-grp <- fs-mistrust <- arti-client. No
+    # vulnerability; revisit when arti-client is bumped.
+    # expires: 2027-03-16
+    "RUSTSEC-2024-0436",
+
+    # basic-toml 0.1.10, "unmaintained" notice. Appears only in
+    # android/uniffi-bindgen/Cargo.lock (askama_derive of the binding
+    # generator, a build tool that is never linked into a shipped binary).
+    # The root lockfile must not contain it: scripts/check-audit-config.sh
+    # fails if it does, so this shared entry cannot hide it there.
+    # expires: 2027-03-16
+    "RUSTSEC-2026-0374",
+]
+
+[output]
+# Every warning (unmaintained, unsound, yanked) fails the run, as the former
+# `--deny warnings` flag did.
+deny = ["warnings"]
+format = "terminal"
+quiet = false
+show_tree = true

@@ -189,14 +189,16 @@ impl Messenger {
                         c.session_established = true;
                     }
                 }
-                let _ = self.0.events.try_send(MessengerEvent::AttachmentComplete { scope: peer.clone(), from: peer.clone(), row_id, completion: Box::new(done) });
+                // The finished bytes live only in this event, so it waits for room instead of being dropped; the chunk is
+                // acknowledged after it was accepted (`deliver` below), and the order AttachmentComplete before Received stays.
+                self.emit(MessengerEvent::AttachmentComplete { scope: peer.clone(), from: peer.clone(), row_id, completion: Box::new(done) }).await;
             }
         }
         self.deliver(peer, mid, inner, size, true).await;
     }
 
     /// `handleGroupFileChunk` (ChatStoreGroups.swift:1214).
-    pub(super) fn handle_group_file_chunk(&self, sender: &[u8], payload: &[u8]) {
+    pub(super) async fn handle_group_file_chunk(&self, sender: &[u8], payload: &[u8]) {
         let Some((gid, _ct, pt)) = self.receive_group_ciphertext(sender, payload, "groupFileChunk") else { return };
         let Ok(env) = FileChunkEnvelope::decode(&pt) else {
             self.diag("groupFileChunk: malformed FileChunkEnvelope, dropped");
@@ -213,11 +215,7 @@ impl Messenger {
                     st.group_reassembler.discard(sender, &env.attachment_id);
                     true
                 }
-                Some(_) => false,
-                None => {
-                    st.group_routing.insert(key.clone(), gid);
-                    false
-                }
+                _ => false,
             }
         };
         if flip {
@@ -225,9 +223,23 @@ impl Messenger {
             return;
         }
         let outcome = self.st().group_reassembler.feed(&env, sender, now);
+        // The routing entry exists only while the reassembler holds an open transfer for the key, so the map is bounded by the
+        // reassembler's own limits and a rejected or repeated chunk leaves nothing behind.
         match outcome {
-            FeedResult::Progress { .. } => {}
-            FeedResult::Rejected(r) => self.diag(format!("group reassembler rejected chunk: {}", r.name())),
+            FeedResult::Progress { .. } => {
+                self.st().group_routing.insert(key, gid);
+            }
+            FeedResult::Rejected(r) => {
+                // A rejection closes the transfer only when this chunk opened it; a repeated chunk of an open transfer keeps
+                // its entry, or a later chunk from another group would no longer be seen as a switch.
+                {
+                    let mut st = self.st();
+                    if !st.group_reassembler.is_open(sender, &env.attachment_id) {
+                        st.group_routing.remove(&key);
+                    }
+                }
+                self.diag(format!("group reassembler rejected chunk: {}", r.name()));
+            }
             FeedResult::Complete(done) => {
                 self.st().group_routing.remove(&key);
                 let scope = Scope::group(gid.to_vec());
@@ -249,7 +261,7 @@ impl Messenger {
                     ..Row::default()
                 };
                 let row_id = self.add_received_row(&scope, row);
-                let _ = self.0.events.try_send(MessengerEvent::AttachmentComplete { scope: gid.to_vec(), from: sender.to_vec(), row_id, completion: Box::new(done) });
+                self.emit(MessengerEvent::AttachmentComplete { scope: gid.to_vec(), from: sender.to_vec(), row_id, completion: Box::new(done) }).await;
             }
         }
     }

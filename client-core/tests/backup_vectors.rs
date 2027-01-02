@@ -540,7 +540,16 @@ fn import_scenario(v: &J, big: &[Vec<u8>]) -> J {
     let free = i["free_space"].as_u64();
     let mut sink = FsAttachmentSink::new(&root, &staging).with_free_space(Arc::new(move || free));
     let opts = ApplyOptions { now_ms: i["now_ms"].as_i64().unwrap(), accept_new_list_key: i["accept_new_list_key"] == true };
-    match target.import_snapshot(&source, &summary, &mut sink, opts) {
+    // The rows as the Swift importer leaves them: it does not drop the sessions of a backup in its own transaction, the plain
+    // target (no dropping in its commit) is what these vectors record.
+    let applied = target
+        .with_db(|db| {
+            let mut t = pizzini_storage::snapshot::DbSnapshotTarget::new(db);
+            Ok(snapshot::apply(&source, &summary, &mut t, &mut sink, opts))
+        })
+        .unwrap();
+    target.reset_shadow();
+    match applied {
         Ok(_) => {
             out["apply"] = json!("ok");
             out["dump"] = dump(&target);

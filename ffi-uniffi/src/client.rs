@@ -547,6 +547,13 @@ impl PizziniClient {
             .collect()
     }
 
+    /// Refuse (`true`) or allow (`false`) every frame this client would send over the relay with this host, except the status
+    /// request. The connection stays up and everything the relay sends keeps arriving; sends over it return `NotAttempted`
+    /// and a fanout is delivered through the other relays. False when no relay has this host.
+    pub fn set_outbound_blocked(&self, relay: String, blocked: bool) -> bool {
+        self.client.set_outbound_blocked(&relay, blocked)
+    }
+
     /// Stop all links and the event pump. The object cannot be used afterwards.
     pub fn shutdown(&self) {
         self.client.disconnect();

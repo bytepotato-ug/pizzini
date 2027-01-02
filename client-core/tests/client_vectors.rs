@@ -26,6 +26,9 @@ const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
     ("chain_decode_next_len_plus_1_max", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("seed_delivery_decode_one_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
     ("inner_chain_seed", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("inner_chat_nul", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records"),
+    ("group_plaintext_reply_trailing", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records"),
+    ("group_plaintext_edit_trailing", "the Rust core now cleans foreign text and names on receipt (text_clean), Swift keeps them raw; remove once Swift re-records"),
 ];
 
 fn hx(v: &Value) -> Vec<u8> {

@@ -814,6 +814,7 @@ extension ChatGroup {
         fromCreate op: GroupOp,
         signedBytes: Data,
         localIdentityPub _: Data,
+        now: Date = Date(),
     ) -> ChatGroup? {
         guard case let .create(name, initialMembers) = op.kind else { return nil }
         guard op.epoch == 0 else { return nil }
@@ -845,9 +846,8 @@ extension ChatGroup {
         }
 
         let opDigest = Blake3.hash(signedBytes)
-        let createdAt = Date(
-            timeIntervalSince1970: TimeInterval(op.timestampMillis) / 1000,
-        )
+        // The operator picks this value; hold it to the local clock so it can never be stored out of range.
+        let createdAt = ForeignTime.date(milliseconds: op.timestampMillis, now: now)
         return ChatGroup(
             id: op.groupId,
             displayName: name,

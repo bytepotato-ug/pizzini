@@ -16,6 +16,7 @@ import app.pizzini.android.engine.ConnectionState
 import app.pizzini.android.engine.ContactInfo
 import app.pizzini.android.engine.MessageState
 import app.pizzini.android.engine.Messaging
+import app.pizzini.android.engine.RestoreReportInfo
 import app.pizzini.android.engine.RelayRef
 import app.pizzini.android.engine.RelayReport
 import app.pizzini.android.engine.SendResultUi
@@ -69,6 +70,8 @@ internal class FakeMessaging : Messaging {
     val added = mutableListOf<Pair<String, String>>()
     val addedInPerson = mutableListOf<Boolean>()
     val notedHow = mutableListOf<Pair<String, Boolean>>()
+    override val restoreReport = MutableStateFlow<RestoreReportInfo?>(null)
+    override fun dismissRestoreReport() { restoreReport.value = null }
     override fun noteAddedHow(peerHex: String, inPerson: Boolean) { notedHow += peerHex to inPerson }
     var read = 0
     override fun chat(scopeHex: String): StateFlow<List<ChatRow>> = rows

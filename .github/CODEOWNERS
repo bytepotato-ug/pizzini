@@ -14,6 +14,8 @@
 /scripts/build-relay-release.sh          @bytepotato-ceo
 /scripts/release-gate.sh                 @bytepotato-ceo
 /deny.toml                               @bytepotato-ceo
+/.cargo/audit.toml                       @bytepotato-ceo
+/scripts/check-audit-config.sh           @bytepotato-ceo
 
 # Transparency log: signing, verification, the log itself and the
 # public operator keys the apps and scripts pin

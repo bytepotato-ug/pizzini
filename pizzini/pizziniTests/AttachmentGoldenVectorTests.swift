@@ -406,6 +406,7 @@ struct AttachmentGoldenVectorTests {
 
     /// Runs the steps against a fresh reassembler and returns one result per step.
     private static func run(_ steps: [Obj], budget: UInt64?) throws -> [Obj] {
+        SealingTestSupport.install()
         let r = AttachmentReassembler(namespace: Data("vec".utf8), inFlightByteBudget: budget ?? AttachmentReassembler.globalInFlightByteBudget)
         var touched: [(Data, Data)] = []
         var out: [Obj] = []
@@ -423,7 +424,7 @@ struct AttachmentGoldenVectorTests {
                 case .progress(let got, let expected): out.append(["r": "progress", "received": got, "expected": expected])
                 case .rejected(let reason): out.append(["r": "rejected", "reason": reasonName(reason)])
                 case .complete(let c):
-                    let bytes = try Data(contentsOf: c.url)
+                    let bytes = try SealingTestSupport.read(c.url)
                     out.append(["r": "complete", "filename": c.sanitizedFilename, "mime": c.mime, "total_size": c.totalSize, "tier": c.tier.rawValue,
                                 "len": bytes.count, "sha256": sha(bytes), "attachment_id": hex(c.attachmentId)])
                 }

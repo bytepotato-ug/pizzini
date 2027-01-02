@@ -31,6 +31,7 @@ pub mod refresh;
 pub mod replacement;
 pub mod ship_order;
 pub mod state;
+pub mod text_clean;
 pub mod token;
 pub mod wire;
 
