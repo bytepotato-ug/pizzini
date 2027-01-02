@@ -2009,16 +2009,18 @@ public enum PairKey {
 
 /// BLAKE3 hashcash prover — used for first-contact BUNDLE_REQUEST anti-DoS.
 ///
-/// The relay's challenge layout is
-/// `BLAKE3(recipient_peer_id || floor(unix_time / 3600))`. Caller derives
-/// that, hands it to `compute`, gets a u64 nonce that satisfies the
-/// `defaultBits` difficulty target. Cost ~16s on a modern phone at 22
-/// bits.
+/// The relay's challenge is the v2 layout
+/// `BLAKE3(tag || len(to) || to || len(from) || from || floor(unix_time / 3600))`
+/// (see `ChatStore.hashcashChallenge`), so a proof only counts for the
+/// requester that computed it. Caller derives that, hands it to `compute`,
+/// gets a u64 nonce that satisfies the `defaultBits` difficulty target. At
+/// 22 bits that is about 4.2 million BLAKE3 evaluations on average; the
+/// wall-clock time on a phone is not measured here.
 ///
 /// **MUST stay in sync with the relay's `HASHCASH_BITS` constant in
 /// `relay/src/main.rs` and the Rust crate's `HASHCASH_DEFAULT_BITS` in
 /// `crypto-core/src/hashcash.rs`.** A drift here (e.g. iOS at 18 while
-/// the relay enforces 22, the bump) causes every iOS
+/// the relay enforces 22) causes every iOS
 /// BUNDLE_REQUEST to be rejected by the relay with `invalid hashcash`
 /// and no peer can ever complete the PreKey handshake. The pairing UI
 /// stalls indefinitely on "Waiting for handshake".

@@ -8,6 +8,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
 
@@ -16,8 +17,9 @@ import java.security.SecureRandom
  * One record, always the same size, written in one piece after every attempt, so what is on the disk shows neither which passcode
  * matched nor whether a duress passcode exists (an unset slot is zeros inside the sealed bytes).
  *
- * Layout (144 bytes): version 1 | auto lock code 1 | real set 1 | duress set 1 | attempts u32 | last failure i64 (-1 = none) |
- * real slot 64 | duress slot 64.
+ * Layout (160 bytes, version 2): version 1 | auto lock code 1 | real set 1 | duress set 1 | attempts u32 | last failure wall clock
+ * i64 (-1 = none) | last failure monotonic i64 (-1 = none) | boot id i64 (-1 = none) | real slot 64 | duress slot 64.
+ * Version 1 (144 bytes, without the monotonic stamp and the boot id) is still read; it is only ever written as version 2.
  */
 class LockState(
     val real: ByteArray?,
@@ -40,33 +42,40 @@ class LockState(
         b.put(VERSION).put(autoLock.code.toByte()).put(if (real != null) 1 else 0).put(if (duress != null) 1 else 0)
         b.putInt(lockout.attempts.coerceAtLeast(0))
         b.putLong(lockout.lastFailedAtMillis ?: -1L)
+        b.putLong(lockout.lastFailedMonoMillis)
+        b.putLong(lockout.bootId)
         b.put(real ?: ByteArray(PasscodeVerifier.SLOT_LEN))
         b.put(duress ?: ByteArray(PasscodeVerifier.SLOT_LEN))
         return b.array()
     }
 
     companion object {
-        const val SIZE = 4 + 4 + 8 + 2 * PasscodeVerifier.SLOT_LEN
-        private const val VERSION: Byte = 1
+        const val SIZE = 4 + 4 + 8 + 8 + 8 + 2 * PasscodeVerifier.SLOT_LEN
+        private const val SIZE_V1 = 4 + 4 + 8 + 2 * PasscodeVerifier.SLOT_LEN
+        private const val VERSION: Byte = 2
+        private const val VERSION_1: Byte = 1
         val EMPTY = LockState(null, null, LockoutState.EMPTY, AutoLock.IMMEDIATELY)
 
-        /** Null when [bytes] is not a record of this version. */
+        /** Null when [bytes] is not a record of a known version. */
         fun decode(bytes: ByteArray): LockState? {
-            if (bytes.size != SIZE) return null
             val b = ByteBuffer.wrap(bytes)
-            if (b.get() != VERSION) return null
+            val version = if (bytes.isNotEmpty()) b.get() else return null
+            if (!(version == VERSION && bytes.size == SIZE) && !(version == VERSION_1 && bytes.size == SIZE_V1)) return null
             val auto = AutoLock.fromCode(b.get().toInt())
             val realSet = b.get().toInt()
             val duressSet = b.get().toInt()
             if (realSet !in 0..1 || duressSet !in 0..1) return null
             val attempts = b.getInt()
             val last = b.getLong()
+            // A record of the first layout has no stamp of the monotonic clock and no boot id: the wait then restarts at the next attempt.
+            val mono = if (version == VERSION) b.getLong().coerceAtLeast(LockoutState.NONE) else LockoutState.NONE
+            val boot = if (version == VERSION) b.getLong().coerceAtLeast(LockoutState.NONE) else LockoutState.NONE
             val real = ByteArray(PasscodeVerifier.SLOT_LEN).also(b::get)
             val duress = ByteArray(PasscodeVerifier.SLOT_LEN).also(b::get)
             return LockState(
                 if (realSet == 1) real else null,
                 if (duressSet == 1) duress else null,
-                LockoutState(attempts.coerceAtLeast(0), if (last < 0) null else last),
+                LockoutState(attempts.coerceAtLeast(0), if (last < 0) null else last, mono, boot),
                 auto,
             )
         }
@@ -83,6 +92,12 @@ interface LockStateStore {
 
     /** Overwrite and delete the state and destroy the key that sealed it. */
     fun erase()
+
+    /**
+     * True once this process started the lock afresh because what held it could never be opened again (the Keystore key that
+     * sealed it is gone, or the file is damaged). Never persisted: it is a notice for this run only.
+     */
+    val wasReset: Boolean get() = false
 }
 
 /**
@@ -92,24 +107,36 @@ interface LockStateStore {
  *
  * Nothing is created before the first passcode is set: no file, no Keystore key.
  *
- * Failure rules: a wrapping key that cannot be used now (device locked) is [KeyUnavailableException], never "no passcode". A record
- * that does not open or does not parse (the Keystore key was destroyed, a damaged file) reads as an empty state, like a missing
- * Keychain row on iOS: starting fresh is better than a phone that can never be opened, and the next save writes it clean.
+ * Failure rules: a Keystore key that cannot be used now (device locked, a service error, anything that may pass) is
+ * [KeyUnavailableException], never "no passcode", and nothing on the disk is touched. So is a file that exists but cannot be read
+ * (only a definitely missing file counts as missing; nothing is created or overwritten then). Only what can never open again reads
+ * as an empty state, like a missing Keychain row on iOS: the Keystore key that seals `lock.key` is gone or permanently invalid, or
+ * the record is damaged or not of a known layout. A closed door with no way out would need a reinstall, so the lock starts afresh
+ * then, and [wasReset] tells the app to say so once.
  */
 class SealedLockStore(private val dir: File, private val wrapper: KeyWrapper) : LockStateStore {
     private val keyFile get() = File(dir, "lock.key")
     private val stateFile get() = File(dir, "lock.state")
     private var sealer: Sealer? = null
 
+    @Volatile
+    override var wasReset: Boolean = false
+        private set
+
     @Synchronized
     override fun load(): LockState {
         val s = sealer() ?: return LockState.EMPTY
-        val sealed = runCatching { stateFile.readBytes() }.getOrNull() ?: return LockState.EMPTY
+        val sealed = readIfPresent(stateFile) ?: return LockState.EMPTY
         return try {
-            LockState.decode(s.open(sealed, AAD)) ?: LockState.EMPTY
+            LockState.decode(s.open(sealed, AAD)) ?: startedAfresh()
         } catch (e: SealException) {
-            LockState.EMPTY
+            startedAfresh()
         }
+    }
+
+    private fun startedAfresh(): LockState {
+        wasReset = true
+        return LockState.EMPTY
     }
 
     @Synchronized
@@ -121,11 +148,15 @@ class SealedLockStore(private val dir: File, private val wrapper: KeyWrapper) : 
         false
     } catch (e: java.io.IOException) {
         false
+    } catch (e: RuntimeException) {
+        // A provider error that is neither: the state is not written, the caller reports it. It must not end the app.
+        false
     }
 
     @Synchronized
     override fun erase() {
         sealer = null
+        wasReset = false
         // Overwrite with noise first (best effort on a flash disk), then delete; the sealing key goes with the Keystore key.
         for (f in listOf(stateFile, keyFile)) overwriteAndDelete(f)
         dir.delete()
@@ -134,7 +165,7 @@ class SealedLockStore(private val dir: File, private val wrapper: KeyWrapper) : 
 
     private fun sealer(create: Boolean = false): Sealer? {
         sealer?.let { return it }
-        val wrapped = runCatching { keyFile.readBytes() }.getOrNull()
+        val wrapped = readIfPresent(keyFile)
         if (wrapped == null) {
             if (!create) return null
             val key = Sealer.randomKey()
@@ -148,9 +179,11 @@ class SealedLockStore(private val dir: File, private val wrapper: KeyWrapper) : 
         val key = try {
             wrapper.unwrap(wrapped)
         } catch (e: SealException) {
-            // The Keystore key is gone: what it sealed cannot be opened. Start clean.
+            // Only a final answer gets here (the Keystore key is gone or permanently invalid, or lock.key is damaged): a passing
+            // Keystore error is a KeyUnavailableException and leaves both files alone. What the key sealed cannot be opened. Start clean.
             keyFile.delete()
             stateFile.delete()
+            wasReset = true
             return if (create) sealer(create = true) else null
         }
         try {
@@ -158,6 +191,19 @@ class SealedLockStore(private val dir: File, private val wrapper: KeyWrapper) : 
         } finally {
             key.fill(0)
         }
+    }
+
+    /**
+     * The bytes of [f], or null when the file is definitely not there. Any other read error is not "missing": treating it so
+     * would let [sealer] write a new key over the one that still seals the state, so it is [KeyUnavailableException] instead
+     * and nothing is changed or created.
+     */
+    private fun readIfPresent(f: File): ByteArray? = try {
+        Files.readAllBytes(f.toPath())
+    } catch (e: NoSuchFileException) {
+        null
+    } catch (e: java.io.IOException) {
+        throw KeyUnavailableException("the lock file cannot be read now", e)
     }
 
     private fun writeAtomically(target: File, bytes: ByteArray) {

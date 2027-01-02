@@ -18,6 +18,7 @@
 //! 5. Late confirmation: for 10 minutes the new phone listens again with the same key and code; the old phone asks over a fresh
 //!    handshake with the hash of the snapshot it sent.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -93,6 +94,16 @@ pub struct TransferTiming {
     pub late_ask_timeout: Duration,
     /// New phone: how long it listens again after a commit it could not confirm.
     pub late_window_new: Duration,
+    /// New phone: how long one QR code (service name, key and code) stays valid while the phone waits. Then fresh material is made.
+    pub qr_lifetime: Duration,
+    /// New phone: how long a connection may stay silent before its first bytes arrive.
+    pub first_byte_timeout: Duration,
+    /// New phone: handshakes that may run at the same time.
+    pub max_handshakes: usize,
+    /// New phone: failed handshakes of one source after which its further connections are closed at once.
+    pub source_failure_limit: usize,
+    /// New phone: failed handshakes of all sources after which the transfer ends with `TooManyAttempts`.
+    pub total_failure_limit: usize,
 }
 
 impl Default for TransferTiming {
@@ -107,27 +118,52 @@ impl Default for TransferTiming {
             late_check_window: Duration::from_secs(10 * 60),
             late_ask_timeout: Duration::from_secs(15),
             late_window_new: Duration::from_secs(10 * 60),
+            qr_lifetime: Duration::from_secs(300),
+            first_byte_timeout: Duration::from_secs(3),
+            max_handshakes: 3,
+            source_failure_limit: FailedAttemptCounter::DEFAULT_SOURCE_LIMIT,
+            total_failure_limit: FailedAttemptCounter::DEFAULT_LIMIT,
         }
     }
 }
 
-/// Counts failed connection attempts on the new phone's listener. A failed handshake drops only that connection; after `limit`
-/// of them the listener stops and the user is told someone may be interfering.
+/// How often the old phone tries to connect and shake hands before it gives up.
+const OLD_ATTEMPTS: usize = 3;
+/// The pause between two attempts of the old phone.
+const OLD_RETRY_PAUSE: Duration = Duration::from_millis(500);
+
+/// Counts failed connection attempts on the new phone's listener. A failed handshake drops only that connection. A source (see
+/// [`super::source`]) that failed `source_limit` times is shut out for the rest of the transfer; after `limit` failures of all
+/// sources together the listener stops and the user is told someone may be interfering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedAttemptCounter {
     limit: usize,
+    source_limit: usize,
     failures: usize,
+    per_source: HashMap<String, usize>,
 }
 
 impl FailedAttemptCounter {
-    pub const DEFAULT_LIMIT: usize = 10;
+    pub const DEFAULT_LIMIT: usize = 30;
+    pub const DEFAULT_SOURCE_LIMIT: usize = 3;
     pub fn new(limit: usize) -> Self {
-        Self { limit, failures: 0 }
+        Self::with_limits(limit, Self::DEFAULT_SOURCE_LIMIT)
     }
-    /// Record a failure; true when the limit is reached and the listener must stop.
-    pub fn record_failure(&mut self) -> bool {
+    pub fn with_limits(limit: usize, source_limit: usize) -> Self {
+        Self { limit, source_limit, failures: 0, per_source: HashMap::new() }
+    }
+    /// Record a failure of `source` (`None`: the platform cannot tell, it counts only toward the total); true when the total
+    /// limit is reached and the listener must stop.
+    pub fn record_failure(&mut self, source: Option<&str>) -> bool {
         self.failures += 1;
+        if let Some(source) = source {
+            *self.per_source.entry(source.to_string()).or_insert(0) += 1;
+        }
         self.failures >= self.limit
+    }
+    /// True when `source` used up its failures: its connections are closed without a handshake.
+    pub fn is_blocked(&self, source: Option<&str>) -> bool {
+        source.is_some_and(|s| self.per_source.get(s).is_some_and(|n| *n >= self.source_limit))
     }
 }
 
@@ -357,16 +393,47 @@ impl OldPhoneFlow {
         }
     }
 
+    /// Connect and shake hands, up to [`OLD_ATTEMPTS`] times: on a busy network the first service with the name can be someone
+    /// else's, and the platform hands out a candidate it has not tried yet on every call. Only a connection or handshake that
+    /// failed is repeated; the user's cancel and everything after the check number are final.
+    async fn connect_and_shake_hands(&self, payload: &TransferQrPayload) -> Result<SecureChannel, TransferError> {
+        let inner = &self.inner;
+        let mut attempt = 1;
+        loop {
+            let tried = async {
+                let transport = inner.platform.connect(&payload.service_name, inner.timing.connect_timeout).await?;
+                lock(&inner.state).transport = Some(transport.clone());
+                tokio::time::timeout(
+                    inner.timing.handshake_timeout_old,
+                    SecureChannel::initiate(transport, &payload.public_key, &payload.code, &payload.service_name, None),
+                )
+                .await
+                .map_err(|_| TransferError::TimedOut)?
+            }
+            .await;
+            let error = match tried {
+                Ok(channel) => return Ok(channel),
+                Err(e) => e,
+            };
+            let transport = lock(&inner.state).transport.take();
+            if let Some(t) = transport {
+                t.close();
+            }
+            let retryable = matches!(error, TransferError::TimedOut | TransferError::HandshakeFailed | TransferError::ConnectionClosed);
+            if !retryable || attempt >= OLD_ATTEMPTS || lock(&inner.state).cancelled {
+                return Err(error);
+            }
+            tokio::time::sleep(OLD_RETRY_PAUSE).await;
+            if lock(&inner.state).cancelled {
+                return Err(error);
+            }
+            attempt += 1;
+        }
+    }
+
     async fn run_inner(&self, payload: &TransferQrPayload) -> Result<[u8; 32], TransferError> {
         let inner = &self.inner;
-        let transport = inner.platform.connect(&payload.service_name, inner.timing.connect_timeout).await?;
-        lock(&inner.state).transport = Some(transport.clone());
-        let channel = tokio::time::timeout(
-            inner.timing.handshake_timeout_old,
-            SecureChannel::initiate(transport, &payload.public_key, &payload.code, &payload.service_name, None),
-        )
-        .await
-        .map_err(|_| TransferError::TimedOut)??;
+        let channel = self.connect_and_shake_hands(payload).await?;
         let channel = Arc::new(channel);
         lock(&inner.state).channel = Some(channel.clone());
         self.set_phase(OldPhase::Checking { number: channel.check_number().to_string() });
@@ -667,6 +734,12 @@ pub trait NewPhonePlatform: Send + Sync + 'static {
     fn available_space(&self) -> Option<u64>;
     /// Import the verified snapshot in one transaction. Blocking.
     fn apply(&self, source: &dyn ChunkSource, summary: &SnapshotSummary) -> Result<(), SnapshotError>;
+    /// Right BEFORE `apply` writes anything. A transfer persists the "in doubt, role new" flag here, so that a process that dies
+    /// between the import and `committed` restarts in doubt instead of online with an identity the old phone may still hold. A
+    /// linking has no such flag and does nothing.
+    fn committing(&self, kind: SnapshotKind);
+    /// `apply` failed and rolled back: take back what `committing` persisted.
+    fn commit_failed(&self);
     /// Right after a successful import: from here this phone holds the identity. Persist it durably BEFORE anything can fail
     /// (a transfer: the "in doubt" flag with role new), adopt the imported state and stay off the relays.
     fn committed(&self, kind: SnapshotKind, hash: &[u8; 32]);
@@ -686,7 +759,15 @@ struct NewState {
     committed_hash: Option<[u8; 32]>,
     channel: Option<Arc<SecureChannel>>,
     attempts: FailedAttemptCounter,
-    busy: bool,
+    /// Connections whose handshake is running, with the id each got on arrival (at most `max_handshakes`).
+    handshakes_in_flight: Vec<(u64, Arc<dyn Transport>)>,
+    next_connection: u64,
+    /// Which QR code the lifetime timer belongs to.
+    qr_gen: u64,
+    /// The QR code expired while a handshake was running: renew when it ends.
+    renew_pending: bool,
+    /// A late question is being answered (only one may settle the outcome).
+    late_answering: bool,
     late_gen: u64,
     cancelled: bool,
     /// The user said the check numbers differ. Set before the decision wakes the run task, so the abort that follows can never be
@@ -726,7 +807,11 @@ impl ReceiveHooks for NewReceiveHooks {
     fn apply<'a>(&'a mut self, source: &'a dyn ChunkSource, summary: &'a SnapshotSummary) -> BoxFut<'a, Result<(), SnapshotError>> {
         Box::pin(async move {
             let platform = &self.flow.inner.platform;
-            platform.apply(source, summary)?;
+            platform.committing(self.kind);
+            if let Err(e) = platform.apply(source, summary) {
+                platform.commit_failed();
+                return Err(e);
+            }
             // Committed. From here this phone holds the identity.
             lock(&self.flow.inner.state).committed_hash = Some(summary.hash);
             platform.committed(self.kind, &summary.hash);
@@ -748,8 +833,12 @@ impl NewPhoneFlow {
                     material: None,
                     committed_hash: None,
                     channel: None,
-                    attempts: FailedAttemptCounter::default(),
-                    busy: false,
+                    attempts: FailedAttemptCounter::with_limits(timing.total_failure_limit, timing.source_failure_limit),
+                    handshakes_in_flight: Vec::new(),
+                    next_connection: 0,
+                    qr_gen: 0,
+                    renew_pending: false,
+                    late_answering: false,
                     late_gen: 0,
                     cancelled: false,
                     numbers_rejected: false,
@@ -786,9 +875,11 @@ impl NewPhoneFlow {
                 return;
             }
             st.kind = kind;
-            st.attempts = FailedAttemptCounter::default();
+            st.attempts = self.fresh_counter();
             st.committed_hash = None;
-            st.busy = false;
+            st.handshakes_in_flight.clear();
+            st.renew_pending = false;
+            st.late_answering = false;
             st.cancelled = false;
             st.numbers_rejected = false;
         }
@@ -796,48 +887,127 @@ impl NewPhoneFlow {
         self.inner.platform.hold_relays();
         let (mut payload, private) = TransferQrPayload::make();
         payload.device_public = device_public;
-        {
+        let gen = {
             let mut st = lock(&self.inner.state);
             st.qr = Some(payload.encoded());
             st.material = Some((payload.clone(), private));
-        }
+            st.qr_gen += 1;
+            st.qr_gen
+        };
         self.set_phase(NewPhase::Waiting);
         if self.inner.platform.start_listening(&payload.service_name).is_err() {
             self.fail(TransferFailure::Other);
+            return;
         }
+        self.spawn_qr_timer(gen);
     }
 
-    fn handshake_failed(&self) {
-        let limit = {
-            let mut st = lock(&self.inner.state);
-            st.busy = false;
-            // After a commit the phone stays committed-unconfirmed: too many attempts only closes the late window.
-            let limit = st.attempts.record_failure();
-            (limit, st.phase == NewPhase::CommittedUnconfirmed)
-        };
-        match limit {
-            (true, true) => self.inner.platform.stop_listening(),
-            (true, false) => self.fail(TransferFailure::TooManyAttempts),
-            _ => {}
-        }
+    fn fresh_counter(&self) -> FailedAttemptCounter {
+        FailedAttemptCounter::with_limits(self.inner.timing.total_failure_limit, self.inner.timing.source_failure_limit)
     }
 
-    /// A connection arrived on the listener. One at a time: while one is being handled, others are refused.
-    pub async fn handle_connection(&self, transport: Arc<dyn Transport>) {
-        let late = {
+    /// A shown code is worth only `qr_lifetime`: a photo of it is useless afterwards.
+    fn spawn_qr_timer(&self, gen: u64) {
+        let flow = self.clone();
+        let lifetime = self.inner.timing.qr_lifetime;
+        tokio::spawn(async move {
+            tokio::time::sleep(lifetime).await;
+            flow.renew_qr_if_due(Some(gen));
+        });
+    }
+
+    /// Replace the QR material (new key, code and service name) while the phone waits. `gen` is the code whose timer fired; `None`
+    /// is the end of a handshake that held the renewal back. Never in any other phase: `CommittedUnconfirmed` needs the old
+    /// material for the late question, and a phone that is checking or receiving has its peer already.
+    fn renew_qr_if_due(&self, gen: Option<u64>) {
+        let payload = {
             let mut st = lock(&self.inner.state);
-            if st.busy || !matches!(st.phase, NewPhase::Waiting | NewPhase::CommittedUnconfirmed) {
-                drop(st);
-                transport.close();
+            let due = match gen {
+                Some(g) => st.qr_gen == g,
+                None => st.renew_pending,
+            };
+            if !due || st.phase != NewPhase::Waiting {
                 return;
             }
-            st.busy = true;
-            st.phase == NewPhase::CommittedUnconfirmed
+            if !st.handshakes_in_flight.is_empty() {
+                st.renew_pending = true;
+                return;
+            }
+            st.renew_pending = false;
+            let device_public = st.material.as_ref().and_then(|m| m.0.device_public);
+            if let Some((_, old_private)) = st.material.as_mut() {
+                old_private.zeroize();
+            }
+            let (mut payload, private) = TransferQrPayload::make();
+            payload.device_public = device_public;
+            st.qr = Some(payload.encoded());
+            st.material = Some((payload.clone(), private));
+            st.qr_gen += 1;
+            (payload, st.qr_gen)
+        };
+        let (payload, gen) = payload;
+        self.inner.platform.stop_listening();
+        if self.inner.platform.start_listening(&payload.service_name).is_err() {
+            self.fail(TransferFailure::Other);
+            return;
+        }
+        // The phase is the same, the code is not: the platform shows `qr_text()` again.
+        self.inner.platform.phase_changed(&NewPhase::Waiting);
+        self.spawn_qr_timer(gen);
+    }
+
+    /// Hang up every connection that is still shaking hands.
+    fn close_handshakes(&self) {
+        let open = std::mem::take(&mut lock(&self.inner.state).handshakes_in_flight);
+        for (_, t) in open {
+            t.close();
+        }
+    }
+
+    /// A handshake ended without a channel: count it against its source and the total, then let a held back renewal go.
+    fn handshake_failed(&self, id: u64, source: Option<&str>) {
+        let (limit, committed) = {
+            let mut st = lock(&self.inner.state);
+            st.handshakes_in_flight.retain(|(i, _)| *i != id);
+            // Connections closed because another one won, or because the flow ended, are not an attack.
+            if !matches!(st.phase, NewPhase::Waiting | NewPhase::CommittedUnconfirmed) {
+                return;
+            }
+            // After a commit the phone stays committed-unconfirmed: too many attempts only closes the late window.
+            let limit = st.attempts.record_failure(source);
+            (limit, st.phase == NewPhase::CommittedUnconfirmed)
+        };
+        match (limit, committed) {
+            (true, true) => self.inner.platform.stop_listening(),
+            (true, false) => self.fail(TransferFailure::TooManyAttempts),
+            _ => self.renew_qr_if_due(None),
+        }
+    }
+
+    /// A connection arrived on the listener. Up to `max_handshakes` handshakes run at once; the first one that succeeds wins and
+    /// the others are closed. A source that failed too often, and every connection beyond the free places, is closed unanswered.
+    pub async fn handle_connection(&self, transport: Arc<dyn Transport>) {
+        let source = transport.remote_label();
+        let admitted = {
+            let mut st = lock(&self.inner.state);
+            let open = matches!(st.phase, NewPhase::Waiting | NewPhase::CommittedUnconfirmed);
+            if !open || st.attempts.is_blocked(source.as_deref()) || st.handshakes_in_flight.len() >= self.inner.timing.max_handshakes {
+                None
+            } else {
+                st.next_connection += 1;
+                let id = st.next_connection;
+                st.handshakes_in_flight.push((id, transport.clone()));
+                Some((id, st.phase == NewPhase::CommittedUnconfirmed))
+            }
+        };
+        let Some((id, late)) = admitted else {
+            transport.close();
+            return;
         };
         if late {
-            self.run_late(transport).await;
+            self.run_late(transport, id, source).await;
         } else {
-            self.run(transport).await;
+            self.run(transport, id, source).await;
         }
     }
 
@@ -846,7 +1016,14 @@ impl NewPhoneFlow {
         let (payload, mut private) = lock(&self.inner.state).material.clone()?;
         let result = tokio::time::timeout(
             self.inner.timing.handshake_timeout_new,
-            SecureChannel::respond(transport.clone(), &private, &payload.code, &payload.service_name, None),
+            SecureChannel::respond_with_first_byte_timeout(
+                transport.clone(),
+                &private,
+                &payload.code,
+                &payload.service_name,
+                None,
+                self.inner.timing.first_byte_timeout,
+            ),
         )
         .await;
         private.zeroize();
@@ -859,15 +1036,36 @@ impl NewPhoneFlow {
         }
     }
 
-    async fn run(&self, transport: Arc<dyn Transport>) {
+    async fn run(&self, transport: Arc<dyn Transport>, id: u64, source: Option<String>) {
         let Some(channel) = self.handshake(&transport).await else {
-            self.handshake_failed();
+            self.handshake_failed(id, source.as_deref());
             return;
         };
-        lock(&self.inner.state).channel = Some(channel.clone());
+        // The first handshake to get here wins. Checking and setting the phase happen under one lock, so two that finish together
+        // cannot both win.
+        let phase = NewPhase::Checking { number: channel.check_number().to_string() };
+        let losers = {
+            let mut st = lock(&self.inner.state);
+            st.handshakes_in_flight.retain(|(i, _)| *i != id);
+            if st.phase != NewPhase::Waiting {
+                None
+            } else {
+                st.channel = Some(channel.clone());
+                st.phase = phase.clone();
+                st.renew_pending = false;
+                Some(std::mem::take(&mut st.handshakes_in_flight))
+            }
+        };
+        let Some(losers) = losers else {
+            channel.close();
+            return;
+        };
+        for (_, t) in losers {
+            t.close();
+        }
         // Handshake done: nobody else may connect any more.
         self.inner.platform.stop_listening();
-        self.set_phase(NewPhase::Checking { number: channel.check_number().to_string() });
+        self.inner.platform.phase_changed(&phase);
         let kind = lock(&self.inner.state).kind;
         let result = async {
             if !self.decision().wait().await {
@@ -894,7 +1092,6 @@ impl NewPhoneFlow {
                 }
             }
         }
-        lock(&self.inner.state).busy = false;
     }
 
     fn committed_but_unconfirmed(&self, kind: SnapshotKind) {
@@ -923,7 +1120,8 @@ impl NewPhoneFlow {
         let gen = {
             let mut st = lock(&self.inner.state);
             st.qr = None;
-            st.attempts = FailedAttemptCounter::default();
+            st.attempts = self.fresh_counter();
+            st.late_answering = false;
             st.late_gen += 1;
             st.late_gen
         };
@@ -943,13 +1141,27 @@ impl NewPhoneFlow {
     }
 
     /// A connection while committed unconfirmed: answer the old phone's question.
-    async fn run_late(&self, transport: Arc<dyn Transport>) {
+    async fn run_late(&self, transport: Arc<dyn Transport>, id: u64, source: Option<String>) {
         let hash = lock(&self.inner.state).committed_hash;
         let channel = self.handshake(&transport).await;
         let (Some(channel), Some(hash)) = (channel, hash) else {
-            self.handshake_failed();
+            self.handshake_failed(id, source.as_deref());
             return;
         };
+        // One question settles the outcome; a second old phone that got through meanwhile is sent away.
+        let claimed = {
+            let mut st = lock(&self.inner.state);
+            st.handshakes_in_flight.retain(|(i, _)| *i != id);
+            let free = st.phase == NewPhase::CommittedUnconfirmed && !st.late_answering;
+            if free {
+                st.late_answering = true;
+            }
+            free
+        };
+        if !claimed {
+            channel.close();
+            return;
+        }
         match session::answer_late_confirmation(&channel, hash).await {
             Ok(()) => {
                 channel.close();
@@ -961,13 +1173,16 @@ impl NewPhoneFlow {
             }
             Err(_) => {
                 channel.close();
-                let stop = lock(&self.inner.state).attempts.record_failure();
+                let stop = {
+                    let mut st = lock(&self.inner.state);
+                    st.late_answering = false;
+                    st.attempts.record_failure(source.as_deref())
+                };
                 if stop {
                     self.inner.platform.stop_listening();
                 }
             }
         }
-        lock(&self.inner.state).busy = false;
     }
 
     /// What a relaunch needs to answer the old phone's late question again (PROTOCOL 21.3, rule 5): the QR material of this transfer.
@@ -1037,6 +1252,7 @@ impl NewPhoneFlow {
         if let Some(c) = channel {
             c.close();
         }
+        self.close_handshakes();
         self.inner.platform.stop_listening();
         if self.phase() != NewPhase::Finished {
             self.set_phase(NewPhase::Idle);
@@ -1061,6 +1277,7 @@ impl NewPhoneFlow {
         if let Some(c) = channel {
             c.close();
         }
+        self.close_handshakes();
         self.set_phase(NewPhase::Failed(failure));
         // Nothing was committed (a commit goes through `committed_but_unconfirmed`): the fresh install may be online again.
         if !committed {

@@ -285,7 +285,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"請先配對一些聯絡人：群組只能邀請你當面以 QR Code 配對過的人。"</string>
     <string name="passcode_56c371">"密碼"</string>
     <string name="passcode_must_be_at_least_lld_190056">"密碼至少需要 %1$d 個字元。"</string>
-    <string name="passcode_permanently_locked_c0f41f">"嘗試失敗次數過多，密碼已被永久鎖定。請重新安裝 App 以恢復。"</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"從剪貼簿貼上聯絡人"</string>
     <string name="pasted_not_yet_verified_1da517">"已貼上，尚未驗證"</string>
     <string name="pause_voice_message_bc3690">"暫停語音訊息"</string>
@@ -580,6 +579,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"你與 %1$s 確認過這組安全碼（%2$s）。"</string>
     <string name="you_deleted_this_message_531e1c">"你已刪除這則訊息"</string>
     <string name="you_re_added_as_admin_443686">"你會自動成為管理員。每個群組最多 %1$d 位成員。"</string>
+    <string name="you_re_already_paired_with_a13398">"你已與 %1$s 配對。Pizzini 已重新傳送你的金鑰包，以防第一次沒有送達。"</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"你已在這台裝置上掃描 %1$s 的 QR Code。請比對安全碼，以升級為完全信任。"</string>
     <string name="you_were_added_to_this_group_by_a8033b">"你被一位與你以 QR Code 配對過的管理員加入這個群組。加入時，會在這台裝置上產生一條傳送者金鑰鏈，並廣播給其他成員，讓他們能解密你的訊息。"</string>
     <string name="your_chats_and_contacts_are_here_221189">"你的聊天內容和聯絡人都在這裡。舊手機正在被抹除。"</string>

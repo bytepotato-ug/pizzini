@@ -82,7 +82,8 @@ fn a_fresh_rust_database_has_the_same_schema_text_as_the_ios_one() {
     let ios = Database::open(&ios_path, &key()).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let rust = Database::open(&dir.path().join("fresh.db"), &[9u8; 32]).unwrap();
-    schema::migrate(rust.conn()).unwrap();
+    // The newest fixture Swift wrote is version 6: compare at that step. Later steps are covered by the next test.
+    schema::migrate_to(rust.conn(), 6).unwrap();
     assert_eq!(objects(&rust), objects(&ios));
     assert_eq!(schema::user_version(rust.conn()).unwrap(), 6);
 }
@@ -177,7 +178,8 @@ fn every_single_migration_step_runs_on_the_database_swift_wrote_for_it() {
 fn v1_migrated_by_rust_equals_v1_migrated_by_swift() {
     let (_dir, path) = copy_of("v1.db");
     let db = Database::open(&path, &key()).unwrap();
-    schema::migrate(db.conn()).unwrap();
+    // The Swift dump was taken at version 6, the last step Swift fixtures exist for.
+    schema::migrate_to(db.conn(), 6).unwrap();
     assert_eq!(dump(&db), expected("v1_migrated_to_v6.dump.json"));
 }
 
@@ -198,12 +200,12 @@ fn a_torn_migration_leaves_the_version_untouched() {
 fn newer_database_is_refused_and_untouched() {
     let (_dir, path) = copy_of("v6.db");
     let db = Database::open(&path, &key()).unwrap();
-    db.conn().execute_batch("PRAGMA user_version = 7;").unwrap();
+    db.conn().execute_batch("PRAGMA user_version = 8;").unwrap();
     match schema::migrate(db.conn()) {
-        Err(Error::NewerThanCode { on_disk: 7, code: 6 }) => {}
+        Err(Error::NewerThanCode { on_disk: 8, code: 7 }) => {}
         other => panic!("{:?}", other.err()),
     }
-    assert_eq!(schema::user_version(db.conn()).unwrap(), 7);
+    assert_eq!(schema::user_version(db.conn()).unwrap(), 8);
 }
 
 /// The SQL files are the Swift source: whenever the Swift file is next to the crate, every migration is compared with it.
@@ -211,14 +213,15 @@ fn newer_database_is_refused_and_untouched() {
 fn migrations_match_the_swift_source() {
     let swift = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pizzini/pizzini/Schema.swift");
     let Ok(src) = std::fs::read_to_string(&swift) else { return };
-    assert!(src.contains("static let currentVersion: Int32 = 6"), "the Swift schema moved on: port the new migration");
-    let want: [(&str, &str); 6] = [
+    assert!(src.contains("static let currentVersion: Int32 = 7"), "the Swift schema and this crate must name the same version");
+    let want: [(&str, &str); 7] = [
         ("v1InitialSchema", schema::MIGRATIONS[0].sql),
         ("v2MessageActions", schema::MIGRATIONS[1].sql),
         ("v3ActionLedger", schema::MIGRATIONS[2].sql),
         ("v4SessionRefreshLog", schema::MIGRATIONS[3].sql),
         ("v5HeldMessages", schema::MIGRATIONS[4].sql),
         ("v6LinkedDevices", schema::MIGRATIONS[5].sql),
+        ("v7IssuedChains", schema::MIGRATIONS[6].sql),
     ];
     for (name, sql) in want {
         let start = src.find(&format!("static let {name} = \"\"\"\n")).unwrap_or_else(|| panic!("{name} not found")) + format!("static let {name} = \"\"\"\n").len();

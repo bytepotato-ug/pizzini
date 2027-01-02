@@ -3,6 +3,7 @@ package app.pizzini.android.ui
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -38,33 +39,34 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pizzini.android.R
+import app.pizzini.android.lock.Confirmation
+import app.pizzini.android.lock.ConfirmedPresence
 import app.pizzini.android.qr.QrCodes
 import app.pizzini.android.qr.QrMatrix
 import app.pizzini.ffi.TransferFailureRecord
 
-/** What the lock screen said when the user was asked to confirm it is them. */
-enum class Presence { CONFIRMED, CANCELLED, UNAVAILABLE }
-
 /**
  * "Confirm it is you" (the Android counterpart of Face ID or the passcode before a backup, a transfer or a link): the system's
- * confirm device credential screen, which takes the PIN, pattern or password of the phone and the biometrics it allows. Without a
- * screen lock there is nothing to confirm with, and the caller says so. No new library: this is `KeyguardManager`.
+ * confirm device credential screen, which takes the PIN, pattern or password of the phone and the biometrics it allows. Every call
+ * asks afresh and hands back its own [ConfirmedPresence], which the sensitive action redeems; nothing is remembered between calls.
+ * Without a screen lock there is nothing to confirm with, and the caller says so. No new library: this is `KeyguardManager`.
  */
 @Composable
-fun rememberDeviceConfirm(): (reason: String, result: (Presence) -> Unit) -> Unit {
+fun rememberDeviceConfirm(): (reason: String, result: (Confirmation) -> Unit) -> Unit {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<((Presence) -> Unit)?>(null) }
+    var pending by remember { mutableStateOf<((Confirmation) -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val cb = pending
         pending = null
-        cb?.invoke(if (r.resultCode == Activity.RESULT_OK) Presence.CONFIRMED else Presence.CANCELLED)
+        // The token is issued here, when the screen returns, so its 120 seconds start at the confirmation and not at the tap.
+        cb?.invoke(if (r.resultCode == Activity.RESULT_OK) Confirmation.Confirmed(ConfirmedPresence(SystemClock::elapsedRealtime)) else Confirmation.Cancelled)
     }
     val title = stringResource(R.string.pizzini_a05644)
     return { reason, result ->
         val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val intent = if (km.isDeviceSecure) km.createConfirmDeviceCredentialIntent(title, reason) else null
         if (intent == null) {
-            result(Presence.UNAVAILABLE)
+            result(Confirmation.Unavailable)
         } else {
             pending = result
             launcher.launch(intent)

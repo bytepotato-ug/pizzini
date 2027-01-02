@@ -49,7 +49,14 @@ final class LockManager {
     static let shared = LockManager()
 
     /// True when the lock overlay should be shown. Read by `ContentView`.
-    private(set) var isLocked: Bool = false
+    private(set) var isLocked: Bool = false {
+        didSet {
+            // Any new lock cancels an accepted-but-not-yet-completed
+            // unlock, so the wait after a real code cannot reopen a
+            // screen that was locked again in the meantime.
+            if isLocked { unlockInFlight = false }
+        }
+    }
     /// True when the in-body `PrivacyShieldView` overlay should mount.
     /// Covers the gap between `didActivate` (when `PrivacyShieldWindow`
     /// hides) and the lock overlay's first paint — a brief window
@@ -88,13 +95,24 @@ final class LockManager {
     /// by `unlockAfterDuress`.
     private(set) var wipeInFlight: Bool = false
 
+    /// True between the real passcode being accepted and the lock being
+    /// dropped by `completeUnlock`. The lock overlay holds the lock for
+    /// the same time as after a duress entry, so the two cannot be told
+    /// apart by how long the screen takes to open. Further entries are
+    /// bounced as `.wrong` meanwhile.
+    private(set) var unlockInFlight: Bool = false
+
+    /// Duration of the passcode check of the latest submission, in
+    /// seconds. The overlay scales the wait with it.
+    private(set) var lastCheckDuration: TimeInterval = 0
+
     /// CLOCK_UPTIME_RAW seconds since boot at the moment the scene
     /// went to background. Monotonic — a user who manually winds the
     /// device clock backward in Settings.app cannot extend the unlock
     /// window. Wall-clock `Date()` would be coercer-tamperable.
     private var backgroundedAtUptime: TimeInterval?
 
-    private static func uptimeSeconds() -> TimeInterval {
+    static func uptimeSeconds() -> TimeInterval {
         // CLOCK_UPTIME_RAW counts seconds since boot, excludes sleep,
         // and is not affected by wall-clock adjustments.
         #if os(macOS)
@@ -108,30 +126,93 @@ final class LockManager {
         #endif
     }
 
-    private init() {
+    /// What the lock decision reads, so the decision can be driven without
+    /// the Keychain and the chat store in tests.
+    struct Environment {
+        var biometricLockEnabled: @MainActor () -> Bool
+        var passcodeGate: @MainActor () -> AppPasscode.PasscodeGate
+        /// True while the store could not be opened because the Keychain was
+        /// not readable: the Face ID setting lives in the store, so nothing
+        /// is known about it yet.
+        var storageWaiting: @MainActor () -> Bool
+        var lockoutRead: @MainActor () -> PasscodeLockoutStore.Read
+        /// Persists the counter. `false` means it could not be written.
+        var lockoutWrite: @MainActor (LockoutState) -> Bool = { PasscodeLockoutStore.save($0) }
+        var lockoutClock: @MainActor () -> LockoutClockReading = { LockoutClock.reading() }
+        var checkPasscode: @MainActor (String) -> AppPasscode.Match = { AppPasscode.check($0) }
+
+        static let live = Environment(
+            biometricLockEnabled: { ChatStore.shared.state.biometricLockEnabled },
+            passcodeGate: { AppPasscode.passcodeGate() },
+            storageWaiting: {
+                switch Storage.startupState {
+                case .awaitingKeychain, .failed(.keychainUnreadable): true
+                default: false
+                }
+            },
+            lockoutRead: { PasscodeLockoutStore.load() },
+        )
+    }
+
+    @ObservationIgnored private let environment: Environment
+    /// True while the lock decision was made on an answer that was not
+    /// definite (store or code rows unreadable), so it was made closed and
+    /// has to be made again once they can be read.
+    @ObservationIgnored private var coldDecisionPending = false
+
+    private convenience init() {
+        self.init(environment: .live)
+    }
+
+    init(environment: Environment) {
+        self.environment = environment
         // Cold launch: lock if EITHER Face ID is enabled OR an app
         // passcode has been set. Face ID's role is unchanged from
         // the pre-duress design — `biometricLockEnabled` drives the
         // existing Face ID prompt. The passcode path is independent:
         // even with Face ID off, setting a passcode (real or duress)
         // gates the app behind the passcode entry sheet on cold
-        // launch.
-        if ChatStore.shared.state.biometricLockEnabled
-            || AppPasscode.isPasscodeSet
-            || AppPasscode.isDuressPasscodeSet
-        {
-            isLocked = true
-        }
+        // launch. An answer that cannot be read counts as "locked"
+        // (fail closed) and is asked again by
+        // `reevaluateAfterStorageReady()`.
+        coldDecisionPending = Self.isFailClosed(environment)
+        isLocked = isLockGateActive
+    }
+
+    private static func isFailClosed(_ environment: Environment) -> Bool {
+        environment.storageWaiting() || environment.passcodeGate() == .unknown
     }
 
     /// True iff the lock UI should require ANY form of unlock — i.e.
-    /// Face ID is on, OR the user has set an app passcode (real or
-    /// duress). Used by ContentView + SecuritySettingsView so the
+    /// Face ID is on, OR the user has set an app passcode (a duress
+    /// passcode alone never locks), OR the answer cannot be read yet (the gate then counts as
+    /// active). Used by ContentView + SecuritySettingsView so the
     /// lock-related UI mirrors the same gate `isLocked` reacts to.
     var isLockGateActive: Bool {
-        ChatStore.shared.state.biometricLockEnabled
-            || AppPasscode.isPasscodeSet
-            || AppPasscode.isDuressPasscodeSet
+        environment.storageWaiting()
+            || environment.biometricLockEnabled()
+            || environment.passcodeGate() != .none
+    }
+
+    /// Ask the cold-launch question again once the store is open and the
+    /// code rows can be read. The first answer was "locked" because nothing
+    /// could be read; now the real answer applies: locked if Face ID is on
+    /// or a code is set, unlocked if neither. A launch that had a definite
+    /// answer from the start is not touched.
+    func reevaluateAfterStorageReady() {
+        guard coldDecisionPending, !environment.storageWaiting() else { return }
+        let gate = environment.passcodeGate()
+        guard gate != .unknown else {
+            isLocked = true
+            return
+        }
+        coldDecisionPending = false
+        if environment.biometricLockEnabled() || gate == .set {
+            isLocked = true
+        } else {
+            isLocked = false
+            lastError = nil
+        }
     }
 
     // MARK: - Scene lifecycle hooks
@@ -165,6 +246,16 @@ final class LockManager {
         // Decide the lock state before the scene becomes active. The
         // shield stays up until handleDidActivate clears it, so any
         // re-render in this window is still safe.
+        if coldDecisionPending { reevaluateAfterStorageReady() }
+        if Self.isFailClosed(environment) {
+            // Something the decision depends on cannot be read: stay (or
+            // become) locked, and decide again at the next opportunity.
+            coldDecisionPending = true
+            isLocked = true
+            dismissPresentedModals()
+            backgroundedAtUptime = nil
+            return
+        }
         guard isLockGateActive else {
             backgroundedAtUptime = nil
             return
@@ -310,6 +401,17 @@ final class LockManager {
         lastError = nil
     }
 
+    /// Drop the lock after a real passcode entry, once the caller has
+    /// waited out the latency ceiling. Does nothing unless
+    /// `submitPasscode` accepted a real passcode.
+    func completeUnlock() {
+        guard unlockInFlight else { return }
+        unlockInFlight = false
+        isLocked = false
+        isPasscodeSheetPresented = false
+        lastError = nil
+    }
+
     /// Mark a duress wipe as in flight. The lock overlay's duress
     /// handler MUST call this BEFORE invoking
     /// `ChatStore.shared.duressWipe()` so any racing passcode entry
@@ -343,25 +445,23 @@ final class LockManager {
         /// Neither matched — UI shows "Incorrect passcode" and the
         /// user can retry.
         case wrong
-        /// PZ-C7: too many recent failures — the lockout policy has
-        /// blocked this attempt until `retryAt`. UI surfaces a
-        /// countdown; the verify did NOT run (so an attacker can't
-        /// even burn Argon2id cycles during the backoff).
+        /// PZ-C7: too many recent failures. The lockout policy blocks
+        /// this attempt until `retryAt`; the entry could not have
+        /// unlocked even if it was right (the check still ran, so a
+        /// duress entry in the wait is handled as `.duress`). UI surfaces
+        /// the time to try again.
         case lockedOut(retryAt: Date)
-        /// PZ-C7: hard ceiling reached — the device is permanently
-        /// locked out for this passcode pair. Recovery is a full
-        /// reinstall by the legitimate user. We deliberately do NOT
-        /// silently wipe here, which would let a brute-force attacker
-        /// destroy the user's data by guessing wrong.
-        case permanentlyLocked
+        /// The lockout counter could not be read or written, so no attempt
+        /// was verified. The UI asks the user to try again.
+        case unavailable
     }
 
     /// Submit a passcode string. Returns synchronously — Argon2id
     /// verification is ~250 ms on iPhone 12, well under the user's
     /// perceptible-latency budget for a one-time entry.
     ///
-    /// On `.unlocked`, this method drops the lock + clears the
-    /// sheet flag. On `.duress`, the caller is responsible for
+    /// On `.unlocked`, the lock stays up until the caller invokes
+    /// `completeUnlock()` after the latency ceiling. On `.duress`, the caller is responsible for
     /// invoking `ChatStore.shared.duressWipe()` and only then
     /// clearing the lock — the order matters because the lock
     /// drop reveals whatever UI is mounted underneath, and we
@@ -375,49 +475,48 @@ final class LockManager {
         // and `unlockAfterDuress` clears the flag. Defends against
         // the rapid-double-tap race where the second tap could land
         // after the first has cleared the Keychain.
-        if wipeInFlight {
+        if wipeInFlight || unlockInFlight {
             return .wrong
         }
-        // PZ-C7: consult the persistent lockout BEFORE running the slow
-        // Argon2id verify. A blocked attempt returns immediately so an
-        // attacker can't burn CPU during the backoff window either.
-        let now = Date()
-        let priorState = PasscodeLockoutStore.load()
-        let policy = PasscodeLockoutPolicy.production
-        switch policy.decision(
-            attempts: priorState.attempts,
-            lastFailedAt: priorState.lastFailedAt,
-            now: now
-        ) {
-        case .permanentlyLocked:
-            lastError = String(localized: "Passcode permanently locked after too many failed attempts. Reinstall the app to recover.", comment: "Error on the passcode entry screen after too many wrong attempts")
-            return .permanentlyLocked
-        case .blocked(let retryAt):
-            lastError = String(localized: "Too many failed attempts. Try again at \(Self.formatRetry(retryAt)).", comment: "Error on the passcode entry screen after too many wrong attempts. The placeholder is a time of day such as 3:45 PM")
-            return .lockedOut(retryAt: retryAt)
-        case .allow:
-            break
+        // The attempt is counted BEFORE the slow check, so a process that is
+        // killed during the Argon2id run cannot have its guess go uncounted.
+        let gate = beginAttempt()
+        let proceed: LockoutState
+        var retryAt: Date?
+        switch gate {
+        case .unavailable:
+            lastError = Self.tryAgainText
+            return .unavailable
+        case .counted(let state):
+            proceed = state
+        case .blocked(let until, let state):
+            proceed = state
+            retryAt = until
         }
         // AppPasscode.check is constant-time across .real/.duress/.neither
-        // (always two Argon2id derivations + masked selection).
-        let match = AppPasscode.check(entry)
-        // CRITICAL anti-leak: write the new lockout state in EVERY
-        // branch with the same call shape — same Keychain row, same
-        // fixed-size JSON payload — so the post-verify wall-clock cost
-        // is independent of which match was hit. Combined with
-        // AppPasscode.check's own constant-time guarantee, this stops
-        // an attacker from inferring real vs duress vs neither by
-        // timing the persisted side effect.
-        let nextState = PasscodeLockoutPolicy.nextState(
-            after: match,
-            prior: priorState,
-            now: now
-        )
-        _ = PasscodeLockoutStore.save(nextState)
+        // (always two Argon2id derivations + masked selection). It runs
+        // while blocked too, with the same cost: the duress passcode is
+        // never slowed down, and nothing about the wait tells an attacker
+        // whether the entry was right.
+        let checkStart = Self.uptimeSeconds()
+        let match = environment.checkPasscode(entry)
+        lastCheckDuration = Self.uptimeSeconds() - checkStart
+        if let retryAt {
+            if match == .duress { return .duress }
+            lastError = Self.lockedOutText(retryAt)
+            return .lockedOut(retryAt: retryAt)
+        }
+        // CRITICAL anti-leak: write the post-verify state in EVERY branch
+        // with the same call shape (same Keychain row, same payload shape),
+        // so the cost is independent of which match was hit. The second
+        // write goes after the first in all three branches.
+        let nextState = PasscodeLockoutPolicy.nextState(after: match, counted: proceed)
+        _ = writeWithRetry(nextState)
         switch match {
         case .real:
-            isLocked = false
-            isPasscodeSheetPresented = false
+            // The lock stays up until the caller has waited out the
+            // ceiling and calls `completeUnlock`.
+            unlockInFlight = true
             lastError = nil
             return .unlocked
         case .duress:
@@ -425,6 +524,101 @@ final class LockManager {
         case .neither:
             return .wrong
         }
+    }
+
+    /// Result of the check at the settings screens (turning the code off,
+    /// changing it, and similar): the same counter as the lock screen, so
+    /// the two share one budget.
+    enum SettingsVerification: Sendable, Equatable {
+        case ok
+        case wrong
+        case blocked(retryAt: Date)
+        case unavailable
+    }
+
+    /// Check the current app passcode for a sensitive change in the
+    /// settings. Counts like the lock screen does (counter written before
+    /// the check, reset on success) and honours the same wait. The duress
+    /// passcode counts as wrong here and triggers nothing.
+    func verifyForSettings(_ entry: String) -> SettingsVerification {
+        let gate = beginAttempt()
+        let counted: LockoutState
+        switch gate {
+        case .unavailable:
+            lastError = Self.tryAgainText
+            return .unavailable
+        case .blocked(let until, _):
+            lastError = Self.lockedOutText(until)
+            return .blocked(retryAt: until)
+        case .counted(let state):
+            counted = state
+        }
+        let match = environment.checkPasscode(entry)
+        _ = writeWithRetry(PasscodeLockoutPolicy.nextState(
+            after: match == .real ? .real : .neither,
+            counted: counted
+        ))
+        return match == .real ? .ok : .wrong
+    }
+
+    /// What `beginAttempt` found.
+    private enum AttemptGate {
+        /// The counter could not be read or written: nothing is verified.
+        case unavailable
+        /// The attempt was counted; this is the state that was written.
+        case counted(LockoutState)
+        /// Waiting. Carries the state the wait is measured from.
+        case blocked(retryAt: Date, state: LockoutState)
+    }
+
+    /// Steps shared by the lock screen and the settings check: read the
+    /// counter, decide, and (when allowed) write the incremented counter.
+    private func beginAttempt() -> AttemptGate {
+        let now = environment.lockoutClock()
+        var prior: LockoutState
+        switch environment.lockoutRead() {
+        case .state(let loaded):
+            prior = loaded
+        case .unavailable:
+            return .unavailable
+        case .corrupt:
+            // A counter that does not decode is not zero attempts: treat it
+            // as past the long-pause threshold, stamped now, and store that
+            // so the wait can end.
+            prior = LockoutState(
+                attempts: PasscodeLockoutPolicy.production.longPauseAfter + 1,
+                lastFailedAt: now.wall,
+                lastFailedMono: now.mono,
+                bootId: now.bootId
+            )
+            guard writeWithRetry(prior) else { return .unavailable }
+        }
+        let policy = PasscodeLockoutPolicy.production
+        switch policy.decision(state: prior, now: now) {
+        case .blocked(let retryAt, let restamp):
+            if restamp {
+                prior = PasscodeLockoutPolicy.restamped(prior, now: now)
+                guard writeWithRetry(prior) else { return .unavailable }
+            }
+            return .blocked(retryAt: retryAt, state: prior)
+        case .allow:
+            let counted = PasscodeLockoutPolicy.counted(prior, now: now)
+            // An attempt that cannot be counted is not verified.
+            guard writeWithRetry(counted) else { return .unavailable }
+            return .counted(counted)
+        }
+    }
+
+    private func writeWithRetry(_ state: LockoutState) -> Bool {
+        environment.lockoutWrite(state) || environment.lockoutWrite(state)
+    }
+
+    private static var tryAgainText: String {
+        String(localized: "Try again in a moment.", comment: "Error on the passcode entry screen when the app cannot read its stored lock state yet, for example right after a restart of the device")
+    }
+
+    private static func lockedOutText(_ retryAt: Date) -> String {
+        String(localized: "Too many failed attempts. Try again at \(Self.formatRetry(retryAt)).", comment: "Error on the passcode entry screen after too many wrong attempts. The placeholder is a time of day such as 3:45 PM")
     }
 
     /// Format `retryAt` for display in `lastError`. Uses a localized

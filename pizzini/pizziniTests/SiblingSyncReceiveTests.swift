@@ -281,7 +281,7 @@ struct SiblingSyncReceiveTests {
         #expect(store.state.contacts[idx].log.count == 1)
     }
 
-    @Test("a contact's name, verification, mute, timer and receipt mode follow, last writer wins, and bad values change nothing")
+    @Test("a contact's name, timer and receipt mode follow, last writer wins, verification and mute stay per device, and bad values change nothing")
     func contactChanged() throws {
         let store = try freshStore()
         let idx = addContact(store, alice)
@@ -291,13 +291,13 @@ struct SiblingSyncReceiveTests {
         let t1 = now(-100), t2 = now(-50)
         store.handleAccountSync(sync(state("Newer", verified: 1_700_000_000_000, muted: 1_700_000_000_000, ttl: 7200, mode: 2), at: t2))
         let c = store.state.contacts[idx]
-        #expect(c.displayName == "Newer" && c.verifiedAt != nil && c.mutedAt != nil && c.ttlSeconds == 7200 && c.readReceiptsMode == .alwaysOff)
+        #expect(c.displayName == "Newer" && c.verifiedAt == nil && c.mutedAt == nil && c.ttlSeconds == 7200 && c.readReceiptsMode == .alwaysOff)
         // An older change that arrives later does not undo it; neither does the same one again.
         store.handleAccountSync(sync(state("Older"), at: t1))
         #expect(store.state.contacts[idx].displayName == "Newer")
         store.handleAccountSync(sync(state("Same stamp"), at: t2))
         #expect(store.state.contacts[idx].displayName == "Newer")
-        // A newer one removes the verification and the mute (0 means none).
+        // A newer one changes name, timer and mode again.
         store.handleAccountSync(sync(state("Newest", verified: 0, muted: 0, ttl: 60, mode: 0), at: now(-10)))
         let d = store.state.contacts[idx]
         #expect(d.displayName == "Newest" && d.verifiedAt == nil && d.mutedAt == nil && d.readReceiptsMode == .followDefault && d.ttlSeconds == 60)
@@ -369,7 +369,7 @@ struct SiblingSyncReceiveTests {
         store.handleAccountSync(sync(.contactAdded(identity: alice, source: 0, addedAtMillis: 1_700_000_000_000, name: "Alice", deviceList: Data())))
         let idx = try #require(store.contactIndex(forIdentity: alice))
         #expect(store.state.contacts[idx].displayName == "Alice" && !store.state.contacts[idx].sessionEstablished, "this device builds its own session")
-        #expect(store.state.contacts[idx].addedVia == .qrScan)
+        #expect(store.state.contacts[idx].addedVia == .pastedText, "the origin the sibling names is not taken")
         // Again, ourselves, a blocked identity, a garbage list: nothing more.
         store.handleAccountSync(sync(.contactAdded(identity: alice, source: 0, addedAtMillis: 1, name: "Dup", deviceList: Data())))
         store.handleAccountSync(sync(.contactAdded(identity: own, source: 0, addedAtMillis: 1, name: "Me", deviceList: Data())))
@@ -380,6 +380,67 @@ struct SiblingSyncReceiveTests {
         store.handleAccountSync(sync(.contactRemoved(identity: alice)))
         #expect(store.contactIndex(forIdentity: alice) == nil)
         store.handleAccountSync(sync(.contactRemoved(identity: own)))
+    }
+
+    @Test("verification and mute are never taken from a sibling, and an out-of-range time neither crashes nor changes them")
+    func verificationAndMuteStayLocal() throws {
+        let store = try freshStore()
+        let idx = addContact(store, alice)
+        let verified = Date(timeIntervalSince1970: 1_700_000_000)
+        store.state.contacts[idx].verifiedAt = verified
+        let huge = UInt64(Int64.max) + 1   // 2^63 ms: traps when it reaches the database as a date
+        store.handleAccountSync(sync(.contactChanged(.init(identity: alice, verifiedAtMillis: huge, mutedAtMillis: huge, ttlSeconds: 120, receiptsMode: 0, name: "Still fine")), at: now(-5)))
+        let c = store.state.contacts[idx]
+        #expect(c.verifiedAt == verified && c.mutedAt == nil, "neither field is adopted")
+        #expect(c.displayName == "Still fine" && c.ttlSeconds == 120)
+        // A sibling that says "not verified" does not strip a local verification either.
+        store.handleAccountSync(sync(.contactChanged(.init(identity: alice, verifiedAtMillis: 0, mutedAtMillis: 0, ttlSeconds: 120, receiptsMode: 0, name: "Still fine")), at: now(-4)))
+        #expect(store.state.contacts[idx].verifiedAt == verified)
+        let stored = try #require(try SQLiteStorage.shared?.loadContacts().first { $0.id == c.id })
+        #expect(stored.verifiedAt == verified && stored.mutedAt == nil)
+    }
+
+    @Test("a contact a sibling adds is on the lowest trust rung whatever origin it names, and the chat says where it came from")
+    func siblingContactIsUnverifiedWithOrigin() throws {
+        let store = try freshStore()
+        store.handleAccountSync(sync(.contactAdded(identity: alice, source: 0, addedAtMillis: 1_700_000_000_000, name: "Mama", deviceList: Data())))
+        let idx = try #require(store.contactIndex(forIdentity: alice))
+        let c = store.state.contacts[idx]
+        #expect(c.addedVia == .pastedText && c.verifiedAt == nil)
+        let rows = c.log.filter { $0.kind == .system }
+        #expect(rows.count == 1 && rows[0].text == AccountSyncRules.siblingAddedRowText())
+        let stored = try #require(try SQLiteStorage.shared?.loadContacts().first { $0.id == c.id })
+        #expect(stored.addedVia == .pastedText && stored.log.contains { $0.kind == .system })
+    }
+
+    @Test("the mark after a cleared chat never lies beyond now, held or not, for a contact and a group (shared vectors)")
+    func lastSeenAfterClearRule() throws {
+        func at(_ s: Double) -> Date { Date(timeIntervalSince1970: s) }
+        let cases: [(Double?, Double, Double, Double)] = [
+            (nil, 100, 50, 50), (10, 100, 50, 50), (60, 100, 50, 60), (nil, 40, 50, 40), (45, 40, 50, 45),
+        ]
+        for (held, cutoff, nowS, want) in cases {
+            #expect(AccountSyncRules.lastSeenAfterClear(held: held.map(at), cutoff: at(cutoff), now: at(nowS)) == at(want))
+        }
+        // Through the receiver: a clear stamped a few minutes ahead, no mark held.
+        let store = try freshStore()
+        let idx = addContact(store, alice)
+        let gIdx = try addGroup(store)
+        let gid = store.state.groups[gIdx].id
+        store.handleAccountSync(sync(.chatCleared(scope: alice), at: now(240)))
+        store.handleAccountSync(sync(.chatCleared(scope: gid), at: now(240)))
+        #expect(try #require(store.state.contacts[idx].lastSeenAt) <= Date())
+        #expect(try #require(store.state.groups[gIdx].lastSeenAt) <= Date())
+    }
+
+    @Test("the block limit counts every blocked identity, contacts and unknown ones together (shared vectors)")
+    func blockLimitCountsAll() {
+        let x = Data(repeating: 0x11, count: 33), y = Data(repeating: 0x22, count: 33)
+        func allowed(_ count: Int) -> Bool {
+            AccountSyncRules.blockChangeAllowed(identity: x, ownIdentity: y, isContact: false, alreadyBlocked: false, blockedCount: count)
+        }
+        #expect(allowed(99) && !allowed(100))
+        #expect(allowed(60 + 39) && !allowed(60 + 40))
     }
 
     @Test("the read receipt default follows; an older setting does not, and a stamp in the future counts as five minutes ahead only")

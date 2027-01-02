@@ -47,6 +47,14 @@ enum HashChainToken {
     /// a modern phone.
     static let defaultLength = 16384
 
+    /// Hard upper bound for any chain length this client accepts or
+    /// mints: twice the longest chain it creates itself. A token costs
+    /// up to `length − index` hashes and a seed delivery costs
+    /// `length` hashes to verify, so the bound is also the worst-case
+    /// compute a contact can make us spend per chain (about 2 ms
+    /// natively, measured by the tests). Must match the Rust core.
+    static let maxChainLength = 32_768
+
     /// Sender-side chain state. Holds the seed + the next index to
     /// reveal; persisted per (sender peer_id, recipient peer_id).
     /// `Codable` so the chain rides through SQLCipher with the
@@ -59,6 +67,41 @@ enum HashChainToken {
         /// 1-indexed next-token cursor. Starts at 1 (token[0] is
         /// reserved — the relay never validates index 0).
         var nextIndex: Int
+        /// Chain step version: 0 is the bare `BLAKE3(x)` step of the
+        /// first protocol generation, 1 prefixes the step with a fixed
+        /// purpose tag (`stepTagV1`). Chains stored before the field
+        /// existed decode as 0.
+        let version: UInt8
+
+        init(chainID: Data, seed: Data, length: Int, root: Data, nextIndex: Int, version: UInt8 = 0) {
+            self.chainID = chainID
+            self.seed = seed
+            self.length = length
+            self.root = root
+            self.nextIndex = nextIndex
+            self.version = version
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case chainID, seed, length, root, nextIndex, version
+        }
+
+        /// Hand-written because a synthesized decoder would throw
+        /// `keyNotFound` on state files written before `version` existed.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.chainID = try c.decode(Data.self, forKey: .chainID)
+            self.seed = try c.decode(Data.self, forKey: .seed)
+            self.length = try c.decode(Int.self, forKey: .length)
+            self.root = try c.decode(Data.self, forKey: .root)
+            self.nextIndex = try c.decode(Int.self, forKey: .nextIndex)
+            self.version = try c.decodeIfPresent(UInt8.self, forKey: .version) ?? 0
+        }
+
+        /// True for a chain that still uses the untagged step. Such a
+        /// chain keeps working but is replaced through the regular
+        /// rotation request.
+        var isLegacy: Bool { version == 0 }
 
         /// Heuristic: rotate when more than 80% of the chain has been
         /// minted. `nextIndex - 1` is the count of tokens revealed so
@@ -76,14 +119,28 @@ enum HashChainToken {
     /// Fixed-size binary encoding of a `Chain` for SQLCipher
     /// persistence and for the `chainSeedDelivery` sealed-envelope
     /// payload. Layout: `chainID(16) ‖ seed(32) ‖ root(32) ‖ length(4 BE)
-    /// ‖ nextIndex(4 BE)` = 88 bytes. Stable across Swift / Rust ports.
+    /// ‖ nextIndex(4 BE)` = 88 bytes for step version 0. Version 1
+    /// appends one byte `0x01` (89 bytes); every length and end byte
+    /// other than these two shapes is invalid, so each chain has
+    /// exactly one encoding. Stable across Swift / Rust ports.
     static let chainWireSize = chainIDSize + hashSize + hashSize + 4 + 4
+    static let chainWireSizeV1 = chainWireSize + 1
+
+    /// Step version given to every chain minted by this build. Receive
+    /// and verify paths understand both versions regardless of this
+    /// value, so moving it is a one-line change.
+    static let mintChainVersion: UInt8 = 1
+
+    /// Purpose tag put in front of the input of every version 1 step.
+    /// 21 ASCII bytes, so tag plus value fits one BLAKE3 block.
+    static let stepTagV1 = Data("pizzini.chain-step.v1".utf8)
 
     static func encodeChain(_ chain: Chain) -> Data {
         precondition(chain.chainID.count == chainIDSize, "chain id must be \(chainIDSize) bytes")
         precondition(chain.seed.count == hashSize, "chain seed must be \(hashSize) bytes")
         precondition(chain.root.count == hashSize, "chain root must be \(hashSize) bytes")
-        var out = Data(capacity: chainWireSize)
+        precondition(chain.version <= 1, "unknown chain step version")
+        var out = Data(capacity: chainWireSizeV1)
         out.append(chain.chainID)
         out.append(chain.seed)
         out.append(chain.root)
@@ -91,11 +148,23 @@ enum HashChainToken {
         withUnsafeBytes(of: &lengthBE) { out.append(contentsOf: $0) }
         var nextBE = UInt32(chain.nextIndex).bigEndian
         withUnsafeBytes(of: &nextBE) { out.append(contentsOf: $0) }
+        if chain.version == 1 { out.append(1) }
         return out
     }
 
     static func decodeChain(_ wire: Data) -> Chain? {
-        guard wire.count == chainWireSize else { return nil }
+        let version: UInt8
+        switch wire.count {
+        case chainWireSize:
+            version = 0
+        case chainWireSizeV1:
+            // Only the end byte 0x01 is a valid version byte; 0x00 would
+            // give version 0 a second encoding.
+            guard wire[wire.startIndex + chainWireSize] == 1 else { return nil }
+            version = 1
+        default:
+            return nil
+        }
         var cursor = wire.startIndex
         let chainID = wire.subdata(in: cursor ..< cursor + chainIDSize)
         cursor += chainIDSize
@@ -112,18 +181,20 @@ enum HashChainToken {
         let nextIndex = Int(nextBytes.withUnsafeBytes { ptr -> UInt32 in
             ptr.loadUnaligned(as: UInt32.self).bigEndian
         })
-        // Sanity guards: length must be positive; nextIndex must be in
-        // [1, length+1]; binary garbage from disk shouldn't blow up
-        // the chat list. Root is intentionally NOT re-verified here
-        // (would cost `length` hashes per load); the relay-side
-        // validator is the trust boundary for chain integrity.
-        guard length > 0, nextIndex >= 1, nextIndex <= length + 1 else { return nil }
+        // Sanity guards: length must be in 1...maxChainLength (a larger
+        // length would make every token cost billions of hashes);
+        // nextIndex must be in [1, length+1]; binary garbage from disk
+        // shouldn't blow up the chat list. The root is NOT re-verified
+        // here (that costs `length` hashes per load); a chain coming
+        // off the wire is verified in `decodeSeedDelivery`.
+        guard length > 0, length <= maxChainLength, nextIndex >= 1, nextIndex <= length + 1 else { return nil }
         return Chain(
             chainID: chainID,
             seed: seed,
             length: length,
             root: root,
             nextIndex: nextIndex,
+            version: version,
         )
     }
 
@@ -143,6 +214,13 @@ enum HashChainToken {
         // A peer that ships `nextIndex > 1` is either confused or
         // hostile — refuse rather than silently start mid-chain.
         guard chain.nextIndex == 1 else { return nil }
+        // The sender is the chain's author and nobody else vouches for
+        // it: the relay only learns the root from the recipient, so a
+        // contact can ship a root that does not belong to the seed.
+        // Hash the seed up to the root once (at most `maxChainLength`
+        // steps) and drop the delivery on a mismatch. Callers on the
+        // main actor must go through `decodeSeedDeliveryOffMain`.
+        guard constantTimeEquals(applyHash(chain.seed, times: chain.length, version: chain.version), chain.root) else { return nil }
         return chain
     }
 
@@ -198,6 +276,7 @@ enum HashChainToken {
     /// the sender.
     static func mintChain(length: Int = defaultLength) -> Chain {
         precondition(length > 0, "chain length must be positive")
+        precondition(length <= maxChainLength, "chain length exceeds maxChainLength")
         var seedBytes = [UInt8](repeating: 0, count: hashSize)
         let seedRC = SecRandomCopyBytes(kSecRandomDefault, seedBytes.count, &seedBytes)
         precondition(seedRC == errSecSuccess, "SecRandom must succeed for chain seed")
@@ -205,13 +284,14 @@ enum HashChainToken {
         let idRC = SecRandomCopyBytes(kSecRandomDefault, idBytes.count, &idBytes)
         precondition(idRC == errSecSuccess, "SecRandom must succeed for chain id")
         let seed = Data(seedBytes)
-        let root = applyHash(seed, times: length)
+        let root = applyHash(seed, times: length, version: mintChainVersion)
         return Chain(
             chainID: Data(idBytes),
             seed: seed,
             length: length,
             root: root,
             nextIndex: 1,
+            version: mintChainVersion,
         )
     }
 
@@ -222,7 +302,7 @@ enum HashChainToken {
     static func nextToken(in chain: inout Chain) -> Token? {
         guard !chain.isExhausted else { return nil }
         let index = chain.nextIndex
-        let value = applyHash(chain.seed, times: chain.length - index)
+        let value = applyHash(chain.seed, times: chain.length - index, version: chain.version)
         chain.nextIndex = index + 1
         return Token(chainID: chain.chainID, index: index, value: value)
     }
@@ -271,10 +351,10 @@ enum HashChainToken {
     /// Math: `token[i] == H^(length − i)(seed)` and `root ==
     /// H^length(seed)`, so applying `H` exactly `i` more times to the
     /// token recovers the root.
-    static func verify(_ token: Token, againstRoot root: Data, length: Int) -> Bool {
+    static func verify(_ token: Token, againstRoot root: Data, length: Int, version: UInt8 = 0) -> Bool {
         guard token.value.count == hashSize else { return false }
         guard token.index >= 1, token.index <= length else { return false }
-        let derived = applyHash(token.value, times: token.index)
+        let derived = applyHash(token.value, times: token.index, version: version)
         return constantTimeEquals(derived, root)
     }
 
@@ -285,6 +365,8 @@ enum HashChainToken {
         let chainID: Data
         let root: Data
         let length: Int
+        /// Step version of the registered chain.
+        let version: UInt8
         /// Last successfully-validated index. 0 means "no tokens
         /// validated yet" and `lastValue == root`.
         var lastIndex: Int
@@ -292,10 +374,11 @@ enum HashChainToken {
         /// validate the next presentation in O(Δi).
         var lastValue: Data
 
-        init(chainID: Data, root: Data, length: Int) {
+        init(chainID: Data, root: Data, length: Int, version: UInt8 = 0) {
             self.chainID = chainID
             self.root = root
             self.length = length
+            self.version = version
             self.lastIndex = 0
             self.lastValue = root
         }
@@ -311,7 +394,7 @@ enum HashChainToken {
         guard token.index > state.lastIndex, token.index <= state.length else {
             return false
         }
-        let derived = applyHash(token.value, times: token.index - state.lastIndex)
+        let derived = applyHash(token.value, times: token.index - state.lastIndex, version: state.version)
         guard constantTimeEquals(derived, state.lastValue) else { return false }
         state.lastIndex = token.index
         state.lastValue = token.value
@@ -320,35 +403,22 @@ enum HashChainToken {
 
     // MARK: - Internal helpers
 
-    // AUDIT-DECISION-NEEDED: the v2 chain step below is a bare
-    // `BLAKE3(value)` with no domain-separation tag and no chain-id
-    // mixed in. Chain isolation is therefore only a probabilistic
-    // property of the 32-byte seed being random and never reused —
-    // not a structural property of the hash. The proper fix is a
-    // domain-separated step, `BLAKE3(b"pizzini.chain-token.v2" ||
-    // chain_id || value)`, but that is a wire-format change that must
-    // land on the relay side (`chain_validator_store`) BYTE-FOR-BYTE
-    // identically or every existing chain breaks. There is no chain
-    // *version* field to gate on today: `HashChainToken.Chain` has no
-    // version, and the relay distinguishes v1 (84-byte token) from v2
-    // (52-byte token) purely by length — there is no clean
-    // version-negotiation hook to let old chains keep the bare hash
-    // while new chains adopt the domain-separated one. Changing the
-    // step unilaterally here would desync every in-flight chain.
-    // Needs a coordinated design decision (add a chain-version byte to
-    // the `Chain` wire layout + the relay validator, then gate) before
-    // it can be implemented safely. Left as-is for now.
-
-    /// Apply BLAKE3 `n` times. `n == 0` returns the input unchanged.
-    /// Hash primitive must match the relay's `chain_validator_store`
-    /// bit-for-bit — both sides use BLAKE3 so the app's hash audit
-    /// surface stays single-primitive (the same one used by hashcash
-    /// and the group-op digests).
-    static func applyHash(_ input: Data, times n: Int) -> Data {
+    /// Apply the chain step `n` times. `n == 0` returns the input
+    /// unchanged. Version 0 is `BLAKE3(x)`, version 1 is
+    /// `BLAKE3(stepTagV1 ‖ x)`: the tag ties the hash to this one
+    /// purpose, so a chain value can never double as the output of
+    /// another BLAKE3 use in the protocol. The tag carries no chain id
+    /// on purpose: the relay only knows its own scoped id and the
+    /// sender only the base id, so binding it would force one value
+    /// chain per relay. Must match the relay's `chain_validator_store`
+    /// and the Rust core bit-for-bit; an unknown version is a
+    /// programmer error because every decoder rejects it first.
+    static func applyHash(_ input: Data, times n: Int, version: UInt8 = 0) -> Data {
         precondition(n >= 0, "hash iteration count must be non-negative")
+        precondition(version <= 1, "unknown chain step version")
         var current = input
         for _ in 0..<n {
-            current = Blake3.hash(current)
+            current = version == 1 ? Blake3.hash(stepTagV1 + current) : Blake3.hash(current)
         }
         return current
     }

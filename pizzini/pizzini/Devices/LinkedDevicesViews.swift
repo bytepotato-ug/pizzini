@@ -22,7 +22,9 @@ struct LinkedDevicesView: View {
     @Bindable var store: ChatStore
     @State private var confirmRemove: DeviceDirectory.OwnDevice?
     @State private var confirmRemoveAll = false
+    @State private var removalResult: DeviceListPublishResult?
     @State private var linking = false
+    @State private var confirmError: String?
 
     private var rows: [DeviceDirectory.OwnDevice] {
         if store.devices.ownDevices.isEmpty {
@@ -33,6 +35,9 @@ struct LinkedDevicesView: View {
 
     var body: some View {
         List {
+            if store.myDeviceID == 1, let report = store.restoreReport {
+                RestoreReportSection(report: report) { store.dismissRestoreReport() }
+            }
             Section {
                 ForEach(rows, id: \.id) { d in
                     HStack {
@@ -101,7 +106,12 @@ struct LinkedDevicesView: View {
             titleVisibility: .visible,
         ) {
             Button(String(localized: "Remove device", comment: "Destructive confirmation button that removes a linked device"), role: .destructive) {
-                if let d = confirmRemove { store.removeLinkedDevice(d.id) }
+                if let d = confirmRemove {
+                    PresenceGate.live.perform(
+                        reason: String(localized: "Confirm it is you before this device is removed", comment: "Reason line in the Face ID or passcode prompt before one linked device is removed"),
+                        message: $confirmError,
+                    ) { removalResult = store.removeLinkedDevice(d.id) }
+                }
                 confirmRemove = nil
             }
         } message: {
@@ -113,11 +123,23 @@ struct LinkedDevicesView: View {
             titleVisibility: .visible,
         ) {
             Button(String(localized: "Remove all other devices", comment: "Destructive confirmation button that removes every linked device except this one"), role: .destructive) {
-                store.removeAllOtherDevices()
+                PresenceGate.live.perform(
+                    reason: String(localized: "Confirm it is you before all other devices are removed", comment: "Reason line in the Face ID or passcode prompt before every linked device is removed"),
+                    message: $confirmError,
+                ) { removalResult = store.removeAllOtherDevices() }
             }
         } message: {
             Text(verbatim: String(localized: "Only this device keeps your account.", comment: "Message of the confirmation before removing every linked device"))
         }
+        .alert(
+            Text(verbatim: PresenceGate.couldNotConfirm),
+            isPresented: Binding(get: { confirmError != nil }, set: { if !$0 { confirmError = nil } }),
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: confirmError ?? "")
+        }
+        .deviceRemovalNotice($removalResult)
     }
 
     private var footer: String {
@@ -135,6 +157,9 @@ struct LinkNewDeviceView: View {
     @State private var scanning = false
     @State private var scanError: String?
     @State private var authError: String?
+    /// Fresh confirmation of the device owner, handed to the flow with the
+    /// scanned code. Every start, the retry included, needs a new one.
+    @State private var presence: PresenceToken?
 
     private var phaseContent: some View {
         VStack(spacing: 20) {
@@ -166,8 +191,9 @@ struct LinkNewDeviceView: View {
                     .multilineTextAlignment(.center)
             case .failed(let failure):
                 FailureView(failure: failure, retryTitle: String(localized: "Try again", comment: "Button after a failed device link")) {
+                    // A retry confirms again, like the first start.
                     flow.cancel()
-                    scanning = true
+                    Task { await authenticateAndScan() }
                 }
             }
         }
@@ -186,7 +212,12 @@ struct LinkNewDeviceView: View {
                 onScanned: { text in
                     scanning = false
                     do {
-                        flow.start(scanned: try TransferQRPayload.parse(text), name: name.trimmingCharacters(in: .whitespacesAndNewlines), historyDays: includeHistory ? 30 : nil)
+                        let payload = try TransferQRPayload.parse(text)
+                        guard let token = presence,
+                              flow.start(scanned: payload, token: token, name: name.trimmingCharacters(in: .whitespacesAndNewlines), historyDays: includeHistory ? 30 : nil) else {
+                            authError = PresenceGate.couldNotConfirm
+                            return
+                        }
                     } catch {
                         scanError = String(localized: "That is not a code from Pizzini. On the new device choose Link to my iPhone and scan the code it shows.", comment: "Error on the main device when the scanned QR code is not a linking code")
                     }
@@ -236,7 +267,7 @@ struct LinkNewDeviceView: View {
         authError = nil
         scanError = nil
         do {
-            try await LockManager.shared.authenticate(
+            presence = try await LockManager.shared.confirmPresence(
                 reason: String(localized: "Confirm it is you before another device is linked", comment: "Reason line in the Face ID or passcode prompt before a device is linked"),
             )
             scanning = true
@@ -247,6 +278,32 @@ struct LinkNewDeviceView: View {
             authError = m
         } catch {
             authError = String(localized: "Could not confirm it is you.", comment: "Error when Face ID or passcode confirmation before linking a device fails")
+        }
+    }
+}
+
+/// After a restore the main device republishes only the devices that answered while it waited: this says which stayed
+/// and which have to be linked again.
+struct RestoreReportSection: View {
+    let report: RestoreReport
+    let dismiss: () -> Void
+
+    private func names(_ ids: [UInt8]) -> String {
+        ids.map { ChatStore.defaultDeviceName($0) }.formatted(.list(type: .and))
+    }
+
+    var body: some View {
+        Section {
+            if !report.kept.isEmpty {
+                Text(verbatim: String(localized: "Still linked: \(names(report.kept)). They answered while your account was being restored.", comment: "Notice on the linked devices screen after a backup was restored. The placeholder is the list of device names that stay on the account"))
+            }
+            if !report.dropped.isEmpty {
+                Text(verbatim: String(localized: "Removed: \(names(report.dropped)). They did not answer in time, so they were taken off your account. Link them again if you still use them.", comment: "Notice on the linked devices screen after a backup was restored. The placeholder is the list of device names that were taken off the account"))
+            }
+            Text(verbatim: String(localized: "Check that you know every device that stayed. Remove any you do not recognize.", comment: "Notice on the linked devices screen after a backup was restored"))
+            Button(String(localized: "Dismiss", comment: "Button that closes the notice about the devices after a restore")) { dismiss() }
+        } header: {
+            Text(verbatim: String(localized: "After restoring your backup", comment: "Header of the notice on the linked devices screen after a backup was restored"))
         }
     }
 }

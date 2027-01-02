@@ -1179,7 +1179,8 @@ struct BackupGoldenVectorTests {
         let recv: Obj = ["op": "recv"]
         let cases: [Case] = [
             .init(name: "happy", script: [recv, begin, allChunks, end, recv], apply: "ok", space: nil, expected: 1, note: "READY, BEGIN, chunks, END, apply, CONFIRMED"),
-            .init(name: "happy_any_kind", script: [recv, beginWith(["kind": 2]), allChunks, end, recv], apply: "ok", space: nil, expected: nil, note: "no expected kind accepts kind 2"),
+            .init(name: "happy_any_kind", script: [recv, begin, allChunks, end, recv], apply: "ok", space: nil, expected: nil, note: "no expected kind accepts the kind the stream carries (a transfer, kind 1)"),
+            .init(name: "stream_kind_differs", script: [recv, beginWith(["kind": 2]), allChunks, end, recv], apply: "ok", space: nil, expected: nil, note: "the stream header must carry the announced kind (stream is kind 1, BEGIN says 2)"),
             .init(name: "kind_mismatch", script: [recv, beginWith(["kind": 3]), recv], apply: "ok", space: nil, expected: 1, note: "a transfer expects kind 1"),
             .init(name: "kind_unknown", script: [recv, beginWith(["kind": 9]), recv], apply: "ok", space: nil, expected: nil, note: "kind 9 is no kind"),
             .init(name: "count_one_too_many", script: [recv, beginWith(["count": n + 1]), recv], apply: "ok", space: nil, expected: 1, note: "BEGIN count does not match the length"),
@@ -1263,7 +1264,7 @@ struct BackupGoldenVectorTests {
         var seq: [Bool] = []
         for _ in 0..<5 { seq.append(c.recordFailure()) }
         v.append(vec("attempt_counter_limit_3", "attempt_counter", ["limit": 3, "calls": 5] as Obj, seq))
-        var d = FailedAttemptCounter()
+        var d = FailedAttemptCounter(limit: 10)
         var seq2: [Bool] = []
         for _ in 0..<11 { seq2.append(d.recordFailure()) }
         v.append(vec("attempt_counter_default", "attempt_counter", ["limit": 10, "calls": 11] as Obj, seq2))

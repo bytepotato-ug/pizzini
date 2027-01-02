@@ -288,7 +288,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Para först ihop några kontakter. I grupper kan du bara bjuda in personer som du har parat ihop dig med via QR personligen."</string>
     <string name="passcode_56c371">"Lösenkod"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Lösenkoden måste vara minst %1$d tecken."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Lösenkoden är permanent låst efter för många misslyckade försök. Installera om appen för att komma åt den igen."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Klistra in kontakt från urklipp"</string>
     <string name="pasted_not_yet_verified_1da517">"Inklistrad, inte verifierad än"</string>
     <string name="pause_voice_message_bc3690">"Pausa röstmeddelande"</string>
@@ -584,6 +583,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Du bekräftade det här säkerhetsnumret med %1$s, %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Du raderade det här meddelandet"</string>
     <string name="you_re_added_as_admin_443686">"Du läggs till som administratör automatiskt. Högst %1$d medlemmar per grupp."</string>
+    <string name="you_re_already_paired_with_a13398">"Du är redan ihopparad med %1$s. Pizzini skickade ditt paket igen, ifall det inte kom fram första gången."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Du skannade QR-koden från %1$s på den här enheten. Jämför säkerhetsnumret för att nå fullt förtroende."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du lades till i den här gruppen av en administratör som du har parat ihop dig med via QR. När du går med skapas en avsändarnyckelkedja på den här enheten och skickas ut till de andra medlemmarna så att de kan dekryptera dina meddelanden."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Dina chattar och kontakter finns här. Den gamla telefonen raderas."</string>

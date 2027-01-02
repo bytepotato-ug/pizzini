@@ -144,7 +144,7 @@ struct RelayChannelIntegrationTests {
         #expect(try await eventually("refusal notice") { again.client.pqRefusal != nil })
         #expect(again.client.pqRefusal?.reason == 2)
         #expect(again.client.pqRefusal?.days == 7)
-        let refusedState = try await eventually("failed with the refusal text") { again.client.state == .failed(RelayClient.refusedStateText) }
+        let refusedState = try await eventually("failed with the refusal text") { again.client.state == .failed(RelayClient.refusedStateText(reason: 2)) }
         #expect(refusedState, "state is \(again.client.state)")
         again.client.disconnect()
         // Same account, channel but version 4 (no Q_id offered): refused as well.

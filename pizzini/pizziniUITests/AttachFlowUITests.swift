@@ -19,7 +19,7 @@ final class AttachFlowUITests: XCTestCase {
     @MainActor
     func testAttachComposerPath() throws {
         let app = XCUIApplication()
-        app.launch()
+        app.launchOffline()
 
         attach(name: "01-contacts-list", screenshot: app.screenshot())
 

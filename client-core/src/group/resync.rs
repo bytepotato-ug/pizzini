@@ -21,12 +21,17 @@ pub enum ResyncDrop {
     /// The snapshot does not list its operator as an active admin.
     OperatorNotActiveAdmin,
     LocalNotListed,
-    /// A duplicate peer or epoch `u64::MAX`.
+    /// A duplicate peer or an epoch beyond [`GROUP_EPOCH_MAX`].
     Structural,
     /// The operator is not an active admin in the state WE hold: a removed or never admin cannot overwrite us.
     OperatorNotAdminHere,
+    /// The epoch is further ahead of ours than [`RESYNC_MAX_EPOCH_JUMP`].
+    EpochJumpTooLarge,
     /// Not ahead of what we hold: a lower epoch, or the same epoch with the same or a higher last digest.
     NotNewer,
+    /// The snapshot changes the operator's own row, or the admins senior to him, against what we hold: more than he could
+    /// do with operations.
+    TouchesSeniors,
 }
 
 /// Does the snapshot outrank the state we hold? A higher epoch wins; at the same epoch the lower last digest wins (every
@@ -78,19 +83,47 @@ pub fn evaluate_incoming_resync(
         return Err(ResyncDrop::LocalNotListed);
     }
     let unique: BTreeSet<&PeerId> = b.members.iter().map(|m| &m.peer_id).collect();
-    if unique.len() != b.members.len() || b.current_epoch == u64::MAX {
+    if unique.len() != b.members.len() || b.current_epoch > GROUP_EPOCH_MAX {
         return Err(ResyncDrop::Structural);
     }
     if !g.members.iter().any(|m| m.peer_id == b.operator_identity && m.role == GroupRole::Admin && m.status != MemberStatus::Removed) {
         return Err(ResyncDrop::OperatorNotAdminHere);
     }
+    if b.current_epoch > g.current_epoch && b.current_epoch - g.current_epoch > RESYNC_MAX_EPOCH_JUMP {
+        return Err(ResyncDrop::EpochJumpTooLarge);
+    }
     if !snapshot_outranks(g, &b) {
         return Err(ResyncDrop::NotNewer);
+    }
+    if g.snapshot_touches_seniors(&b) {
+        return Err(ResyncDrop::TouchesSeniors);
     }
     Ok(g.adopt_snapshot(&b, local))
 }
 
 impl ChatGroup {
+    /// Does the snapshot change the operator's own row, or the active admins senior to him, against what we hold? Then it
+    /// does more than the operator could do with operations (he cannot make himself older, remove or demote an older
+    /// admin, or make anyone older than himself an admin). Call it with the operator an active admin in both states.
+    fn snapshot_touches_seniors(&self, b: &GroupBootstrap) -> bool {
+        let op = &b.operator_identity;
+        let (Some(mine), Some(theirs)) = (self.members.iter().find(|m| &m.peer_id == op), b.members.iter().find(|m| &m.peer_id == op)) else {
+            return true;
+        };
+        if mine.joined_at_epoch != theirs.joined_at_epoch || mine.added_by != theirs.added_by {
+            return true;
+        }
+        let Some(rank) = seniority(&self.members, op) else { return true };
+        let senior_admins = |rows: &[GroupMember]| -> BTreeSet<(PeerId, u64, Option<PeerId>)> {
+            rows.iter()
+                .filter(|m| is_admin(rows, &m.peer_id))
+                .filter(|m| seniority(rows, &m.peer_id).is_some_and(|r| r < rank))
+                .map(|m| (m.peer_id, m.joined_at_epoch, m.added_by))
+                .collect()
+        };
+        senior_admins(&self.members) != senior_admins(&b.members)
+    }
+
     /// Take the members, name, epoch and digest of a verified snapshot (see [`evaluate_incoming_resync`]).
     fn adopt_snapshot(&mut self, b: &GroupBootstrap, local: &PeerId) -> ApplySideEffects {
         let mut sx = ApplySideEffects::new(Some(*local), 1);

@@ -59,27 +59,33 @@ final class ChatStore: NSObject {
     /// `binarySha256` against the verified transparency log. Computed
     /// in `relayClient(_:didReceiveStatus:)` on every reconnect — NOT
     /// merely on demand in the Settings view — so send selection can
-    /// enforce the bundled-relay mismatch policy.
-    enum RelayAttestationVerdict: Sendable, Equatable {
+    /// enforce the outbound rule for withdrawn builds.
+    nonisolated enum RelayAttestationVerdict: Sendable, Equatable {
         /// No STATUS_RESPONSE yet, or no operator verify key is
         /// configured in this build — verification has not run.
         case notEvaluated
         /// The reported binary SHA appears in a verified, signed
-        /// transparency-log entry. The relay is running an audited
-        /// build.
+        /// transparency-log entry. This is the relay's own report of
+        /// its program, signed for by the operator, not an independent
+        /// check.
         case verified
         /// A non-empty verified log was available and the reported
         /// binary SHA does NOT appear in it. Either a tampered
-        /// binary or a deploy the operator has not yet signed into
-        /// the log.
+        /// binary, a deploy the operator has not yet signed into the
+        /// log, or a relay newer than this app's log. Warning only.
         case mismatch
         /// The transparency log could not be verified at all — empty
         /// cache, blocked/failed fetch, no signed entries. The client
-        /// cannot tell whether this relay is audited. This is NOT
+        /// cannot tell whether this relay runs a signed build. This is NOT
         /// equivalent to `verified` — an adversary who simply blocks
         /// the log fetch must not silently downgrade the client to
         /// "looks fine."
         case unverifiable
+        /// The reported binary SHA was withdrawn by the operator with a
+        /// signed `revoke` line. The program is known to be unwanted
+        /// whatever else the log says about it, so outbound traffic is
+        /// blocked for every relay that reports it.
+        case revoked
     }
 
     /// Latest per-reconnect attestation verdict. Drives the Settings
@@ -89,7 +95,7 @@ final class ChatStore: NSObject {
     /// Per-relay trust labels used by outbound fanout. The
     /// user-facing panel still shows the last status snapshot, but
     /// one verified sibling must not re-admit a built-in relay that
-    /// reported a mismatched binary.
+    /// reported a withdrawn binary.
     private var relayAttestationVerdictsByHost: [String: RelayAttestationVerdict] = [:]
     /// Last self-report per host. Needed because the transparency log
     /// can refresh after STATUS_RESPONSE; outbound policy must then
@@ -128,15 +134,16 @@ final class ChatStore: NSObject {
     /// The saved data was found older than this device's own last commit (RollbackGuard.swift): the sessions were renewed and the
     /// user is told once. Persisted in the database (`rollback.notice`), cleared by `dismissRollbackNotice`.
     var rollbackNoticePending: Bool = false
+    /// What the fallback list of a restored primary did to the devices its backup named (shown until closed).
+    var restoreReport: RestoreReport?
 
-    /// Cached transparency-log entries loaded
-    /// from disk on launch and refreshed in the background on
-    /// every successful relay (re)connect. Reads pass through
-    /// `TransparencyLog.contains(binarySha256Hex:in:)` to drive
-    /// the Settings → Relay attestation badge. Empty if the
-    /// operator hasn't configured a log URL, or if the cache is
-    /// empty pre-first-fetch.
-    var transparencyLog: [TransparencyLog.SignedEntry] = []
+    /// The evaluated transparency log, loaded from the on-disk cache on
+    /// launch and refreshed in the background on every successful relay
+    /// (re)connect. `TransparencyLog.verdict` reads it to drive the
+    /// Settings → Relay attestation badge. Nil if the operator hasn't
+    /// configured a log URL, or if the cache is empty pre-first-fetch or
+    /// no longer valid.
+    var transparencyLog: TransparencyLog.Snapshot?
     /// Wall-clock of the last successful transparency-log fetch.
     /// Surfaced in Settings → Relay attestation so the user can
     /// tell stale cache from fresh. `nil` if no fetch has ever
@@ -322,9 +329,9 @@ final class ChatStore: NSObject {
     /// SwiftUI-free crypto-core module).
     var relayDescriptors: [RelayDescriptor] = []
     /// Subset of `relays` currently in `.connected` and allowed for
-    /// outbound traffic. Built-in relays with a confirmed mismatch
-    /// are skipped; custom relays and temporary unverifiable states
-    /// stay warn-only.
+    /// outbound traffic. Relays whose program the operator revoked, and
+    /// built-in relays that have not answered yet, are skipped; mismatch,
+    /// custom relays and temporary unverifiable states stay warn-only.
     var readyRelays: [RelayClient] {
         relays.enumerated().compactMap { index, relay in
             guard relay.state == .connected,
@@ -467,6 +474,14 @@ final class ChatStore: NSObject {
     /// host is in `.failed`; cancelled on connect / teardown / new
     /// scheduling. Keyed by host the same way as `perRelayBackoff`.
     private var perRelayRetryTasks: [String: Task<Void, Never>] = [:]
+    /// Bumped whenever the identity this store acts for is replaced or
+    /// erased (duress wipe, identity reset, imported snapshot). Delayed
+    /// work that belongs to one identity captures the value and gives up
+    /// when it changed. See `ChatStoreIdentityGeneration.swift`.
+    @ObservationIgnored var identityGeneration: UInt64 = 0
+    /// Delayed identity-bound tasks that are still pending, so a wipe can
+    /// cancel them instead of waiting for their sleep to end.
+    @ObservationIgnored var identityBoundTasks: [UUID: Task<Void, Never>] = [:]
     /// True once `autoReconnectFailureStreak` has hit the cap and we
     /// stopped scheduling new auto-reconnect tasks. The UI surfaces
     /// a tappable "Reconnect" button (forceReconnectRelays clears
@@ -543,6 +558,10 @@ final class ChatStore: NSObject {
     /// When a device-addressed BUNDLE_REQUEST was last started per (identity,
     /// device); the 10 minute limit lives in `ensureDeviceChannel`.
     var deviceBundleRequestedAt: [DeviceDirectory.Key: Date] = [:]
+    /// Last chain recovery request per contact device other than 1, started by a relay notice (one hour apart).
+    var deviceChainRecoveryRequestedAt: [DeviceDirectory.Key: Date] = [:]
+    /// Replays the register of issued chains to each relay that connects (see `ChainReannouncer`).
+    let chainReannouncer = ChainReannouncer()
     /// Since when we have wanted a channel to (identity, device) without getting one.
     var deviceChannelWantedSince: [DeviceDirectory.Key: Date] = [:]
     /// When an envelope proven by that sibling device's key last arrived.
@@ -562,6 +581,8 @@ final class ChatStore: NSObject {
     var repairedAt: [Data: Date] = [:]
     /// Counter of our own list as last sent to each contact (this launch only).
     var ownListSentTo: [Data: UInt32] = [:]
+    /// Offering our list again after a removal, and a list the database has not stored yet (`OwnListRemoval.swift`).
+    let listOffers = OwnListOffers()
     var deviceMaintenanceTask: Task<Void, Never>?
     /// Group operations this device asked device 1 to sign and has not seen arrive yet
     /// (PROTOCOL 13.9). Memory only; a request ends when its effect is in the group, or
@@ -611,11 +632,11 @@ final class ChatStore: NSObject {
         self.outbox = Storage.loadOutbox()
         self.actionLedger = Storage.loadActionLedger()
         self.devices = Storage.loadDeviceDirectory()
-        // Pre-load any previously-cached
-        // transparency-log entries so the Settings panel can
-        // render an immediate answer without waiting for the
-        // first reconnect to repopulate.
-        self.transparencyLog = TransparencyLog.loadCachedLog()
+        // Start from the log built into the app, or from a newer
+        // cached one that extends it, so the Settings panel and the
+        // relay verdicts have an answer from the first moment without
+        // any network request.
+        self.transparencyLog = TransparencyLog.loadEffective()
         // Re-pair UX: restore the post-reset banner flag from
         // UserDefaults so a crash between reset and the user's
         // "Got it" tap doesn't lose the prompt. Default false
@@ -632,6 +653,7 @@ final class ChatStore: NSObject {
             forKey: Self.duressWipeIncompleteDefaultsKey,
         )
         self.rollbackNoticePending = Storage.rollbackNoticePending
+        self.restoreReport = Storage.restoreReport()
         super.init()
         if UserDefaults.standard.string(forKey: Self.transferInDoubtDefaultsKey) != nil {
             relayHolds.insert(.inDoubt)
@@ -657,22 +679,83 @@ final class ChatStore: NSObject {
         // `unrecoverableStorageState` flag, then stop: no relay, no
         // observers, no badge write. A database written by a newer
         // build takes the first branch below and is never wiped.
+        if refuseStartupIfStorageUnusable() { return }
+        finishStartup()
+    }
+
+    /// True while the store could not be opened yet because the Keychain was not readable (a launch before the first unlock
+    /// after a restart). The chat store is built but lazy: no relay, no observers, no badge, no push token. It comes up in
+    /// `resumeAfterStorageReady()`.
+    private(set) var awaitingStorage: Bool = false
+
+    /// The outcomes that must not run a live store, shared by `init` and `resumeAfterStorageReady()`. Returns true when the
+    /// start has to stop here.
+    private func refuseStartupIfStorageUnusable() -> Bool {
         if Storage.dataNewerThanApp {
             self.unrecoverableStorageState = true
             self.dataNewerThanApp = true
             self.initError = Self.dataNewerThanAppText
-            return
+            return true
         }
         if Storage.unrecoverableKeyMaterialFailure {
             self.unrecoverableStorageState = true
             self.initError = String(localized: "Pizzini can't unlock its database on this device.", comment: "Error message on the startup failure screen when the encrypted local database cannot be opened on this device")
-            return
+            return true
+        }
+        switch Storage.startupState {
+        case .awaitingKeychain:
+            // Nothing to show: the start is only waiting for the device to let the app read its protected data.
+            awaitingStorage = true
+            return true
+        case .failed(.keychainUnreadable(let status)):
+            awaitingStorage = true
+            self.initError = String(localized: "Pizzini can't read its protected storage on this device (error \(String(status))). Restart your device.", comment: "Error message on the startup failure screen when the Keychain stays unreadable. The placeholder is a numeric system error code. Nothing has been deleted")
+            return true
+        default:
+            break
         }
         if let coldLoadError = Storage.lastColdLoadError {
             self.unrecoverableStorageState = true
             self.initError = String(localized: "Pizzini couldn't read its saved data: \(coldLoadError)", comment: "Error message on the startup failure screen. The placeholder is a technical error description")
+            return true
+        }
+        return false
+    }
+
+    /// A launch that had to wait for the Keychain calls this on every trigger (`Storage.startupTrigger`). Once the store
+    /// opens, the in-memory graph is read from it and the rest of the start runs; if the wait ended for good, the error
+    /// screen is set. Nothing happens for a store that is not waiting.
+    @MainActor
+    func resumeAfterStorageReady(bootstrap: @MainActor () -> Storage.StartupState = { Storage.bootstrapIfNeeded() }) {
+        guard awaitingStorage else { return }
+        _ = bootstrap()
+        awaitingStorage = false
+        initError = nil
+        Storage.clearColdLoadError()
+        if case .awaitingKeychain = Storage.startupState {
+            awaitingStorage = true
             return
         }
+        // The graph was read from a store that was not open: read it again, as `adoptImportedSnapshot` does.
+        state = Storage.loadAppState()
+        outbox = Storage.loadOutbox()
+        actionLedger = Storage.loadActionLedger()
+        devices = Storage.loadDeviceDirectory()
+        rollbackNoticePending = Storage.rollbackNoticePending
+        // The lock was decided closed while nothing could be read; the Face ID setting and the code rows are readable now.
+        LockManager.shared.reevaluateAfterStorageReady()
+        if refuseStartupIfStorageUnusable() { return }
+        finishStartup()
+        #if os(iOS)
+        // Deferred from the launch, which did not touch a store that was not open.
+        SecureScreenshotSelfTest.runIfNeeded(store: self)
+        #endif
+    }
+
+    /// Everything `init` does once the store is open and usable (moved here unchanged, so a start that had to wait can run
+    /// it later).
+    private func finishStartup() {
+        adoptMigratedDuressFlag()
         // Migration: pre-fleet installs persisted dev hosts like
         // `127.0.0.1`. Per the relay architecture doc (D1), every
         // production relay is Tor-only, so a legitimate BYO value
@@ -929,30 +1012,44 @@ final class ChatStore: NSObject {
     }
 
     /// Refresh the transparency log from the
-    /// operator's configured public URL. Idempotent — safe to
-    /// call on every reconnect plus a manual button. Network
-    /// failures and rollback rejections surface via
+    /// operator's configured public URL, if the schedule allows it
+    /// (`TransparencyLog.fetchIfDue`: at most one request a day, an hour
+    /// after a failure, and the explicit button with a short floor).
+    /// Safe to call on every reconnect: a call that is not due does
+    /// nothing. Network failures and rollback rejections surface via
     /// `transparencyLogError` so the UI can render an explicit
     /// state.
     ///
     /// Runs as a detached task because the call site is the
     /// MainActor-isolated `relayClient(_:didChange:)` handler;
     /// we don't want the HTTP round-trip blocking the UI.
-    func refreshTransparencyLog() {
+    func refreshTransparencyLog(reason: TransparencyLog.FetchReason = .scheduled) {
         guard TransparencyLogConfig.logURL != nil else {
             // No URL configured — leave the cached log + error
             // state alone; the UI's "not configured" branch
             // covers this case explicitly.
             return
         }
-        Task { @MainActor in
+        // A wipe during the fetch cancels it (it would write the cache file the wipe just removed).
+        let generation = identityGeneration
+        launchIdentityBound {
             do {
-                let fresh = try await TransparencyLog.fetchAndCache()
+                let outcome = await TransparencyLog.fetchIfDue(reason: reason)
+                guard self.identityGeneration == generation else { return }
+                let fresh: TransparencyLog.Snapshot
+                switch outcome {
+                case .notDue:
+                    return
+                case .updated(let snapshot):
+                    fresh = snapshot
+                case .failed(let error):
+                    throw error
+                }
                 self.transparencyLog = fresh
                 self.transparencyLogLastFetched = Date()
                 self.transparencyLogError = nil
                 pzLog(
-                    "[pizzini.translog] refreshed: \(fresh.count) entries, \(TransparencyLog.verifiedCount(in: fresh)) verified",
+                    "[pizzini.translog] refreshed: \(fresh.headSeq) lines, \(fresh.activeHashes.count) active, \(fresh.revoked.count) revoked",
                 )
                 // The log just changed — re-evaluate the attestation
                 // verdict against the cached relay status. The
@@ -961,6 +1058,7 @@ final class ChatStore: NSObject {
                 // enforceable signal reflects both inputs.
                 self.recomputeRelayAttestationVerdictsAfterLogChange()
             } catch let err as TransparencyLog.FetchError {
+                guard self.identityGeneration == generation else { return }
                 self.transparencyLogError = err
                 pzLog("[pizzini.translog] fetch failed: \(err)")
                 // A failed fetch means we still cannot verify — if a
@@ -969,6 +1067,7 @@ final class ChatStore: NSObject {
                 // a log we can no longer confirm.
                 self.recomputeRelayAttestationVerdictsAfterLogChange()
             } catch {
+                guard self.identityGeneration == generation else { return }
                 self.transparencyLogError = .http(error.localizedDescription)
                 pzLog("[pizzini.translog] fetch failed (unexpected): \(error)")
                 self.recomputeRelayAttestationVerdictsAfterLogChange()
@@ -1615,34 +1714,26 @@ final class ChatStore: NSObject {
         return ready.count
     }
 
-    /// Conservative trust policy:
-    /// - clear mismatch on a built-in relay => do not send through it;
-    /// - not-yet-checked/unverifiable => warn but continue, so a
-    ///   temporary log lookup failure does not brick connectivity;
+    /// Conservative trust policy (the table lives in
+    /// `TransparencyLog.outboundAllowed`):
+    /// - a program the operator revoked => do not send through it, on
+    ///   any relay;
+    /// - no answer yet on a built-in relay => do not send through it;
+    /// - mismatch (a program this app does not know) or unverifiable
+    ///   => warn but continue, so a newer relay or a temporary log lookup
+    ///   failure does not brick connectivity;
     /// - custom relays => warn but continue, because they are not
     ///   required to appear in the bundled operator's log.
     nonisolated static func shouldUseRelayForOutbound(
         isBundledRelay: Bool,
         verdict: RelayAttestationVerdict
     ) -> Bool {
-        guard isBundledRelay else { return true }
-        switch verdict {
-        case .mismatch, .notEvaluated:
-            // F-TL-01: a bundled relay must produce a STATUS_RESPONSE we can
-            // evaluate before we route sealed traffic (or register push)
-            // through it. A tampered relay that simply never answers
-            // STATUS_REQUEST previously stayed usable forever via
-            // `.notEvaluated`, silently defeating the attestation gate the
-            // bundled fleet relies on. Fail closed: until the relay attests
-            // (`.verified` / `.unverifiable` on a real response), it is not
-            // outbound-eligible. STATUS_REQUEST is sent the moment a relay
-            // reaches `.connected`, so a well-behaved relay leaves
-            // `.notEvaluated` within ~1 RTT; only a withholding relay stays
-            // blocked.
-            return false
-        case .verified, .unverifiable:
-            return true
-        }
+        TransparencyLog.outboundAllowed(verdict: verdict, isBundled: isBundledRelay)
+    }
+
+    /// The attestation verdict last recorded for `host` (`.notEvaluated` before its first status response).
+    func attestationVerdict(forHost host: String) -> RelayAttestationVerdict {
+        relayAttestationVerdictsByHost[host] ?? .notEvaluated
     }
 
     private func isBundledRelay(_ descriptor: RelayDescriptor) -> Bool {
@@ -1973,6 +2064,8 @@ final class ChatStore: NSObject {
         relayDescriptors.removeAll()
         perRelayState.removeAll()
         pqRefusals.removeAll()
+        // The clients above no longer report their state, so end their connections here.
+        chainReannouncer.disconnectedAll()
         pushPrimary = nil
         relayState = .idle
         if !keepRetryTimer {
@@ -2029,6 +2122,8 @@ final class ChatStore: NSObject {
     ///    empty), or we never backgrounded with a socket alive.**
     ///    Standard reconnect path.
     func reconnectAfterBackground() {
+        // A store that is still waiting for the Keychain has nothing to reconnect and no state to count a badge from.
+        guard !awaitingStorage else { return }
         // Reconcile the app-icon badge with the authoritative
         // `state.totalUnread` on every foreground. While we were
         // backgrounded the NSE may have inflated the badge (every
@@ -2200,12 +2295,19 @@ final class ChatStore: NSObject {
             lastBlockedAddAttempt = card.peerId
             return
         }
-        if state.contacts.contains(where: { $0.identityPub == card.peerId }) {
-            // A card scanned again for a known contact can still add the list-key fingerprint.
-            if let fp = card.listFingerprint { session.pinListFingerprint(identity: card.peerId, fingerprint: fp) }
-            // ... and the post-quantum fingerprint: a scan in person replaces what was pinned (docs/PROTOCOL.md 11.11).
-            pinPQFingerprint(from: card)
-            persistSession()
+        if let existingIdx = state.contacts.firstIndex(where: { $0.identityPub == card.peerId }) {
+            // Only a scan in person may replace what is pinned for a known contact (docs/PROTOCOL.md 4.1 and 11.11): pasted text
+            // can come from anyone, so it never touches the pins. Replacing the post-quantum pin changes the safety number, and
+            // a number the user compared before no longer stands for what is pinned now.
+            if source == .qrScan {
+                let numberBefore = safetyNumberWithVersion(for: state.contacts[existingIdx])?.number
+                // A card scanned again for a known contact can still add the list-key fingerprint.
+                if let fp = card.listFingerprint { session.pinListFingerprint(identity: card.peerId, fingerprint: fp) }
+                // ... and the post-quantum fingerprint: a scan in person replaces what was pinned.
+                pinPQFingerprint(from: card)
+                dropVerificationIfSafetyNumberChanged(forContactAt: existingIdx, numberBefore: numberBefore)
+                persistSession()
+            }
             requestBundleWithHashcash(fromPeer: card.peerId)
             return
         }
@@ -2290,12 +2392,17 @@ final class ChatStore: NSObject {
     /// reconnect) doesn't ship the proof to a torn-down client.
     func requestBundleWithHashcash(fromPeer peer: Data, device: UInt8 = 1) {
         guard !relays.isEmpty else { return }
+        // The proof is bound to the requester: it must be the identity the
+        // relay connections send as `from` (`RelayClient.requestBundle`), or the
+        // relay rejects every request. Read on the main actor, before the hop.
+        guard let myId = myIdentityPublicCached ?? (try? session?.identityPublic()) else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Re-derive hour bucket here. If suspended for ≥1h between
             // request scheduling and PoW completion, the bucket would
             // otherwise be stale and the relay would reject.
             let challenge = Self.hashcashChallenge(
                 for: peer,
+                from: myId,
                 hour: Self.currentHourBucket(),
             )
             let nonce = Hashcash.compute(challenge: challenge)
@@ -2323,11 +2430,11 @@ final class ChatStore: NSObject {
     }
 
     /// Domain-separation tag baked into the hashcash challenge digest.
-    /// MUST match `HASHCASH_CHALLENGE_TAG` in `relay/src/main.rs` byte
+    /// MUST match the v2 tag in `relay/src/main.rs` byte
     /// for byte. F-301. `nonisolated` so the F-303 background dispatch
     /// can read it without a MainActor hop — it's an immutable Sendable
     /// constant.
-    nonisolated private static let hashcashChallengeTag = Data("pizzini.hashcash.bundle.v1".utf8)
+    nonisolated private static let hashcashChallengeTag = Data("pizzini.hashcash.bundle.v2".utf8)
 
     /// F-402: BUNDLE_RESPONSE wire size for the decoy path. A decoy has exactly the length a real answer to that
     /// requester would have, which the core knows (`Session.bundleLength(for:)`: 1867 bytes for a requester without
@@ -2418,19 +2525,19 @@ final class ChatStore: NSObject {
         // fires; if so, drop silently rather than ship to a stale
         // client.
         let target = fromPeer
-        Task { @MainActor [weak self, weak client] in
-            // Random sleep within the budget so the decoy doesn't have
-            // a fixed-latency fingerprint. Even if iOS suspends mid-
-            // sleep, we still want to ship on resume to keep the
-            // wire-shape consistent — the leak is the asymmetry, not
-            // the precise timing.
-            let nanos = UInt64.random(in: 900_000_000 ... 1_100_000_000)
-            try? await Task.sleep(nanoseconds: nanos)
-            guard let self else { return }
+        // Random sleep within the budget so the decoy doesn't have
+        // a fixed-latency fingerprint. Even if iOS suspends mid-
+        // sleep, we still want to ship on resume to keep the
+        // wire-shape consistent: the leak is the asymmetry, not
+        // the precise timing. The decoy answers a request made to the
+        // identity of the moment: it is dropped when that identity was
+        // replaced or erased during the sleep.
+        let seconds = Double.random(in: 0.9 ... 1.1)
+        runIdentityBound(afterSeconds: seconds) { [weak client] store in
             guard let client else { return }
-            // After the await we may also have lost the connection or
-            // had identity reset. emitDecoyOnSocket guards on those.
-            self.emitDecoyOnSocket(toPeer: target, via: client)
+            // After the await we may also have lost the connection.
+            // emitDecoyOnSocket guards on that.
+            store.emitDecoyOnSocket(toPeer: target, via: client)
             _ = ChatStore.decoyEmitDelay  // silence unused range
         }
     }
@@ -2451,22 +2558,26 @@ final class ChatStore: NSObject {
         // the legacy paired decoy.
     }
 
-    /// Hashcash challenge layout, mirroring `relay::build_hashcash_challenge`:
-    /// `BLAKE3(tag || u16_be(peer_id_len) || peer_id || hour_bucket_be_u64)`.
-    /// F-301: domain-separated and length-prefixed. CryptoKit doesn't
-    /// expose BLAKE3, so the iOS side reaches into the
-    /// `pizzini_blake3_hash` FFI rather than maintaining a parallel
-    /// pure-Swift hasher.
+    /// Hashcash challenge layout, mirroring `relay::build_hashcash_challenge_v2`:
+    /// `BLAKE3(tag || u16_be(len(to)) || to || u16_be(len(from)) || from || hour_bucket_be_u64)`.
+    /// The requester (`from`) is part of the challenge, so a proof computed for
+    /// one identity is worthless to any other and every throwaway identity has
+    /// to do its own work. CryptoKit doesn't expose BLAKE3, so the iOS side
+    /// reaches into the `pizzini_blake3_hash` FFI rather than maintaining a
+    /// parallel pure-Swift hasher.
     ///
-    /// `nonisolated` so the F-303 dispatch closure (background queue,
-    /// not MainActor) can call it directly — pure function of its
-    /// arguments, no MainActor state touched.
-    nonisolated private static func hashcashChallenge(for peer: Data, hour: UInt64) -> Data {
+    /// Internal (not private) so the golden-vector test calls the real function.
+    /// `nonisolated` so the F-303 dispatch closure (background queue, not
+    /// MainActor) can call it directly: pure function of its arguments.
+    nonisolated static func hashcashChallenge(for peer: Data, from requester: Data, hour: UInt64) -> Data {
         var input = Data()
         input.append(hashcashChallengeTag)
         var peerLenBE = UInt16(peer.count).bigEndian
         withUnsafeBytes(of: &peerLenBE) { input.append(contentsOf: $0) }
         input.append(peer)
+        var fromLenBE = UInt16(requester.count).bigEndian
+        withUnsafeBytes(of: &fromLenBE) { input.append(contentsOf: $0) }
+        input.append(requester)
         var hourBE = hour.bigEndian
         withUnsafeBytes(of: &hourBE) { input.append(contentsOf: $0) }
         return blake3(input)
@@ -2649,7 +2760,7 @@ final class ChatStore: NSObject {
         // ask the peer (chain owner) to mint a fresh one over the
         // sealed `chainRefreshRequest` channel. Debounced per-contact
         // so a burst of sends at the threshold doesn't fan into a
-        // burst of requests; recipient's 30 min cooldown is the
+        // burst of requests; the recipient's `ChainRefreshLimit` is the
         // hard rate limit on the receive side.
         maybeRequestProactiveChainRotation(forContactAt: idx)
     }
@@ -3035,8 +3146,8 @@ final class ChatStore: NSObject {
     /// Audit M1: sender-side debounce for proactive chain rotation.
     /// Last time we asked a given peer to mint a fresh chain. Reset
     /// across process restarts — a duplicate request after a relaunch
-    /// is harmless because the recipient's `chainRefreshCooldown`
-    /// (30 min) collapses it.
+    /// is harmless because the recipient's `ChainRefreshLimit`
+    /// collapses it.
     @MainActor
     private var chainRotationLastRequestedAt: [UUID: Date] = [:]
 
@@ -3047,6 +3158,12 @@ final class ChatStore: NSObject {
     /// comfortably longer than any reconnect storm.
     private static let chainRotationRequestCooldown: TimeInterval = 60 * 60
 
+    /// Cooldown for replacing a chain that still uses the untagged
+    /// step. Such a chain is fully usable, so the request is not
+    /// urgent; a peer that answers with another legacy chain is asked
+    /// once a day, not once an hour.
+    private static let legacyChainRotationCooldown: TimeInterval = 24 * 60 * 60
+
     /// Audit M1: fire a sealed `chainRefreshRequest` envelope iff the
     /// contact's outbound chain has crossed the rotation threshold
     /// AND we haven't requested a rotation for them in the last hour.
@@ -3055,15 +3172,18 @@ final class ChatStore: NSObject {
     /// without the cooldown-deadlock the reverted commit 62dcc54
     /// introduced — that one fired BUNDLE_REQUEST and tripped the
     /// recipient's 6 h `chainServeCooldown`. The chain-refresh path
-    /// uses a separate 30 min cooldown on the recipient side.
+    /// uses its own limit on the recipient side (`ChainRefreshLimit`).
     @MainActor
     private func maybeRequestProactiveChainRotation(forContactAt idx: Int) {
         guard let chain = state.contacts[idx].outboundTokenChain,
-              chain.shouldRotate else { return }
+              chain.shouldRotate || chain.isLegacy else { return }
         let contact = state.contacts[idx]
         let now = Date()
+        // The 80 percent case keeps its one hour; a chain that is only
+        // legacy waits a day between requests.
+        let cooldown = chain.shouldRotate ? Self.chainRotationRequestCooldown : Self.legacyChainRotationCooldown
         if let last = chainRotationLastRequestedAt[contact.id],
-           now.timeIntervalSince(last) < Self.chainRotationRequestCooldown {
+           now.timeIntervalSince(last) < cooldown {
             return
         }
         guard let session,
@@ -3261,10 +3381,12 @@ final class ChatStore: NSObject {
 
     /// Audit M1: recipient side. Sender's outbound chain to us hit
     /// the 80 % `shouldRotate` threshold and they've asked us to
-    /// mint + ship a fresh one. Identical to the
-    /// `BUNDLE_REQUEST → publishBundle + serveChain` path but
-    /// shorter cooldown (30 min) because we skip the ML-KEM-1024
-    /// prekey burn entirely — this path mints a chain only.
+    /// mint + ship a fresh one. Like the
+    /// `BUNDLE_REQUEST → publishBundle + serveChain` path but without
+    /// the ML-KEM-1024 prekey burn: this path mints a chain only. It
+    /// is served at most once per 6 h and 8 times per 30 days per
+    /// contact (`ChainRefreshLimit`), because each serve registers a
+    /// chain on every relay.
     @MainActor
     private func handleChainRefreshRequest(
         fromPeer peer: Data,
@@ -3275,13 +3397,13 @@ final class ChatStore: NSObject {
         diagLog(
             "chain",
             "chainRefreshRequest from \(short(peer)) — "
-            + "serveChain(cooldown=\(Int(Contact.chainRefreshCooldown))s)"
+            + "serveChain(refresh)"
         )
         serveChain(
             forPeer: peer,
             via: client,
             session: session,
-            cooldown: Contact.chainRefreshCooldown,
+            refresh: true,
         )
         _ = idx
     }
@@ -3299,8 +3421,19 @@ final class ChatStore: NSObject {
             installDeviceChain(payload: payload, peer: peer, device: device)
             return
         }
-        guard let chain = HashChainToken.decodeSeedDelivery(payload) else {
-            diagLog("chain", "chainSeedDelivery MALFORMED payload from \(short(peer)) (payload=\(payload.count)B)")
+        // Verifying the chain root costs up to `maxChainLength` hashes, so it runs off the main
+        // actor; the install below then happens in arrival order.
+        HashChainToken.decodeSeedDeliveryOffMain(payload) { [weak self] chain in
+            self?.installChainSeedDelivery(chain, payloadSize: payload.count, peer: peer)
+        }
+    }
+
+    @MainActor
+    private func installChainSeedDelivery(_ chain: HashChainToken.Chain?, payloadSize: Int, peer: Data) {
+        // The contact may have been deleted while the root was being checked.
+        guard let idx = contactIndex(forIdentity: peer) else { return }
+        guard let chain else {
+            diagLog("chain", "chainSeedDelivery MALFORMED payload from \(short(peer)) (payload=\(payloadSize)B)")
             return
         }
         // Replacing an existing chain is legitimate (rotation); the old
@@ -3397,105 +3530,104 @@ final class ChatStore: NSObject {
         sendSealedToRelays(
             toPeer: peer,
             sealedCiphertext: sealed,
-            ttlSeconds: UInt32(Contact.chainRefreshCooldown),
+            ttlSeconds: UInt32(Contact.chainRefreshRequestTTL),
             baseToken: wireToken,
         )
         _ = client
         return true
     }
 
+    /// Mint a chain for `peer` (device 1) and hand it over. The register row, the registration at the relays and the
+    /// release of the previous chain are `ChainIssuance`'s order; this supplies the seed delivery itself.
     @discardableResult
     private func sendChainSeedDelivery(toPeer peer: Data, via client: RelayClient, session: Session) -> Bool {
         let chain = HashChainToken.mintChain()
-        // 1. Register the chain root with every connected relay so v2
-        //    SENDs from this peer can validate.
-        broadcastToRelays {
-            $0.sendRegisterChain(
-                chainID: HashChainToken.relayScopedChainID(
-                    baseChainID: chain.chainID,
-                    relayNamespace: $0.deliveryTokenNamespace,
-                ),
-                root: chain.root,
-                length: UInt32(chain.length),
-            )
-        }
-        // 2. Ship the seed via the dedicated `FRAME_TYPE_CHAIN_SEED_DELIVERY`
-        //    wire frame — NOT a sealed SEND. The first chain seed in a
-        //    pair predates any chain on the wire, so there's no v2
-        //    delivery token to derive; a SEND with empty token is
-        //    correctly rejected by the relay's `check_delivery_token`.
-        //    The chain-seed frame skips the token gate and is rate-
-        //    limited per-(sender, recipient) at the relay instead.
-        //    The inner sealed envelope still carries the
-        //    `chainSeedDelivery` inner kind; the recipient verifies
-        //    this and the contact-gate before installing the chain.
-        var inner = Data([RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue])
-        inner.append(HashChainToken.encodeSeedDelivery(chain))
-        do {
-            let sealed = try session.encryptSealed(
-                peer: peer,
-                messageId: Self.makeMessageId(),
-                plaintext: inner,
-            )
-            // Fail-closed: the ratchet advanced in `encryptSealed`. If
-            // the advance is not durably committed, the sealed frame
-            // must not reach the wire — return false so the caller
-            // treats it like an encrypt failure and the retry path
-            // re-serves the chain once Keychain writes recover. The
-            // `sendRegisterChain` broadcast above is harmless to leave
-            // standing (it carries no ratchet state — it just
-            // registers a root the relay will accept later).
-            guard persistSession() else {
+        _ = client
+        return ChainIssuance.issue(
+            chain: chain, owner: peer, device: 1, storage: SQLiteStorage.shared, relays: chainIssuanceRelays(),
+        ) {
+            // The seed goes out as the dedicated `FRAME_TYPE_CHAIN_SEED_DELIVERY`
+            // wire frame, NOT a sealed SEND. The first chain seed in a
+            // pair predates any chain on the wire, so there's no v2
+            // delivery token to derive; a SEND with empty token is
+            // correctly rejected by the relay's `check_delivery_token`.
+            // The chain-seed frame skips the token gate and is rate-
+            // limited per-(sender, recipient) at the relay instead.
+            // The inner sealed envelope still carries the
+            // `chainSeedDelivery` inner kind; the recipient verifies
+            // this and the contact-gate before installing the chain.
+            var inner = Data([RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue])
+            inner.append(HashChainToken.encodeSeedDelivery(chain))
+            do {
+                let sealed = try session.encryptSealed(
+                    peer: peer,
+                    messageId: Self.makeMessageId(),
+                    plaintext: inner,
+                )
+                // Fail-closed: the ratchet advanced in `encryptSealed`. If
+                // the advance is not durably committed, the sealed frame
+                // must not reach the wire: the caller treats it like an
+                // encrypt failure, the chain is withdrawn again and the
+                // retry path re-serves once Keychain writes recover.
+                guard persistSession() else {
+                    diagLog(
+                        "chain",
+                        "chainSeedDelivery → \(short(peer)) ABORTED — session persist failed; "
+                        + "no ciphertext on wire"
+                    )
+                    return false
+                }
+                let fanout = broadcastToRelays {
+                    $0.sendChainSeedFrame(toPeer: peer, sealedCiphertext: sealed)
+                }
+                // With no connected relay the seed went nowhere, so the previous chain must stay in force.
+                guard fanout > 0 else {
+                    diagLog("chain", "chainSeedDelivery → \(short(peer)) not sent: no connected relay")
+                    return false
+                }
                 diagLog(
                     "chain",
-                    "chainSeedDelivery → \(short(peer)) ABORTED — session persist failed; "
-                    + "no ciphertext on wire"
+                    "shipped chainSeedDelivery → \(short(peer)) "
+                    + "chainID=\(hex(chain.chainID)) length=\(chain.length) "
+                    + "sealed=\(sealed.count)B fanout=\(fanout)"
                 )
-                _ = client
+                return true
+            } catch {
+                // Almost always "no session yet" — happens when peer asked
+                // for our bundle before we'd processed theirs. Don't burn
+                // the cooldown; the retry in `maybeServePendingChain` will
+                // fire as soon as session establishes.
+                pzLog("[pizzini] chainSeedDelivery encrypt failed: \(error) — will retry when session lands")
                 return false
             }
-            let fanout = readyRelays.count
-            broadcastToRelays {
-                $0.sendChainSeedFrame(toPeer: peer, sealedCiphertext: sealed)
-            }
-            diagLog(
-                "chain",
-                "shipped chainSeedDelivery → \(short(peer)) "
-                + "chainID=\(hex(chain.chainID)) length=\(chain.length) "
-                + "sealed=\(sealed.count)B fanout=\(fanout)"
-            )
-            _ = client
-            return true
-        } catch {
-            // Almost always "no session yet" — happens when peer asked
-            // for our bundle before we'd processed theirs. Don't burn
-            // the cooldown; the retry in `maybeServePendingChain` will
-            // fire as soon as session establishes.
-            pzLog("[pizzini] chainSeedDelivery encrypt failed: \(error) — will retry when session lands")
-            _ = client
-            return false
         }
     }
 
     /// Mint a fresh outbound chain for `peer` and ship the seed over
     /// the sealed Double Ratchet. Called right after we serve their
     /// bundle (the bundle-coupled path passes `cooldown:
-    /// Contact.chainServeCooldown` = 6 h) and from the audit-M1
-    /// proactive-refresh path (which passes `cooldown:
-    /// Contact.chainRefreshCooldown` = 30 min). The two paths share
-    /// the same `lastChainServedAt` stamp but enforce different
-    /// cooldown windows, so a paired peer can request proactive
-    /// rotation roughly every 30 min while bundle-coupled
-    /// re-publishes remain capped at every 6 h.
+    /// Contact.chainServeCooldown` = 6 h, judged by `lastChainServedAt`;
+    /// `cooldown: 0` re-ships regardless)
+    /// and from the audit-M1 proactive-refresh path (`refresh: true`),
+    /// which is judged by its own history `chainRefreshServedAt` and
+    /// `ChainRefreshLimit` (6 h apart, 8 per 30 days). The refresh path
+    /// never moves `lastChainServedAt` once it is set, so a peer's
+    /// refresh requests cannot postpone the bundle-coupled re-issue.
     func serveChain(
         forPeer peer: Data,
         via relay: RelayClient,
         session: Session,
         cooldown: TimeInterval = Contact.chainServeCooldown,
+        refresh: Bool = false,
     ) {
         guard let idx = contactIndex(forIdentity: peer) else { return }
-        if let last = state.contacts[idx].lastChainServedAt,
-           Date().timeIntervalSince(last) < cooldown {
+        if refresh {
+            if !ChainRefreshLimit.allows(served: state.contacts[idx].chainRefreshServedAt, now: Date()) {
+                pzLog("[pizzini] chain refresh not served for \(self.short(peer)) (rate limit)")
+                return
+            }
+        } else if let last = state.contacts[idx].lastChainServedAt,
+                  Date().timeIntervalSince(last) < cooldown {
             pzLog(
                 "[pizzini] chain serve rate-limited for \(self.short(peer)) "
                 + "(cooldown=\(Int(cooldown))s)"
@@ -3520,13 +3652,19 @@ final class ChatStore: NSObject {
         }
         diagLog(
             "chain",
-            "serveChain shipped for \(short(peer)) "
-            + "(cooldown=\(Int(cooldown))s)"
+            "serveChain shipped for \(short(peer)) (refresh=\(refresh))"
         )
         // Only stamp on success so a failed serve doesn't engage the
         // cooldown — otherwise the very first deferred attempt would
         // win the cooldown window even though no chain was shipped.
-        state.contacts[idx].lastChainServedAt = Date()
+        let now = Date()
+        if refresh {
+            state.contacts[idx].chainRefreshServedAt = ChainRefreshLimit.recording(now, in: state.contacts[idx].chainRefreshServedAt)
+            // "A chain was served" must hold after a first serve through this path as well; later ones leave the stamp alone.
+            if state.contacts[idx].lastChainServedAt == nil { state.contacts[idx].lastChainServedAt = now }
+        } else {
+            state.contacts[idx].lastChainServedAt = now
+        }
         Storage.upsertContact(state.contacts[idx])
     }
 
@@ -3591,6 +3729,8 @@ final class ChatStore: NSObject {
         if syncToSiblings { sendAccountSync(.contactRemoved(identity: contact.identityPub)) }
         state.contacts.remove(at: idx)
         forgetActionLedger(scope: contact.identityPub)
+        // The contact must not keep tokens we handed out: withdraw every chain issued to any of its devices.
+        revokeIssuedChains(of: contact.identityPub)
         try? session?.forgetPeer(peerIdentity: contact.identityPub)
         // A contact added again later is a new relationship: its pair key starts from nothing (PROTOCOL 11.10).
         try? session?.pairReset(peer: contact.identityPub)
@@ -3694,13 +3834,13 @@ final class ChatStore: NSObject {
         }
         Storage.blockIdentity(identityPub)
         // Hard-tear the in-memory contact row if present so the chat
-        // stops surfacing in the list immediately. We KEEP delivery
-        // tokens minted to this peer in case the user unblocks
-        // later — but a fresh BUNDLE_RESPONSE is still required, so
-        // the unblock flow is "scan them again". Tokens we hold for
-        // sending TO them stay; tokens they hold for sending to US
-        // stop working at the relay because we never serve them
-        // another bundle.
+        // stops surfacing in the list immediately. Tokens we hold for
+        // sending TO them stay. Tokens they hold for sending to US are
+        // withdrawn at the relays now (DEREGISTER_CHAIN), including after
+        // an unblock: they have to ask for a fresh chain then. The relay
+        // does not know about blocks, so without this their old chains
+        // would keep delivering and waking this device until they run out.
+        revokeIssuedChains(of: identityPub)
         if let idx = contactIndex(forIdentity: identityPub) {
             let contactId = state.contacts[idx].id
             state.contacts.remove(at: idx)
@@ -3922,6 +4062,7 @@ final class ChatStore: NSObject {
     }
 
     func resetIdentity() {
+        invalidateIdentityBoundWork()
         // F-704: full teardown — null self.relay, invalidate retry
         // timer, clear delegate. Mirrors disconnectForBackground so
         // any queued retry tick that fires before connectRelay runs
@@ -3959,6 +4100,9 @@ final class ChatStore: NSObject {
         // by default, and a dark-mode-pinned post-wipe surface would
         // signal "this device has been used before" to a coercer.
         let preservedAppearance = state.appearanceMode
+        // The passcode rows stay through this reset, so the fact that a
+        // duress passcode is among them stays too.
+        let preservedDuressConfigured = state.duressPasscodeConfigured
         let resetState = AppState(
             relayHost: preservedHost,
             onboardingCompleted: preservedOnboarding,
@@ -3972,6 +4116,7 @@ final class ChatStore: NSObject {
             notificationsMuted: preservedNotificationsMuted,
             blockedIdentities: preservedBlocked,
             appearanceMode: preservedAppearance,
+            duressPasscodeConfigured: preservedDuressConfigured,
         )
         // F-703: write the post-reset AppState to Keychain BEFORE wiping
         // the device-store / outbox / legacy slots. The previous order
@@ -3986,6 +4131,7 @@ final class ChatStore: NSObject {
         outbox = .empty
         devices = DeviceDirectory()
         deviceBundleRequestedAt.removeAll()
+        deviceChainRecoveryRequestedAt.removeAll()
         // Re-pair UX: explicit reset → surface the one-shot
         // banner that tells the user their identity changed and
         // anyone who had them as a contact must delete + re-scan
@@ -4040,6 +4186,15 @@ final class ChatStore: NSObject {
         relayHolds.insert(.inDoubt)
     }
 
+    /// Take back `markTransferInDoubt` of the new phone: the import rolled back, so nothing was committed and no doubt
+    /// remains. Only the marker and its hold go; the transfer hold of the flow stays until the flow itself ends.
+    @MainActor
+    func clearTransferInDoubtMarker() {
+        UserDefaults.standard.removeObject(forKey: Self.transferInDoubtDefaultsKey)
+        relayHolds.remove(.inDoubt)
+        transferInDoubtFromLaunch = false
+    }
+
     /// Lift one hold. When the last one goes the relays connect again
     /// (`reconnect: false` for a phone that is about to be wiped).
     @MainActor
@@ -4077,7 +4232,7 @@ final class ChatStore: NSObject {
     /// many contacts does not start many hashcash computations and bundle
     /// requests at the same moment.
     nonisolated static let postImportPacing: TimeInterval = 2
-    private var postImportRunning = false
+    var postImportRunning = false
 
     /// Called after `SnapshotImporter.apply` committed a snapshot (a device
     /// transfer or a restored backup): reload everything from the database and
@@ -4094,6 +4249,7 @@ final class ChatStore: NSObject {
     /// encrypting with it would reuse message keys the peers already saw.
     @MainActor
     func adoptImportedSnapshot(kind: SnapshotKind) {
+        invalidateIdentityBoundWork()
         // A linked device keeps the key it made before the import (it is in the
         // QR code the main device scanned); every other import makes a new one.
         let carriedDeviceKey: Data? = kind == .linkedDevice ? (try? session?.devicePrivate()) : nil
@@ -4110,6 +4266,7 @@ final class ChatStore: NSObject {
         actionLedger = Storage.loadActionLedger()
         devices = Storage.loadDeviceDirectory()
         deviceBundleRequestedAt.removeAll()
+        deviceChainRecoveryRequestedAt.removeAll()
         initError = nil
         do {
             let s = try Storage.loadOrCreateSession()
@@ -4121,7 +4278,7 @@ final class ChatStore: NSObject {
             if plan.linkPending { beginLinkPending() }
             // A restored primary holds an old copy of its device list: it waits for the newest one
             // from the devices linked after the backup before it publishes (`RestorePublishRules`).
-            if plan.waitForOwnList { Storage.setPrimaryRestoreWait(Date()) }
+            if plan.waitForOwnList { beginRestoreWait() }
             if plan.ensureOwnList { ensureOwnDeviceList() }
         } catch {
             initError = String(describing: error)
@@ -4191,9 +4348,11 @@ final class ChatStore: NSObject {
               relayHolds.isEmpty, readyRelays.first != nil, session != nil else { return }
         postImportRunning = true
         let peers = state.contacts.map(\.identityPub)
-        Task { @MainActor [weak self] in
+        let generation = identityGeneration
+        launchIdentityBound { [weak self] in
             for peer in peers {
-                guard let self else { return }
+                // A wipe, reset or import replaced the identity; invalidateIdentityBoundWork reset the running flag.
+                guard let self, self.identityGeneration == generation, !Task.isCancelled else { return }
                 guard self.relayHolds.isEmpty, let relay = self.readyRelays.first, self.session != nil else {
                     self.postImportRunning = false
                     return   // relays went away: the task stays recorded, the next connect resumes it
@@ -4209,7 +4368,7 @@ final class ChatStore: NSObject {
                     try? await Task.sleep(nanoseconds: UInt64(Self.postImportPacing * 1_000_000_000))
                 }
             }
-            guard let self else { return }
+            guard let self, self.identityGeneration == generation, !Task.isCancelled else { return }
             if task == "link" { self.establishSiblingSessionsAfterLinking() }
             UserDefaults.standard.removeObject(forKey: Self.postImportTaskDefaultsKey)
             self.postImportRunning = false
@@ -4254,6 +4413,7 @@ final class ChatStore: NSObject {
     /// one — the wipe below is fast but NOT constant-time, so the
     /// padding lives in the caller, not here.
     func duressWipe() {
+        invalidateIdentityBoundWork()
         let snapshot = state
         teardownRelay()
         relayHolds.removeAll()
@@ -4300,6 +4460,11 @@ final class ChatStore: NSObject {
         // Center is clean.) Fire-and-forget, adds microseconds; the
         // caller's fixed 3.0 s latency ceiling is untouched.
         NotificationHygiene.purgeAll()
+        // The cached transparency log goes with the files (see `eraseAndReinitialize`); the in-memory copy falls back
+        // to the log built into the app, which every fresh install has too.
+        transparencyLog = TransparencyLog.bundledSnapshot
+        transparencyLogLastFetched = nil
+        transparencyLogError = nil
         let wipeComplete = Storage.eraseAndReinitialize(preserving: snapshot, clearPasscodes: true)
         // Cryptographic erasure must not be silently reported as done
         // when a key-material delete could not be confirmed.
@@ -4320,6 +4485,7 @@ final class ChatStore: NSObject {
         // The fresh database holds no device state; so must memory.
         devices = Storage.loadDeviceDirectory()
         deviceBundleRequestedAt.removeAll()
+        deviceChainRecoveryRequestedAt.removeAll()
         inboundDevice = 1
         pendingActionEntries.removeAll()
         diagEvents.removeAll()
@@ -4574,6 +4740,8 @@ final class ChatStore: NSObject {
     }
 
     func refreshAppBadge() {
+        // The in-memory graph of a store that has not been opened yet is empty, not zero: never write that as the count.
+        guard !awaitingStorage else { return }
         let count = state.totalUnread
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
         // The NSE caps its bumps at `nseBadgeFloor + nseBadgeCap` so a
@@ -4600,8 +4768,11 @@ final class ChatStore: NSObject {
             // existing handlers will call `refreshAppBadge` again with
             // the correct count. Closes the foreground-race that
             // produced the "badge=5 when only 1 unread" bug.
+            // Written rounded down to the start of a 30 s bucket: the plist
+            // is readable after the first unlock and must not carry the
+            // exact second of the last foreground.
             defaults.set(
-                Date().timeIntervalSince1970,
+                SharedAppGroup.activeEpochBucket(now: Date().timeIntervalSince1970),
                 forKey: SharedAppGroup.mainAppActiveEpochKey,
             )
         }
@@ -4667,6 +4838,11 @@ extension ChatStore: RelayClientDelegate {
             // redundancy without manual intervention. The aggregate-
             // `.failed` retry below handles the case where every
             // route is down; this handles the case where one is.
+            if state == .connected {
+                self.reannounceChains(to: client, host: host)
+            } else {
+                self.chainReannouncer.disconnected(relay: host)
+            }
             switch state {
             case .connected:
                 self.clearPerRelayRetry(host: host)
@@ -4713,13 +4889,13 @@ extension ChatStore: RelayClientDelegate {
             // STATUS_REQUEST is per-relay — each one attests
             // separately. The cached `relayStatus` will be
             // overwritten by whichever response arrives last, but
-            // since every relay should run the same audited binary
+            // since every relay should run a build the operator signed into the log
             // the value converges. A future UI surface that lists
             // per-relay attestation can use the per-client identity.
             // STATUS_REQUEST per relay — each one attests separately.
             // The response lands at `didReceiveStatus` and overwrites
             // the cached `relayStatus`. With a homogeneous fleet
-            // (every relay runs the audited binary) the value
+            // (every relay runs a build the operator signed into the log) the value
             // converges; a future UI surface can key per-relay
             // identity to show divergence.
             if state == .connected {
@@ -4886,6 +5062,8 @@ extension ChatStore: RelayClientDelegate {
         // channel): installed into the directory, never into a contact.
         if received.peer == self.myIdentityPublicCached {
             self.siblingLastHeard[received.device] = Date()
+            self.noteRestoreProof(received.device)
+            self.offerListToSiblingIfDue(received.device)
             if received.device == 1 { self.confirmLinkedIfPending() }
             if let kindByte = received.plaintext.first,
                kindByte == RelayClient.InnerEnvelopeKind.chainSeedDelivery.rawValue {
@@ -4936,7 +5114,7 @@ extension ChatStore: RelayClientDelegate {
         // opens the relay-info row. Also a useful diagnostic line
         // in NSLog — the operator's published transparency-log
         // SHA must match `binarySha256` for the running relay
-        // to be considered the audited build.
+        // to be considered a build the operator signed into the log.
         Task { @MainActor in
             guard let relayIndex = self.relays.firstIndex(where: { $0 === client }),
                   relayIndex < self.relayDescriptors.count
@@ -4964,13 +5142,16 @@ extension ChatStore: RelayClientDelegate {
 
             switch verdict {
             case .mismatch:
+                pzLog("[pizzini] relay attestation mismatch: the reported program is not in the signed log, warning only")
+                // A built-in relay newer than the app's log is the case a
+                // newer log fixes. The schedule keeps this to once an hour.
                 if self.isBundledRelay(descriptor) {
-                    pzLog("[pizzini] relay attestation mismatch for bundled relay — blocking new outbound traffic on this relay")
-                } else {
-                    pzLog("[pizzini] relay attestation mismatch for custom relay — warning only")
+                    self.refreshTransparencyLog(reason: .unknownProgram)
                 }
             case .unverifiable:
                 pzLog("[pizzini] relay attestation unverifiable — warning only until the log can be checked")
+            case .revoked:
+                pzLog("[pizzini] relay attestation revoked: the operator withdrew the program this relay runs, blocking outbound traffic on this relay")
             case .verified, .notEvaluated:
                 break
             }
@@ -4991,18 +5172,14 @@ extension ChatStore: RelayClientDelegate {
         guard TransparencyLogConfig.operatorVerifyKey != nil else {
             return .notEvaluated
         }
-        // An empty / no-valid-entries log means we have nothing to
-        // check against — the fetch was blocked, the cache is empty,
-        // or every entry failed signature verification. Cannot
-        // conclude "verified"; this is the fail-open hole the audit
-        // flagged, so it is its own verdict.
-        guard TransparencyLog.verifiedCount(in: transparencyLog) > 0 else {
-            return .unverifiable
-        }
-        let reportedSha = hex(status.binarySha256)
-        return TransparencyLog.contains(binarySha256Hex: reportedSha, in: transparencyLog)
-            ? .verified
-            : .mismatch
+        // No valid log (empty cache, blocked fetch, or a log that failed
+        // evaluation as a whole) means we have nothing to check against:
+        // `.unverifiable`, never silently `.verified`; this is the
+        // fail-open hole the audit flagged, so it is its own verdict.
+        return TransparencyLog.verdict(
+            reportedSha256Hex: hex(status.binarySha256),
+            snapshot: transparencyLog,
+        )
     }
 
 
@@ -5073,10 +5250,15 @@ extension ChatStore: RelayClientDelegate {
             return
         }
         // The contact just showed it understands device keys: give it our list (once per change).
-        if let own = self.myIdentityPublicCached, let ownList = self.devices.lists[own],
-           self.myDeviceID == 1, self.ownListSentTo[received.peer] != ownList.list.counter {
-            self.sendCurrentDeviceList(toContactAt: idx)
+        // After a removal it is offered again, at a bounded rate, to reach a contact that missed the notice.
+        var listRepeated = false
+        if let own = self.myIdentityPublicCached, let ownList = self.devices.lists[own], self.myDeviceID == 1 {
+            listRepeated = self.listOffers.repeatDue(forContact: received.peer)
+            if self.ownListSentTo[received.peer] != ownList.list.counter || listRepeated {
+                self.sendCurrentDeviceList(toContactAt: idx)
+            }
         }
+        if listRepeated { self.session?.forgetPQListObjectSent(peer: received.peer) }
         // ... and, if it announced a post-quantum identity, our certificate (once), and tell the user once if the safety number
         // just became version 2 (docs/PROTOCOL.md 11.11, 14).
         self.offerPQIdentity(toContactAt: idx)
@@ -5181,13 +5363,18 @@ extension ChatStore: RelayClientDelegate {
         case .groupFileChunk:
             self.handleGroupFileChunk(payload: Data(payload), fromPeer: received.peer)
         case .chainSeedDelivery:
-            self.handleChainSeedDelivery(payload: Data(payload), contactIdx: idx)
+            self.handleChainSeedDelivery(payload: Data(payload), contactIdx: idx, device: received.device)
         case .sessionRefresh:
-            self.handleSessionRefreshEnvelope(
-                payload: Data(payload),
-                wasPrekey: received.wasPrekey,
-                contactIdx: idx,
-            )
+            // Only the primary device renews the session this record describes.
+            if ContactDispatchRules.route(kind: kind, senderDevice: received.device) == .sessionRefresh {
+                self.handleSessionRefreshEnvelope(
+                    payload: Data(payload),
+                    wasPrekey: received.wasPrekey,
+                    contactIdx: idx,
+                )
+            } else {
+                self.diagLog("refresh", "sessionRefresh from device \(received.device) ignored")
+            }
         case .chainRefreshRequest:
             // Audit M1. Sender's outbound chain to us hit the
             // rotation threshold; mint + ship a fresh chain via the
@@ -5195,13 +5382,17 @@ extension ChatStore: RelayClientDelegate {
             // 30-min cooldown bounds buggy-client retry storms; the
             // bundle-coupled 6 h cap is NOT consulted on this path,
             // by design (different cost profile).
-            if received.device == 1 {
+            if ContactDispatchRules.route(kind: kind, senderDevice: received.device) == .serveChain {
                 self.handleChainRefreshRequest(
                     fromPeer: received.peer,
                     contactIdx: idx,
                     via: client,
                     session: session,
                 )
+            } else {
+                // A device's chain is renewed by setting its channel up again, rate limited
+                // like a bundle request.
+                self.resetDeviceChannel(identity: received.peer, device: received.device)
             }
         }
         // Defensive: an ACK arriving on the SEND channel would have
@@ -5670,20 +5861,32 @@ extension ChatStore: RelayClientDelegate {
     /// hammer the network. Idempotent: if a refresh request is
     /// already in flight from the proactive 80%-threshold path,
     /// the cooldown short-circuits us.
+    ///
+    /// `request` replaces the BUNDLE_REQUEST in tests; the result says whether one was started.
     @MainActor
-    func recoverChainAfterExhaustion(forContactAt idx: Int) {
+    @discardableResult
+    func recoverChainAfterExhaustion(forContactAt idx: Int, request: ((Data) -> Void)? = nil) -> Bool {
         let contact = state.contacts[idx]
         let now = Date()
         if let last = chainRotationLastRequestedAt[contact.id],
            now.timeIntervalSince(last) < Self.chainRotationRequestCooldown {
-            return
+            return false
         }
         chainRotationLastRequestedAt[contact.id] = now
         diagLog(
             "chain",
             "ACK chain missing/exhausted for \(short(contact.identityPub)) — firing BUNDLE_REQUEST recovery",
         )
-        requestBundleWithHashcash(fromPeer: contact.identityPub)
+        if let request { request(contact.identityPub) } else { requestBundleWithHashcash(fromPeer: contact.identityPub) }
+        return true
+    }
+
+    nonisolated func relayClient(_ client: RelayClient, didReceiveChainNotice reason: UInt8, chainID: Data) {
+        Task { @MainActor in
+            // A client that is no longer part of the fleet has nothing to say about our chains.
+            guard self.relays.contains(where: { $0 === client }) else { return }
+            self.handleChainNotice(reason: reason, scopedChainID: chainID, namespace: client.deliveryTokenNamespace)
+        }
     }
 
     nonisolated func relayClient(_ client: RelayClient, didReceiveBundleRequestFrom fromPeer: Data) {

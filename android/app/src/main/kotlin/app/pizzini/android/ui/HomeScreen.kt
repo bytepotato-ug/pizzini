@@ -72,6 +72,10 @@ fun HomeScreen(
     storageNotice: Boolean = false,
     rollbackNotice: Boolean = false,
     onRollbackNoticeSeen: () -> Unit = {},
+    lockResetNotice: Boolean = false,
+    onLockResetNoticeSeen: () -> Unit = {},
+    keyMoveNotice: Boolean = false,
+    onKeyMoveNoticeSeen: () -> Unit = {},
     banner: @Composable () -> Unit = {},
 ) {
     val contacts by messaging.contacts.collectAsState()
@@ -108,6 +112,27 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = onRollbackNoticeSeen) { Text(stringResource(R.string.dismiss_48845b)) }
+                }
+            }
+            if (lockResetNotice) {
+                // The key that sealed the app lock was lost, so the lock started afresh: no passcode until the user sets one again.
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text(
+                        stringResource(R.string.the_app_lock_was_reset_because_b14a0e),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onLockResetNoticeSeen) { Text(stringResource(R.string.dismiss_48845b)) }
+                }
+            }
+            if (keyMoveNotice) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text(
+                        stringResource(R.string.pizzini_moved_its_keys_to_a_411c41),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onKeyMoveNoticeSeen) { Text(stringResource(R.string.dismiss_48845b)) }
                 }
             }
             banner()

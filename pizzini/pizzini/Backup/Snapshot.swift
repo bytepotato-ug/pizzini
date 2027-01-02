@@ -21,8 +21,9 @@ import PizziniDB
 /// Tables are copied row by row from the SQLCipher database (so the libsignal
 /// store with the identity key and the sessions, contacts, chats, settings and the
 /// delivery state travel together), plus the attachment files the chat rows point
-/// at. What is NOT in the snapshot: the `meta` table and `session_refresh_log`
-/// (local bookkeeping), the app passcode, the duress passcode, the Secure
+/// at. What is NOT in the snapshot: the `meta` table, `session_refresh_log` and
+/// `issued_chains` (local bookkeeping; a restored register would register chains
+/// at a relay again that were superseded or revoked since), the app passcode, the duress passcode, the Secure
 /// Enclave key wrap and the APNs token (all bound to the device), and the
 /// delivery-token chain cursors and serve timestamps in `contacts` (written as
 /// NULL; the new install gets fresh chains, see `SnapshotRules`).
@@ -89,8 +90,9 @@ nonisolated enum SnapshotRules {
     /// make the importer allocate gigabytes.
     static let maximumValueLength = 32 * 1024 * 1024
 
-    /// Order matters for foreign keys: parents first. `meta` and
-    /// `session_refresh_log` are deliberately absent.
+    /// Order matters for foreign keys: parents first. `meta`,
+    /// `session_refresh_log` and `issued_chains` are deliberately absent
+    /// (`SnapshotTests.everyTableIsEitherCopiedOrExcluded` pins the list).
     static let tables: [Table] = [
         // The new install runs the rest of onboarding (lock choice, notifications)
         // itself: the Face ID flag belongs to the old device's enrolment and the

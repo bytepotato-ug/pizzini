@@ -7,7 +7,10 @@ import java.io.DataOutputStream
 import java.io.EOFException
 
 /** The file of an attachment row as the engine keeps it next to the bytes (which sit in their own sealed file). */
-class AttachmentMeta(val filename: String, val mime: String, val size: Long, val tier: String)
+class AttachmentMeta(val filename: String, mime: String, val size: Long, val tier: String) {
+    /** The sender's type, reduced to a plain `type/subtype` or `application/octet-stream` (older saved states pass through here too). */
+    val mime: String = MimeRule.safe(mime)
+}
 
 /** A text that is waiting for a chain of delivery tokens (the core holds it in memory). After a restart it is [failed]. */
 class PendingText(val scopeHex: String, val text: String, val timeMillis: Long, var failed: Boolean)
@@ -20,6 +23,9 @@ class SessionNote(val scopeHex: String, val timeMillis: Long, val renewed: Boole
 
         /** The same, for a contact that had been verified: compare again to verify. */
         const val UPGRADED_VERIFIED = 2
+
+        /** A scanned card replaced the pinned post-quantum identity, so the safety number changed and the mark was removed. */
+        const val PIN_REPLACED = 3
     }
 }
 
@@ -48,6 +54,9 @@ class EngineState {
     val groupRead = HashMap<String, Long>()
     var defaultReceipts = false
 
+    /** Decode small previews of received pictures in the chat. Off by default: nothing received is opened without a tap. */
+    var inlineThumbnails = false
+
     /** By contact identity (hex). */
     val contactMeta = HashMap<String, ContactMeta>()
 
@@ -56,6 +65,7 @@ class EngineState {
         DataOutputStream(bos).use { o ->
             o.writeByte(VERSION)
             o.writeBoolean(defaultReceipts)
+            o.writeBoolean(inlineThumbnails)
             o.writeInt(statuses.size)
             for ((k, v) in statuses) {
                 o.str(k)
@@ -86,7 +96,7 @@ class EngineState {
     }
 
     companion object {
-        private const val VERSION = 3
+        private const val VERSION = 4
         private const val MAX_STATUSES = 4000
         private const val MAX_ITEMS = 100_000
 
@@ -99,6 +109,8 @@ class EngineState {
                     val version = i.readUnsignedByte()
                     check(version in 1..VERSION) { "unknown engine state version" }
                     st.defaultReceipts = i.readBoolean()
+                    // Blobs older than version 4 have no such field: the setting reads as off.
+                    if (version >= 4) st.inlineThumbnails = i.readBoolean()
                     repeat(i.count()) {
                         val k = i.str()
                         val state = MessageState.entries.getOrNull(i.readUnsignedByte()) ?: MessageState.FAILED

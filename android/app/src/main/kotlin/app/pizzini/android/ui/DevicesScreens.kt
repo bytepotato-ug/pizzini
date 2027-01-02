@@ -44,6 +44,8 @@ import app.pizzini.android.R
 import app.pizzini.android.engine.Messaging
 import app.pizzini.android.engine.OwnDeviceInfo
 import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.lock.Confirmation
+import app.pizzini.android.lock.permitsSettingChange
 import app.pizzini.ffi.LinkPhaseRecord
 import java.text.DateFormat
 import java.util.Date
@@ -77,6 +79,21 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
     var confirmAll by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val canLink = messaging.canLinkAnotherDevice
+    val confirmDevice = rememberDeviceConfirm()
+    val reasonRemove = stringResource(R.string.confirm_it_is_you_before_this_f30461)
+    val reasonRemoveAll = stringResource(R.string.confirm_it_is_you_before_the_25ddac)
+    var confirmError by remember { mutableStateOf<String?>(null) }
+    val couldNotConfirm = stringResource(R.string.could_not_confirm_it_is_you_58874e)
+    // Stays until the next attempt or until the screen is left, so a failed removal is not mistaken for a finished one.
+    var removeFailed by remember { mutableStateOf(false) }
+    // Removing a device makes it wipe itself and cuts it off from the account: the dialog alone is not enough, the person at the
+    // phone must also pass the device lock (a phone without a screen lock has nothing to ask, and the dialog stays the only step).
+    fun afterDeviceConfirm(reason: String, action: () -> Unit) {
+        confirmError = null
+        confirmDevice(reason) { c ->
+            if (c.permitsSettingChange()) action() else confirmError = couldNotConfirm
+        }
+    }
 
     ScreenFrame(title = stringResource(R.string.linked_devices_b43508), onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -100,6 +117,15 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
                 }
                 HorizontalDivider()
             }
+            if (removeFailed) {
+                Text(
+                    stringResource(R.string.the_device_could_not_be_removed_99e6e9),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            confirmError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
             Text(
                 stringResource(R.string.every_linked_device_can_read_4f1e6d),
                 style = MaterialTheme.typography.bodySmall,
@@ -133,7 +159,7 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
             confirm = stringResource(R.string.remove_device_b6083c),
             onConfirm = {
                 confirmRemove = null
-                scope.launch { messaging.removeLinkedDevice(d.id) }
+                afterDeviceConfirm(reasonRemove) { scope.launch { removeAndReport({ messaging.removeLinkedDevice(d.id) }) { removeFailed = it } } }
             },
             onDismiss = { confirmRemove = null },
         )
@@ -145,7 +171,7 @@ fun LinkedDevicesScreen(messaging: Messaging, onBack: () -> Unit, onLink: () -> 
             confirm = stringResource(R.string.remove_all_other_devices_7ae122),
             onConfirm = {
                 confirmAll = false
-                scope.launch { messaging.removeAllOtherDevices() }
+                afterDeviceConfirm(reasonRemoveAll) { scope.launch { removeAndReport({ messaging.removeAllOtherDevices() }) { removeFailed = it } } }
             },
             onDismiss = { confirmAll = false },
         )
@@ -172,6 +198,21 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
     val notACode = stringResource(R.string.that_is_not_a_code_from_pizzini_ec9145)
     val busy = phase !is LinkPhaseRecord.Idle && phase !is LinkPhaseRecord.Finished && phase !is LinkPhaseRecord.Failed
 
+    fun confirmThenScan() {
+        error = null
+        vm.heldPresence = null
+        confirmIdentity(reason) { r ->
+            when (r) {
+                is Confirmation.Confirmed -> {
+                    vm.heldPresence = r.presence
+                    scanning = true
+                }
+                Confirmation.Unavailable -> error = noLock
+                Confirmation.Cancelled -> error = couldNot
+            }
+        }
+    }
+
     // Leaving the screen ends a link that has not begun; turning the phone (the activity is rebuilt) does not.
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
     androidx.activity.compose.BackHandler(enabled = busy) {}
@@ -189,7 +230,11 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
                         Text(stringResource(R.string.scan_the_code_on_the_new_device_819eca), style = MaterialTheme.typography.titleMedium)
                         CameraPart(enabled = true, onCode = { text ->
                             scanning = false
-                            if (!vm.start(text, name, history)) error = notACode
+                            when (vm.start(text, name, history, vm.heldPresence)) {
+                                ScanStart.STARTED -> {}
+                                ScanStart.NOT_A_CODE -> error = notACode
+                                ScanStart.NOT_CONFIRMED -> error = couldNot
+                            }
                         })
                         OutlinedButton(onClick = { scanning = false }) { Text(stringResource(R.string.cancel_19766e)) }
                     } else {
@@ -225,16 +270,7 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
                         }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                         Button(
-                            onClick = {
-                                error = null
-                                confirmIdentity(reason) { r ->
-                                    when (r) {
-                                        Presence.CONFIRMED -> scanning = true
-                                        Presence.UNAVAILABLE -> error = noLock
-                                        Presence.CANCELLED -> error = couldNot
-                                    }
-                                }
-                            },
+                            onClick = ::confirmThenScan,
                             enabled = name.isNotBlank() && engine.canLinkAnotherDevice,
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.scan_the_code_on_the_new_device_819eca)) }
@@ -267,7 +303,8 @@ fun LinkNewDeviceScreen(graph: AppGraph, engine: PizziniEngine, onBack: () -> Un
                 }
                 is LinkPhaseRecord.Failed -> {
                     Text(transferFailureText(p.failure), textAlign = TextAlign.Center)
-                    Button(onClick = { vm.reset(); scanning = true }) { Text(stringResource(R.string.try_again_d8b839)) }
+                    // A retry is a new start: it goes through the confirmation again, as the first one did.
+                    Button(onClick = { vm.reset(); confirmThenScan() }) { Text(stringResource(R.string.try_again_d8b839)) }
                 }
             }
         }

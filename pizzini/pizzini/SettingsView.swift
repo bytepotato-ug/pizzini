@@ -585,6 +585,7 @@ private struct AdvancedScreen: View {
 
     @State private var confirmDeleteAllChats = false
     @State private var confirmReset = false
+    @State private var confirmError: String?
 
     var body: some View {
         Form {
@@ -629,19 +630,34 @@ private struct AdvancedScreen: View {
             titleVisibility: .visible,
         ) {
             Button("Reset identity", role: .destructive) {
-                store.resetIdentity()
-                // Pop AdvancedScreen back to Settings. The user can
-                // tap back once more to see the now-empty contacts
-                // list. We deliberately don't pop all the way to root
-                // because that would require threading a NavigationPath
-                // closure through three layers — for an action the
-                // user has already double-confirmed (tap → dialog →
-                // confirm), the extra back-tap is fine.
-                dismiss()
+                // The dialog is not proof of who taps it: the device owner
+                // confirms before the identity is erased.
+                PresenceGate.live.perform(
+                    reason: String(localized: "Confirm it is you before your identity is reset", comment: "Reason line in the Face ID or passcode prompt before the identity is reset"),
+                    message: $confirmError,
+                ) {
+                    store.resetIdentity()
+                    // Pop AdvancedScreen back to Settings. The user can
+                    // tap back once more to see the now-empty contacts
+                    // list. We deliberately don't pop all the way to root
+                    // because that would require threading a NavigationPath
+                    // closure through three layers — for an action the
+                    // user has already double-confirmed (tap → dialog →
+                    // confirm), the extra back-tap is fine.
+                    dismiss()
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("All contacts, sessions, and chats will be erased. Peers will need to scan you again.")
+        }
+        .alert(
+            Text(verbatim: PresenceGate.couldNotConfirm),
+            isPresented: Binding(get: { confirmError != nil }, set: { if !$0 { confirmError = nil } }),
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: confirmError ?? "")
         }
     }
 }

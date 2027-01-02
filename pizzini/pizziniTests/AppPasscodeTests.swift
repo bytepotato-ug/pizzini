@@ -13,7 +13,7 @@ struct AppPasscodeTests {
     private func freshKeychain() {
         AppPasscode.eraseAll()
         #expect(!AppPasscode.isPasscodeSet)
-        #expect(!AppPasscode.isDuressPasscodeSet)
+        #expect(!AppPasscode.anyRowPresent())
     }
 
     @Test("setPasscode + verifyPasscode round-trips a fixed string")
@@ -31,7 +31,6 @@ struct AppPasscodeTests {
         freshKeychain()
         try AppPasscode.setPasscode("realRealReal")
         try AppPasscode.setDuressPasscode("duressDuress")
-        #expect(AppPasscode.isDuressPasscodeSet)
         #expect(AppPasscode.verifyDuressPasscode("duressDuress"))
         #expect(!AppPasscode.verifyDuressPasscode("realRealReal"))
         #expect(AppPasscode.verifyPasscode("realRealReal"))
@@ -56,7 +55,7 @@ struct AppPasscodeTests {
         #expect(throws: AppPasscode.PasscodeError.self) {
             try AppPasscode.setDuressPasscode("shared12")
         }
-        #expect(!AppPasscode.isDuressPasscodeSet)
+        #expect(!AppPasscode.verifyDuressPasscode("shared12"))
     }
 
     @Test("setPasscode rejects below-minimum-length strings")
@@ -71,11 +70,11 @@ struct AppPasscodeTests {
     @Test("clearPasscode removes hash + salt and disables verify")
     func clearRemovesSlots() throws {
         freshKeychain()
-        try AppPasscode.setPasscode("abcdef")
+        try AppPasscode.setPasscode("abcdeg")
         #expect(AppPasscode.isPasscodeSet)
         AppPasscode.clearPasscode()
         #expect(!AppPasscode.isPasscodeSet)
-        #expect(!AppPasscode.verifyPasscode("abcdef"))
+        #expect(!AppPasscode.verifyPasscode("abcdeg"))
     }
 
     @Test("two passcodes with same input but different salts produce distinct hashes")
@@ -88,8 +87,8 @@ struct AppPasscodeTests {
         // get distinct hashes by setting a DIFFERENT duress value.
         try AppPasscode.setDuressPasscode("differentValue")
         // Atomic slot layout: `salt(32) || hash(32)`.
-        let realBlob = Keychain.read(account: AppPasscode.realSlotAccount)
-        let duressBlob = Keychain.read(account: AppPasscode.duressSlotAccount)
+        let realBlob = Keychain.lookup(account: AppPasscode.realSlotAccount).data
+        let duressBlob = Keychain.lookup(account: AppPasscode.duressSlotAccount).data
         #expect(realBlob?.count == 64)
         #expect(duressBlob?.count == 64)
         let realSalt = realBlob?.prefix(32)
@@ -108,14 +107,15 @@ struct AppPasscodeTests {
         _ = Keychain.write(hash, account: AppPasscode.legacyRealHashAccount)
         _ = Keychain.write(salt, account: AppPasscode.legacyRealSaltAccount)
         // Reading `isPasscodeSet` triggers the migration internally.
+        AppPasscode.forgetMigrationForTesting()
         #expect(AppPasscode.isPasscodeSet)
         // Atomic slot now populated; legacy slots wiped.
-        let atomic = Keychain.read(account: AppPasscode.realSlotAccount)
+        let atomic = Keychain.lookup(account: AppPasscode.realSlotAccount).data
         #expect(atomic?.count == 64)
         #expect(atomic?.prefix(32) == salt)
         #expect(atomic?.suffix(32) == hash)
-        #expect(Keychain.read(account: AppPasscode.legacyRealHashAccount) == nil)
-        #expect(Keychain.read(account: AppPasscode.legacyRealSaltAccount) == nil)
+        #expect(Keychain.lookup(account: AppPasscode.legacyRealHashAccount).data == nil)
+        #expect(Keychain.lookup(account: AppPasscode.legacyRealSaltAccount).data == nil)
         AppPasscode.eraseAll()
     }
 
@@ -126,7 +126,7 @@ struct AppPasscodeTests {
         try AppPasscode.setDuressPasscode("duressed")
         AppPasscode.eraseAll()
         #expect(!AppPasscode.isPasscodeSet)
-        #expect(!AppPasscode.isDuressPasscodeSet)
+        #expect(!AppPasscode.anyRowPresent())
     }
 
     @Test("LockManager.submitPasscode flips lock state on real, signals duress on duress")
@@ -140,6 +140,9 @@ struct AppPasscodeTests {
         // test so we can observe the transition.
         let realResult = lm.submitPasscode("realreal")
         #expect(realResult == .unlocked)
+        // The lock drops only when the overlay has waited out the ceiling.
+        lm.completeUnlock()
+        #expect(!lm.isLocked)
         // Duress doesn't auto-unlock — the caller is responsible
         // for invoking duressWipe() then unlockAfterDuress().
         let duressResult = lm.submitPasscode("duressed")

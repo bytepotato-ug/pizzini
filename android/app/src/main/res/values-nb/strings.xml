@@ -288,7 +288,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Legg til noen kontakter først. Grupper kan bare invitere personer du har lagt til med QR-kode ansikt til ansikt."</string>
     <string name="passcode_56c371">"Kode"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Koden må være minst %1$d tegn."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Koden er låst for godt etter for mange mislykkede forsøk. Installer appen på nytt for å komme inn igjen."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Lim inn kontakt fra utklippstavlen"</string>
     <string name="pasted_not_yet_verified_1da517">"Limt inn, ikke verifisert ennå"</string>
     <string name="pause_voice_message_bc3690">"Sett talemeldingen på pause"</string>
@@ -584,6 +583,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Du bekreftet dette sikkerhetsnummeret med %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Du slettet denne meldingen"</string>
     <string name="you_re_added_as_admin_443686">"Du blir automatisk admin. Maks. %1$d medlemmer per gruppe."</string>
+    <string name="you_re_already_paired_with_a13398">"Du har allerede lagt til %1$s. Pizzini sendte nøkkelpakken din på nytt i tilfelle den ikke kom fram første gang."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Du skannet QR-koden til %1$s på denne enheten. Sammenlign sikkerhetsnummeret for å oppgradere til full tillit."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du ble lagt til i denne gruppen av en admin du har lagt til som kontakt med QR-kode. Når du blir med, lages en avsendernøkkelkjede på denne enheten og sendes til de andre medlemmene, slik at de kan dekryptere meldingene dine."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Samtalene og kontaktene dine er her. Den gamle telefonen slettes."</string>

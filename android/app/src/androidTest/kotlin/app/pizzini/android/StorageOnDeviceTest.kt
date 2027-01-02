@@ -61,7 +61,7 @@ class StorageOnDeviceTest {
         assertFalse(o.storage.hasIdentity())
         val store = PizziniEngine.createIdentity(o.storage)
         val db = o.storage.database!!
-        assertEquals(6, db.schemaVersion())
+        assertEquals(7, db.schemaVersion())
         assertTrue(db.integrityOk())
         o.storage.saveState("push", byteArrayOf(1, 2, 3))
         store.close()

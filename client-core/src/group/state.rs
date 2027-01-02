@@ -130,6 +130,8 @@ pub struct ChatGroup {
     /// Transient, never stored: the state before each of the last [`UNDO_DEPTH`] applied operations, so that a contested
     /// epoch can be decided by the fork rule (PROTOCOL 13.3 step 3). Not part of equality.
     pub undo: UndoLog,
+    /// Transient, never stored: what each member's chain heads said recently (PROTOCOL 13.6). Not part of equality.
+    pub head_records: super::head::HeadRecords,
     /// The group is on version 3 from its Create on: every operation and bootstrap carries the post-quantum block, and none
     /// without it is taken (docs/PROTOCOL.md 13.10). Never changes.
     pub pq: bool,
@@ -147,18 +149,73 @@ pub(crate) struct GroupCore {
     pub last_op_digest: Digest,
 }
 
-/// Rank of an operation at a contested epoch: smaller wins. Operations that take authority away (RemoveMember,
-/// DemoteAdmin) outrank every other kind, so a removed admin cannot undo his own removal by an op he made at the same
-/// epoch; within a class the lower BLAKE3 digest of the signed bytes wins.
-pub type ForkRank = (u8, Digest);
+/// Seniority of an active member: `(joined_at_epoch, flag, peer_id)`, smaller is older. The flag is 0 for the row whose
+/// `added_by` is the member himself (only the founder), 1 for everybody else, so the founder outranks the members he
+/// created the group with. The peer id settles the rest (a fixed order nobody can choose later).
+pub type Seniority = (u64, u8, PeerId);
 
-/// `fork_rank` of an op (PROTOCOL 13.3).
-pub fn fork_rank(kind: &GroupOpKind, digest: &Digest) -> ForkRank {
-    let class = match kind {
+/// Rank of an operation at a contested epoch: smaller wins. The fields compare in this order: the tier of the author
+/// (admin before member), his seniority in the state before the epoch, the class of the operation (taking authority away
+/// before everything else) and last the BLAKE3 digest of the signed bytes. The sender can grind the digest by signing
+/// again, so it only decides between two operations of the same author and class; the seniority comes from the member
+/// rows every member holds (they are part of the member set root), so the sender cannot change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ForkRank {
+    pub tier: u8,
+    pub seniority: Seniority,
+    pub class: u8,
+    pub digest: Digest,
+}
+
+impl ForkRank {
+    /// Loses against every real rank. Only a guard where no rank can be computed; an applied op always has one.
+    pub const WORST: ForkRank = ForkRank { tier: u8::MAX, seniority: (u64::MAX, u8::MAX, [u8::MAX; 33]), class: u8::MAX, digest: [u8::MAX; 32] };
+}
+
+/// Seniority of an active member in `rows`, `None` for a removed or unknown peer (pending members count as active).
+pub fn seniority(rows: &[GroupMember], peer: &PeerId) -> Option<Seniority> {
+    let row = rows.iter().find(|m| &m.peer_id == peer && m.status != MemberStatus::Removed)?;
+    let flag = if row.added_by.as_ref() == Some(peer) { 0 } else { 1 };
+    Some((row.joined_at_epoch, flag, *peer))
+}
+
+/// Is `peer` an active admin in `rows`?
+pub fn is_admin(rows: &[GroupMember], peer: &PeerId) -> bool {
+    rows.iter().any(|m| &m.peer_id == peer && m.role == GroupRole::Admin && m.status != MemberStatus::Removed)
+}
+
+/// May `operator` sign `kind` in the state `rows`? A rotation by any active member, Create never, everything else by an
+/// admin. An admin can only remove or demote an admin who has been in the group longer than he has (or himself), and only
+/// promote somebody who joined later: a removed admin could otherwise answer with a removal of his own at the same epoch,
+/// and which of the two wins would be decided by a digest the sender grinds.
+pub fn authorised_in(rows: &[GroupMember], operator: &PeerId, kind: &GroupOpKind) -> bool {
+    match kind {
+        GroupOpKind::Create { .. } => false,
+        GroupOpKind::RotateSenderKey { .. } => seniority(rows, operator).is_some(),
+        GroupOpKind::RemoveMember { peer_id: target } | GroupOpKind::DemoteAdmin { peer_id: target } => {
+            is_admin(rows, operator)
+                && (target == operator || !is_admin(rows, target) || seniority(rows, operator) < seniority(rows, target))
+        }
+        GroupOpKind::PromoteAdmin { peer_id: target } => {
+            // A target who already is an admin, or is not active, is left to the mutation (a no-op or a refusal, as before).
+            is_admin(rows, operator)
+                && (target == operator
+                    || is_admin(rows, target)
+                    || seniority(rows, target).is_none()
+                    || seniority(rows, operator) < seniority(rows, target))
+        }
+        _ => is_admin(rows, operator),
+    }
+}
+
+/// `fork_rank` of an op signed in the state `rows` (PROTOCOL 13.3), `None` if its author is not active there.
+pub fn fork_rank(rows: &[GroupMember], op: &GroupOp, digest: &Digest) -> Option<ForkRank> {
+    let seniority = seniority(rows, &op.operator_identity)?;
+    let class = match op.kind {
         GroupOpKind::RemoveMember { .. } | GroupOpKind::DemoteAdmin { .. } => 0,
         _ => 1,
     };
-    (class, *digest)
+    Some(ForkRank { tier: if is_admin(rows, &op.operator_identity) { 0 } else { 1 }, seniority, class, digest: *digest })
 }
 
 /// One applied operation and the state before it.
@@ -206,7 +263,8 @@ impl UndoLog {
     pub fn lost_count(&self) -> usize {
         self.lost.len()
     }
-    pub(crate) fn note_lost(&mut self, d: Digest) {
+    /// Remember the digest of an op that lost a contested epoch (the group walks and the shared vectors feed it directly).
+    pub fn note_lost(&mut self, d: Digest) {
         if !self.lost.contains(&d) {
             self.lost.push(d);
             if self.lost.len() > LOST_DIGESTS_KEPT {
@@ -246,6 +304,7 @@ impl ChatGroup {
             pending_invitation: true,
             recent_op_digests: BTreeMap::from([(current_epoch, last_op_digest)]),
             undo: UndoLog::default(),
+            head_records: Default::default(),
             pq: false,
         }
     }

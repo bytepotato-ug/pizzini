@@ -94,8 +94,8 @@ async fn write_full_state() {
         peer_id.copy_from_slice(owner);
         let mut chain_id = [0u8; 16];
         chain_id[..4].copy_from_slice(&n.to_be_bytes());
-        let reg = chain_validator_store::ChainRegistration { peer_id, chain_id, root: rand::random(), length: 1000 };
-        chains.register_for(reg, 1, Tier::Established).unwrap();
+        let reg = chain_validator_store::ChainRegistration { peer_id, chain_id, root: rand::random(), length: 1000, step_version: 0 };
+        chains.register_for(reg, 1, Tier::Established, encrypted_file::unix_now()).unwrap();
         n += 1;
         if chains.len() >= chain_validator_store::MAX_TOTAL_CHAINS || n > 120_000 {
             break 'chains;

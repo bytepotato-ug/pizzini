@@ -10,6 +10,7 @@
 		3DD827FC2FAE791900977B79 /* PizziniCryptoCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3DD827FB2FAE791900977B79 /* PizziniCryptoCore */; };
 		3DDB0001000000000000DB01 /* PizziniDB in Frameworks */ = {isa = PBXBuildFile; productRef = 3DDB0001000000000000DB02 /* PizziniDB */; };
 		7E5E000000000002C0000001 /* pizziniNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7E5E000000000001D0000001 /* pizziniNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7E37000000000002A0000001 /* transparency-log.ndjson in Resources */ = {isa = PBXBuildFile; fileRef = 7E37000000000001A0000001 /* transparency-log.ndjson */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,6 +56,7 @@
 		3DA1C5EF2FAE69AB00B75E2A /* pizziniTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = pizziniTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3DA1C5F92FAE69AB00B75E2A /* pizziniUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = pizziniUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E5E000000000001D0000001 /* pizziniNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = pizziniNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E37000000000001A0000001 /* transparency-log.ndjson */ = {isa = PBXFileReference; lastKnownFileType = text; name = "transparency-log.ndjson"; path = "../transparency-log.ndjson"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -141,6 +143,7 @@
 			isa = PBXGroup;
 			children = (
 				3DA1C5E42FAE69AA00B75E2A /* pizzini */,
+				7E37000000000001A0000001 /* transparency-log.ndjson */,
 				7E5E000000000001C0000001 /* pizziniNotificationService */,
 				3DA1C5F22FAE69AB00B75E2A /* pizziniTests */,
 				3DA1C5FC2FAE69AB00B75E2A /* pizziniUITests */,
@@ -343,6 +346,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7E37000000000002A0000001 /* transparency-log.ndjson in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

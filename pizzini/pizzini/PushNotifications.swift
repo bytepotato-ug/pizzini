@@ -62,14 +62,17 @@ final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificati
         // hit a force-unwrap. A failure here is fatal for app
         // function — surface it through the same diagnostic banner
         // path used for other unrecoverable startup errors.
-        do {
-            try Storage.bootstrap()
-        } catch {
-            pushLog.fault("Storage.bootstrap failed: \(String(describing: error), privacy: .private)")
-        }
+        // Never throws: a Keychain that cannot be read yet leaves the start waiting (`Storage.startupState`), and the
+        // triggers armed below open the store later without deleting anything.
+        Storage.bootstrapIfNeeded()
+        Storage.startRetryRoundIfWaiting()
+        Storage.installStartupTriggers()
         // A crash or a force quit can leave a half-recorded voice message
         // in the temporary folder; remove any at launch.
         VoiceNoteRecorder.purgeTemporaryFiles()
+        // Likewise for the original of a picked photo or file that was never
+        // sent or discarded.
+        AttachmentStaging.purge()
         // Tor bootstrap is owned by RelayClient.startTorConnection on
         // ChatStore.init → connectRelay. We don't kick it earlier
         // here: cold-launch correctness comes from
@@ -91,7 +94,10 @@ final class AppDelegate: NSObject, PlatformApplicationDelegate, UNUserNotificati
         // is nil) and leak to a screenshot taken in that ~1-2 frame
         // window. One offscreen UIView render is cheap; running it
         // inline here closes that window.
-        SecureScreenshotSelfTest.runIfNeeded(store: ChatStore.shared)
+        // (A store that is still waiting for the Keychain has no saved verdict to read or write: the test runs when it resumes.)
+        if !ChatStore.shared.awaitingStorage {
+            SecureScreenshotSelfTest.runIfNeeded(store: ChatStore.shared)
+        }
         // Window-level screenshot mask: reparents each scene's main
         // window under a secure UITextField's layer, so the entire app
         // (including pushed views, sheets, full-screen covers — any
@@ -295,12 +301,11 @@ extension AppDelegate {
     /// when the `App` is, before any window).
     @MainActor
     static func performMacStartup() {
-        do {
-            try Storage.bootstrap()
-        } catch {
-            pushLog.fault("Storage.bootstrap failed: \(String(describing: error), privacy: .private)")
-        }
+        Storage.bootstrapIfNeeded()
+        Storage.startRetryRoundIfWaiting()
+        Storage.installStartupTriggers()
         VoiceNoteRecorder.purgeTemporaryFiles()
+        AttachmentStaging.purge()
         // No state restoration: a restored window would reopen on the chat
         // that was showing, behind no lock (docs/MAC.md).
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")

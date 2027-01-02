@@ -29,10 +29,11 @@ private let dbKeyLog = Logger(subsystem: "app.pizzini", category: "dbkey")
 ///    ciphertext lives in Keychain under `Self.wrapAccount`; the SE key
 ///    handles live under `Self.enclaveTag` (P-256) and
 ///    `Self.kemAccount` (ML-KEM). All are tagged
-///    `AfterFirstUnlockThisDeviceOnly` so the existing offline-push
-///    pipeline (notification service extension wakes up to update the
-///    badge while the app is force-quit) keeps working without
-///    user biometry.
+///    `AfterFirstUnlockThisDeviceOnly` because the main app opens its
+///    database during a background refresh while the phone is locked.
+///    The notification service extension is not the reason: it never
+///    reads the Keychain. Nothing here is bound to the app code or to
+///    biometry, so the chain is readable after the first unlock.
 ///
 /// 2. **Argon2id stretch.** The unwrapped seed is mixed with a
 ///    Keychain-resident `salt` (32 random bytes) under Argon2id with
@@ -57,6 +58,8 @@ enum DBKey {
         case unwrapFailed
         case keychainWriteFailed
         case missingMaterial
+        /// A Keychain row could not be read (not: is not there). Nothing was created or changed.
+        case keychainUnavailable(OSStatus)
     }
 
     /// Keychain account for the SE-wrapped seed ciphertext. Distinct
@@ -214,7 +217,8 @@ enum DBKey {
     /// return value.
     @discardableResult
     private static func secureDeleteKeychainSlot(account: String) -> Bool {
-        if let existing = Keychain.read(account: account) {
+        // Best effort: the delete below is what counts, so an unreadable row is simply deleted without the overwrite.
+        if let existing = Keychain.lookup(account: account).data {
             var noise = [UInt8](repeating: 0, count: max(existing.count, 16))
             let rc = SecRandomCopyBytes(kSecRandomDefault, noise.count, &noise)
             if rc == errSecSuccess {
@@ -227,9 +231,34 @@ enum DBKey {
     /// Convenience: True iff the SE-wrap exists. Used by the
     /// migration runner to tell "first launch with SQLCipher" from
     /// "ordinary re-launch".
-    static var isInitialized: Bool {
-        Keychain.read(account: wrapAccount) != nil
-            && Keychain.read(account: saltAccount) != nil
+    static var isInitialized: Bool { keyMaterialState == .present }
+
+    /// What the Keychain says about the database key material. Anything that
+    /// deletes or creates because key material is missing must act on
+    /// `.absent` only: `.unavailable` means a row could not be read (for
+    /// example before the first unlock after a restart), not that it is gone.
+    enum KeyMaterialState: Equatable {
+        /// The wrap row and the salt row are both there.
+        case present
+        /// Definitively not initialized: the wrap row is not found, or it is found and the salt row is not.
+        case absent
+        /// A lookup that the decision needs was not readable.
+        case unavailable(OSStatus)
+    }
+
+    static var keyMaterialState: KeyMaterialState { keyMaterialState(lookup: { Keychain.lookup(account: $0) }) }
+
+    static func keyMaterialState(lookup: (String) -> KeychainLookup) -> KeyMaterialState {
+        switch lookup(wrapAccount) {
+        case .unavailable(let status): return .unavailable(status)
+        case .notFound: return .absent
+        case .found:
+            switch lookup(saltAccount) {
+            case .found: return .present
+            case .notFound: return .absent
+            case .unavailable(let status): return .unavailable(status)
+            }
+        }
     }
 
     // MARK: - SE-backed seed wrap
@@ -238,7 +267,7 @@ enum DBKey {
     /// P-256 key, and the Secure Enclave ML-KEM-1024 factory where the OS
     /// has one (iOS 26 / macOS 26). Below that the factory is nil and the
     /// manager keeps the P-256-only ECIES wrap, exactly as before.
-    static func wrapManager() -> DBKeyWrapManager {
+    nonisolated static func wrapManager() -> DBKeyWrapManager {
         var factory: DBKeyKEMFactory?
         if #available(iOS 26.0, macOS 26.0, *) {
             factory = SecureEnclaveMLKEM1024Factory()
@@ -249,15 +278,57 @@ enum DBKey {
             kemAccount: kemAccount,
             p256: enclavePrivateKey,
             kemFactory: factory,
+            failures: hybridFailures,
         )
     }
+
+    /// Last reason the hybrid wrap could not be set up in this process.
+    static let hybridFailures = HybridFailureLog()
 
     /// Which format the seed wrap currently has. For diagnostics and tests.
     static var wrapFormat: DBKeyWrapManager.Format { wrapManager().format() }
 
-    private static func unwrapOrCreateSeed() throws -> Data {
+    /// What the settings screen shows about the stored key's protection.
+    static var wrapStatus: WrapStatus { wrapManager().status() }
+
+    nonisolated static func unwrapOrCreateSeed() throws -> Data {
         // PZ-M9: the returned seed is wiped by the caller (`deriveKey`).
         try wrapManager().unwrapOrCreateSeed()
+    }
+
+    /// Domain separation for the attachment sealing key. The version is part
+    /// of the string so a later format can derive an unrelated key.
+    nonisolated static let attachmentSealingInfo = "pizzini.attachment-seal.v1"
+
+    /// The key that seals attachment files on disk. It comes from the same
+    /// seed as the database key, so the wipe (which deletes the wrap row the
+    /// seed is recovered from, see `eraseKeyMaterial`) makes every sealed file
+    /// unreadable in one step. The seed does not change when the at-rest key
+    /// is rotated (only the salt does), so files stay readable across weekly
+    /// rotations. `wrap` is a seam for tests.
+    nonisolated static func deriveAttachmentSealingKey(
+        wrap: DBKeyWrapManager = wrapManager(),
+    ) throws -> SymmetricKey {
+        var seed = try wrap.unwrapOrCreateSeed()
+        defer {
+            // The plaintext seed is only needed for the one derivation.
+            seed.withUnsafeMutableBytes { ptr in
+                if let base = ptr.baseAddress {
+                    _ = memset(base, 0, ptr.count)
+                }
+            }
+        }
+        return attachmentSealingKey(fromSeed: seed)
+    }
+
+    /// Pure derivation step: HKDF-SHA256 over the seed, empty salt, fixed info.
+    nonisolated static func attachmentSealingKey(fromSeed seed: Data) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: seed),
+            salt: Data(),
+            info: Data(attachmentSealingInfo.utf8),
+            outputByteCount: 32,
+        )
     }
 
     private static func enclavePrivateKey() throws -> SecKey {
@@ -292,12 +363,13 @@ enum DBKey {
         // Access control:
         //   - `.privateKeyUsage`     allow the SE key to participate
         //                            in `SecKeyCreateDecryptedData`.
-        //   - accessibility tier matches the rest of Pizzini's
-        //     Keychain posture: after first unlock, this device
-        //     only. Choosing a stricter tier (e.g.
-        //     `.devicePasscode`) would block the notification
-        //     service extension's badge math path because it runs
-        //     during APNs wake-up — pre any biometric prompt.
+        //   - accessibility tier: after first unlock, this device
+        //     only, because the main app's background refresh
+        //     opens the database while the phone is locked. A
+        //     stricter tier (e.g. `.devicePasscode`, or
+        //     when-unlocked) would make that refresh wait for the
+        //     next unlock. The notification service extension does
+        //     not read the Keychain and plays no part in this.
         var acError: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
             kCFAllocatorDefault,
@@ -352,8 +424,12 @@ enum DBKey {
     // MARK: - Salt + params
 
     private static func loadOrCreateSalt() throws -> Data {
-        if let salt = Keychain.read(account: saltAccount), salt.count >= 16 {
-            return salt
+        // A salt that cannot be read must not be replaced: the new one would
+        // make every key derived so far (and the database it keys) unreachable.
+        switch Keychain.lookup(account: saltAccount) {
+        case .found(let salt) where salt.count >= 16: return salt
+        case .unavailable(let status): throw DBKeyError.keychainUnavailable(status)
+        case .found, .notFound: break
         }
         var bytes = [UInt8](repeating: 0, count: 32)
         let rc = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -368,7 +444,11 @@ enum DBKey {
     }
 
     private static func persistParamsIfMissing(_ params: Argon2id.Params) throws {
-        if Keychain.read(account: paramsAccount) != nil { return }
+        switch Keychain.lookup(account: paramsAccount) {
+        case .found: return
+        case .unavailable(let status): throw DBKeyError.keychainUnavailable(status)
+        case .notFound: break
+        }
         let stored = StoredParams(
             memoryKiB: params.memoryKiB,
             timeIterations: params.timeIterations,
@@ -421,7 +501,8 @@ enum DBKey {
     /// `Argon2id.Params` directly rather than the Keychain round-trip.
     static func loadStoredParams() -> Argon2id.Params {
         guard
-            let data = Keychain.read(account: paramsAccount),
+            // Unreadable falls back to the production preset, the only one accepted anyway, and nothing is written.
+            let data = Keychain.lookup(account: paramsAccount).data,
             let stored = try? JSONDecoder().decode(StoredParams.self, from: data)
         else {
             return .production
@@ -455,10 +536,12 @@ enum DBKey {
     /// the user a fresh salt that's not reachable to any
     /// pre-install Keychain reader.
     static func rotationDue(now: Date = Date()) -> Bool {
-        guard let bytes = Keychain.read(account: lastRotationAccount),
-              bytes.count == MemoryLayout<UInt64>.size
-        else {
-            return true
+        let bytes: Data
+        switch Keychain.lookup(account: lastRotationAccount) {
+        case .found(let d) where d.count == MemoryLayout<UInt64>.size: bytes = d
+        // Not readable now: do not start a rotation that cannot write its staging rows either.
+        case .unavailable: return false
+        case .found, .notFound: return true
         }
         let epoch = bytes.withUnsafeBytes { raw -> UInt64 in
             let beValue = raw.loadUnaligned(as: UInt64.self)
@@ -568,9 +651,11 @@ enum DBKey {
     /// the symptom of a rotation crash between `db.rekey` and the
     /// salt promotion. Returns nil if no staged salt is present.
     static func deriveKeyWithStagedSalt(params: Argon2id.Params = .production) throws -> Data? {
-        guard let stagedSalt = Keychain.read(account: stagedSaltAccount),
-              stagedSalt.count >= 16 else {
-            return nil
+        let stagedSalt: Data
+        switch Keychain.lookup(account: stagedSaltAccount) {
+        case .found(let d) where d.count >= 16: stagedSalt = d
+        case .unavailable(let status): throw DBKeyError.keychainUnavailable(status)
+        case .found, .notFound: return nil
         }
         let seed = try unwrapOrCreateSeed()
         return try Argon2id.derive(
@@ -587,7 +672,7 @@ enum DBKey {
     /// directly. Best-effort: a failure here just means the next
     /// launch repeats the staged-salt recovery.
     static func promoteStagedSalt() {
-        guard let stagedSalt = Keychain.read(account: stagedSaltAccount) else { return }
+        guard let stagedSalt = Keychain.lookup(account: stagedSaltAccount).data else { return }
         if Keychain.write(stagedSalt, account: saltAccount) {
             Keychain.delete(account: stagedSaltAccount)
         }

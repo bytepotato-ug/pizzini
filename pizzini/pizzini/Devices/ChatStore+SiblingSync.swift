@@ -280,14 +280,6 @@ extension ChatStore {
         }
     }
 
-    private static func source(_ b: UInt8) -> ContactSource {
-        switch b {
-        case 0: .qrScan
-        case 1: .pastedText
-        default: .unknown
-        }
-    }
-
     // MARK: - accountSync (0x16): receiving
 
     /// The limits live in `AccountSyncRules` (replayed by the Rust client core); these names stay for the callers.
@@ -326,12 +318,18 @@ extension ChatStore {
                 alreadyBlocked: state.blockedIdentities.contains(identity), blockedCount: state.blockedIdentities.count,
             ) else { return }
             if blocked { blockIdentity(identity, syncToSiblings: false) } else { unblockIdentity(identity, syncToSiblings: false) }
-        case let .contactAdded(identity, source, addedAt, name, list):
-            addContactFromSibling(identity: identity, source: Self.source(source), addedAtMillis: addedAt, name: name, listWire: list)
+        case let .contactAdded(identity, _, addedAt, name, list):
+            // The origin the sibling names is not taken: a sibling cannot make a contact look as if it was met in person here.
+            addContactFromSibling(identity: identity, source: .pastedText, addedAtMillis: addedAt, name: name, listWire: list)
         case .contactChanged(let s):
             applied = applyContactChange(s)
         case .contactRemoved(let identity):
-            guard identity != own, let idx = contactIndex(forIdentity: identity) else { return }
+            guard identity != own else { return }
+            guard let idx = contactIndex(forIdentity: identity) else {
+                // Already gone here, but the register may still hold chains issued to it.
+                revokeIssuedChains(of: identity)
+                return
+            }
             deleteContact(state.contacts[idx], syncToSiblings: false)
         case let .groupDecision(groupId, decision):
             switch decision {
@@ -369,7 +367,7 @@ extension ChatStore {
                 if let a = row.attachment { eraseAttachmentFile(of: a) }
             }
             state.contacts[idx].lastMessageAt = state.contacts[idx].log.last?.timestamp
-            state.contacts[idx].lastSeenAt = max(state.contacts[idx].lastSeenAt ?? cutoff, min(cutoff, Date()))
+            state.contacts[idx].lastSeenAt = AccountSyncRules.lastSeenAfterClear(held: state.contacts[idx].lastSeenAt, cutoff: cutoff, now: Date())
             Storage.upsertContact(state.contacts[idx])
         case .group(let gid):
             guard let gIdx = groupIndex(forId: gid) else { return }
@@ -380,7 +378,7 @@ extension ChatStore {
                 if let a = row.attachment { eraseAttachmentFile(of: a) }
             }
             state.groups[gIdx].lastMessageAt = state.groups[gIdx].log.last?.timestamp
-            state.groups[gIdx].lastSeenAt = max(state.groups[gIdx].lastSeenAt ?? cutoff, min(cutoff, Date()))
+            state.groups[gIdx].lastSeenAt = AccountSyncRules.lastSeenAfterClear(held: state.groups[gIdx].lastSeenAt, cutoff: cutoff, now: Date())
             Storage.upsertGroup(state.groups[gIdx])
         }
         refreshAppBadge()
@@ -424,6 +422,7 @@ extension ChatStore {
             try? session.applyDeviceList(owner: identity, signed: listWire)
             syncDeviceListFromCore(owner: identity)
         }
+        if let idx = contactIndex(forIdentity: identity) { appendSystem(AccountSyncRules.siblingAddedRowText(), to: idx) }
         persistSession()
         refreshAppBadge()
         if let idx = contactIndex(forIdentity: identity), relayState == .connected {
@@ -438,8 +437,8 @@ extension ChatStore {
               let idx = contactIndex(forIdentity: s.identity) else { return false }
         let name = s.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { state.contacts[idx].displayName = name }
-        state.contacts[idx].verifiedAt = s.verifiedAtMillis == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(s.verifiedAtMillis) / 1000)
-        state.contacts[idx].mutedAt = s.mutedAtMillis == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(s.mutedAtMillis) / 1000)
+        // verifiedAt and mutedAt are read and dropped: verification is a comparison made on this device, and the
+        // mute is per device (the Rust client core never took either). Senders still write their own values.
         state.contacts[idx].ttlSeconds = s.ttlSeconds
         state.contacts[idx].readReceiptsMode = Self.receiptsMode(s.receiptsMode)
         Storage.upsertContact(state.contacts[idx])

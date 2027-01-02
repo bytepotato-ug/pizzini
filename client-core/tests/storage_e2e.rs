@@ -298,7 +298,7 @@ async fn restart_keeps_the_ratchet_the_chain_the_rows_and_the_outbox() {
     send_and_settle(&mut b, &mut a2, "and back again").await;
     assert!(a2.m.flush_state());
     assert_eq!(a2.m.rows(&b.id).len(), 5);
-    assert_eq!(store2.user_version().unwrap(), 6);
+    assert_eq!(store2.user_version().unwrap(), 7);
 }
 
 #[tokio::test]

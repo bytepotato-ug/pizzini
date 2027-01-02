@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use common::{fast_timing, Relay};
 use pizzini_client_core::actions::{RowKind, Side};
-use pizzini_client_core::client::{Client, ClientConfig};
+use pizzini_client_core::client::{Client, ClientConfig, LinkState};
 use pizzini_client_core::connector::{BoxStream, ConnectFuture, Connector};
 use pizzini_client_core::envelope::Inner;
 use pizzini_client_core::fleet::RelayDescriptor;
@@ -379,6 +379,14 @@ async fn trio_with_two_admins(relays: &[(String, u16)]) -> (Peer, Peer, Peer, Pe
     let b2 = link_second_device(&b1, "B2", relays, &[&a, &c]).await;
     eventually(60, "A and C learn B's list", || a.m.devices_of(&b1.id) == vec![1, 2] && c.m.devices_of(&b1.id) == vec![1, 2]).await;
     eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+    // The first contact with a second device makes A, B and C dial their relays again with protocol 4
+    // (`reconnect_if_protocol_changed`). Until that has settled, creating a group is refused with NoRelayReady, and a frame that
+    // the relay is just writing to a connection being closed is gone: a relay queues for the offline, it does not repeat what
+    // it has written (PROTOCOL 9.4). This file tests the operation chain, so it starts on settled links.
+    eventually(60, "every link runs protocol 4", || {
+        [&a, &b1, &b2, &c].iter().all(|p| p.client.links().iter().all(|l| l.state() == LinkState::Connected && l.wire_version().is_some_and(|v| v >= 4)))
+    })
+    .await;
     let gid = a.m.create_group("Admins", &[b1.id.clone(), c.id.clone()]).await.expect("create");
     for p in [&b1, &b2, &c] {
         let what = format!("{} holds the invitation", p.name);
@@ -607,4 +615,21 @@ async fn a_group_leg_in_its_jitter_does_not_lose_to_a_text_sent_meanwhile() {
     let (r, _) = b.expect_text(&aid, "one to one meanwhile").await;
     b.m.confirm_received(r).await.unwrap();
     eventually(30, "B reads the group text", || has(&b, &gid, "group text in its jitter")).await;
+}
+
+/// The messenger refuses before signing: the younger admin B can neither remove nor demote the founder A, and nothing
+/// reaches the group. The refusal names its reason, which the FFI passes on as text.
+#[tokio::test]
+async fn a_younger_admin_is_refused_removing_or_demoting_the_founder_before_signing() {
+    use pizzini_client_core::messenger::MessengerError;
+    let (_r, relays) = one_relay();
+    let (a, b1, _b2, _c, gid) = trio_with_two_admins(&relays).await;
+    let epoch = a.m.group(&gid).unwrap().current_epoch;
+    let r = b1.m.remove_from_group(&gid, &a.id).await;
+    assert!(matches!(&r, Err(MessengerError::GroupRefused(why)) if why == "TargetOutranksYou"), "{r:?}");
+    let r = b1.m.demote_from_admin(&gid, &a.id).await;
+    assert!(matches!(&r, Err(MessengerError::GroupRefused(why)) if why == "TargetOutranksYou"), "{r:?}");
+    assert_eq!(b1.m.group(&gid).unwrap().current_epoch, epoch, "nothing was signed");
+    // The founder may step down, the other way round is fine: A demotes B.
+    a.m.demote_from_admin(&gid, &b1.id).await.expect("the older admin demotes the younger one");
 }

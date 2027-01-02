@@ -221,7 +221,8 @@ private enum FixtureBuilder {
 
         let built: Built
         if version == 6 {
-            let store = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: key)
+            // The v6 fixture is a historic version: stop at 6 so later migrations do not change its dump.
+            let store = try SQLiteStorage._bootstrapForTesting(path: path, rawKey: key, migrateTo: 6)
             try populateV6(store)
             built = try finish(store.db)
             SQLiteStorage._resetForTesting()
@@ -654,7 +655,7 @@ struct StorageFixtureTests {
         cipher["key_form"] = "raw 32 bytes, passed to sqlite3_key_v2 as x'<64 hex>' (no PBKDF2 on the key)"
         cipher["opening_pragmas_in_order"] = [
             "cipher_memory_security=ON", "foreign_keys=ON", "secure_delete=ON",
-            "journal_mode=WAL", "synchronous=FULL", "busy_timeout=5000",
+            "trusted_schema=OFF", "cell_size_check=ON", "journal_mode=WAL", "synchronous=FULL", "busy_timeout=5000",
         ]
         try FixtureOutput.write(cipher, dir.appendingPathComponent("cipher.json"))
 
@@ -684,7 +685,7 @@ struct StorageFixtureTests {
         let copy = tmp.appendingPathComponent("v1-copy.db")
         try FileManager.default.copyItem(at: original, to: copy)
 
-        let store = try SQLiteStorage._bootstrapForTesting(path: copy.path, rawKey: FixtureLayout.key)
+        let store = try SQLiteStorage._bootstrapForTesting(path: copy.path, rawKey: FixtureLayout.key, migrateTo: 6)
         let migrated = try FixtureDump.canonical(FixtureDump.dump(store.db))
         // Application loaders must work on the migrated file.
         #expect(try store.loadContacts().count == 2)
@@ -733,6 +734,29 @@ struct StorageFixtureTests {
         }
     }
 
+    @Test("the committed v6 database opens at the current schema: issued_chains is added empty, every other table unchanged")
+    func v6DatabaseMigratesToCurrent() throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pizzini-fixture-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let copy = tmp.appendingPathComponent("v6-copy.db")
+        try FileManager.default.copyItem(at: FixtureLayout.ios.appendingPathComponent("v6.db"), to: copy)
+
+        let store = try SQLiteStorage._bootstrapForTesting(path: copy.path, rawKey: FixtureLayout.key)
+        defer { SQLiteStorage._resetForTesting() }
+        let now = try FixtureDump.canonical(FixtureDump.dump(store.db))
+        #expect(now["user_version"] as? Int == Int(Schema.currentVersion))
+        var tables = now["tables"] as! [String: Any]
+        #expect(FixtureDump.rowCount(now, "issued_chains") == 0)
+        #expect(tables.removeValue(forKey: "issued_chains") != nil)
+
+        let url = FixtureLayout.ios.appendingPathComponent("v6.dump.json")
+        let committed = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        let comparable: [String: Any] = ["user_version": committed["user_version"] as Any, "tables": tables]
+        #expect(FixtureDump.firstDifference(committed, comparable) == nil, "\(FixtureDump.firstDifference(committed, comparable) ?? "")")
+        #expect(try store.loadContacts().count == FixtureDump.rowCount(committed, "contacts"))
+    }
+
     @Test(
         "reads a database written by Rust and requires the same dump",
         .enabled(if: FileManager.default.fileExists(atPath: FixtureLayout.rustDB.path)),
@@ -767,7 +791,8 @@ struct StorageFixtureTests {
             key = Data(bytes)
         }
 
-        let store = try SQLiteStorage._bootstrapForTesting(path: copy.path, rawKey: key)
+        // The Rust fixture is a schema 6 file: compare it as such, a newer Swift schema is tested separately.
+        let store = try SQLiteStorage._bootstrapForTesting(path: copy.path, rawKey: key, migrateTo: 6)
         defer { SQLiteStorage._resetForTesting() }
 
         // (i) The same neutral dump, exactly.

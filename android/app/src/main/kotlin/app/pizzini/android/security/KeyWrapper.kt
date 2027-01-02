@@ -4,10 +4,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
@@ -30,6 +33,12 @@ interface KeyWrapper {
 
     /** True while the wrapping key still exists. A duress wipe checks this after [destroy]: a key that is still there is not erased. */
     fun keyExists(): Boolean = false
+
+    /**
+     * False when the wrapping key was created without `setUnlockedDeviceRequired` although this wrapper is meant to have it (the
+     * platform refused the property). Only a key created in this process can tell; an older key reports true.
+     */
+    fun achievedUnlockedRequired(): Boolean = true
 }
 
 /** Why a wrapping key could not be used right now. */
@@ -78,11 +87,26 @@ class KeystoreKeyWrapper(
 
     private val store: KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
+    /** Set by [generate]: whether the key it made carries `setUnlockedDeviceRequired`. Null while no key was made in this process. */
+    @Volatile
+    private var achievedUnlocked: Boolean? = null
+
+    /** A Keystore service that answers with an error is not a missing key: the callers sort the exception, this only reads. */
     @Synchronized
     private fun existingKey(): SecretKey? = store.getKey(alias, null) as? SecretKey
 
     @Synchronized
-    private fun key(): SecretKey = existingKey() ?: generate()
+    private fun key(): SecretKey = try {
+        existingKey() ?: generate()
+    } catch (e: KeyUnavailableException) {
+        throw e
+    } catch (e: GeneralSecurityException) {
+        throw KeystoreErrors.unavailable("could not read the wrapping key", e)
+    } catch (e: RuntimeException) {
+        throw KeystoreErrors.unavailable("could not read the wrapping key", e)
+    }
+
+    override fun achievedUnlockedRequired(): Boolean = achievedUnlocked ?: true
 
     private fun spec(strongBox: Boolean, unlockedRequired: Boolean): KeyGenParameterSpec {
         val b = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -112,7 +136,10 @@ class KeystoreKeyWrapper(
             try {
                 val gen = javax.crypto.KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
                 gen.init(spec(strongBox, unlocked))
-                return gen.generateKey()
+                val made = gen.generateKey()
+                // Report the step that worked, so a silent drop below the wanted protection can be shown instead of hidden.
+                achievedUnlocked = unlocked || !unlockedRequired
+                return made
             } catch (e: StrongBoxUnavailableException) {
                 last = e
             } catch (e: GeneralSecurityException) {
@@ -133,28 +160,14 @@ class KeystoreKeyWrapper(
             val ct = cipher.doFinal(key)
             return byteArrayOf(version, iv.size.toByte()) + iv + ct
         } catch (e: GeneralSecurityException) {
-            throw KeyUnavailableException("could not wrap the key", e)
+            throw KeystoreErrors.unavailable("could not wrap the key", e)
+        } catch (e: RuntimeException) {
+            // Some Keystore services answer with a ProviderException or similar instead of a checked one; none of it is final.
+            throw KeystoreErrors.unavailable("could not wrap the key", e)
         }
     }
 
-    override fun unwrap(wrapped: ByteArray): ByteArray {
-        if (wrapped.size < 2 || wrapped[0] != version) throw SealException("not a wrapped key")
-        val ivLen = wrapped[1].toInt() and 0xFF
-        if (wrapped.size < 2 + ivLen + 16) throw SealException("wrapped key too short")
-        try {
-            val cipher = Cipher.getInstance(TRANSFORM)
-            // Never create a key here: a missing key means the data cannot be opened, not that a new one should be made.
-            val existing = existingKey() ?: throw SealException("the wrapping key is gone")
-            cipher.init(Cipher.DECRYPT_MODE, existing, GCMParameterSpec(128, wrapped, 2, ivLen))
-            cipher.updateAAD(AAD)
-            return cipher.doFinal(wrapped, 2 + ivLen, wrapped.size - 2 - ivLen)
-        } catch (e: java.security.InvalidKeyException) {
-            // The device is locked (key needs an unlocked device), or the key was invalidated.
-            throw KeyUnavailableException("the wrapping key cannot be used now", e)
-        } catch (e: GeneralSecurityException) {
-            throw SealException("wrapped key does not open", e)
-        }
-    }
+    override fun unwrap(wrapped: ByteArray): ByteArray = KeystoreErrors.unwrapWith(::existingKey, version, wrapped)
 
     override fun protection(): KeyProtection {
         return try {
@@ -199,6 +212,62 @@ class KeystoreKeyWrapper(
 
         /** First byte of a blob wrapped by the relaxed key. */
         const val RELAXED_VERSION: Byte = 2
-        private val AAD = "pizzini-dbkey-v1".toByteArray()
+        internal val AAD = "pizzini-dbkey-v1".toByteArray()
+        internal const val TRANSFORM_NAME = TRANSFORM
+    }
+}
+
+/**
+ * Sorting of Keystore failures. Final ([SealException]): the key is gone or permanently invalidated, or the blob does not
+ * authenticate. Everything else is "not now" ([KeyUnavailableException]): a Keystore service that errors for a moment must
+ * never be read as a lost key, because the callers delete what a [SealException] says can never be opened again.
+ */
+internal object KeystoreErrors {
+    fun unavailable(message: String, cause: Throwable): KeyUnavailableException = KeyUnavailableException(message, cause)
+
+    /**
+     * A permanently invalidated key can never open its blob again, whatever the phone does: that is as final as a missing key.
+     * It must not stay "not now", or the app would wait for an unlock that cannot help. It never counts as the biometric case
+     * either ([refusesAfterUnlock] is false for it).
+     */
+    private fun invalidated(cause: KeyPermanentlyInvalidatedException): SealException =
+        SealException("the wrapping key was invalidated", cause)
+
+    /** True for the plain refusal of a key that needs an unlocked device, the only failure the biometric workaround is for. */
+    fun refusesAfterUnlock(e: Throwable?): Boolean = e is InvalidKeyException && e !is KeyPermanentlyInvalidatedException
+
+    /** The blob layout is `version, ivLen, iv, ciphertext`; [lookup] reads the wrapping key (null when there is none). */
+    fun unwrapWith(lookup: () -> SecretKey?, version: Byte, wrapped: ByteArray): ByteArray {
+        if (wrapped.size < 2 || wrapped[0] != version) throw SealException("not a wrapped key")
+        val ivLen = wrapped[1].toInt() and 0xFF
+        if (wrapped.size < 2 + ivLen + 16) throw SealException("wrapped key too short")
+        // Read the key outside the cipher steps: a failing lookup is a Keystore error, a null one is a missing key.
+        val existing = try {
+            lookup()
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            throw invalidated(e)
+        } catch (e: GeneralSecurityException) {
+            throw unavailable("the wrapping key cannot be read now", e)
+        } catch (e: RuntimeException) {
+            throw unavailable("the wrapping key cannot be read now", e)
+        } ?: throw SealException("the wrapping key is gone")
+        try {
+            val cipher = Cipher.getInstance(KeystoreKeyWrapper.TRANSFORM_NAME)
+            cipher.init(Cipher.DECRYPT_MODE, existing, GCMParameterSpec(128, wrapped, 2, ivLen))
+            cipher.updateAAD(KeystoreKeyWrapper.AAD)
+            return cipher.doFinal(wrapped, 2 + ivLen, wrapped.size - 2 - ivLen)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            throw invalidated(e)
+        } catch (e: InvalidKeyException) {
+            // The device is locked (key needs an unlocked device); nothing is lost.
+            throw unavailable("the wrapping key cannot be used now", e)
+        } catch (e: BadPaddingException) {
+            // Includes AEADBadTagException: the key answered and the data does not authenticate.
+            throw SealException("wrapped key does not open", e)
+        } catch (e: GeneralSecurityException) {
+            throw unavailable("the wrapping key cannot be used now", e)
+        } catch (e: RuntimeException) {
+            throw unavailable("the wrapping key cannot be used now", e)
+        }
     }
 }

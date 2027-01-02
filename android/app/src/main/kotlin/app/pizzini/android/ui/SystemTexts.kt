@@ -22,6 +22,7 @@ object SystemTexts {
         Rule(Regex("Group encryption isn't ready yet, waiting for keys to arrive from other members\\."), R.string.group_encryption_isn_t_ready_yet_53ce14),
         Rule(Regex("Group integrity warning: someone signed two different versions of the same group action\\."), R.string.group_integrity_warning_someone_e6cdb7),
         Rule(Regex("Group integrity warning: a group action's member list didn't match what this device has\\. The action was rejected\\."), R.string.group_integrity_warning_a_group_b57088),
+        Rule(Regex("Group integrity warning: (.*) sees a different version of this group than this device\\. An admin can resynchronise the group\\."), R.string.group_integrity_warning_sees_a_62defb),
         Rule(Regex("Couldn't verify group history from before you joined this group\\. The action was ignored\\."), R.string.couldn_t_verify_group_history_6ae84a),
         Rule(Regex("(.*) was added to this group\\. You have not personally verified their identity yet, only the admin who added them has\\."), R.string.was_added_to_this_group_you_have_a8a873),
         Rule(Regex("Can't send (.*): files of this type can run when tapped on iOS\\. Pizzini blocks them at send\\."), R.string.can_t_send_files_of_this_type_7c0af4),

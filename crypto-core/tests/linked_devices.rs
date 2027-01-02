@@ -212,7 +212,9 @@ fn version_three_snapshot_still_loads() {
     // version 3 gives exactly what the previous app wrote.
     let mut s = DeviceStore::fresh().unwrap();
     let mut blob = s.serialize().unwrap();
-    assert_eq!(blob[0], 5);
+    assert_eq!(blob[0], 6);
+    // Version 6 ends in a 32-byte checksum, which the older versions do not have.
+    blob.truncate(blob.len() - 32);
     // Version 5 appends device key (33), list key (33), assigned ids (1) and a
     // zero list count (4), zero capable count (4) and zero pinned fingerprints (4)
     // after the version 4 trailer.
@@ -275,4 +277,33 @@ fn forget_one_device_keeps_the_others() {
     // Forgetting the identity drops everything, gate included.
     w.b1.forget_peer(&w.a_id);
     assert_eq!(w.b1.peer_devices(&w.a_id), vec![1]);
+}
+
+#[test]
+fn a_bundle_must_come_from_the_device_that_was_asked_for() {
+    let mut w = world();
+    let a2_bundle = w.a2.publish_bundle().unwrap();
+    let b_bundle = w.b1.publish_bundle().unwrap();
+    // The device byte of a bundle is not signed. Without a device list a plain request names device 1 and a bundle
+    // for another device must not open a session at that other address.
+    let mut c = DeviceStore::fresh().unwrap();
+    let plain = w.a_id.clone();
+    let err = c.initiate_session(&plain, &a2_bundle).err().expect("device 2 bundle on a plain request");
+    assert!(format!("{err}").contains("does not match the requested device"), "got: {err}");
+    // Asked for by name, it is accepted; a device 1 bundle under the name of device 2 is not.
+    assert!(c.initiate_session(&peer_ref(&w.a_id, 2), &a2_bundle).is_ok());
+    let mut d = DeviceStore::fresh().unwrap();
+    assert!(d.initiate_session(&peer_ref(&w.b_id, 2), &b_bundle).is_err());
+    assert!(d.initiate_session(&w.b_id, &b_bundle).is_ok());
+}
+
+#[test]
+fn a_bundle_without_a_one_time_pre_key_is_refused() {
+    let mut w = world();
+    let mut bundle = w.b1.publish_bundle().unwrap();
+    // version (1), registration id (4), device id (4), then the one-time pre-key flag.
+    assert_eq!(bundle[9], 1);
+    bundle[9] = 0;
+    let mut c = DeviceStore::fresh().unwrap();
+    assert!(c.initiate_session(&w.b_id, &bundle).is_err());
 }

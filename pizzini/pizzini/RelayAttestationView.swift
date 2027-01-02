@@ -87,7 +87,7 @@ struct RelayAttestationView: View {
         } header: {
             Text("Binary digest")
         } footer: {
-            Text("Should match the value `sha256sum` reports for the operator-published `pizzini-relay` artifact. A mismatch means the running binary differs from any audited build.")
+            Text("Should match the value `sha256sum` reports for the operator-published `pizzini-relay` artifact. A mismatch means the running binary differs from every build the operator signed into the log.")
         }
 
         transparencyLogSection(reportedSha256: hex(status.binarySha256))
@@ -112,7 +112,7 @@ struct RelayAttestationView: View {
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text("Verified against transparency log")
+                Text("Matches a signed build", comment: "Section title on the Relay attestation screen, above the result of comparing the relay's reported program with the operator's signed log")
             } footer: {
                 Text("This build of the iOS app doesn't include an operator verify key, so the binary digest above is informational only. Re-flash with TransparencyLogConfig.operatorVerifyKeyBase64 set to enable in-band verification.")
             }
@@ -126,7 +126,7 @@ struct RelayAttestationView: View {
                     errorRow(err)
                 }
             } header: {
-                Text("Verified against transparency log")
+                Text("Matches a signed build", comment: "Section title on the Relay attestation screen, above the result of comparing the relay's reported program with the operator's signed log")
             } footer: {
                 statusFooter(reportedSha256: sha, urlConfigured: urlConfigured)
             }
@@ -141,21 +141,28 @@ struct RelayAttestationView: View {
     /// present an unverifiable relay as if it were merely awaiting a
     /// first fetch. The amber state is coupled to the same
     /// `.unverifiable` verdict that stays warning-only in
-    /// `ChatStore`; only a clear built-in relay mismatch is removed
-    /// from outbound fanout.
+    /// `ChatStore`; only a program the operator revoked (and a built-in
+    /// relay that has not answered) is removed from outbound fanout.
     @ViewBuilder
     private func statusRow(reportedSha256 sha: String) -> some View {
         switch store.relayAttestationVerdict {
         case .verified:
             HStack(spacing: 10) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
-                Text("This relay matches a signed operator log entry.")
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+                Text("The relay itself reports a build the operator signed into the log.", comment: "Status line on the Relay attestation screen when the relay's self-reported program is in the operator's signed log")
                     .font(.caption)
             }
         case .mismatch:
             HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.red)
-                Text("This relay is NOT in any signed log entry.")
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(PizziniStyle.warningForeground(in: scheme))
+                Text("This relay runs a build this app version does not know. Update the app.", comment: "Status line on the Relay attestation screen when the relay's reported program is not in the signed log. Sending continues")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PizziniStyle.warningForeground(in: scheme))
+            }
+        case .revoked:
+            HStack(spacing: 10) {
+                Image(systemName: "xmark.shield.fill").foregroundStyle(.red)
+                Text("The operator withdrew the build this relay runs.", comment: "Status line on the Relay attestation screen when the operator revoked the relay's program. Sending through this relay stops")
                     .font(.caption.weight(.semibold))
             }
         case .unverifiable:
@@ -179,7 +186,7 @@ struct RelayAttestationView: View {
     private var refreshControlRow: some View {
         HStack(spacing: 10) {
             Button {
-                store.refreshTransparencyLog()
+                store.refreshTransparencyLog(reason: .manual)
             } label: {
                 Label("Refresh log", systemImage: "arrow.clockwise")
                     .font(.caption)
@@ -209,12 +216,14 @@ struct RelayAttestationView: View {
     private func statusFooter(reportedSha256 sha: String, urlConfigured: Bool) -> Text {
         switch store.relayAttestationVerdict {
         case .verified:
-            return Text("The relay reports a binary SHA-256 the operator signed into the public transparency log. This confirms the operator signed this hash — it cannot prove a compromised relay host isn't reporting a genuine hash while running modified code (tamper-proof attestation needs hardware support, not yet shipped). It also means only that this hash was signed at some point: the log is append-only with no revocation, so an older, since-superseded build still shows as signed.")
+            return Text("The relay itself reports a binary SHA-256 that the operator signed into the public transparency log, and the operator has not withdrawn it. No independent audit has taken place. A compromised relay host can report a genuine hash while running modified code, and tamper-proof attestation needs hardware support that is not shipped. A match also does not mean this is the newest build.", comment: "Footer on the Relay attestation screen under a matching result")
         case .mismatch:
-            return Text("The running binary's SHA-256 does not appear in the operator's signed transparency log. Pizzini blocks new outgoing traffic through a mismatched built-in relay; custom relays remain warning-only because they are not listed in the built-in operator's log.")
+            return Text("The running binary's SHA-256 does not appear in the operator's signed transparency log. Most often the relay is newer than this app, so updating the app usually clears this. A modified program would look the same. Pizzini keeps sending and stops only for a build the operator has withdrawn.", comment: "Footer on the Relay attestation screen under a mismatch result")
+        case .revoked:
+            return Text("The operator withdrew the binary this relay reports with a signed entry in the transparency log. Pizzini blocks new outgoing traffic through a relay that runs a withdrawn build.", comment: "Footer on the Relay attestation screen under a revoked result")
         case .unverifiable:
             if urlConfigured {
-                return Text("The transparency log could not be verified — the fetch failed, was blocked, or returned no signed entries. Until it loads, this relay's binary cannot be checked against any audited build. Tap Refresh log to retry.")
+                return Text("The transparency log could not be verified: the fetch failed, was blocked, or returned no signed entries. Until it loads, this relay's binary cannot be checked against the builds the operator signed into the log. Tap Refresh log to retry.")
             } else {
                 return Text("No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.")
             }

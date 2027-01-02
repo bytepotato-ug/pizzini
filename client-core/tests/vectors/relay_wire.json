@@ -1565,30 +1565,43 @@
     },
     {
       "in" : {
+        "from_id" : "050202020202020202020202020202020202020202020202020202020202020202",
         "hour" : "490000",
-        "to_id" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+        "to_id" : "050101010101010101010101010101010101010101010101010101010101010101"
       },
-      "name" : "hashcash_challenge_peer33",
-      "op" : "hashcash_challenge",
-      "out" : "ec72924ea3fdb4fe658356304e743ff25cdf563e98ca30cc6ad6cb245a1c004b"
+      "name" : "hashcash_challenge_v2_a",
+      "op" : "hashcash_challenge_v2",
+      "out" : "c5617a7bf5bee945686763fe3f8e4ef25fe1a1236ee02f61da9b361c2e32f9e5"
     },
     {
       "in" : {
+        "from_id" : "050202020202020202020202020202020202020202020202020202020202020202",
         "hour" : "0",
-        "to_id" : "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+        "to_id" : "050101010101010101010101010101010101010101010101010101010101010101"
       },
-      "name" : "hashcash_challenge_hour_zero",
-      "op" : "hashcash_challenge",
-      "out" : "f0ecd500b09bc3accc1e99fef8f5385657ec8e8fec64816ebcb627410f74c653"
+      "name" : "hashcash_challenge_v2_b_hour_zero",
+      "op" : "hashcash_challenge_v2",
+      "out" : "a4540c332a690f1891fd3b868dba18d87112e8d4d2de8c37a87271fd84225497"
     },
     {
       "in" : {
+        "from_id" : "07070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707",
         "hour" : "18446744073709551615",
-        "to_id" : "0708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40414243444546"
+        "to_id" : "050505050505050505050505050505050505050505050505050505050505050505"
       },
-      "name" : "hashcash_challenge_peer64",
-      "op" : "hashcash_challenge",
-      "out" : "1a42ec3deae7d302b94a088b494dda712c245a0b2d0ac80bbd90720b80e05812"
+      "name" : "hashcash_challenge_v2_c_longest_ids_max_hour",
+      "op" : "hashcash_challenge_v2",
+      "out" : "bff789f08ce4e59b3928c74c73c5d317777ce2905e4acc5558a2c26bee4a701b"
+    },
+    {
+      "in" : {
+        "from_id" : "050101010101010101010101010101010101010101010101010101010101010101",
+        "hour" : "490000",
+        "to_id" : "050202020202020202020202020202020202020202020202020202020202020202"
+      },
+      "name" : "hashcash_challenge_v2_d_swapped",
+      "op" : "hashcash_challenge_v2",
+      "out" : "3450f20f17f91b4bcb99f065a2c0db49ec60238d185cb5012d8921b086e76842"
     }
   ]
 }

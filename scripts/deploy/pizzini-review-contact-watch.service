@@ -4,4 +4,25 @@ After=pizzini-review-contact.service
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/pizzini-review-contact.kuma
 ExecStart=/usr/local/sbin/pizzini-review-contact-watch
+TimeoutStartSec=300
+# Same profile as pizzini-relay-watch.service. It only reads /run/pizzini-review-contact/status and asks systemd.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+TasksMax=64
+# The failure counter must survive between the timer runs: /run/pizzini-review-contact-watch/fehllaeufe, kept after each
+# run (a reboot clears it).
+RuntimeDirectory=pizzini-review-contact-watch
+RuntimeDirectoryPreserve=yes

@@ -4,97 +4,124 @@ import Testing
 
 /// PZ-C7: pure-predicate tests for the passcode-lockout state machine.
 /// These exercise `PasscodeLockoutPolicy.decision` + `.nextState` in
-/// isolation — no Keychain, no clock, no LockManager — so the lockout
+/// isolation: no Keychain, no clock, no LockManager, so the lockout
 /// invariants can be verified on the simulator without entitlements.
 @Suite("Passcode lockout policy (PZ-C7)")
 struct PasscodeLockoutPolicyTests {
 
-    // A deterministic policy with small numbers so the tests stay
-    // readable. Production values are larger but the shape is the same.
-    private static let testPolicy = PasscodeLockoutPolicy(
-        graceAttempts: 3,
-        backoffBaseSeconds: 1,
-        backoffCapSeconds: 8,
-        hardCeiling: 10
-    )
+    private static let production = PasscodeLockoutPolicy.production
+    private static let boot = "boot-A"
+    private static let wall = Date(timeIntervalSince1970: 1_700_000_000)
 
-    private static let t0 = Date(timeIntervalSince1970: 1_700_000_000)
-
-    // MARK: - decision()
-
-    @Test
-    func graceAttemptsAreAllowed() {
-        for n in 0...3 {
-            let d = Self.testPolicy.decision(attempts: n, lastFailedAt: nil, now: Self.t0)
-            #expect(d == .allow, "attempts=\(n) within grace must be allowed")
-        }
+    private static func reading(mono: Double, boot: String = PasscodeLockoutPolicyTests.boot, wall: Date = PasscodeLockoutPolicyTests.wall) -> LockoutClockReading {
+        LockoutClockReading(mono: mono, bootId: boot, wall: wall)
     }
 
-    @Test
-    func firstAttemptPastGraceBlocksUntilBaseDelay() {
-        // attempts=4 (one over grace) should require 1s wait from lastFailedAt.
-        let last = Self.t0
-        // Mid-window: still blocked.
-        let mid = Self.t0.addingTimeInterval(0.5)
-        let d = Self.testPolicy.decision(attempts: 4, lastFailedAt: last, now: mid)
-        if case .blocked(let retryAt) = d {
-            #expect(retryAt == last.addingTimeInterval(1.0))
-        } else {
-            Issue.record("expected .blocked, got \(d)")
-        }
-        // Exactly at retryAt: allowed (>= boundary).
-        let atRetry = Self.t0.addingTimeInterval(1.0)
-        #expect(Self.testPolicy.decision(attempts: 4, lastFailedAt: last, now: atRetry) == .allow)
+    private static func state(_ attempts: Int, mono: Double? = 1000, boot: String? = PasscodeLockoutPolicyTests.boot) -> LockoutState {
+        LockoutState(attempts: attempts, lastFailedAt: wall, lastFailedMono: mono, bootId: boot)
     }
 
-    @Test
-    func backoffDoublesAndIsCapped() {
-        // attempts=5 → 2s, attempts=6 → 4s, attempts=7 → 8s, attempts=8 → 8s (cap).
-        let last = Self.t0
-        let expectedDelays: [(Int, TimeInterval)] = [
-            (5, 2), (6, 4), (7, 8), (8, 8), (9, 8), (10, 8),
+    private func isBlocked(_ d: LockoutDecision) -> (retryAt: Date, restamp: Bool)? {
+        if case .blocked(let retryAt, let restamp) = d { return (retryAt, restamp) }
+        return nil
+    }
+
+    // MARK: - decision(): the twelve shared vectors (the Android policy checks the same numbers)
+
+    @Test("the shared lockout vectors")
+    func sharedVectors() {
+        struct Row {
+            let attempts: Int
+            let last: Double?
+            let boot: String?
+            let now: Double
+            let nowBoot: String
+            let blocked: Bool
+            let restamp: Bool
+            let remaining: Double?
+        }
+        let rows: [Row] = [
+            Row(attempts: 5, last: 1000, boot: "boot-A", now: 1000, nowBoot: "boot-A", blocked: false, restamp: false, remaining: nil),
+            Row(attempts: 6, last: 1000, boot: "boot-A", now: 1000.5, nowBoot: "boot-A", blocked: true, restamp: false, remaining: 0.5),
+            Row(attempts: 6, last: 1000, boot: "boot-A", now: 1001.0, nowBoot: "boot-A", blocked: false, restamp: false, remaining: nil),
+            Row(attempts: 11, last: 1000, boot: "boot-A", now: 1031, nowBoot: "boot-A", blocked: true, restamp: false, remaining: 1),
+            Row(attempts: 12, last: 1000, boot: "boot-A", now: 1059, nowBoot: "boot-A", blocked: true, restamp: false, remaining: 1),
+            Row(attempts: 50, last: 1000, boot: "boot-A", now: 1060, nowBoot: "boot-A", blocked: false, restamp: false, remaining: nil),
+            Row(attempts: 51, last: 1000, boot: "boot-A", now: 4599, nowBoot: "boot-A", blocked: true, restamp: false, remaining: 1),
+            Row(attempts: 51, last: 1000, boot: "boot-A", now: 4600, nowBoot: "boot-A", blocked: false, restamp: false, remaining: nil),
+            Row(attempts: 1000, last: 1000, boot: "boot-A", now: 4599, nowBoot: "boot-A", blocked: true, restamp: false, remaining: 1),
+            // Another boot: the full delay (4 s after 8 failures) starts now.
+            Row(attempts: 8, last: 1000, boot: "boot-A", now: 5, nowBoot: "boot-B", blocked: true, restamp: true, remaining: 4),
+            // A counter from an older build has no boot id.
+            Row(attempts: 8, last: nil, boot: nil, now: 5, nowBoot: "boot-B", blocked: true, restamp: true, remaining: 4),
         ]
-        for (attempts, delay) in expectedDelays {
-            let mid = last.addingTimeInterval(delay - 0.5)
-            let d = Self.testPolicy.decision(attempts: attempts, lastFailedAt: last, now: mid)
-            if case .blocked(let retryAt) = d {
-                #expect(
-                    retryAt == last.addingTimeInterval(delay),
-                    "attempts=\(attempts) expected retryAt=last+\(delay)s"
-                )
-            } else {
-                Issue.record("attempts=\(attempts) expected .blocked, got \(d)")
+        for (i, row) in rows.enumerated() {
+            let state = LockoutState(attempts: row.attempts, lastFailedAt: Self.wall, lastFailedMono: row.last, bootId: row.boot)
+            let d = Self.production.decision(state: state, now: Self.reading(mono: row.now, boot: row.nowBoot))
+            let b = isBlocked(d)
+            #expect((b != nil) == row.blocked, "row \(i)")
+            if let b {
+                #expect(b.restamp == row.restamp, "row \(i)")
+                if let remaining = row.remaining {
+                    #expect(abs(b.retryAt.timeIntervalSince(Self.wall) - remaining) < 0.0001, "row \(i)")
+                }
             }
         }
     }
 
-    @Test
-    func hardCeilingIsPermanent() {
-        // strictly above hardCeiling → permanent. Recovery is reinstall.
-        let d = Self.testPolicy.decision(
-            attempts: Self.testPolicy.hardCeiling + 1,
-            lastFailedAt: Self.t0,
-            now: Self.t0.addingTimeInterval(86_400 * 365)
+    @Test("winding the wall clock forward does not end the wait")
+    func wallClockIsIgnored() {
+        let twoDaysLater = Self.wall.addingTimeInterval(2 * 86_400)
+        let d = Self.production.decision(
+            state: Self.state(8),
+            now: Self.reading(mono: 1002, wall: twoDaysLater)
         )
-        #expect(d == .permanentlyLocked, "above ceiling must stay permanent forever")
+        #expect(isBlocked(d) != nil)
     }
 
-    @Test
-    func missingLastFailedAtAllows() {
-        // Belt-and-braces: if attempts somehow exceed grace but no
-        // timestamp is recorded (corrupt blob, manual edit), fail OPEN
-        // (allow), don't permanently brick the user.
-        let d = Self.testPolicy.decision(attempts: 7, lastFailedAt: nil, now: Self.t0)
+    @Test("the delay table: grace, doubling, cap, long pause, no overflow")
+    func delays() {
+        #expect(Self.production.delay(attempts: 0) == 0)
+        #expect(Self.production.delay(attempts: 5) == 0)
+        #expect(Self.production.delay(attempts: 6) == 1)
+        #expect(Self.production.delay(attempts: 7) == 2)
+        #expect(Self.production.delay(attempts: 11) == 32)
+        #expect(Self.production.delay(attempts: 12) == 60)
+        #expect(Self.production.delay(attempts: 50) == 60)
+        #expect(Self.production.delay(attempts: 51) == 3600)
+        #expect(Self.production.delay(attempts: Int.max / 2) == 3600)
+    }
+
+    @Test("a clock that went backwards is not evidence of elapsed time")
+    func monotonicGoingBackwardsRestamps() {
+        let d = Self.production.decision(state: Self.state(8, mono: 1000), now: Self.reading(mono: 10))
+        #expect(isBlocked(d)?.restamp == true)
+    }
+
+    @Test("a record with no failure on record at all cannot be waited on")
+    func emptyStampAllows() {
+        let d = Self.production.decision(
+            state: LockoutState(attempts: 7, lastFailedAt: nil),
+            now: Self.reading(mono: 1)
+        )
         #expect(d == .allow)
     }
 
-    // MARK: - nextState() — the constant-time-write contract
+    @Test("there is no permanent lock: every count past 50 ends after the long pause")
+    func noPermanentLock() {
+        for attempts in 51...60 {
+            let state = Self.state(attempts)
+            #expect(isBlocked(Self.production.decision(state: state, now: Self.reading(mono: 1000 + 3599))) != nil)
+            #expect(Self.production.decision(state: state, now: Self.reading(mono: 1000 + 3600)) == .allow)
+        }
+    }
+
+    // MARK: - nextState() and the stamps
 
     @Test
     func realResetsTheCounter() {
-        let prior = LockoutState(attempts: 7, lastFailedAt: Self.t0)
-        let next = PasscodeLockoutPolicy.nextState(after: .real, prior: prior, now: Self.t0)
-        #expect(next == .empty)
+        let counted = Self.state(8)
+        #expect(PasscodeLockoutPolicy.nextState(after: .real, counted: counted) == .empty)
     }
 
     /// The load-bearing duress invariant: a duress unlock must produce
@@ -103,55 +130,47 @@ struct PasscodeLockoutPolicyTests {
     /// duress PIN was the one that matched.
     @Test
     func duressProducesIdenticalStateToReal() {
-        let prior = LockoutState(attempts: 9, lastFailedAt: Self.t0)
-        let afterReal = PasscodeLockoutPolicy.nextState(after: .real, prior: prior, now: Self.t0)
-        let afterDuress = PasscodeLockoutPolicy.nextState(after: .duress, prior: prior, now: Self.t0)
-        #expect(afterReal == afterDuress,
-                "real and duress MUST persist identical state — this is the anti-leak invariant")
+        let counted = Self.state(9)
+        let afterReal = PasscodeLockoutPolicy.nextState(after: .real, counted: counted)
+        let afterDuress = PasscodeLockoutPolicy.nextState(after: .duress, counted: counted)
+        #expect(afterReal == afterDuress)
         #expect(afterReal == .empty)
     }
 
     @Test
-    func neitherIncrementsAndStampsTime() {
-        let prior = LockoutState(attempts: 4, lastFailedAt: Self.t0)
-        let later = Self.t0.addingTimeInterval(10)
-        let next = PasscodeLockoutPolicy.nextState(after: .neither, prior: prior, now: later)
-        #expect(next.attempts == 5)
-        #expect(next.lastFailedAt == later)
+    func neitherKeepsTheCountedState() {
+        let counted = Self.state(5)
+        #expect(PasscodeLockoutPolicy.nextState(after: .neither, counted: counted) == counted)
     }
 
-    /// `nextState` is total over the three Match cases — every branch
-    /// returns a value (no `fatalError`, no nil) — so the LockManager's
-    /// post-verify write is guaranteed to execute the same call exactly
-    /// once regardless of which match was hit.
     @Test
-    func nextStateCoversEveryMatchBranch() {
-        let prior = LockoutState(attempts: 1, lastFailedAt: Self.t0)
-        let matches: [AppPasscode.Match] = [.real, .duress, .neither]
-        for m in matches {
-            let next = PasscodeLockoutPolicy.nextState(after: m, prior: prior, now: Self.t0)
-            // Just exercising every branch — the per-match value
-            // assertions live above.
-            _ = next
-        }
+    func countedAddsOneAndStampsAllThreeClocks() {
+        let now = Self.reading(mono: 77, boot: "boot-C", wall: Self.wall.addingTimeInterval(9))
+        let next = PasscodeLockoutPolicy.counted(Self.state(4), now: now)
+        #expect(next == LockoutState(attempts: 5, lastFailedAt: now.wall, lastFailedMono: 77, bootId: "boot-C"))
     }
 
     // MARK: - LockoutState codable round-trip (the Keychain blob format)
 
     @Test
-    func lockoutStateRoundTripsViaJSON() {
-        let original = LockoutState(attempts: 12, lastFailedAt: Self.t0)
-        let data = try? JSONEncoder().encode(original)
-        #expect(data != nil)
-        let decoded = try? JSONDecoder().decode(LockoutState.self, from: data!)
+    func lockoutStateRoundTripsViaJSON() throws {
+        let original = Self.state(12)
+        let decoded = try JSONDecoder().decode(LockoutState.self, from: JSONEncoder().encode(original))
         #expect(decoded == original)
     }
 
     @Test
-    func emptyLockoutStateRoundTrips() {
-        let data = try? JSONEncoder().encode(LockoutState.empty)
-        #expect(data != nil)
-        let decoded = try? JSONDecoder().decode(LockoutState.self, from: data!)
+    func emptyLockoutStateRoundTrips() throws {
+        let decoded = try JSONDecoder().decode(LockoutState.self, from: JSONEncoder().encode(LockoutState.empty))
         #expect(decoded == .empty)
+    }
+
+    @Test("a counter written by an earlier build still decodes, without the new stamps")
+    func earlierCounterDecodes() throws {
+        let old = Data(#"{"attempts":7,"lastFailedAt":700000000}"#.utf8)
+        let decoded = try JSONDecoder().decode(LockoutState.self, from: old)
+        #expect(decoded.attempts == 7)
+        #expect(decoded.lastFailedMono == nil)
+        #expect(decoded.bootId == nil)
     }
 }

@@ -17,7 +17,7 @@ const ITERATIONS: usize = 150_000;
 fn valid_inners() -> Vec<Vec<u8>> {
     let id = [3u8; 16];
     let id33 = vec![5u8; 33];
-    let chain = pizzini_client_core::token::chain_from_parts([1; 16], [2; 32], 9).unwrap();
+    let chain = pizzini_client_core::token::chain_from_parts([1; 16], [2; 32], 9, 0).unwrap();
     let mut v = vec![
         encode_inner(&Inner::Chat { text: "hello".into(), was_utf8: true }).unwrap(),
         encode_inner(&Inner::Ack { message_id: id }).unwrap(),
@@ -107,7 +107,7 @@ fn inner_plaintexts() {
 #[test]
 fn token_and_companion_codecs() {
     let mut rng = StdRng::seed_from_u64(0x1B_0002);
-    let chain = encode_chain(&pizzini_client_core::token::chain_from_parts([1; 16], [2; 32], 9).unwrap());
+    let chain = encode_chain(&pizzini_client_core::token::chain_from_parts([1; 16], [2; 32], 9, 0).unwrap());
     let tok = encode_token(&pizzini_client_core::token::Token { chain_id: [1; 16], index: 4, value: [9; 32] });
     let comps = encode_companions(Some(&[pizzini_client_core::outbox::Companion { device: 2, sealed: vec![1, 2, 3], token: vec![7; 52] }])).unwrap();
     for _ in 0..ITERATIONS {

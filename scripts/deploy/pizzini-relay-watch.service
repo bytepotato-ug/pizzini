@@ -4,4 +4,29 @@ After=tor.service
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/pizzini-relay/watch.env
 ExecStart=/usr/local/sbin/pizzini-relay-watch
+# Longest run: 3 instances x (2 tries x 90 s + 5 s health check) + 20 s push = 575 s; a shorter limit would kill the run
+# before the failure counter and the push.
+TimeoutStartSec=600
+# Runs as root because it reads the onion names under /var/lib/tor and asks systemd about the units, but with nothing
+# else: no capability beyond reading those directories, a read-only file system except the failure counter, loopback
+# and outbound HTTPS only (AF_UNIX is for systemctl).
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+TasksMax=64
+# The failure counter must survive between the timer runs: /run/pizzini-relay-watch/fehllaeufe, kept after each run
+# (a reboot clears it).
+RuntimeDirectory=pizzini-relay-watch
+RuntimeDirectoryPreserve=yes

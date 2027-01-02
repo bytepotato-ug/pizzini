@@ -1,5 +1,7 @@
 package app.pizzini.android.transfer
 
+import app.pizzini.android.storage.AppStorage
+import app.pizzini.ffi.SnapshotKindRecord
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -64,5 +66,29 @@ class TransferDoubt(val role: Role, val qrText: String?, val snapshotHash: ByteA
         }
 
         const val NAME = "transfer-doubt"
+
+        /**
+         * The mark of a new phone that is about to import: no snapshot hash and no key yet, so there is nothing to answer the old
+         * phone's late question with and only the two manual ways out remain. [committed] replaces it with the full record.
+         */
+        fun beforeCommit(nowMillis: Long) = TransferDoubt(Role.NEW, null, null, nowMillis)
+    }
+}
+
+/** The durable mark a new phone sets before an import and takes back when the import rolled back. */
+object DoubtMark {
+    /** Only a transfer replaces the identity and so can leave two live copies; linking keeps the main device and sets no mark. */
+    fun set(storage: AppStorage, kind: SnapshotKindRecord, nowMillis: Long) {
+        if (kind != SnapshotKindRecord.TRANSFER) return
+        storage.saveState(TransferDoubt.NAME, TransferDoubt.beforeCommit(nowMillis).encode())
+    }
+
+    fun clear(storage: AppStorage) = storage.deleteState(TransferDoubt.NAME)
+
+    /** A mark of a new phone on an install without an identity is a leftover of an import that never committed. */
+    fun clearLeftover(storage: AppStorage): Boolean {
+        if (TransferDoubt.decode(storage.loadState(TransferDoubt.NAME))?.role != TransferDoubt.Role.NEW) return false
+        clear(storage)
+        return true
     }
 }

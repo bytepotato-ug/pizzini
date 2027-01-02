@@ -56,25 +56,13 @@ struct BackupFileTests {
         #expect(out == plain)
         #expect(reader.header.chunkCount == UInt32((size + 65_535) / 65_536))
         #expect(reader.header.totalPlaintextLength == UInt64(size))
-        // The file is hardened: excluded from backups. The exclusion IS the extended attribute
-        // com.apple.metadata:com_apple_backup_excludeItem that setting `isExcludedFromBackup` writes. Measured on the
-        // macOS 26 CI runner (2026-12-02): the attribute is on the file (61 bytes) and setting it again succeeds, but
-        // reading `isExcludedFromBackup` back inside the sandbox container's tmp says false; macOS 27 says true. So
-        // the test accepts either the read-back value or the attribute itself, and fails only when neither is there.
-        var fresh = URL(fileURLWithPath: url.path)
-        fresh.removeAllCachedResourceValues()
-        let values = try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey])
-        let excluded = values.isExcludedFromBackup == true || Self.hasExclusionAttribute(url)
-        #expect(excluded, "not excluded from backups; \(Self.exclusionDiagnosis(url))")
-    }
-
-    private static func hasExclusionAttribute(_ url: URL) -> Bool {
-        getxattr(url.path, "com.apple.metadata:com_apple_backup_excludeItem", nil, 0, 0, 0) > 0
+        // The file is hardened: excluded from backups.
+        #expect(BackupExclusion.isSet(url), "not excluded from backups; \(Self.exclusionDiagnosis(url))")
     }
 
     /// What the file system says about the backup exclusion of `url`, for a failure message.
     private static func exclusionDiagnosis(_ url: URL) -> String {
-        let name = "com.apple.metadata:com_apple_backup_excludeItem"
+        let name = BackupExclusion.attribute
         let size = getxattr(url.path, name, nil, 0, 0, 0)
         var probe = url
         var v = URLResourceValues()

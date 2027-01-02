@@ -159,8 +159,8 @@ class PizziniGroupsTest {
 
     private fun pair(a: Peer, b: Peer) {
         runBlocking {
-            b.m.addContactCard(card(a))
-            a.m.addContactCard(card(b))
+            b.m.addContactCard(card(a), false)
+            a.m.addContactCard(card(b), false)
         }
         until(90, "chains") {
             a.m.contacts().any { it.identity.contentEquals(b.id) && it.sessionEstablished && it.hasChain } &&

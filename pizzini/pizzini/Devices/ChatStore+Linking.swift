@@ -35,6 +35,9 @@ extension ChatStore {
               let myKey = try? session.devicePublic(),
               devicePub.count == DeviceList.keyLength,
               let newID = nextFreeDeviceID() else { return nil }
+        // The list the new device receives is signed now and published as it is: while a restored primary still waits for
+        // its devices, that list would carry devices of the backup nobody has proven (see `publishOwnDeviceList`).
+        if Storage.primaryRestoreWaitSince() != nil, !session.ownDeviceKeyListed(), !restoreFallbackPlan(own: own).removing.isEmpty { return nil }
         var entries = ownListEntries(removing: [], deviceKey: myKey)
         guard !entries.contains(where: { $0.devicePub == devicePub }) else { return nil }
         entries.append(.init(id: newID, addedAt: UInt64(Date().timeIntervalSince1970), devicePub: devicePub))
@@ -60,7 +63,7 @@ extension ChatStore {
             let blob = try fresh.serializeExport()
             var rows = devices.ownDevices
             if rows.isEmpty {
-                rows = [.init(id: 1, name: Self.defaultPrimaryName, addedAt: Date(timeIntervalSince1970: TimeInterval(entries.first?.addedAt ?? 0)), isLocal: true)]
+                rows = [.init(id: 1, name: Self.defaultPrimaryName, addedAt: Self.ownDeviceAddedAt(entries.first?.addedAt ?? 0), isLocal: true)]
             }
             let rowsForNew = rows.map { LinkProvisioning.OwnDeviceRow(id: $0.id, name: $0.name, addedAt: $0.addedAt) }
                 + [LinkProvisioning.OwnDeviceRow(id: newID, name: name, addedAt: Date())]
@@ -78,7 +81,7 @@ extension ChatStore {
     @MainActor
     func completeLinking(_ provisioning: LinkProvisioning) -> Bool {
         let name = provisioning.ownDevices.first { $0.id == provisioning.newDeviceID }?.name ?? Self.defaultDeviceName(provisioning.newDeviceID)
-        let ok = publishOwnDeviceList(adding: (provisioning.newDeviceID, name, provisioning.newDevicePub), preSigned: provisioning.newList)
+        let ok = publishOwnDeviceList(adding: (provisioning.newDeviceID, name, provisioning.newDevicePub), preSigned: provisioning.newList).listWasSent
         if ok {
             diagLog("devices", "linked device \(provisioning.newDeviceID) published")
             // Keep repeating the list and the channel set-up until the new device

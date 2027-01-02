@@ -39,7 +39,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private class FakeMessaging : Messaging {
+internal class FakeMessaging : Messaging {
     override val connection = MutableStateFlow(ConnectionState(running = true, torReady = true, torPercent = 100, relaysOnline = 0, relaysTotal = 3))
     override val contacts = MutableStateFlow(listOf(ContactInfo("05aa", "Alice", null, 0, 0, true)))
     override val groups = MutableStateFlow<List<GroupInfo>>(emptyList())
@@ -49,6 +49,7 @@ private class FakeMessaging : Messaging {
     override val transparencyEntries = 6
     override val incoming: SharedFlow<String> = MutableSharedFlow()
     override val defaultReadReceipts = MutableStateFlow(false)
+    override val inlineThumbnails = MutableStateFlow(false)
     val rows = MutableStateFlow<List<ChatRow>>(emptyList())
     val groupDetail = MutableStateFlow<GroupDetail?>(null)
     var sendResult: SendResultUi = SendResultUi.Sent
@@ -66,13 +67,17 @@ private class FakeMessaging : Messaging {
     val created = mutableListOf<Pair<String, List<String>>>()
     val modes = mutableListOf<Pair<String, ReceiptMode>>()
     val added = mutableListOf<Pair<String, String>>()
+    val addedInPerson = mutableListOf<Boolean>()
+    val notedHow = mutableListOf<Pair<String, Boolean>>()
+    override fun noteAddedHow(peerHex: String, inPerson: Boolean) { notedHow += peerHex to inPerson }
     var read = 0
     override fun chat(scopeHex: String): StateFlow<List<ChatRow>> = rows
     override fun group(groupHex: String): StateFlow<GroupDetail?> = groupDetail
     override fun pqIdentityAuthentication(peerHex: String) = app.pizzini.android.engine.PqIdentityAuthentication.UNKNOWN
     override fun ownCardText() = "pizzini1://x"
-    override suspend fun addContact(cardText: String, name: String): AddResult {
+    override suspend fun addContact(cardText: String, name: String, inPerson: Boolean): AddResult {
         added += cardText to name
+        addedInPerson += inPerson
         return addResult
     }
 
@@ -111,6 +116,10 @@ private class FakeMessaging : Messaging {
     override suspend fun groupAction(groupHex: String, action: GroupAction): GroupResultUi {
         groupActions += action
         return groupResult
+    }
+
+    override fun setInlineThumbnails(on: Boolean) {
+        inlineThumbnails.value = on
     }
 
     override fun setDefaultReadReceipts(on: Boolean) {
@@ -221,6 +230,25 @@ class ViewModelsTest {
         vm.submit("x", "")
         advanceUntilIdle()
         assertEquals(AddState.Failed("boom"), vm.state.value)
+    }
+
+    @Test
+    fun aPastedCardOfAKnownContactIsReportedAndNotNotedAsAddedByScan() = runTest(dispatcher) {
+        val m = FakeMessaging()
+        m.addResult = AddResult.AlreadyPaired("Bob", "05aa")
+        val vm = AddContactViewModel(m)
+        vm.submit("pizzini1://known", "Mallory")
+        advanceUntilIdle()
+        assertEquals(AddState.AlreadyPaired("Bob", "05aa"), vm.state.value)
+        assertEquals("the screen says the card was pasted", listOf(false), m.addedInPerson)
+        assertTrue("an existing contact is not re-labelled as pasted or scanned", m.notedHow.isEmpty())
+
+        m.addResult = AddResult.Added("05aa")
+        vm.reset()
+        vm.submit("pizzini1://camera", "Bob", inPerson = true)
+        advanceUntilIdle()
+        assertEquals("the camera path tells the engine it was a scan", listOf(false, true), m.addedInPerson)
+        assertEquals(listOf("05aa" to true), m.notedHow)
     }
 
     @Test
@@ -411,6 +439,24 @@ class ViewModelsTest {
         advanceUntilIdle()
         assertTrue(vm.error.value!!.offline)
         assertEquals(listOf(GroupAction.Rename("New"), GroupAction.Remove("c1"), GroupAction.Promote("c1")), m.groupActions)
+    }
+
+    @Test
+    fun rankRefusalsOfTheCoreAreToldApartFromOtherRefusals() = runTest(dispatcher) {
+        assertEquals(GroupRefusal.OUTRANKED, groupRefusalOf("group action refused: TargetOutranksYou"))
+        assertEquals(GroupRefusal.CANNOT_PROMOTE_OLDER, groupRefusalOf("group action refused: CannotPromoteOlder"))
+        assertEquals(GroupRefusal.OTHER, groupRefusalOf("group action refused: not an admin"))
+        assertEquals(GroupRefusal.OTHER, groupRefusalOf(""))
+        val m = FakeMessaging()
+        val vm = GroupViewModel(m, "ab".repeat(16))
+        m.groupResult = GroupResultUi.Refused("group action refused: TargetOutranksYou")
+        vm.run(GroupAction.Remove("c1"))
+        advanceUntilIdle()
+        assertEquals(GroupError(GroupAction.Remove("c1"), refusal = GroupRefusal.OUTRANKED), vm.error.value)
+        m.groupResult = GroupResultUi.Refused("group action refused: CannotPromoteOlder")
+        vm.run(GroupAction.Promote("c1"))
+        advanceUntilIdle()
+        assertEquals(GroupError(GroupAction.Promote("c1"), refusal = GroupRefusal.CANNOT_PROMOTE_OLDER), vm.error.value)
     }
 
     @Test

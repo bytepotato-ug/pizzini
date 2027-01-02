@@ -45,9 +45,13 @@ fun PizziniApp(graph: AppGraph) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
             }
-            Phase.LockedNeedsCredential -> CenteredMessage(stringResource(R.string.this_phone_only_releases_pizzini_4f649a)) {
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
+            Phase.LockedNeedsCredential -> {
+                // The user is being asked for the credential unlock now: from here a working key is that unlock, not a false alarm.
+                LaunchedEffect(Unit) { graph.credentialUnlockAsked() }
+                CenteredMessage(stringResource(R.string.this_phone_only_releases_pizzini_4f649a)) {
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = graph::ensureLoaded) { Text(stringResource(R.string.try_again_d8b839)) }
+                }
             }
             is Phase.Failed -> CenteredMessage(stringResource(R.string.pizzini_couldn_t_start_f4aad7), p.reason) {
                 Spacer(Modifier.height(16.dp))
@@ -73,12 +77,18 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
 
     val storageNotice by graph.storageNotice.collectAsState()
     val rollbackNotice by graph.rollbackNotice.collectAsState()
+    val lockResetNotice by graph.lockResetNotice.collectAsState()
+    val keyMoveNotice by graph.keyMoveNotice.collectAsState()
     when {
         route == "home" -> HomeScreen(
             engine,
             storageNotice = storageNotice,
             rollbackNotice = rollbackNotice,
             onRollbackNoticeSeen = graph::acknowledgeRollbackNotice,
+            lockResetNotice = lockResetNotice,
+            onLockResetNoticeSeen = graph::acknowledgeLockResetNotice,
+            keyMoveNotice = keyMoveNotice,
+            onKeyMoveNoticeSeen = graph::acknowledgeKeyMoveNotice,
             onOpenChat = { push(ChatRoute.of(it)) },
             onOpenHit = { scope, focus -> push(ChatRoute.of(scope, focus)) },
             onAdd = { push("add") },

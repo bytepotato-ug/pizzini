@@ -50,7 +50,30 @@ enum SharedAppGroup {
     /// either way), with margin for slower Tor circuits. After this
     /// window, the NSE assumes the main app is dead or background-
     /// suspended and resumes bumping.
-    static let mainAppActiveWindow: TimeInterval = 30
+    ///
+    /// The epoch is stored rounded down to a multiple of
+    /// `mainAppActiveBucket` (see `activeEpochBucket(now:)`), so the plist
+    /// no longer names the exact second of the last foreground. Rounding
+    /// down makes a stored value up to one bucket older than the real
+    /// activity; the window is one bucket longer than the 30 s the
+    /// suppression is meant to last, so it still covers at least 30 s and
+    /// at most 60 s after the last activity.
+    static let mainAppActiveWindow: TimeInterval = 60
+
+    /// Granularity of the stored activity epoch, in seconds.
+    static let mainAppActiveBucket: TimeInterval = 30
+
+    /// The value the main app writes for `now`: the start of its bucket.
+    nonisolated static func activeEpochBucket(now: TimeInterval) -> TimeInterval {
+        (now / mainAppActiveBucket).rounded(.down) * mainAppActiveBucket
+    }
+
+    /// True when the NSE must leave the badge alone: the main app was
+    /// active recently enough that it holds the authoritative count.
+    /// Mirror of the check in `NotificationService.swift`.
+    nonisolated static func mainAppRecentlyActive(epoch: TimeInterval, now: TimeInterval) -> Bool {
+        epoch > 0 && now - epoch < mainAppActiveWindow
+    }
 
     static var defaults: UserDefaults? {
         UserDefaults(suiteName: identifier)

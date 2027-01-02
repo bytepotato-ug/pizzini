@@ -526,6 +526,20 @@ class PizziniEngineTest {
     }
 
     @Test
+    fun theInlineThumbnailSettingIsOffByDefaultAndSurvivesARestart() {
+        LoopbackRelay().use { relay ->
+            val alice = node(relay.port)
+            assertFalse("off by default", alice.engine.inlineThumbnails.value)
+            alice.engine.setInlineThumbnails(true)
+            assertTrue(alice.engine.inlineThumbnails.value)
+            val again = restart(alice, relay.port)
+            assertTrue("the choice is on disk", again.engine.inlineThumbnails.value)
+            again.engine.setInlineThumbnails(false)
+            assertFalse(restart(again, relay.port).engine.inlineThumbnails.value)
+        }
+    }
+
+    @Test
     fun aThreeMemberGroupKeepsOneHistoryThroughARemovalARestartAndARename() {
         LoopbackRelay().use { relay ->
             val alice = node(relay.port)
@@ -806,7 +820,7 @@ class PizziniEngineTest {
     /**
      * Blocking, end to end: the contact leaves the chat list and shows in the blocked list with its name, nothing is sent to it, its
      * messages are dropped by the core (no row, no unread) and stay dropped after the block is lifted, its card is refused, the block
-     * survives a restart, and unblocking brings the chat back with the old rows and a working session.
+     * survives a restart, and unblocking brings the chat back with the old rows and a working way from the user to the contact (the contact needs a new chain first to write back).
      */
     @Test
     fun aBlockedContactIsDroppedAndHiddenAndTheChatComesBackOnUnblock() {
@@ -845,8 +859,8 @@ class PizziniEngineTest {
             assertTrue(runBlocking { alice.engine.setBlocked(bob.id, false) })
             assertTrue(alice.engine.blockedContacts.value.isEmpty())
             assertNotNull(alice.engine.contacts.value.firstOrNull { it.idHex == bob.id })
-            send(bob, alice.id, "after the block")
-            await("Alice got the text after the block") { msg(alice, bob.id, "after the block") }
+            // Blocking withdrew the chains Alice issued to Bob at the relays and unblocking leaves the register alone, so Bob's
+            // next text is dropped there until Bob asks for a new chain. What Alice holds from Bob is untouched: her way to Bob works.
             assertNotNull(msg(alice, bob.id, "before the block"))
             assertNull(msg(alice, bob.id, "while blocked"))
             send(alice, bob.id, "and back")

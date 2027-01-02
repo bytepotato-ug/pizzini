@@ -35,14 +35,19 @@ final class LinkSendFlow {
     private var channel: TransferSecureChannel?
 
     /// `name` is what the list of devices shows; `historyDays` the text history to copy (nil: none).
-    func start(scanned payload: TransferQRPayload, name: String, historyDays: Int?) {
-        guard phase == .idle || isFailed else { return }
+    /// The token proves the device owner confirmed a moment ago; without a
+    /// fresh one nothing starts. Returns false then (and when already running).
+    @discardableResult
+    func start(scanned payload: TransferQRPayload, token: PresenceToken, name: String, historyDays: Int?) -> Bool {
+        guard phase == .idle || isFailed else { return false }
+        guard token.redeem() else { return false }
         decision = Decision()
         phase = .connecting
         task = Task { [weak self] in
             guard let self else { return }
             await self.run(payload, name: name, historyDays: historyDays)
         }
+        return true
     }
 
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
@@ -51,13 +56,8 @@ final class LinkSendFlow {
         var transport: NWTransferTransport?
         let store = ChatStore.shared
         do {
-            let t = try await TransferNetwork.connect(serviceName: payload.serviceName)
+            let (t, channel) = try await TransferDial.dial(payload)
             transport = t
-            let channel = try await TransferReceiveFlow.withTimeout(20) {
-                try await TransferSecureChannel.initiate(
-                    over: t, responderStatic: payload.publicKey, code: payload.code, serviceName: payload.serviceName,
-                )
-            }
             self.channel = channel
             phase = .checking(number: channel.checkNumber)
             guard let db = SQLiteStorage.shared else { throw SnapshotError.storage("not bootstrapped") }

@@ -185,6 +185,14 @@ impl DeviceDirectory {
     }
 }
 
+/// Which devices of the backup's list a restored primary took over (`kept`, devices 2 to 5 that proved themselves alive) and which
+/// it dropped (`dropped`) when it published its list without waiting longer for a sibling's newer one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoreReport {
+    pub kept: Vec<u8>,
+    pub dropped: Vec<u8>,
+}
+
 /// Everything of the directory (and the bookkeeping that must survive a restart) in one value, for a storage layer
 /// (`StateView.devices`): the tables `device_lists`, `linked_devices`, `device_peers`, `device_backlog` and the `meta` rows
 /// of the iOS schema v6. Small (at most 5 devices per account, 100 backlog items per device), so it is handed out whole.
@@ -197,8 +205,17 @@ pub struct DeviceStateView {
     pub backlog: Vec<BacklogItem>,
     pub link_pending_since: Option<f64>,
     pub primary_restore_wait: Option<f64>,
+    /// Restored primary: the devices (2 to 5) of the backup's list that proved themselves alive since the restore.
+    pub primary_restore_proven: Vec<u8>,
+    /// What the fallback publication after a restore did, until the user dismisses the notice.
+    pub restore_report: Option<RestoreReport>,
+    /// Main device: until when the own list is offered again after a removal.
+    pub own_list_removal_until: Option<f64>,
     /// `accountSync` stamps per object.
     pub stamps: Vec<(String, u64)>,
+    /// Identities blocked through `accountSync` that are no contact, sorted. Stored as the rows of `blocked_identities` that
+    /// belong to no contact.
+    pub blocked_unknown: Vec<Vec<u8>>,
 }
 
 impl DeviceStateView {
@@ -210,7 +227,11 @@ impl DeviceStateView {
             && self.own_devices.is_empty()
             && self.link_pending_since.is_none()
             && self.primary_restore_wait.is_none()
+            && self.primary_restore_proven.is_empty()
+            && self.restore_report.is_none()
+            && self.own_list_removal_until.is_none()
             && self.stamps.is_empty()
+            && self.blocked_unknown.is_empty()
             && self.lists.iter().all(|(_, _, w)| StoredList::from_wire(w).is_some_and(|l| l.body().entries.len() == 1))
     }
 }

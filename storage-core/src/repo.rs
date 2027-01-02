@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use pizzini_client_core::actions::{Attachment, ChatLog, Reaction, Row, RowKind, Side};
+use pizzini_client_core::issued::{ChainState, IssuedChain};
 use pizzini_client_core::group::{ChatGroup, DeviceChainKey, GroupMember, GroupRole, MemberStatus};
 use pizzini_client_core::ledger::{Ledger, Pending, PendingKind, Tombstone};
 use pizzini_client_core::messenger::{Contact, ReadReceiptsMode};
@@ -124,7 +125,7 @@ pub fn contact_id(conn: &Connection, identity: &[u8]) -> Result<Option<[u8; 16]>
 pub fn upsert_contact(conn: &Connection, c: &Contact, now_ms: i64) -> Result<()> {
     let existing = contact_id(conn, &c.identity)?;
     let id = existing.unwrap_or_else(random_id);
-    let chain = c.outbound_chain.as_ref().map(|ch| token::encode_chain(ch).to_vec());
+    let chain = c.outbound_chain.as_ref().map(token::encode_chain);
     conn.execute(
         "INSERT INTO contacts (id, identity_pub, display_name, session_established, added_at, last_chain_served_at, ttl_seconds,
                                read_receipts_mode, peer_verify_key, last_bundle_served_at, added_via, outbound_token_chain)
@@ -649,6 +650,7 @@ pub fn load_groups(conn: &Connection) -> Result<Vec<ChatGroup>> {
             pending_invitation: h.pending,
             recent_op_digests: digests,
             undo: Default::default(),
+            head_records: Default::default(),
             pq,
         });
     }
@@ -811,4 +813,79 @@ pub fn load_refresh_log(conn: &Connection) -> Result<Vec<(Vec<u8>, LogKind, f64)
         out.push((peer, kind, secs(at)));
     }
     Ok(out)
+}
+
+/// The register of issued chains (`issued_chains`). A row whose blobs have the wrong size cannot be a row this code wrote
+/// and is skipped; an unknown `state` counts as revoked, so the relays are told to forget the chain instead of announcing it.
+pub fn load_issued(conn: &Connection) -> Result<Vec<IssuedChain>> {
+    let mut s = conn.prepare(
+        "SELECT base_chain_id, owner_identity, owner_device, root, length, step_version, state, issued_at, changed_at
+         FROM issued_chains ORDER BY base_chain_id",
+    )?;
+    let rows = s.query_map([], |r| {
+        Ok((
+            r.get::<_, Vec<u8>>(0)?,
+            r.get::<_, Vec<u8>>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, Vec<u8>>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, i64>(5)?,
+            r.get::<_, i64>(6)?,
+            r.get::<_, i64>(7)?,
+            r.get::<_, i64>(8)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for x in rows {
+        let (id, owner, device, root, length, version, state, issued_at, changed_at) = x?;
+        let (Ok(base_chain_id), Ok(root)) = (<[u8; 16]>::try_from(id.as_slice()), <[u8; 32]>::try_from(root.as_slice())) else { continue };
+        let (Ok(owner_device), Ok(length), Ok(step_version)) = (u8::try_from(device), u32::try_from(length), u8::try_from(version)) else {
+            continue;
+        };
+        out.push(IssuedChain {
+            base_chain_id,
+            owner_identity: owner,
+            owner_device,
+            root,
+            length,
+            step_version,
+            state: ChainState::from_code(state).unwrap_or(ChainState::Revoked),
+            issued_at,
+            changed_at,
+        });
+    }
+    Ok(out)
+}
+
+pub fn upsert_issued(conn: &Connection, c: &IssuedChain) -> Result<()> {
+    conn.execute(
+        "INSERT INTO issued_chains (base_chain_id, owner_identity, owner_device, root, length, step_version, state, issued_at, changed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(base_chain_id) DO UPDATE SET
+            owner_identity = excluded.owner_identity,
+            owner_device = excluded.owner_device,
+            root = excluded.root,
+            length = excluded.length,
+            step_version = excluded.step_version,
+            state = excluded.state,
+            issued_at = excluded.issued_at,
+            changed_at = excluded.changed_at",
+        params![
+            c.base_chain_id.as_slice(),
+            c.owner_identity,
+            i64::from(c.owner_device),
+            c.root.as_slice(),
+            i64::from(c.length),
+            i64::from(c.step_version),
+            i64::from(c.state.code()),
+            c.issued_at,
+            c.changed_at,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn delete_issued(conn: &Connection, id: &[u8; 16]) -> Result<()> {
+    conn.execute("DELETE FROM issued_chains WHERE base_chain_id = ?1", [id.as_slice()])?;
+    Ok(())
 }

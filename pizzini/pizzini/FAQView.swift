@@ -560,19 +560,20 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             a relay host hasn't been compromised, because a tampered host \
             can report a genuine signed hash while running modified code. \
             True tamper-proof attestation needs hardware support and is \
-            not yet shipped. The log is also append-only with no \
-            revocation, so a match means the hash was signed at some \
-            point — not that it is the newest build; an older, \
-            since-superseded build still shows as verified.
+            not yet shipped. No independent audit has taken place: a \
+            match means the operator signed that hash and has not \
+            withdrawn it, not that it is the newest build.
 
-            If a built-in relay reports a hash that isn't in the log, \
-            Settings → Relay attestation flags it as "mismatch" and \
-            Pizzini stops sending new traffic through that relay. A \
-            built-in relay that won't report a hash at all is also held \
-            back from new traffic until it does. It keeps temporary \
-            "could not check" cases warn-only so a blocked log fetch does \
-            not stop messaging. Custom relays stay warning-only because \
-            they are not listed in the built-in operator's log.
+            If a relay reports a hash that isn't in the log, Settings → \
+            Relay attestation warns you ("update the app": most often \
+            the relay is newer than your app) and Pizzini keeps \
+            sending. Pizzini stops sending new traffic through a relay \
+            only when the operator has withdrawn the build it reports, \
+            and holds back a built-in relay that has not reported a \
+            hash yet until it does. Temporary "could not check" cases \
+            warn only, so a blocked log fetch does not stop messaging. \
+            Custom relays are not listed in the built-in operator's \
+            log.
 
             The log itself is fetched over plain HTTPS, NOT through \
             Tor. This is one of two documented clearnet exceptions in \
@@ -1149,14 +1150,17 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
 
         case .transparencyLog:
             return String(localized: """
-            Three attestation states surfaced in Settings → Relay \
+            Four attestation states surfaced in Settings → Relay \
             attestation:
 
-            • Verified — the relay's running binary SHA-256 matches a \
-            signed log entry. The log has no revocation, so this \
-            means "signed at some point", not "the newest build".
-            • Mismatch — the binary is in no signed entry (possibly \
-            a tampered build).
+            • Matches a signed build: the relay reports a binary \
+            SHA-256 that matches a signed log entry. It is the relay's \
+            own report, and it does not mean "the newest build".
+            • Mismatch: the binary is in no signed entry (most often \
+            a relay newer than this app, possibly a modified build). \
+            Shown as a warning; sending continues.
+            • Withdrawn: the operator revoked that build with a signed \
+            entry. Pizzini stops sending through the relay.
             • Could not verify — the log fetch failed or was blocked. \
             Shown amber, not as a neutral "not loaded yet".
 
@@ -1474,8 +1478,10 @@ enum FAQSection: String, CaseIterable, Identifiable, Hashable, Sendable {
             server of one operator, so a compromise of that server or \
             operator exposes the metadata of all three.
             • The transparency-log fetch (one of two documented clearnet \
-            exceptions). Your IP leaks to GitHub / Cloudflare on every \
-            reconnect. The captive-portal probe to `captive.apple.com` \
+            exceptions). Your IP leaks to GitHub / Cloudflare at most once \
+            a day, with a neutral request that names no app or build; the \
+            app ships with the log of its own build, so it works without \
+            the fetch. The captive-portal probe to `captive.apple.com` \
             leaks an IP only when Tor bootstrap stalls, typically a sign \
             you're behind a hotel / airport sign-in page.
             • Endpoint malware that the user installed. A keylogger, \

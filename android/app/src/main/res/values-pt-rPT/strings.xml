@@ -287,7 +287,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Emparelhe primeiro alguns contactos: os grupos só podem convidar pessoas com quem emparelhou presencialmente por código QR."</string>
     <string name="passcode_56c371">"Código"</string>
     <string name="passcode_must_be_at_least_lld_190056">"O código tem de ter pelo menos %1$d carateres."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Código bloqueado de forma permanente após demasiadas tentativas falhadas. Reinstale a app para recuperar."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Colar contacto da área de transferência"</string>
     <string name="pasted_not_yet_verified_1da517">"Colada: ainda não verificada"</string>
     <string name="pause_voice_message_bc3690">"Pausar mensagem de voz"</string>
@@ -583,6 +582,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Confirmou este número de segurança com %1$s em %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Apagou esta mensagem"</string>
     <string name="you_re_added_as_admin_443686">"A sua função é admin, atribuída automaticamente. Máximo de %1$d membros por grupo."</string>
+    <string name="you_re_already_paired_with_a13398">"O emparelhamento com %1$s já existe. O Pizzini voltou a enviar o seu pacote de chaves, caso não tenha chegado à primeira."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Leu o código QR de %1$s neste dispositivo. Compare o número de segurança para passar à confiança total."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"A sua adição a este grupo foi feita por um admin com quem emparelhou por código QR. Entrar cria neste dispositivo uma cadeia de chaves de remetente e difunde-a aos outros membros, para que possam decifrar as suas mensagens."</string>
     <string name="your_chats_and_contacts_are_here_221189">"As suas conversas e contactos estão aqui. O telemóvel antigo está a ser apagado."</string>

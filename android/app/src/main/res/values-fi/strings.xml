@@ -288,7 +288,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Yhdistä ensin joitakin yhteystietoja. Ryhmiin voi kutsua vain ihmisiä, jotka olet yhdistänyt QR-koodilla kasvokkain."</string>
     <string name="passcode_56c371">"Pääsykoodi"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Pääsykoodissa on oltava vähintään %1$d merkkiä."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Pääsykoodi on lukittu pysyvästi liian monen epäonnistuneen yrityksen jälkeen. Palauta pääsy asentamalla sovellus uudelleen."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Liitä yhteystieto leikepöydältä"</string>
     <string name="pasted_not_yet_verified_1da517">"Liitetty, ei vielä vahvistettu"</string>
     <string name="pause_voice_message_bc3690">"Keskeytä ääniviesti"</string>
@@ -584,6 +583,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Vahvistit tämän turvanumeron. Yhteystieto: %1$s. Ajankohta: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Poistit tämän viestin"</string>
     <string name="you_re_added_as_admin_443686">"Sinut lisätään ylläpitäjäksi automaattisesti. Jäsenten enimmäismäärä ryhmässä: %1$d."</string>
+    <string name="you_re_already_paired_with_a13398">"Yhteystieto %1$s on jo yhdistetty. Pizzini lähetti pakettisi uudelleen siltä varalta, ettei se saapunut ensimmäisellä kerralla."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Skannasit tällä laitteella QR-koodin. Yhteystieto: %1$s. Nosta luottamus täydeksi vertaamalla turvanumeroa."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Sinut lisäsi tähän ryhmään ylläpitäjä, jonka kanssa olet yhdistänyt QR-koodilla. Liittyminen luo tälle laitteelle lähettäjäavainketjun ja lähettää sen muille jäsenille, jotta he voivat purkaa viestisi."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Keskustelusi ja yhteystietosi ovat täällä. Vanhaa puhelinta pyyhitään."</string>

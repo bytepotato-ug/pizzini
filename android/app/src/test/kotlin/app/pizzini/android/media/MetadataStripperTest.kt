@@ -188,6 +188,97 @@ class MetadataStripperTest {
         assertFalse(contains(r.bytes, "quicktime.location".toByteArray()))
     }
 
+    private fun isoBox(type: String, payload: ByteArray): ByteArray =
+        ImageFixtures.be32(payload.size + 8) + type.toByteArray(Charsets.ISO_8859_1) + payload
+
+    private fun be64(v: Long): ByteArray = ImageFixtures.be32((v ushr 32).toInt()) + ImageFixtures.be32(v.toInt())
+
+    /** Header boxes with set times: mvhd and mdhd in version 0, tkhd in version 1, plus a location tag. */
+    private fun mp4WithTimes(mvhdVersion: Int = 0): ByteArray {
+        val created = ImageFixtures.be32(0xDC898500.toInt())
+        val modified = ImageFixtures.be32(0xDC898501.toInt())
+        val mvhd = isoBox("mvhd", byteArrayOf(mvhdVersion.toByte(), 0, 0, 0) + created + modified + ByteArray(92))
+        val tkhd = isoBox("tkhd", byteArrayOf(1, 0, 0, 3) + be64(0x0000010000000000L) + be64(0x0000010000000000L) + ByteArray(72))
+        val mdhd = isoBox("mdhd", byteArrayOf(0, 0, 0, 0) + created + modified + ByteArray(12))
+        val xyz = isoBox("\u00A9xyz", ImageFixtures.be16(8) + ImageFixtures.be16(0x15C7) + "+48.8584+002.2945/".toByteArray())
+        val trak = isoBox("trak", tkhd + isoBox("mdia", mdhd))
+        val moov = isoBox("moov", mvhd + trak + isoBox("udta", xyz))
+        return isoBox("ftyp", "isom".toByteArray() + ImageFixtures.be32(0) + "isom".toByteArray()) + moov + isoBox("mdat", ByteArray(32) { 1 })
+    }
+
+    private fun indexOf(d: ByteArray, tag: String): Int {
+        val t = tag.toByteArray(Charsets.ISO_8859_1)
+        for (i in 0..d.size - t.size) if (d.copyOfRange(i, i + t.size).contentEquals(t)) return i
+        return -1
+    }
+
+    @Test
+    fun mp4TimesAreZeroed() {
+        val v = mp4WithTimes()
+        val r = MetadataStripper.strip(v, "clip.mp4")
+        assertEquals(v.size, r.bytes.size)
+        // Payload starts 4 bytes after the type tag; times start 4 bytes (version and flags) after that.
+        val mvhd = indexOf(r.bytes, "mvhd") + 8
+        val tkhd = indexOf(r.bytes, "tkhd") + 8
+        val mdhd = indexOf(r.bytes, "mdhd") + 8
+        assertArrayEquals(ByteArray(8), r.bytes.copyOfRange(mvhd, mvhd + 8))
+        assertArrayEquals(ByteArray(16), r.bytes.copyOfRange(tkhd, tkhd + 16))
+        assertArrayEquals(ByteArray(8), r.bytes.copyOfRange(mdhd, mdhd + 8))
+        // Version bytes and everything after the times are untouched.
+        assertEquals(1, r.bytes[tkhd - 4].toInt())
+        assertEquals(3, r.bytes[tkhd - 1].toInt())
+        assertFalse(contains(r.bytes, "+48.8584".toByteArray()))
+        assertFalse(contains(r.bytes, ImageFixtures.be32(0xDC898500.toInt())))
+    }
+
+    @Test
+    fun mp4HeaderWithAnUnknownVersionIsRefused() {
+        try {
+            MetadataStripper.strip(mp4WithTimes(mvhdVersion = 2), "clip.mp4")
+            fail("expected StripException")
+        } catch (_: MetadataStripper.StripException) {
+        }
+    }
+
+    // ───── HEIF lengths and construction methods ───────────────────────
+
+    /** Rebuilds the corpus HEIF with an iloc of version 1, 8 byte offsets and lengths, for item 2 (Exif) only. */
+    private fun heifWithExifExtent(method: Int, offset: Long, length: Long): ByteArray {
+        val exifItem = ImageFixtures.be32(6) + "Exif".toByteArray() + byteArrayOf(0, 0) + ImageFixtures.exifTiff(1)
+        fun infe(id: Int, type: String) = isoBox("infe", byteArrayOf(2, 0, 0, 0) + ImageFixtures.be16(id) + ImageFixtures.be16(0) + type.toByteArray() + byteArrayOf(0))
+        val iinf = isoBox("iinf", byteArrayOf(0, 0, 0, 0) + ImageFixtures.be16(2) + infe(1, "hvc1") + infe(2, "Exif"))
+        val hdlr = isoBox("hdlr", byteArrayOf(0, 0, 0, 0) + ByteArray(4) + "pict".toByteArray() + ByteArray(12) + byteArrayOf(0))
+        // iloc version 1: offset size 8, length size 8, base offset size 0, index size 0; one item with one extent.
+        val item = ImageFixtures.be16(2) + ImageFixtures.be16(method) + ImageFixtures.be16(0) + ImageFixtures.be16(1) + be64(offset) + be64(length)
+        val iloc = isoBox("iloc", byteArrayOf(1, 0, 0, 0, 0x88.toByte(), 0) + ImageFixtures.be16(1) + item)
+        val meta = isoBox("meta", byteArrayOf(0, 0, 0, 0) + hdlr + iinf + iloc)
+        val ftyp = isoBox("ftyp", "heic".toByteArray() + ImageFixtures.be32(0) + "mif1".toByteArray())
+        return ftyp + meta + isoBox("mdat", exifItem)
+    }
+
+    @Test
+    fun anExtentThatOverflowsTheArithmeticIsRefusedAndNotCrashed() {
+        // A sane extent is cleaned, so the builder itself is sound.
+        val meta0 = heifWithExifExtent(0, offset = 0, length = 4)
+        MetadataStripper.strip(meta0, "a.heic")
+        for ((off, len) in listOf(0x7FFFFFFFFFFFFFF0L to 0x20L, Long.MAX_VALUE to Long.MAX_VALUE, 5L to Long.MAX_VALUE, 0x7FFFFFFFFFFFFFFFL to 1L)) {
+            try {
+                MetadataStripper.strip(heifWithExifExtent(0, off, len), "a.heic")
+                fail("extent $off + $len must be refused")
+            } catch (_: MetadataStripper.StripException) {
+            }
+        }
+    }
+
+    @Test
+    fun anExifItemBuiltByConstructionIsRefused() {
+        try {
+            MetadataStripper.strip(heifWithExifExtent(2, 0, 4), "a.heic")
+            fail("construction method 2 must be refused")
+        } catch (_: MetadataStripper.StripException) {
+        }
+    }
+
     // ───── policy ─────────────────────────────────────────────────────
 
     @Test

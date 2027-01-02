@@ -5,7 +5,8 @@
 #
 # Default host: affiliate-3. The expected hash is the one the `relay-build` workflow printed for BOTH of two runs of the
 # same commit (binary = pizzini-review-contact); the script refuses a file that differs. One SSH session, so one Keyhatch
-# approval. On the host:
+# approval. Refuses unless scripts/release-gate.sh passes for this binary (signed release tag on a clean HEAD, anchor
+# outside the repository, active pizzini-review-contact entry in the transparency log). On the host:
 #   * first run: creates the user `pizzini-rc`, installs binary, unit, watch script and timer, starts the service;
 #   * later runs: backs up binary and unit to /root/bak-review-contact-<stamp>/, replaces the binary, restarts;
 #   * waits until the service reports a relay link up, then prints the card (public) and the state of the watch.
@@ -24,12 +25,16 @@ case "$HOST" in *[!A-Za-z0-9.-]*) echo "bad host name" >&2; exit 2 ;; esac
 SHA="$(shasum -a 256 "$BIN" | cut -d' ' -f1)"
 [ "$SHA" = "$EXPECT" ] || { echo "refusing: $SHA is not the expected $EXPECT" >&2; exit 1; }
 echo "binary $SHA matches the reproducible build"
+# The same gate as for the relay (signed release tag, anchor, log entry for
+# this binary kind); the expected hash above stays as a second, independent check.
+"$ROOT/scripts/release-gate.sh" relay "$BIN" --name pizzini-review-contact
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$BIN" "$STAGE/pizzini-review-contact"
 cp "$ROOT/scripts/deploy/pizzini-review-contact.service" "$ROOT/scripts/deploy/pizzini-review-contact-watch.sh" \
    "$ROOT/scripts/deploy/pizzini-review-contact-watch.service" "$ROOT/scripts/deploy/pizzini-review-contact-watch.timer" "$STAGE/"
+cp "$ROOT/scripts/deploy/host-lib.sh" "$STAGE/"
 PAYLOAD="$(tar -C "$STAGE" -czf - . | base64 | tr -d '\n')"
 
 KEYHATCH=/Applications/Keyhatch.app/Contents/Helpers/keyhatch
@@ -66,6 +71,8 @@ if [ "$FIRST" = 0 ] && [ -f /usr/local/bin/pizzini-review-contact ]; then
 fi
 install -m 0755 -o root -g root "$T/pizzini-review-contact" /usr/local/bin/pizzini-review-contact
 install -m 0644 -o root -g root "$T/pizzini-review-contact.service" /etc/systemd/system/pizzini-review-contact.service
+install -d -m 0755 /usr/local/lib/pizzini
+install -m 0644 -o root -g root "$T/host-lib.sh" /usr/local/lib/pizzini/host-lib.sh
 install -m 0755 -o root -g root "$T/pizzini-review-contact-watch.sh" /usr/local/sbin/pizzini-review-contact-watch
 install -m 0644 -o root -g root "$T/pizzini-review-contact-watch.service" /etc/systemd/system/pizzini-review-contact-watch.service
 install -m 0644 -o root -g root "$T/pizzini-review-contact-watch.timer" /etc/systemd/system/pizzini-review-contact-watch.timer

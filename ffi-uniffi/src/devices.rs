@@ -37,6 +37,14 @@ impl From<OwnDeviceRecord> for OwnDevice {
     }
 }
 
+/// What a restored main device did with the devices its backup named (`restore_report`): `kept` are the devices (2 to 5) that
+/// proved themselves alive and stay on the list, `dropped` are the ones left off it. Show it until `dismiss_restore_report`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RestoreReportRecord {
+    pub kept: Vec<u8>,
+    pub dropped: Vec<u8>,
+}
+
 /// What the main device builds for a new device (`prepare_linking`). Hand the same record back to `complete_linking` after the
 /// new device confirmed.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -214,6 +222,16 @@ impl PizziniMessenger {
     /// Unix seconds, or `None` when the link was confirmed (or this is not a linked device).
     pub fn link_pending_since(&self) -> Option<f64> {
         self.messenger.link_pending_since()
+    }
+
+    /// Set after a restored main device published its list without waiting longer for its other devices; `None` otherwise.
+    pub fn restore_report(&self) -> Option<RestoreReportRecord> {
+        self.messenger.restore_report().map(|r| RestoreReportRecord { kept: r.kept, dropped: r.dropped })
+    }
+
+    /// The user has read the restore notice.
+    pub fn dismiss_restore_report(&self) {
+        self.messenger.dismiss_restore_report();
     }
 
     /// What to do after an import: `"backup"`, `"transfer"` or `"linked_device"`.

@@ -272,6 +272,11 @@ async fn receive_inner(
     if summary.hash != announced_hash || summary.total_length != total || summary.chunk_count != count as usize {
         return Err(TransferError::HashMismatch);
     }
+    // BEGIN named a kind (and the caller checked it); the stream's own header must say the same, or a sender could announce a
+    // kind this phone accepts and carry another one.
+    if Some(summary.kind) != announced_kind {
+        return Err(TransferError::MalformedFrame);
+    }
     if let Err(error) = hooks.apply(spool, &summary).await {
         let reason = RejectReason::for_error(&error);
         let _ = channel.send(&TransferFrame::Rejected { reason: reason as u8 }).await;

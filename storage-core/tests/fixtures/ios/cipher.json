@@ -60,6 +60,8 @@
     "cipher_memory_security=ON",
     "foreign_keys=ON",
     "secure_delete=ON",
+    "trusted_schema=OFF",
+    "cell_size_check=ON",
     "journal_mode=WAL",
     "synchronous=FULL",
     "busy_timeout=5000"

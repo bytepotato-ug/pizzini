@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::state::{fork_rank, GroupRole, MemberStatus, UNDO_DEPTH};
+use super::state::{authorised_in, fork_rank, ForkRank, GroupRole, MemberStatus, UNDO_DEPTH};
 use super::*;
 
 /// `ChatGroup.ApplyOutcome` (`GroupApply.swift:22`).
@@ -99,11 +99,15 @@ impl ChatGroup {
             return ApplyOutcome::RejectedSignature;
         }
 
-        // Swift fix (GroupApply.swift:186 trapped on `currentEpoch + 1` at u64::MAX, and a bootstrap could set it): a
-        // group at the last epoch cannot take another op.
-        let Some(expected) = self.current_epoch.checked_add(1) else {
+        // The epoch range is bounded: an op beyond it is never parked, and a group at the last epoch takes no further op
+        // (so `current_epoch + 1` cannot overflow either).
+        if op.epoch > GROUP_EPOCH_MAX {
+            return ApplyOutcome::RejectedMalformed("epoch out of range".into());
+        }
+        if self.current_epoch >= GROUP_EPOCH_MAX {
             return ApplyOutcome::RejectedMalformed("group epoch exhausted".into());
-        };
+        }
+        let expected = self.current_epoch + 1;
         if op.epoch < expected {
             if let Some(local) = sx.local_identity_pub {
                 if let Some(joined) = self.members.iter().find(|m| m.peer_id == local).map(|m| m.joined_at_epoch) {
@@ -275,7 +279,7 @@ impl ChatGroup {
         self.undo.points.push(super::state::UndoPoint {
             epoch: op.epoch,
             op_bytes: signed_bytes.to_vec(),
-            rank: fork_rank(&op.kind, &digest),
+            rank: fork_rank(&before.members, op, &digest).unwrap_or(ForkRank::WORST),
             before,
         });
         if self.undo.points.len() > UNDO_DEPTH {
@@ -285,10 +289,12 @@ impl ChatGroup {
     }
 
     /// An op for an epoch we already applied another op at (PROTOCOL 13.3 step 3, the fork rule). Same parent, so the two
-    /// are siblings: every member decides the same way, the better rank ([`fork_rank`]) wins. If it is the new one and we
-    /// still hold the state before ours, we take back ours (and everything above it) and apply the new one on top of the
-    /// common parent; if ours wins, the new one is dropped. Without the same parent, or without the state to go back to
-    /// (after a restart, or past [`UNDO_DEPTH`]), it stays an equivocation and the group needs a resync (13.5).
+    /// are siblings and both are judged against the state before that epoch: an op its author was not allowed to sign there
+    /// is refused and does not count as a lost fork; otherwise every member decides the same way, the better rank
+    /// ([`fork_rank`]) wins. If it is the new one and we still hold the state before ours, we take back ours (and everything
+    /// above it) and apply the new one on top of the common parent; if ours wins, the new one is dropped. Without the same
+    /// parent, or without the state to go back to (after a restart, or past [`UNDO_DEPTH`]), it stays an equivocation and
+    /// the group needs a resync (13.5).
     fn contested_epoch(&mut self, op: &GroupOp, op_digest: Digest, sx: &mut ApplySideEffects) -> ApplyOutcome {
         if self.undo.lost.contains(&op.parent_digest) {
             self.undo.note_lost(op_digest);
@@ -303,7 +309,15 @@ impl ChatGroup {
             sx.equivocation_epoch = Some(op.epoch);
             return ApplyOutcome::RejectedEquivocation { epoch: op.epoch };
         }
-        if fork_rank(&op.kind, &op_digest) >= self.undo.points[idx].rank {
+        // Authority is judged in the state before the epoch, where an admin who was removed at it still is one: only the
+        // rank can stop him, and it can only if his op is not even authorised there. Nothing is remembered for a stranger,
+        // so throwaway keys cannot fill the list of lost digests.
+        let parent_rows = &self.undo.points[idx].before.members;
+        if !authorised_in(parent_rows, &op.operator_identity, &op.kind) {
+            return ApplyOutcome::RejectedAuthorization;
+        }
+        let wins = fork_rank(parent_rows, op, &op_digest).is_some_and(|rank| rank < self.undo.points[idx].rank);
+        if !wins {
             self.undo.note_lost(op_digest);
             return ApplyOutcome::RejectedLostFork { epoch: op.epoch };
         }
@@ -389,19 +403,9 @@ impl ChatGroup {
         }
     }
 
-    /// `isAuthorised` (`GroupApply.swift:409`): a rotation by any non removed member, Create never, everything else by
-    /// a non removed admin.
+    /// `isAuthorised` (`GroupApply.swift:409`) against the current member rows, see [`authorised_in`].
     fn is_authorised(&self, operator: &PeerId, kind: &GroupOpKind) -> bool {
-        match kind {
-            GroupOpKind::RotateSenderKey { .. } => {
-                self.members.iter().any(|m| &m.peer_id == operator && m.status != MemberStatus::Removed)
-            }
-            GroupOpKind::Create { .. } => false,
-            _ => self
-                .members
-                .iter()
-                .any(|m| &m.peer_id == operator && m.role == GroupRole::Admin && m.status != MemberStatus::Removed),
-        }
+        authorised_in(&self.members, operator, kind)
     }
 
     /// `memberSetRootMismatch` (`GroupApply.swift:429`).
@@ -543,7 +547,7 @@ impl ChatGroup {
     /// the pending invitation state. `None` unless: a Create, epoch 0, zero parent digest, at most 50 members, the
     /// operator listed, no member twice. The operator's role is forced to admin; every member starts as pendingSKDM
     /// joined at epoch 0 and added by the operator. The signature is NOT checked here (the receiver does that before).
-    pub fn create_from_create(op: &GroupOp, signed_bytes: &[u8]) -> Option<ChatGroup> {
+    pub fn create_from_create(op: &GroupOp, signed_bytes: &[u8], now: f64) -> Option<ChatGroup> {
         let GroupOpKind::Create { name, initial_members } = &op.kind else { return None };
         if op.epoch != 0 || op.parent_digest != ZERO_PARENT_DIGEST || initial_members.len() > MAX_MEMBERS {
             return None;
@@ -567,7 +571,9 @@ impl ChatGroup {
             })
             .collect();
         let digest = blake3_hash(signed_bytes);
-        let mut g = ChatGroup::fresh(op.group_id, name.clone(), members, op.timestamp_millis as f64 / 1000.0, 0, digest);
+        // The operator picked the timestamp; the receiver keeps it no later than its own clock.
+        let created_at = crate::clock_clamp::foreign_millis_to_secs(op.timestamp_millis, now);
+        let mut g = ChatGroup::fresh(op.group_id, name.clone(), members, created_at, 0, digest);
         g.pq = op.version == OP_VERSION_PQ;
         Some(g)
     }

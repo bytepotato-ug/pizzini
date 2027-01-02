@@ -102,6 +102,8 @@ class TcpTransport(private val socket: Socket) : TransferTransport {
     override fun hangUp() {
         if (closed.compareAndSet(false, true)) runCatching { socket.close() }
     }
+
+    override fun remoteLabel(): String? = socket.inetAddress?.hostAddress
 }
 
 /** The transfer network over TCP: the listener of the new phone and the connection of the old one. */

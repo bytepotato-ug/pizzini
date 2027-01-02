@@ -63,8 +63,9 @@ const BUCKET_RETENTION_HOURS: u64 = 2;
 const MAX_REQUESTER_ENTRIES: usize = 200_000;
 
 /// Cap on distinct `(recipient, hour)` keys, for the same reason and with the
-/// same size: a key costs a hashcash proof for its recipient, but proofs are
-/// computed in advance and a swarm can bring many.
+/// same size: a key costs a swarm one hashcash proof per requester identity
+/// (a proof is bound to the requester and covers all five devices of the
+/// recipient), and a swarm can bring many identities.
 const MAX_RECIPIENT_ENTRIES: usize = 200_000;
 
 /// Inner JSON document: a single `counts` map keyed by

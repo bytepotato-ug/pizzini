@@ -17,6 +17,7 @@ import app.pizzini.android.backup.RestoreOutcome
 import app.pizzini.android.backup.SealedAttachmentFiles
 import app.pizzini.android.backup.StreamSink
 import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.lock.ConfirmedPresence
 import app.pizzini.android.transfer.LinkSendFlow
 import app.pizzini.android.transfer.NewPhoneFlow
 import app.pizzini.android.transfer.OldPhoneFlow
@@ -46,6 +47,9 @@ class AccountViewModelFactory(private val make: () -> ViewModel) : ViewModelProv
     override fun <T : ViewModel> create(modelClass: Class<T>): T = make() as T
 }
 
+/** How starting a link or a transfer from a scanned code went. */
+enum class ScanStart { STARTED, NOT_A_CODE, NOT_CONFIRMED }
+
 /** The main device linking a new device (docs/DEVICES-AND-BACKUP.md; the screen is `LinkNewDeviceScreen`). */
 class LinkSendViewModel(private val graph: AppGraph, private val engine: PizziniEngine) : ViewModel() {
     private val _phase = MutableStateFlow<LinkPhaseRecord>(LinkPhaseRecord.Idle)
@@ -53,11 +57,18 @@ class LinkSendViewModel(private val graph: AppGraph, private val engine: Pizzini
     private var flow: LinkSendFlow? = null
     private var watch: Job? = null
 
-    /** False when the scanned text is not the code of a device that waits to be linked. */
-    fun start(qrText: String, name: String, copyHistory: Boolean): Boolean {
+    /** The confirmation of the person at the phone, kept here (not in the screen) so that turning the phone does not lose it. */
+    var heldPresence: ConfirmedPresence? = null
+
+    /**
+     * Nothing starts without a fresh, unused [presence] (the device lock confirmed just now): this is where the account is about to
+     * be copied to another device, and a retry after a failure is a new start that must be confirmed again.
+     */
+    fun start(qrText: String, name: String, copyHistory: Boolean, presence: ConfirmedPresence?): ScanStart {
         // The camera can deliver the same code on several frames before the screen reacts: one start only.
-        if (flow != null) return true
-        val db = engine.database ?: return false
+        if (flow != null) return ScanStart.STARTED
+        if (presence == null || !presence.redeem()) return ScanStart.NOT_CONFIRMED
+        val db = engine.database ?: return ScanStart.NOT_A_CODE
         flow?.close()
         watch?.cancel()
         val f = LinkSendFlow(graph.transferNet, engine.core, db, graph.noAttachmentsDir())
@@ -70,7 +81,7 @@ class LinkSendViewModel(private val graph: AppGraph, private val engine: Pizzini
         }
         val ok = f.start(qrText, name.trim(), if (copyHistory) 30u else null)
         if (!ok) reset()
-        return ok
+        return if (ok) ScanStart.STARTED else ScanStart.NOT_A_CODE
     }
 
     fun confirm() { flow?.confirmCheckNumber() }
@@ -87,9 +98,14 @@ class OldPhoneViewModel(private val graph: AppGraph, private val engine: Pizzini
     private var flow: OldPhoneFlow? = null
     private var watch: Job? = null
 
-    fun start(qrText: String): Boolean {
-        if (flow != null) return true
-        val db = engine.database ?: return false
+    /** The confirmation of the person at the phone, kept here (not in the screen) so that turning the phone does not lose it. */
+    var heldPresence: ConfirmedPresence? = null
+
+    /** Nothing starts without a fresh, unused [presence]: this is where the whole identity is about to leave the phone. */
+    fun start(qrText: String, presence: ConfirmedPresence?): ScanStart {
+        if (flow != null) return ScanStart.STARTED
+        if (presence == null || !presence.redeem()) return ScanStart.NOT_CONFIRMED
+        val db = engine.database ?: return ScanStart.NOT_A_CODE
         flow?.close()
         watch?.cancel()
         val f = OldPhoneFlow(graph.transferNet, db, SealedAttachmentFiles(graph.appStorage!!), graph.oldPhoneOps)
@@ -97,7 +113,7 @@ class OldPhoneViewModel(private val graph: AppGraph, private val engine: Pizzini
         watch = viewModelScope.launch { f.phase.collect { _phase.value = it } }
         val ok = f.start(qrText)
         if (!ok) reset()
-        return ok
+        return if (ok) ScanStart.STARTED else ScanStart.NOT_A_CODE
     }
 
     fun confirm() { flow?.confirmCheckNumber() }
@@ -183,10 +199,11 @@ class NewPhoneViewModel(private val graph: AppGraph, val kind: SnapshotKindRecor
             graph.newPhoneOps, deviceKeys?.public, freeSpace = { graph.transferDir("spool").apply { mkdirs() }.usableSpace.toULong() },
         )
         flow = f
-        watch = viewModelScope.launch { f.phase.collect { _phase.value = it } }
-        val ok = f.start()
-        _qr.value = f.qrText
-        return ok
+        watch = viewModelScope.launch {
+            launch { f.phase.collect { _phase.value = it } }
+            launch { f.qr.collect { _qr.value = it } }
+        }
+        return f.start()
     }
 
     fun confirm() { flow?.confirmCheckNumber() }
@@ -313,9 +330,12 @@ class BackupViewModel(private val graph: AppGraph, private val engine: PizziniEn
         }
     }
 
-    fun disable() {
+    /** Turning backups off drops the key that opens them: it needs a fresh, unused [presence]. False when it was refused. */
+    fun disable(presence: ConfirmedPresence?): Boolean {
+        if (presence == null || !presence.redeem()) return false
         store.clear()
         _settings.value = null
+        return true
     }
 
     fun setReminder(r: BackupReminder) {
@@ -328,9 +348,14 @@ class BackupViewModel(private val graph: AppGraph, private val engine: PizziniEn
     fun dismissWork() { _work.value = Work.Idle }
 
     /** Write a backup into the document the user chose and read it back. A failed backup removes the document. */
-    fun create(resolver: ContentResolver, uri: Uri) {
+    fun create(resolver: ContentResolver, uri: Uri, presence: ConfirmedPresence?) {
         val s = settings.value ?: return
         val db = engine.database ?: return
+        // The document is where the whole history is written: a fresh, unused confirmation, or nothing is written.
+        if (presence == null || !presence.redeem()) {
+            _work.value = Work.Failed
+            return
+        }
         _work.value = Work.Working
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {

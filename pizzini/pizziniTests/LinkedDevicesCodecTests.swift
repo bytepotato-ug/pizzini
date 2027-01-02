@@ -11,7 +11,7 @@ struct LinkedDevicesCodecTests {
     private func list(_ counter: UInt32, _ ids: [UInt8]) -> DeviceList {
         DeviceList(
             counter: counter, listPub: listKey,
-            devices: ids.map { .init(id: $0, addedAt: 1_800_000_000 + UInt64($0), devicePub: Data(repeating: $0, count: 33)) },
+            devices: ids.map { .init(id: $0, addedAt: 1_800_000_000 + UInt64($0), devicePub: Data([5]) + Data(repeating: $0, count: 32)) },
         )
     }
 
@@ -44,17 +44,17 @@ struct LinkedDevicesCodecTests {
         // No devices, six devices.
         var empty = Data([2, 0, 0, 0, 1]); empty.append(listKey); empty.append(0)
         #expect(DeviceList.decode(empty) == nil)
-        let six = DeviceList(counter: 1, listPub: listKey, devices: (1...6).map { .init(id: UInt8($0), addedAt: 0, devicePub: Data(repeating: 1, count: 33)) }).encode()
+        let six = DeviceList(counter: 1, listPub: listKey, devices: (1...6).map { .init(id: UInt8($0), addedAt: 0, devicePub: Data([5]) + Data(repeating: 1, count: 32)) }).encode()
         #expect(DeviceList.decode(six) == nil)
         // Device id 0 and 6; duplicate; descending.
         for ids in [[0, 1], [1, 6], [1, 1], [2, 1]] as [[UInt8]] {
             var raw = Data([2, 0, 0, 0, 1]); raw.append(listKey); raw.append(UInt8(ids.count))
-            for id in ids { raw.append(id); raw.append(Data(count: 8)); raw.append(Data(repeating: 1, count: 33)) }
+            for id in ids { raw.append(id); raw.append(Data(count: 8)); raw.append(Data([5]) + Data(repeating: 1, count: 32)) }
             #expect(DeviceList.decode(raw) == nil, "ids \(ids)")
         }
         // Device 1 is mandatory.
         var noPrimary = Data([2, 0, 0, 0, 1]); noPrimary.append(listKey); noPrimary.append(1)
-        noPrimary.append(2); noPrimary.append(Data(count: 8)); noPrimary.append(Data(repeating: 1, count: 33))
+        noPrimary.append(2); noPrimary.append(Data(count: 8)); noPrimary.append(Data([5]) + Data(repeating: 1, count: 32))
         #expect(DeviceList.decode(noPrimary) == nil)
     }
 
@@ -105,7 +105,7 @@ struct LinkedDevicesCodecTests {
 
     // MARK: List policy
 
-    private let ownKey = Data(repeating: 2, count: 33)
+    private let ownKey = Data([5]) + Data(repeating: 2, count: 32)
 
     private func decide(
         _ incoming: SignedDeviceList, owner: Data, senderDevice: UInt8 = 1, hasList: Bool = false,
@@ -179,7 +179,7 @@ struct LinkedDevicesCodecTests {
     @Test("our own list that no longer names this device with its key removes the device")
     func policyOwnRemoval() {
         let me = Data(repeating: 1, count: 33)
-        // Entries carry key bytes equal to their id, ownKey is 2s: device 2 with key 2s is "us".
+        // Entries carry key bytes equal to their id, ownKey is 05 then 2s: device 2 with key 2s is "us".
         let without = signedStub(6, [1, 3])
         #expect(decide(without, owner: me, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .removedFromAccount)
         // Still named with our key: an ordinary update.
@@ -187,7 +187,7 @@ struct LinkedDevicesCodecTests {
         #expect(decide(withUs, owner: me, hasList: true, currentDevices: [1, 2, 3], own: me, ownDevice: 2) == .accept)
         // Named, but with a key that is not ours: not our device any more.
         let otherKey = SignedDeviceList(
-            list: DeviceList(counter: 6, listPub: listKey, devices: [.init(id: 1, addedAt: 1, devicePub: Data(repeating: 1, count: 33)), .init(id: 2, addedAt: 1, devicePub: Data(repeating: 9, count: 33))]),
+            list: DeviceList(counter: 6, listPub: listKey, devices: [.init(id: 1, addedAt: 1, devicePub: Data([5]) + Data(repeating: 1, count: 32)), .init(id: 2, addedAt: 1, devicePub: Data([5]) + Data(repeating: 9, count: 32))]),
             identitySignature: Data(count: 64), listSignature: Data(count: 64),
         )
         #expect(decide(otherKey, owner: me, hasList: true, currentDevices: [1, 2], own: me, ownDevice: 2) == .removedFromAccount)
@@ -360,5 +360,32 @@ struct LinkedDevicesCodecTests {
         k2 = RelayWireDecision.update(k2, after: .v4ClosedBeforeAnyFrame, now: later)
         k2 = RelayWireDecision.update(k2, after: .v3StatusAnswered, now: later)
         #expect(k2.v3OnlySince == nil && k2.firstEvidenceAt == later)
+    }
+}
+
+@Suite("Device list key type byte")
+struct DeviceListKeyTypeTests {
+    private func raw(listType: UInt8 = 5, deviceType: UInt8 = 5, deviceKeyLength: Int = 33) -> Data {
+        var d = Data([2, 0, 0, 0, 1])
+        d.append(listType); d.append(Data(repeating: 9, count: 32))
+        d.append(1)
+        d.append(1); d.append(Data(count: 8))
+        d.append(deviceType); d.append(Data(repeating: 1, count: deviceKeyLength - 1))
+        return d
+    }
+
+    @Test("a list whose keys carry the type byte 0x05 is accepted")
+    func accepted() {
+        #expect(DeviceList.decode(raw()) != nil)
+    }
+
+    @Test("another type byte on the list key or a device key is refused, as the core refuses it")
+    func refused() {
+        for bad: UInt8 in [0, 4, 6, 0xFF] {
+            #expect(DeviceList.decode(raw(listType: bad)) == nil, "list key type \(bad)")
+            #expect(DeviceList.decode(raw(deviceType: bad)) == nil, "device key type \(bad)")
+        }
+        // A device key of 32 bytes shifts the entry and is refused by the length rule.
+        #expect(DeviceList.decode(raw(deviceKeyLength: 32)) == nil)
     }
 }

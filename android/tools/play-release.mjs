@@ -1,23 +1,31 @@
 // Uploads the Pizzini bundle through the Google Play Developer API to the INTERNAL test track only (never production),
 // with release notes (de-DE, en-US from versionshinweise.json next to it). Taken from DocumentScan
-// (klarscan/android/tools/play-release.mjs). Runs on social-1: the service account key lives only there
-// (/etc/europe-social/google-dienstkonto.json) and never leaves the server.
-//   node play-release.mjs <bundle.aab> <versionCode> <name> [--nur-pruefen]
+// (klarscan/android/tools/play-release.mjs). Runs on the upload host: the service account key lives only there
+// (path in DIENSTKONTO) and never leaves the server.
+//   DIENSTKONTO=<key file> node play-release.mjs <bundle.aab> [--nur-pruefen] [--entwurf]
+// versionCode and release name are not arguments: they come from meta.json next to the bundle, so the uploading
+// machine never has to put them into a remote command line.
 // --nur-pruefen: hochladen und von Google prüfen lassen (edits.validate), dann den Entwurf verwerfen.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const [datei, versionCode, name] = process.argv.slice(2);
+const datei = process.argv[2];
 const nurPruefen = process.argv.includes('--nur-pruefen');
 // --entwurf: Release nur als Entwurf anlegen. Nötig, solange die App bei Google noch nie veröffentlicht war
 // ("Only releases with status draft may be created on draft app"); veröffentlicht wird dann in der Play Console.
 const entwurf = process.argv.includes('--entwurf');
-if (!datei || !/^\d+$/.test(versionCode || '') || !name) { console.error('Aufruf: play-release.mjs <aab> <versionCode> <name> [--nur-pruefen]'); process.exit(2); }
+if (!datei || datei.startsWith('--')) { console.error('Aufruf: play-release.mjs <aab> [--nur-pruefen] [--entwurf]'); process.exit(2); }
+const meta = JSON.parse(fs.readFileSync(datei.replace(/[^/]*$/, 'meta.json'), 'utf8'));
+const versionCode = String(meta.versionCode ?? '');
+const name = String(meta.name ?? '');
+// Same rule as the uploading script: a release name is "<code> (<versionName>)" and nothing else.
+if (!/^\d+$/.test(versionCode) || !/^\d+ \([0-9A-Za-z.+_-]+\)$/.test(name)) { console.error('meta.json: ungültiger versionCode oder Name'); process.exit(2); }
 
 const PAKET = 'com.bytepotato.pizzini';
 const hinweise = JSON.parse(fs.readFileSync(new URL('./versionshinweise.json', import.meta.url), 'utf8'));
 const TRACK = 'internal';
-const konto = JSON.parse(fs.readFileSync(process.env.DIENSTKONTO || '/etc/europe-social/google-dienstkonto.json', 'utf8'));
+if (!process.env.DIENSTKONTO) { console.error('DIENSTKONTO (Pfad der Dienstkonto-Datei) fehlt'); process.exit(2); }
+const konto = JSON.parse(fs.readFileSync(process.env.DIENSTKONTO, 'utf8'));
 const API = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PAKET}`;
 const UPLOAD = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${PAKET}`;
 

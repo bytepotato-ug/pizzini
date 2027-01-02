@@ -77,13 +77,14 @@ enum CaptivePortalProbe {
     /// happening for >30 s before we even consider probing, so the
     /// probe itself must not extend the user's "Connecting…" state
     /// by another long wait.
-    static func run(timeout: TimeInterval = 5) async -> CaptivePortalVerdict {
+    static func run(timeout: TimeInterval = 5, session: URLSession? = nil) async -> CaptivePortalVerdict {
         var request = URLRequest(url: probeURL)
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        ClearnetSession.neutralize(&request)
         do {
-            let session = ClearnetSession.make(timeout: timeout)
+            let session = session ?? ClearnetSession.make(timeout: timeout)
             let (data, response) = try await session.data(for: request)
             return captivePortalVerdict(
                 response: response as? HTTPURLResponse,

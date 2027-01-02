@@ -21,6 +21,9 @@ nonisolated enum RollbackCounterRead: Equatable {
     case missing
     case value(UInt64)
     case invalid
+    /// The item could not be read (for example before the first unlock after a restart). Not the same as `missing`: it says
+    /// nothing about the counter, so it must never be taken for a rollback.
+    case unavailable(OSStatus)
 }
 
 nonisolated enum RollbackVerdict: Equatable {
@@ -31,6 +34,8 @@ nonisolated enum RollbackVerdict: Equatable {
     case caughtUp
     /// The database is older than what this device committed, or the counter cannot be trusted.
     case regressed(database: UInt64?, seen: UInt64?)
+    /// The counter could not be read, so there is nothing to compare with. Neither an alarm nor a new baseline.
+    case unavailable(OSStatus)
 
     var isRegression: Bool {
         if case .regressed = self { return true }
@@ -53,7 +58,12 @@ nonisolated final class KeychainRollbackCounter: RollbackCounterStore {
     private static let version: UInt8 = 1
 
     func load() -> RollbackCounterRead {
-        guard let d = Keychain.read(account: Self.account) else { return .missing }
+        let d: Data
+        switch Keychain.lookup(account: Self.account) {
+        case .found(let data): d = data
+        case .notFound: return .missing
+        case .unavailable(let status): return .unavailable(status)
+        }
         guard d.count == 9, d[d.startIndex] == Self.version else { return .invalid }
         var v: UInt64 = 0
         for b in d.dropFirst() { v = v << 8 | UInt64(b) }
@@ -104,6 +114,7 @@ nonisolated enum RollbackGuard {
 
     /// The decision table of `rollback.rs::decide`.
     static func decide(database: UInt64?, outside: RollbackCounterRead, identity: Bool) -> RollbackVerdict {
+        if case .unavailable(let status) = outside { return .unavailable(status) }
         switch (database, outside) {
         case (nil, .missing):
             return .initialized
@@ -118,6 +129,8 @@ nonisolated enum RollbackGuard {
         case (let d?, .value(let s)):
             if d < s { return .regressed(database: d, seen: s) }
             return d == s ? .inSync : .caughtUp
+        case (_, .unavailable(let status)):
+            return .unavailable(status)
         }
     }
 
@@ -176,6 +189,11 @@ nonisolated enum RollbackGuard {
         try db.execute(sql)
     }
 
+    /// `attach` found the counter unreadable and changed nothing.
+    struct CounterUnavailable: Error, Equatable {
+        let status: OSStatus
+    }
+
     struct Attached {
         let verdict: RollbackVerdict
         let tracker: RollbackTracker
@@ -185,7 +203,11 @@ nonisolated enum RollbackGuard {
     /// ordinary open. Throws only on a database error.
     static func attach(to db: Database, counter: RollbackCounterStore, now: Date = Date()) throws -> Attached {
         let found = try readGeneration(db)
-        let verdict = decide(database: found, outside: counter.load(), identity: try hasIdentity(db))
+        let outside = counter.load()
+        // An unreadable counter is not a regression, and it is not a missing counter either: do not alarm, and do not write a new
+        // baseline over a counter that may be there. The caller keeps the guard off for this open.
+        if case .unavailable(let status) = outside { throw CounterUnavailable(status: status) }
+        let verdict = decide(database: found, outside: outside, identity: try hasIdentity(db))
         try ensureRow(db, current: found)
         try installTriggers(db)
         if case .regressed(let d, let s) = verdict {

@@ -139,6 +139,9 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
     var emojiRow by remember { mutableStateOf<ChatRow.Message?>(null) }
     var deleteRow by remember { mutableStateOf<ChatRow.Message?>(null) }
     var fileRow by remember { mutableStateOf<ChatRow.Message?>(null) }
+    val showThumbnails by vm.inlineThumbnails.collectAsState()
+    // Switching previews off drops every decoded picture from memory, whatever chat they came from.
+    LaunchedEffect(showThumbnails) { if (!showThumbnails) ThumbnailCache.clear() }
     var attachMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -155,6 +158,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                 is AttachmentPrep.Outcome.Blocked -> vm.fileRefused(FileIssue.Blocked(outcome.filename))
                 is AttachmentPrep.Outcome.TooLarge -> vm.fileRefused(FileIssue.TooLarge(outcome.filename, outcome.size, outcome.max))
                 is AttachmentPrep.Outcome.CouldNotProcess -> vm.fileRefused(FileIssue.CouldNotProcess(outcome.filename))
+                is AttachmentPrep.Outcome.UnsupportedMedia -> vm.fileRefused(FileIssue.UnsupportedMedia(outcome.filename))
             }
         }
     }
@@ -249,6 +253,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                                     onReact = { emoji -> vm.react(row, emoji) },
                                     onFile = { fileRow = row },
                                     bytes = vm::attachmentBytes,
+                                    showThumbnails = showThumbnails,
                                     findMark = when {
                                         row.rowId == find.current -> FindMark.CURRENT
                                         row.rowId in matchSet -> FindMark.MATCH
@@ -257,6 +262,7 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                                 )
                                 is ChatRow.Session -> Note(
                                     when {
+                                        row.kind == 3 -> stringResource(R.string.the_safety_number_with_this_a47562)
                                         row.kind == 2 -> stringResource(R.string.the_safety_number_with_this_935295)
                                         row.kind == 1 -> stringResource(R.string.the_safety_number_with_this_bab18b)
                                         row.renewed -> stringResource(R.string.the_secure_session_was_renewed_80a521)
@@ -377,14 +383,16 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
 /** Name, size and type of the picked file, then the whole prepare step ([AttachmentPrep]). No storage permission: the system picker hands over one file. */
 private fun prepareFromUri(context: Context, uri: Uri): AttachmentPrep.Outcome {
     var name = "file"
-    var size: Long? = null
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-        if (c.moveToFirst()) {
-            c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
-            c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+    return AttachmentPrep.guarded({ name }) {
+        var size: Long? = null
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
+                c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+            }
         }
+        AttachmentPrep.prepare(name, context.contentResolver.getType(uri), size) { context.contentResolver.openInputStream(uri) }
     }
-    return AttachmentPrep.prepare(name, context.contentResolver.getType(uri), size) { context.contentResolver.openInputStream(uri) }
 }
 
 /** A blocked contact whose chat is open (a notification or a link led here): it stays readable, nothing leaves until the block is lifted. */
@@ -416,6 +424,7 @@ private fun fileIssueText(i: FileIssue?): String? = when (i) {
     is FileIssue.Blocked -> stringResource(R.string.can_t_send_files_of_this_type_7c0af4, i.name)
     is FileIssue.TooLarge -> stringResource(R.string.is_too_large_lld_bytes_max_lld_deb873, i.name, i.size, i.max)
     is FileIssue.CouldNotProcess -> stringResource(R.string.couldn_t_process_before_sending_77964d, i.name)
+    is FileIssue.UnsupportedMedia -> stringResource(R.string.pizzini_can_t_remove_hidden_info_ba7f46)
     FileIssue.Refreshing -> stringResource(R.string.refreshing_connection_re_attach_62cca0)
 }
 
@@ -460,6 +469,7 @@ private fun Bubble(
     onReact: (String) -> Unit,
     onFile: () -> Unit,
     bytes: (String) -> ByteArray?,
+    showThumbnails: Boolean,
     findMark: FindMark = FindMark.NONE,
 ) {
     val context = LocalContext.current
@@ -497,7 +507,7 @@ private fun Bubble(
                 } else {
                     m.attachment?.let {
                         if (isVoiceNote(it.filename, it.mime)) VoiceNoteTile(m.rowId, it, onFile = onFile, bytes = bytes)
-                        else AttachmentTile(m.rowId, it, onClick = onFile, bytes = bytes)
+                        else AttachmentTile(m.rowId, it, showThumbnails = showThumbnails, onClick = onFile, bytes = bytes)
                     }
                     if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -587,6 +597,12 @@ private object ThumbnailCache {
     fun put(key: String, b: Bitmap) {
         cache[key] = b
     }
+
+    /** Called when previews are switched off, so no decoded picture stays in memory. */
+    @Synchronized
+    fun clear() {
+        cache.clear()
+    }
 }
 
 /** Largest file a thumbnail is decoded from: a hostile image should not be able to cost much memory. */
@@ -602,15 +618,24 @@ private fun decodeThumbnail(data: ByteArray): Bitmap? {
     return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
+/**
+ * Reads and decodes a picture for the preview, but only when previews are on. With them off nothing received is read or
+ * handed to the platform decoder: the tile stays a plain name and size and the tap opens the save dialog.
+ */
+internal suspend fun loadThumbnail(show: Boolean, rowId: String, a: AttachmentInfo, bytes: (String) -> ByteArray?): Bitmap? {
+    if (!show || !a.isImage || !a.available || a.size > THUMBNAIL_MAX_BYTES) return null
+    return withContext(Dispatchers.IO) {
+        val data = bytes(rowId) ?: return@withContext null
+        decodeThumbnail(data)?.also { ThumbnailCache.put(rowId, it) }
+    }
+}
+
 @Composable
-private fun AttachmentTile(rowId: String, a: AttachmentInfo, onClick: () -> Unit, bytes: (String) -> ByteArray?) {
+private fun AttachmentTile(rowId: String, a: AttachmentInfo, showThumbnails: Boolean, onClick: () -> Unit, bytes: (String) -> ByteArray?) {
     val context = LocalContext.current
-    val thumb by produceState<Bitmap?>(initialValue = ThumbnailCache.get(rowId), rowId, a.available) {
-        if (value != null || !a.isImage || !a.available || a.size > THUMBNAIL_MAX_BYTES) return@produceState
-        value = withContext(Dispatchers.IO) {
-            val data = bytes(rowId) ?: return@withContext null
-            decodeThumbnail(data)?.also { ThumbnailCache.put(rowId, it) }
-        }
+    val thumb by produceState<Bitmap?>(initialValue = if (showThumbnails) ThumbnailCache.get(rowId) else null, rowId, a.available, showThumbnails) {
+        if (value != null) return@produceState
+        value = loadThumbnail(showThumbnails, rowId, a, bytes)
     }
     Column(Modifier.clickable(onClick = onClick).padding(bottom = 4.dp)) {
         val t = thumb

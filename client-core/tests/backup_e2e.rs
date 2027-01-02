@@ -422,6 +422,7 @@ fn transfer_timing() -> TransferTiming {
         late_check_window: Duration::from_secs(120),
         late_ask_timeout: Duration::from_secs(2),
         late_window_new: Duration::from_secs(5),
+        ..TransferTiming::default()
     }
 }
 

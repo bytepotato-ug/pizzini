@@ -16,10 +16,41 @@
 # that listen on web ports + apt + APNs. 53/123 cover DNS + NTP.
 # Anything else gets dropped with rate-limited logging so the
 # journal doesn't blow up under a scan.
+#
+# Only hosts set up with bootstrap.sh load this file (it also masks ufw).
+# The single host that restore-single-host.sh rebuilt keeps its ufw
+# (inbound SSH only) and never loads it.
+#
+# Outbound HTTP(S) is limited to the accounts that need it: root (apt, the
+# watch scripts), _apt (apt's download sandbox, also unattended Tor
+# updates), debian-tor and pizzini-relay (APNs and UnifiedPush over 443).
+# Tor's relay ports are for debian-tor alone. The account names must exist
+# when the file loads, bootstrap.sh checks it with `nft -c` first.
+
+# bootstrap.sh replaces the next line with the ports sshd really uses on
+# the host (read from `sshd -T`), so the fleet standard 24 below is only the
+# value of a hand-loaded file.
+define ssh_ports = { 24 }
 
 flush ruleset
 
 table inet pizzini {
+    # New SSH connections are limited per source address, not for the whole
+    # host, so one noisy source cannot use up the budget of the operator.
+    # Entries expire after a minute of silence. IPv6 is counted per address.
+    set ssh_new_v4 {
+        type ipv4_addr
+        flags dynamic,timeout
+        timeout 1m
+        size 65535
+    }
+    set ssh_new_v6 {
+        type ipv6_addr
+        flags dynamic,timeout
+        timeout 1m
+        size 65535
+    }
+
     chain input {
         type filter hook input priority filter; policy drop;
 
@@ -36,8 +67,10 @@ table inet pizzini {
         ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 20/second accept
         ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
 
-        # SSH — the only inbound application port.
-        tcp dport 22 ct state new limit rate 10/minute accept
+        # SSH, the only inbound application port. A source over its rate
+        # falls through to the log and the drop policy below.
+        tcp dport $ssh_ports ct state new add @ssh_new_v4 { ip saddr limit rate 10/minute burst 10 packets } accept
+        tcp dport $ssh_ports ct state new add @ssh_new_v6 { ip6 saddr limit rate 10/minute burst 10 packets } accept
 
         # Anything else: log (rate-limited so a port scan can't fill
         # the disk), then drop via the chain's default policy.
@@ -63,11 +96,13 @@ table inet pizzini {
 
         # HTTP/HTTPS for apt, APNs (api{,.sandbox}.push.apple.com:443),
         # and a sizeable fraction of Tor guards that accept on web
-        # ports to be reachable from restrictive networks.
-        tcp dport { 80, 443 } accept
+        # ports to be reachable from restrictive networks. Only the
+        # accounts that need it: a compromised relay process must not be
+        # able to open arbitrary web connections from the host.
+        tcp dport { 80, 443 } meta skuid { root, _apt, debian-tor, pizzini-relay } accept
 
-        # Tor relay/directory "well-known" ports.
-        tcp dport { 9001, 9030 } accept
+        # Tor relay/directory "well-known" ports, for the tor daemon only.
+        tcp dport { 9001, 9030 } meta skuid debian-tor accept
 
         # Outbound ICMP for diagnostic — restrict like input.
         ip protocol icmp icmp type echo-request accept

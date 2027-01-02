@@ -74,6 +74,20 @@ AuthKey_*
 .env.*
 !.env.example
 
+# Android signing keys, Play service-account files and release artifacts.
+# They live outside the repository (~/.pizzini-android/ and the release
+# host); these shapes keep a stray copy in the working tree from being
+# picked up by `git add -A` or the auto-sync. mapping.txt is the R8
+# mapping of one specific build and belongs with that build.
+*.jks
+*.keystore
+keystore.properties
+*service-account*.json
+*dienstkonto*.json
+*.aab
+*.apk
+mapping.txt
+
 # Relay persistent state — encrypted push-token store + sibling key file.
 # Default location written by the relay process is the working directory;
 # operators with a different `PIZZINI_RELAY_STATE_DIR` should keep their
@@ -108,6 +122,8 @@ operator-key.pem
 operator-key*.pem
 !operator-key.pub.pem
 !operator-key-slh-dsa.pub.pem
+!operator-key-recovery.pub.pem
+!operator-key-recovery-slh-dsa.pub.pem
 
 # Per-deploy throwaway helper at the repo root (a copy of the
 # /tmp/sign-this-deploy.sh template with paths/SHAs filled in for

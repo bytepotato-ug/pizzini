@@ -179,20 +179,22 @@ impl GroupBootstrap {
     ///
     /// Swift fixes (hostile snapshots, both untested before): a peer listed twice is refused (a Create refuses it too,
     /// `GroupApply.swift:644`; with two rows the member set root can never again equal that of the honest members), and a
-    /// snapshot at epoch `u64::MAX` is refused (it would have trapped on the first op, see [`ChatGroup::apply_with`]).
-    pub fn into_chat_group(&self, local: &PeerId) -> Option<ChatGroup> {
+    /// snapshot beyond [`GROUP_EPOCH_MAX`] is refused (a group parked there takes no further op, see
+    /// [`ChatGroup::apply_with`]; the epoch `GROUP_EPOCH_MAX` itself is allowed).
+    pub fn into_chat_group(&self, local: &PeerId, now: f64) -> Option<ChatGroup> {
         if !self.members.iter().any(|m| &m.peer_id == local) {
             return None;
         }
         let unique: BTreeSet<&PeerId> = self.members.iter().map(|m| &m.peer_id).collect();
-        if unique.len() != self.members.len() || self.current_epoch == u64::MAX {
+        if unique.len() != self.members.len() || self.current_epoch > GROUP_EPOCH_MAX {
             return None;
         }
         let mut g = ChatGroup::fresh(
             self.group_id,
             self.display_name.clone(),
             self.members.clone(),
-            self.timestamp_millis as f64 / 1000.0,
+            // Chosen by the operator: clamped to the receiver's clock, as for a Create.
+            crate::clock_clamp::foreign_millis_to_secs(self.timestamp_millis, now),
             self.current_epoch,
             self.last_op_digest,
         );

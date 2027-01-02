@@ -136,7 +136,8 @@ pub enum BundleDecision {
     DropReplayed,
     /// Take the bundle and run `initiate_session`; `refresh` is the consumed pending refresh, if any (:5712, 5731).
     Process { refresh: Option<Pending> },
-    /// Idempotency gate: a session is established, the verify key is unchanged, no refresh pending (:5713-5729).
+    /// Idempotency gate: a session is established and no refresh is pending (:5713-5729). Nothing in the bundle takes part in
+    /// this decision, in particular not the unsigned delivery-token verify key.
     SkipAlreadyEstablished,
 }
 
@@ -202,14 +203,16 @@ impl SessionRefresher {
         self.pending.contains_key(peer)
     }
 
-    /// The gate of `didReceiveBundleFrom` (ChatStore.swift:5706-5731). `session_established` and `prior_verify_key ==
-    /// verify_key` are the contact's state; the caller then runs `initiate_session` and `after_session_initiated`.
-    pub fn on_bundle(&mut self, peer: &[u8], bundle: &[u8], session_established: bool, verify_key_unchanged: bool, now: f64) -> BundleDecision {
+    /// The gate of `didReceiveBundleFrom` (ChatStore.swift:5706-5731). `session_established` is the contact's state; the
+    /// caller then runs `initiate_session` and `after_session_initiated`. An unsolicited bundle for a contact with a
+    /// session is always skipped: the only unsigned bundle field a relay could vary to get past this gate, the
+    /// delivery-token verify key, is no part of the decision.
+    pub fn on_bundle(&mut self, peer: &[u8], bundle: &[u8], session_established: bool, now: f64) -> BundleDecision {
         if self.pending.contains_key(peer) && self.guard.was_used(bundle, peer) {
             return BundleDecision::DropReplayed;
         }
         let mut refresh = self.consume_pending(peer, now);
-        if refresh.is_none() && session_established && verify_key_unchanged {
+        if refresh.is_none() && session_established {
             return BundleDecision::SkipAlreadyEstablished;
         }
         // A refresh whose bundle never came (the contact's 6 hour bundle cooldown swallowed the request, typical for a restore
@@ -285,9 +288,35 @@ mod tests {
         let p = [2u8; 33];
         r.after_session_initiated(&p, b"old bundle");
         r.start(&p, true, 10.0, true);
-        assert_eq!(r.on_bundle(&p, b"old bundle", true, true, 20.0), BundleDecision::DropReplayed);
+        assert_eq!(r.on_bundle(&p, b"old bundle", true, 20.0), BundleDecision::DropReplayed);
         assert!(r.has_pending(&p));
-        assert_eq!(r.on_bundle(&p, b"new bundle", true, true, 30.0), BundleDecision::Process { refresh: Some(Pending { started_at: 10.0, reship_chain: true }) });
-        assert_eq!(r.on_bundle(&p, b"new bundle", true, true, 40.0), BundleDecision::SkipAlreadyEstablished);
+        assert_eq!(r.on_bundle(&p, b"new bundle", true, 30.0), BundleDecision::Process { refresh: Some(Pending { started_at: 10.0, reship_chain: true }) });
+        assert_eq!(r.on_bundle(&p, b"new bundle", true, 40.0), BundleDecision::SkipAlreadyEstablished);
+    }
+
+    #[test]
+    fn the_bundle_gate_follows_pending_session_and_request() {
+        let p = [3u8; 33];
+        // Open refresh, bundle not used yet: processed with the refresh.
+        let mut r = SessionRefresher::new();
+        r.start(&p, false, 10.0, true);
+        assert!(matches!(r.on_bundle(&p, b"b", true, 20.0), BundleDecision::Process { refresh: Some(_) }));
+        // No refresh and a session: skipped, whatever the bytes of the bundle are.
+        for bytes in [&b"b"[..], &b"b2"[..], &b"anything else"[..]] {
+            assert_eq!(r.on_bundle(&p, bytes, true, 30.0), BundleDecision::SkipAlreadyEstablished);
+        }
+        // No refresh, no session, an own request within a day: processed as the end of that request, once.
+        let mut r = SessionRefresher::new();
+        r.start(&p, false, 10.0, true);
+        r.consume_pending(&p, 11.0);
+        assert_eq!(
+            r.on_bundle(&p, b"b", false, 100.0),
+            BundleDecision::Process { refresh: Some(Pending { started_at: 100.0, reship_chain: true }) }
+        );
+        r.after_session_initiated(&p, b"b");
+        assert_eq!(r.on_bundle(&p, b"b", false, 110.0), BundleDecision::DropReplayed);
+        // No refresh, no session, no request: a first contact.
+        let mut r = SessionRefresher::new();
+        assert_eq!(r.on_bundle(&p, b"b", false, 100.0), BundleDecision::Process { refresh: None });
     }
 }

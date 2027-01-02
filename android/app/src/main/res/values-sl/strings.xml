@@ -291,7 +291,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Najprej povežite nekaj stikov: v skupino lahko povabite samo osebe, ki so z vami osebno povezane s kodo QR."</string>
     <string name="passcode_56c371">"Koda"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Najmanjše število znakov v kodi: %1$d."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Koda je trajno zaklenjena po preveč neuspelih poskusih. Za obnovitev znova namestite aplikacijo."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Prilepi stik iz odložišča"</string>
     <string name="pasted_not_yet_verified_1da517">"Prilepljeno, še ni preverjeno"</string>
     <string name="pause_voice_message_bc3690">"Začasno ustavi glasovno sporočilo"</string>
@@ -589,6 +588,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Varnostna številka s stikom %1$s je potrjena %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"To sporočilo ste izbrisali"</string>
     <string name="you_re_added_as_admin_443686">"Skrbniška vloga vam je dodeljena samodejno. Največje število članov v skupini: %1$d."</string>
+    <string name="you_re_already_paired_with_a13398">"Povezava s stikom %1$s že obstaja. Pizzini je znova poslal vaš sveženj za vsak primer, če ob prvem poskusu ni prispel."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Koda QR stika %1$s je skenirana na tej napravi. Za popolno zaupanje primerjajte varnostno številko."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"V to skupino vas je dodal skrbnik, s katerim ste povezani prek kode QR. Pridružitev na tej napravi ustvari verigo ključev pošiljatelja in jo pošlje drugim članom, da lahko dešifrirajo vaša sporočila."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Vaši klepeti in stiki so tukaj. Stari telefon se briše."</string>

@@ -4,18 +4,32 @@
 # onion address, so the app needs no change.
 #
 # Run as root on the target. Expects in /root/pizzini-restore/:
-#   pizzini-relay.tgz (de), pizzini-relay-no.tgz, pizzini-relay-us.tgz
+#   pizzini-relay.tgz (de), pizzini-relay-no.tgz, pizzini-relay-us.tgz,
+#   pizzini-relay (the program to install, see below)
 #   pizzini-relay@.service, pizzini-relay-watch.sh, pizzini-relay-watch.service,
-#   pizzini-relay-watch.timer
+#   pizzini-relay-watch.timer, torrc-pizzini.conf, host-lib.sh
 # and optionally /etc/pizzini-relay/watch.env (KUMA_PUSH_URL=...).
 #
+# The relay program comes from the operator, never from the backup archives:
+# BIN_SHA (environment, mandatory, 64 hex digits) is the SHA-256 the operator
+# took from the transparency log, and /root/pizzini-restore/pizzini-relay must
+# hash to it. The operator stages the file beforehand with
+# scripts/release-gate.sh relay. A build that was revoked since the backup
+# therefore cannot be restored by accident.
+#
 # Keeps the host's firewall (ufw, inbound SSH only); tor needs outbound only.
+# (nftables-pizzini.rules is for hosts set up with bootstrap.sh, not loaded here.)
+# tor is installed from the Tor Project's package source, like on a bootstrapped host.
 # Idempotent: refuses to overwrite existing onion or state directories.
+# The relay's chain state is part of the backup: a restored older state makes
+# the relay reject every chain that moved on since, and the senders see no
+# error. Before a state directory is written, an existing one is copied to
+# /root/pizzini-restore-backup-<UTC time>/<instance> (0700, never overwritten).
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 STAGE=/root/pizzini-restore
-BIN_SHA=14c97fa5a17162214d53f270591198faa67df7fc418dc40963212243b7e46ea2   # in transparency-log.ndjson, signed 2026-05-13
+SAFETY_COPY="/root/pizzini-restore-backup-$(date -u +%Y%m%dT%H%M%SZ)"
 # instance:archive:onion:relay-port:health-port
 INSTANZEN=(
   "de:pizzini-relay.tgz:pizzini2rblrswjmq7axintrq55lhnqwudf7vawckrt3toqps26vxxyd.onion:7701:7711"
@@ -23,10 +37,14 @@ INSTANZEN=(
   "us:pizzini-relay-us.tgz:pizzini4cape4upnom4xbaugbyewdlcey5wnczcnxwuwibd3butsuyad.onion:7703:7713"
 )
 [ "$EUID" -eq 0 ] || { echo "run as root"; exit 1; }
-for f in pizzini-relay.tgz pizzini-relay-no.tgz pizzini-relay-us.tgz pizzini-relay@.service \
-         pizzini-relay-watch.sh pizzini-relay-watch.service pizzini-relay-watch.timer; do
+for f in pizzini-relay pizzini-relay.tgz pizzini-relay-no.tgz pizzini-relay-us.tgz pizzini-relay@.service \
+         pizzini-relay-watch.sh pizzini-relay-watch.service pizzini-relay-watch.timer \
+         torrc-pizzini.conf host-lib.sh; do
   [ -f "$STAGE/$f" ] || { echo "missing $STAGE/$f"; exit 1; }
 done
+# shellcheck source=scripts/deploy/host-lib.sh
+source "$STAGE/host-lib.sh"
+restore_binary_check "${BIN_SHA:-}" "$STAGE/pizzini-relay" || { echo "ABORT: the staged relay program is not the one named in BIN_SHA"; exit 1; }
 for i in "${INSTANZEN[@]}"; do
   IFS=: read -r name _ _ _ _ <<<"$i"
   [ ! -e "/var/lib/tor/pizzini-$name" ] && [ ! -e "/var/lib/pizzini-relay/$name" ] \
@@ -35,8 +53,7 @@ done
 
 echo "[1] packages"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends tor curl >/dev/null
+tor_install_from_torproject
 systemctl stop tor.service tor@default.service 2>/dev/null || true
 
 echo "[2] user and directories"
@@ -46,15 +63,16 @@ install -d -m 0755 -o root -g root /var/lib/pizzini-relay
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 TORCONF="$TMP/pizzini.conf"
-echo "# Pizzini relays, one onion service per instance (restore-single-host.sh)" > "$TORCONF"
+{ echo "# Pizzini relays, one onion service per instance (restore-single-host.sh)"
+  tor_render_global "$STAGE/torrc-pizzini.conf"
+} > "$TORCONF"
 APNS_SHA=""
 for i in "${INSTANZEN[@]}"; do
   IFS=: read -r name archiv onion port health <<<"$i"
   echo "[3] instance $name"
   d="$TMP/$name"; mkdir -p "$d"
-  tar -xzf "$STAGE/$archiv" -C "$d" etc/pizzini-relay var/lib/pizzini-relay var/lib/tor/pizzini usr/local/bin/pizzini-relay
+  tar -xzf "$STAGE/$archiv" -C "$d" etc/pizzini-relay var/lib/pizzini-relay var/lib/tor/pizzini
   [ "$(cat "$d/var/lib/tor/pizzini/hostname")" = "$onion" ] || { echo "ABORT: $archiv holds a different onion"; exit 1; }
-  [ "$(sha256sum "$d/usr/local/bin/pizzini-relay" | cut -d' ' -f1)" = "$BIN_SHA" ] || { echo "ABORT: binary hash in $archiv"; exit 1; }
   a="$(sha256sum "$d/etc/pizzini-relay/apns-auth.p8" | cut -d' ' -f1)"
   [ -z "$APNS_SHA" ] || [ "$APNS_SHA" = "$a" ] || { echo "ABORT: APNs keys differ between archives"; exit 1; }
   APNS_SHA="$a"
@@ -63,8 +81,9 @@ for i in "${INSTANZEN[@]}"; do
   for k in hs_ed25519_secret_key hs_ed25519_public_key hostname; do
     install -m 0600 -o debian-tor -g debian-tor "$d/var/lib/tor/pizzini/$k" "/var/lib/tor/pizzini-$name/$k"
   done
-  printf 'HiddenServiceDir /var/lib/tor/pizzini-%s/\nHiddenServicePort 7777 127.0.0.1:%s\nHiddenServiceVersion 3\n' "$name" "$port" >> "$TORCONF"
+  { echo; tor_render_service "$STAGE/torrc-pizzini.conf" "/var/lib/tor/pizzini-$name" "$port"; } >> "$TORCONF"
   # relay state (encrypted queues, push tokens, replay and chain state)
+  state_dir_backup "/var/lib/pizzini-relay/$name" "$SAFETY_COPY" "$name" || { echo "ABORT: safety copy of the state directory failed"; exit 1; }
   install -d -m 0700 -o pizzini-relay -g pizzini-relay "/var/lib/pizzini-relay/$name"
   for f in "$d"/var/lib/pizzini-relay/*; do
     install -m 0600 -o pizzini-relay -g pizzini-relay "$f" "/var/lib/pizzini-relay/$name/$(basename "$f")"
@@ -78,17 +97,13 @@ for i in "${INSTANZEN[@]}"; do
   } > "$TMP/$name.env"
   install -m 0600 -o root -g root "$TMP/$name.env" "/etc/pizzini-relay/$name.env"
   [ "$name" = de ] && install -m 0640 -o root -g pizzini-relay "$d/etc/pizzini-relay/apns-auth.p8" /etc/pizzini-relay/apns-auth.p8
-  [ "$name" = de ] && install -m 0755 -o root -g root "$d/usr/local/bin/pizzini-relay" /usr/local/bin/pizzini-relay
+  [ "$name" = de ] && install -m 0755 -o root -g root "$STAGE/pizzini-relay" /usr/local/bin/pizzini-relay
 done
 
 echo "[4] tor"
-install -d -m 0755 /etc/tor/torrc.d
-install -m 0644 "$TORCONF" /etc/tor/torrc.d/pizzini.conf
-grep -qE '^[[:space:]]*%include[[:space:]]+/etc/tor/torrc\.d/pizzini\.conf' /etc/tor/torrc \
-  || printf '\n# Pizzini relays (restore-single-host.sh)\n%%include /etc/tor/torrc.d/pizzini.conf\n' >> /etc/tor/torrc
-install -d -m 0755 /etc/apparmor.d/local
-echo '/etc/tor/torrc.d/*.conf r,' > /etc/apparmor.d/local/system_tor; chmod 0644 /etc/apparmor.d/local/system_tor
-[ -f /etc/apparmor.d/system_tor ] && apparmor_parser -r /etc/apparmor.d/system_tor 2>/dev/null || true
+# Appends the include line and the AppArmor allowance if they are missing and
+# leaves other local additions alone.
+tor_install_torrc_d "$TORCONF"
 sudo -u debian-tor tor --verify-config -f /etc/tor/torrc >/dev/null
 systemctl enable tor.service >/dev/null 2>&1
 systemctl restart tor.service
@@ -96,6 +111,9 @@ systemctl restart tor.service
 echo "[5] relays"
 install -m 0644 "$STAGE/pizzini-relay@.service" /etc/systemd/system/pizzini-relay@.service
 install -m 0755 "$STAGE/pizzini-relay-watch.sh" /usr/local/sbin/pizzini-relay-watch
+# The watch rates the relay's counter line with a function from host-lib.sh and looks for it here.
+install -d -m 0755 /usr/local/lib/pizzini
+install -m 0644 "$STAGE/host-lib.sh" /usr/local/lib/pizzini/host-lib.sh
 install -m 0644 "$STAGE/pizzini-relay-watch.service" /etc/systemd/system/pizzini-relay-watch.service
 install -m 0644 "$STAGE/pizzini-relay-watch.timer" /etc/systemd/system/pizzini-relay-watch.timer
 systemctl daemon-reload
@@ -112,5 +130,8 @@ for i in "${INSTANZEN[@]}"; do
     "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$health/healthz")" \
     "$([ "$(cat "/var/lib/tor/pizzini-$name/hostname")" = "$onion" ] && echo ok || echo DIFFERENT)"
 done
+echo "chains per version: not available (the relay prints no such line)"
+echo "note: the chain state is part of the backup; restoring an older one makes the relay reject chains that moved on since"
+[ ! -d "$SAFETY_COPY" ] || echo "safety copy of replaced state: $SAFETY_COPY"
 echo "tor: $(systemctl is-active tor@default 2>/dev/null || systemctl is-active tor)"
 echo "public listeners (must be SSH only):"; ss -tlnH | awk '{print $4}' | grep -vE '^(127\.|\[::1\])' || true

@@ -21,7 +21,7 @@ class SealedLockStoreTest {
     private fun state(real: Boolean, duress: Boolean, attempts: Int = 0) = LockState(
         if (real) v.makeSlot("real-pass-1") else null,
         if (duress) v.makeSlot("duress-pass-2") else null,
-        LockoutState(attempts, if (attempts > 0) 1_700_000_000_000 else null),
+        LockoutState(attempts, if (attempts > 0) 1_700_000_000_000 else null, if (attempts > 0) 55_000 else -1, if (attempts > 0) 9 else -1),
         AutoLock.FIVE_MINUTES,
     )
 
@@ -29,7 +29,7 @@ class SealedLockStoreTest {
     fun theRecordHasOneSizeWhateverIsSet() {
         val sizes = listOf(state(false, false), state(true, false), state(true, true), state(false, true), state(true, true, 49)).map { it.encode().size }
         assertEquals(setOf(LockState.SIZE), sizes.toSet())
-        assertEquals(144, LockState.SIZE)
+        assertEquals(160, LockState.SIZE)
     }
 
     @Test
@@ -47,10 +47,32 @@ class SealedLockStoreTest {
     }
 
     @Test
+    fun v1RecordStillDecodes() {
+        // The layout of the first version: no monotonic stamp, no boot id, 144 bytes.
+        val v1 = java.nio.ByteBuffer.allocate(144)
+        v1.put(1).put(AutoLock.FIVE_MINUTES.code.toByte()).put(1).put(0)
+        v1.putInt(7).putLong(1_700_000_000_000)
+        v1.put(v.makeSlot("real-pass-1")).put(ByteArray(PasscodeVerifier.SLOT_LEN))
+        val back = LockState.decode(v1.array())!!
+        assertEquals(7, back.lockout.attempts)
+        assertEquals(1_700_000_000_000, back.lockout.lastFailedAtMillis)
+        assertEquals(-1L, back.lockout.lastFailedMonoMillis)
+        assertEquals(-1L, back.lockout.bootId)
+        assertNotNull(back.real)
+        assertEquals(AutoLock.FIVE_MINUTES, back.autoLock)
+        // Written back it is always the new layout.
+        assertEquals(LockState.SIZE, back.encode().size)
+        assertEquals(2, back.encode()[0].toInt())
+        // A first version tag on a new size (or the reverse) is damage, not a record.
+        assertNull(LockState.decode(back.encode().copyOf().also { it[0] = 1 }))
+        assertNull(LockState.decode(v1.array().copyOf().also { it[0] = 2 }))
+    }
+
+    @Test
     fun damagedRecordsDoNotDecode() {
         val ok = state(true, false).encode()
         assertNull(LockState.decode(ok.copyOf(10)))
-        assertNull(LockState.decode(ok.copyOf().also { it[0] = 2 }))
+        assertNull(LockState.decode(ok.copyOf().also { it[0] = 3 }))
         assertNull(LockState.decode(ok.copyOf().also { it[2] = 5 }))
     }
 
@@ -92,7 +114,89 @@ class SealedLockStoreTest {
         val dir = File(tempDir(), "lock")
         SealedLockStore(dir, PlainKeyWrapper()).save(state(true, false))
         // Another wrapping key (the Keystore key was destroyed): the sealed key does not open, the state starts clean.
-        assertFalse(SealedLockStore(dir, PlainKeyWrapper()).load().gateActive)
+        val fresh = SealedLockStore(dir, PlainKeyWrapper())
+        assertFalse(fresh.load().gateActive)
+        assertTrue(fresh.wasReset)
+    }
+
+    /** A wrapper whose answer to unwrap is [failure], over a real one that made the files. */
+    private fun failing(inner: PlainKeyWrapper, failure: () -> Throwable) = object : KeyWrapper {
+        override fun wrap(key: ByteArray) = inner.wrap(key)
+        override fun unwrap(wrapped: ByteArray): ByteArray = throw failure()
+        override fun protection() = KeyProtection.SOFTWARE
+        override fun destroy() {}
+    }
+
+    @Test
+    fun transientErrorKeepsState() {
+        val dir = File(tempDir(), "lock")
+        val inner = PlainKeyWrapper()
+        SealedLockStore(dir, inner).save(state(true, true, 3))
+        val keyBefore = File(dir, "lock.key").readBytes()
+        val stateBefore = File(dir, "lock.state").readBytes()
+        for (failure in listOf<() -> Throwable>(
+            { KeyUnavailableException("keystore busy") },
+            { java.security.ProviderException("keystore died") },
+        )) {
+            val store = SealedLockStore(dir, failing(inner, failure))
+            assertThrows(Exception::class.java) { store.load() }
+            // A save in the same state writes nothing and says so; the files stay byte for byte.
+            assertFalse(store.save(state(false, false)))
+            assertFalse(store.wasReset)
+            assertArrayEquals(keyBefore, File(dir, "lock.key").readBytes())
+            assertArrayEquals(stateBefore, File(dir, "lock.state").readBytes())
+        }
+        // And once the Keystore answers again, the passcodes are all still there.
+        val back = SealedLockStore(dir, inner).load()
+        assertTrue(back.gateActive)
+        assertNotNull(back.duress)
+        assertEquals(3, back.lockout.attempts)
+    }
+
+    @Test
+    fun goneKeyResetsWithNotice() {
+        val dir = File(tempDir(), "lock")
+        val inner = PlainKeyWrapper()
+        SealedLockStore(dir, inner).save(state(true, true))
+        val store = SealedLockStore(dir, failing(inner) { app.pizzini.android.security.SealException("the wrapping key is gone") })
+        assertFalse(store.load().gateActive)
+        assertTrue(store.wasReset)
+        assertFalse(File(dir, "lock.key").exists())
+        assertFalse(File(dir, "lock.state").exists())
+        // The notice belongs to this start only: the next process finds an ordinary empty lock.
+        val next = SealedLockStore(dir, inner)
+        assertFalse(next.load().gateActive)
+        assertFalse(next.wasReset)
+    }
+
+    @Test
+    fun aDamagedStateFileResetsWithNotice() {
+        val dir = File(tempDir(), "lock")
+        val wrapper = PlainKeyWrapper()
+        SealedLockStore(dir, wrapper).save(state(true, false))
+        val st = File(dir, "lock.state")
+        st.writeBytes(st.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+        val store = SealedLockStore(dir, wrapper)
+        assertFalse(store.load().gateActive)
+        assertTrue(store.wasReset)
+    }
+
+    @Test
+    fun aMissingStateIsNoReset() {
+        val store = SealedLockStore(File(tempDir(), "lock"), PlainKeyWrapper())
+        assertFalse(store.load().gateActive)
+        assertFalse(store.wasReset)
+    }
+
+    @Test
+    fun eraseClearsTheNotice() {
+        val dir = File(tempDir(), "lock")
+        SealedLockStore(dir, PlainKeyWrapper()).save(state(true, false))
+        val store = SealedLockStore(dir, PlainKeyWrapper())
+        store.load()
+        assertTrue(store.wasReset)
+        store.erase()
+        assertFalse(store.wasReset)
     }
 
     @Test
@@ -100,15 +204,58 @@ class SealedLockStoreTest {
         val dir = File(tempDir(), "lock")
         val inner = PlainKeyWrapper()
         SealedLockStore(dir, inner).save(state(true, false))
-        val locked = object : KeyWrapper {
-            override fun wrap(key: ByteArray) = inner.wrap(key)
-            override fun unwrap(wrapped: ByteArray): ByteArray = throw KeyUnavailableException("device locked")
-            override fun protection() = KeyProtection.SOFTWARE
-            override fun destroy() {}
-        }
+        val locked = failing(inner) { KeyUnavailableException("device locked") }
         assertThrows(KeyUnavailableException::class.java) { SealedLockStore(dir, locked).load() }
         // And the files are still there for the next unlock.
         assertTrue(File(dir, "lock.state").exists())
+    }
+
+    @Test
+    fun readErrorDoesNotOverwrite() {
+        val dir = File(tempDir(), "lock")
+        val wrapper = PlainKeyWrapper()
+        SealedLockStore(dir, wrapper).save(state(true, false))
+        val keyBefore = File(dir, "lock.key").readBytes()
+        // A directory in place of a file exists but cannot be read: an I/O error, not a missing file.
+        val moved = File(dir, "lock.key.real")
+        assertTrue(File(dir, "lock.key").renameTo(moved))
+        File(dir, "lock.key").mkdir()
+        File(File(dir, "lock.key"), "x").writeBytes(byteArrayOf(1))
+        assertThrows(KeyUnavailableException::class.java) { SealedLockStore(dir, wrapper).load() }
+        // Saving must not start a new key either.
+        assertFalse(SealedLockStore(dir, wrapper).save(state(false, true)))
+        assertTrue(File(dir, "lock.key").isDirectory)
+        assertTrue(File(File(dir, "lock.key"), "x").exists())
+        // Once the file is readable again the old state is still there.
+        File(File(dir, "lock.key"), "x").delete()
+        File(dir, "lock.key").delete()
+        assertTrue(moved.renameTo(File(dir, "lock.key")))
+        assertArrayEquals(keyBefore, File(dir, "lock.key").readBytes())
+        assertTrue(SealedLockStore(dir, wrapper).load().gateActive)
+    }
+
+    @Test
+    fun anUnreadableStateFileIsNotAnEmptyState() {
+        val dir = File(tempDir(), "lock")
+        val wrapper = PlainKeyWrapper()
+        SealedLockStore(dir, wrapper).save(state(true, false))
+        val st = File(dir, "lock.state")
+        val moved = File(dir, "lock.state.real")
+        assertTrue(st.renameTo(moved))
+        st.mkdir()
+        assertThrows(KeyUnavailableException::class.java) { SealedLockStore(dir, wrapper).load() }
+        st.delete()
+        assertTrue(moved.renameTo(st))
+        assertTrue(SealedLockStore(dir, wrapper).load().gateActive)
+    }
+
+    @Test
+    fun aMissingKeyFileStillCreatesANewKey() {
+        val dir = File(tempDir(), "lock")
+        val wrapper = PlainKeyWrapper()
+        assertTrue(SealedLockStore(dir, wrapper).save(state(true, false)))
+        assertTrue(File(dir, "lock.key").isFile)
+        assertTrue(SealedLockStore(dir, wrapper).load().gateActive)
     }
 
     @Test

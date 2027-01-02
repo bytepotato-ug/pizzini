@@ -291,7 +291,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Najpierw sparuj kilka kontaktów: do grup można zapraszać tylko osoby, z którymi sparowano się osobiście przez QR."</string>
     <string name="passcode_56c371">"Kod"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Kod musi mieć co najmniej %1$d znaków."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Kod trwale zablokowany po zbyt wielu nieudanych próbach. Zainstaluj aplikację ponownie, aby odzyskać dostęp."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Wklej kontakt ze schowka"</string>
     <string name="pasted_not_yet_verified_1da517">"Wklejono, jeszcze nie zweryfikowano"</string>
     <string name="pause_voice_message_bc3690">"Wstrzymaj wiadomość głosową"</string>
@@ -589,6 +588,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Numer bezpieczeństwa potwierdzono. Kontakt: %1$s. Kiedy: %2$s."</string>
     <string name="you_deleted_this_message_531e1c">"Wiadomość usunięta przez ciebie"</string>
     <string name="you_re_added_as_admin_443686">"Automatycznie zostajesz administratorem. Limit członków grupy: %1$d."</string>
+    <string name="you_re_already_paired_with_a13398">"Już sparowano z tym kontaktem: %1$s. Pizzini ponownie wysłała twój pakiet, na wypadek gdyby za pierwszym razem nie dotarł."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Zeskanowano na tym urządzeniu kod QR kontaktu: %1$s. Porównaj numer bezpieczeństwa, aby przejść do pełnego zaufania."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Do tej grupy dodano cię za pośrednictwem administratora, z którym łączy cię parowanie przez QR. Dołączenie tworzy na tym urządzeniu łańcuch kluczy nadawcy i rozsyła go pozostałym członkom, aby mogli odszyfrowywać twoje wiadomości."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Twoje czaty i kontakty są tutaj. Stary telefon jest wymazywany."</string>

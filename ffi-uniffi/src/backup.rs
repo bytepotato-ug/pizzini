@@ -31,6 +31,7 @@ use pizzini_client_core::backup::spool::{ChunkSource, EncryptedChunkSpool};
 use pizzini_client_core::backup::transfer::flows::{
     NewPhase, NewPhoneFlow, NewPhonePlatform, OldPhase, OldPhoneFlow, OldPhonePlatform, TransferFailure, TransferTiming,
 };
+use pizzini_client_core::backup::transfer::source::source_label;
 use pizzini_client_core::backup::transfer::{BoxFut, TransferQrPayload, Transport};
 use pizzini_client_core::devices::linking::{LinkPhase, LinkPlatform, LinkProvisioning, LinkSendFlow};
 use pizzini_client_core::messenger::PreparedLinking;
@@ -796,6 +797,9 @@ pub trait TransferTransport: Send + Sync {
     /// Exactly `count` bytes, or `Closed`.
     fn receive_exact(&self, count: u32) -> Result<Vec<u8>, HostError>;
     fn hang_up(&self);
+    /// The address the peer connected from (IPv4 or IPv6 text, no port), `None` when unknown. The new phone counts failed
+    /// handshakes per source; an IPv6 address counts as its first 64 bits.
+    fn remote_label(&self) -> Option<String>;
 }
 
 struct ForeignTransport(Arc<dyn TransferTransport>);
@@ -824,6 +828,10 @@ impl Transport for ForeignTransport {
 
     fn close(&self) {
         self.0.hang_up();
+    }
+
+    fn remote_label(&self) -> Option<String> {
+        self.0.remote_label().and_then(|raw| source_label(&raw))
     }
 }
 
@@ -939,6 +947,11 @@ pub struct TransferTimingRecord {
     pub late_check_window_ms: u64,
     pub late_ask_timeout_ms: u64,
     pub late_window_new_ms: u64,
+    pub qr_lifetime_ms: u64,
+    pub first_byte_timeout_ms: u64,
+    pub max_handshakes: u32,
+    pub source_failure_limit: u32,
+    pub total_failure_limit: u32,
 }
 
 impl From<TransferTimingRecord> for TransferTiming {
@@ -953,6 +966,11 @@ impl From<TransferTimingRecord> for TransferTiming {
             late_check_window: Duration::from_millis(t.late_check_window_ms),
             late_ask_timeout: Duration::from_millis(t.late_ask_timeout_ms),
             late_window_new: Duration::from_millis(t.late_window_new_ms),
+            qr_lifetime: Duration::from_millis(t.qr_lifetime_ms),
+            first_byte_timeout: Duration::from_millis(t.first_byte_timeout_ms),
+            max_handshakes: t.max_handshakes as usize,
+            source_failure_limit: t.source_failure_limit as usize,
+            total_failure_limit: t.total_failure_limit as usize,
         }
     }
 }
@@ -969,6 +987,11 @@ impl From<TransferTiming> for TransferTimingRecord {
             late_check_window_ms: t.late_check_window.as_millis() as u64,
             late_ask_timeout_ms: t.late_ask_timeout.as_millis() as u64,
             late_window_new_ms: t.late_window_new.as_millis() as u64,
+            qr_lifetime_ms: t.qr_lifetime.as_millis() as u64,
+            first_byte_timeout_ms: t.first_byte_timeout.as_millis() as u64,
+            max_handshakes: t.max_handshakes as u32,
+            source_failure_limit: t.source_failure_limit as u32,
+            total_failure_limit: t.total_failure_limit as u32,
         }
     }
 }
@@ -1146,6 +1169,11 @@ pub trait NewPhoneHost: Send + Sync {
     fn stop_listening(&self) -> Result<(), HostError>;
     /// Free bytes where the spool lives, `None` when unknown.
     fn available_space(&self) -> Result<Option<u64>, HostError>;
+    /// Right BEFORE the import writes anything. For a transfer, persist the in doubt flag with role new now, so that a process that
+    /// dies during the import restarts in doubt, with the relays held. A linking does nothing.
+    fn committing(&self, kind: SnapshotKindRecord) -> Result<(), HostError>;
+    /// The import failed and rolled back: clear what `committing` persisted.
+    fn commit_failed(&self) -> Result<(), HostError>;
     /// Right after the import committed: from here this phone holds the identity. Persist it durably (the in doubt flag with role
     /// new), reload the state from the database and stay offline.
     fn committed(&self, kind: SnapshotKindRecord, snapshot_hash: Vec<u8>) -> Result<(), HostError>;
@@ -1200,6 +1228,12 @@ impl NewPhonePlatform for NewAdapter {
         let mut sink = FsAttachmentSink::new(&self.attachments_dir, &self.staging_dir);
         self.storage.store.import_snapshot(source, summary, &mut sink, ApplyOptions { now_ms: now_ms() as i64, accept_new_list_key: false })?;
         Ok(())
+    }
+    fn committing(&self, kind: SnapshotKind) {
+        let _ = self.host.committing(kind.into());
+    }
+    fn commit_failed(&self) {
+        let _ = self.host.commit_failed();
     }
     fn committed(&self, kind: SnapshotKind, hash: &[u8; 32]) {
         let _ = self.host.committed(kind.into(), hash.to_vec());
@@ -1274,7 +1308,8 @@ impl PizziniNewPhoneTransfer {
         (&self.flow.phase()).into()
     }
 
-    /// A connection arrived on the listener. Returns at once; one connection is handled at a time, others are closed.
+    /// A connection arrived on the listener. Returns at once; a few handshakes may run at the same time, the first to succeed wins and
+    /// the others (and connections of a source that failed too often) are closed.
     pub fn handle_connection(&self, transport: Arc<dyn TransferTransport>) {
         let flow = self.flow.clone();
         runtime().spawn(async move { flow.handle_connection(Arc::new(ForeignTransport(transport))).await });

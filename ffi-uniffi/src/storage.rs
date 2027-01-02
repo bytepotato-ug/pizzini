@@ -471,8 +471,8 @@ mod tests {
                 length: 50,
                 root: [b + 2; 32],
                 next_index: 3,
-            })
-            .to_vec(),
+                version: 0,
+            }),
             peer_verify_key: vec![b; 33],
             last_bundle_served_at: Some(1_700_000_000.123_456),
             last_chain_served_at: None,
@@ -522,6 +522,7 @@ mod tests {
             pending_invitation: false,
             recent_op_digests: BTreeMap::new(),
             undo: Default::default(),
+            head_records: Default::default(),
             pq: false,
         }
     }
@@ -551,7 +552,7 @@ mod tests {
     fn the_interim_persistence_moves_into_the_database_once() {
         let dir = tempfile::tempdir().unwrap();
         let s = open(&dir);
-        assert_eq!(s.schema_version().unwrap(), 6);
+        assert_eq!(s.schema_version().unwrap(), 7);
         let r = s.import_legacy(legacy()).unwrap();
         assert!(r.imported);
         assert_eq!((r.contacts, r.groups, r.conversations, r.rows), (2, 1, 2, 8));

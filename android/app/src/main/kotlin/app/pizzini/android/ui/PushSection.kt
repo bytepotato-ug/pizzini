@@ -17,6 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.pizzini.android.AppGraph
 import app.pizzini.android.R
+import app.pizzini.android.lock.permitsSettingChange
 import app.pizzini.android.push.PushStatus
 
 /**
@@ -41,6 +45,11 @@ fun PushSection(graph: AppGraph) {
     val c = controller ?: return
     val ui by c.ui.collectAsState()
     LaunchedEffect(Unit) { graph.refreshPush() }
+
+    val confirmDevice = rememberDeviceConfirm()
+    val chooseReason = stringResource(R.string.confirm_it_is_you_before_the_005afe)
+    val couldNotConfirm = stringResource(R.string.could_not_confirm_it_is_you_58874e)
+    var confirmError by remember { mutableStateOf<String?>(null) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { graph.setPushEnabled(true) }
 
@@ -84,8 +93,17 @@ fun PushSection(graph: AppGraph) {
             if (ui.distributors.size > 1) {
                 if (ui.status != PushStatus.CHOOSE) Text(stringResource(R.string.choose_a_distributor_50025f), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                 ui.distributors.forEach { d ->
-                    TextButton(onClick = { graph.choosePushDistributor(d.pkg) }, enabled = d.pkg != ui.chosen, modifier = Modifier.fillMaxWidth()) { Text(d.label) }
+                    TextButton(
+                        onClick = {
+                            // The distributor learns when a message arrives for this phone: choosing or switching it is not a single tap on an open phone.
+                            confirmError = null
+                            confirmDevice(chooseReason) { c -> if (c.permitsSettingChange()) graph.choosePushDistributor(d.pkg) else confirmError = couldNotConfirm }
+                        },
+                        enabled = d.pkg != ui.chosen,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(d.label) }
                 }
+                confirmError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
             if (ui.status == PushStatus.FAILED || ui.status == PushStatus.REMOVED) {
                 TextButton(onClick = graph::retryPush) { Text(stringResource(R.string.try_again_d8b839)) }

@@ -33,6 +33,7 @@ fn fast() -> TransferTiming {
         late_check_window: Duration::from_secs(120),
         late_ask_timeout: Duration::from_secs(2),
         late_window_new: Duration::from_millis(500),
+        ..TransferTiming::default()
     }
 }
 
@@ -398,9 +399,9 @@ async fn too_many_failed_handshakes_stop_the_listener_and_a_good_one_still_works
     r.confirm_both();
     r.old_reaches("the erase", |p| *p == OldPhase::Finished).await;
 
-    // A second rig: ten bad connections end the flow.
+    // A second rig: thirty bad connections from sources the platform cannot tell apart end the flow.
     let r2 = rig(SnapshotKind::Transfer, fast());
-    for _ in 0..10 {
+    for _ in 0..30 {
         let (bad_old, bad_new) = memory_pair();
         let nf = r2.new_flow.clone();
         let h = tokio::spawn(async move { nf.handle_connection(bad_new).await });

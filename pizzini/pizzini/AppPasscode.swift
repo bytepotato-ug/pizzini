@@ -13,7 +13,14 @@ import Security
 ///
 /// Both are stored as Argon2id hashes in Keychain (one row per slot;
 /// each row contains `salt || hash` atomically so the two cannot
-/// desync via a torn write). The salts are 32 random bytes per slot;
+/// desync via a torn write). The rows carry neutral, positional names
+/// (`passcode-slot-0` is the app passcode, `passcode-slot-1` the duress
+/// passcode) and, while an app passcode is set, BOTH rows always exist: a
+/// duress slot that was never set holds random bytes of the same shape, so
+/// neither a row name nor a missing row tells someone who can list the
+/// Keychain whether a duress passcode is configured. Whether one is
+/// configured (a fact the settings screen needs) lives in the encrypted
+/// database, `AppState.duressPasscodeConfigured`. The salts are 32 random bytes per slot;
 /// the hashes are 32-byte Argon2id outputs under the
 /// `Argon2id.Params.production` preset (M=64 MiB, T=3, P=1 — ~250 ms
 /// on iPhone 12). Verification re-derives with the stored salt and
@@ -22,9 +29,9 @@ import Security
 /// at full Argon2id cost per guess.
 ///
 /// **Constant wall-clock verification.** `check(_:)` ALWAYS runs two
-/// Argon2id derivations, one against each slot. If a slot is unset,
-/// the derivation runs against a deterministic dummy salt so the
-/// wall-clock cost is identical to "slot is set, didn't match". A
+/// Argon2id derivations, one against each slot. An unset duress slot
+/// holds random bytes that no input can match, so the wall-clock cost
+/// is identical to "slot is set, didn't match". A
 /// coercer with a stopwatch cannot tell from latency which path was
 /// taken (real / duress / neither).
 ///
@@ -41,10 +48,17 @@ enum AppPasscode {
     /// passcode. Atomic-write semantics: the two halves can never
     /// desync, which used to be possible with the prior two-row design
     /// (crash between salt-write and hash-write would permanently lock
-    /// the user out of a passcode they typed correctly).
-    static let realSlotAccount = "app-passcode-slot"
-    /// Sibling row for the duress passcode.
-    static let duressSlotAccount = "duress-passcode-slot"
+    /// the user out of a passcode they typed correctly). The role comes
+    /// from the position (slot 0), not from the name or the content.
+    static let realSlotAccount = "passcode-slot-0"
+    /// Sibling row for the duress passcode (slot 1). Exists whenever the
+    /// real row does; random bytes while no duress passcode is set.
+    static let duressSlotAccount = "passcode-slot-1"
+
+    /// Names the same two rows carried in earlier builds. They gave away
+    /// the role, so they are renamed once (`migrateIfNeeded`) and removed.
+    static let namedRealSlotAccount = "app-passcode-slot"
+    static let namedDuressSlotAccount = "duress-passcode-slot"
 
     /// Legacy Keychain slot names — written by the pre-atomic-slot
     /// versions of this module. Read once on the first access path
@@ -54,6 +68,16 @@ enum AppPasscode {
     static let legacyRealSaltAccount = "app-passcode-salt"
     static let legacyDuressHashAccount = "duress-passcode-hash"
     static let legacyDuressSaltAccount = "duress-passcode-salt"
+
+    /// Every account this module has ever written; what a wipe removes.
+    static var allAccounts: [String] {
+        [
+            realSlotAccount, duressSlotAccount,
+            namedRealSlotAccount, namedDuressSlotAccount,
+            legacyRealHashAccount, legacyRealSaltAccount,
+            legacyDuressHashAccount, legacyDuressSaltAccount,
+        ]
+    }
 
     enum PasscodeError: Error {
         case derivationFailed
@@ -67,6 +91,15 @@ enum AppPasscode {
         /// PZ-M11: the `currentRealPasscode` supplied to authorise a
         /// duress-passcode change did not verify.
         case realPasscodeIncorrect
+        /// The value is on the short list of codes tried first (see
+        /// `isWeak`). Checked when a code is set, never at unlock.
+        case tooWeak
+        /// The current-passcode check in the settings shares the lock
+        /// screen's counter and is waiting.
+        case blocked(retryAt: Date)
+        /// The counter or the code rows could not be read: nothing was
+        /// verified and nothing was changed.
+        case unavailable
     }
 
     /// Minimum passcode length. Argon2id is slow enough that a 4-char
@@ -81,16 +114,6 @@ enum AppPasscode {
     private static let hashLen = 32
     private static let slotLen = saltLen + hashLen
 
-    /// Deterministic dummy slot used when the corresponding real /
-    /// duress slot is unset. The dummy salt is a fixed, all-zero
-    /// 32-byte value; the dummy hash is a fixed, all-zero 32-byte
-    /// value. The dummy derivation runs at full Argon2id cost. The
-    /// expected-hash will never equal the dummy hash for any real
-    /// passcode, so the constant-time-compare always returns false
-    /// for unset slots — without revealing which slot is unset.
-    private static let dummySalt = Data(repeating: 0, count: saltLen)
-    private static let dummyHash = Data(repeating: 0, count: hashLen)
-
     /// One result from `check(_:)`. Three states because "neither"
     /// (typo) must be distinguishable from "duress" (wipe) at the
     /// LockManager layer.
@@ -102,12 +125,61 @@ enum AppPasscode {
 
     // MARK: - State accessors
 
-    static var isPasscodeSet: Bool {
-        readSlot(realSlotAccount) != nil
+    /// What the Keychain says about a code slot, or about the gate as a
+    /// whole. A row that cannot be read right now (before the first unlock
+    /// after a restart, a Keychain daemon that is not ready) is `unknown`,
+    /// never `none`: a lock decision must not read "unreadable" as "no
+    /// code, so no lock".
+    enum PasscodeGate: Sendable, Equatable {
+        case none
+        case set
+        case unknown
     }
 
-    static var isDuressPasscodeSet: Bool {
-        readSlot(duressSlotAccount) != nil
+    /// Outcome of looking one slot up. `present` carries the slot blob.
+    enum SlotRead: Equatable {
+        case present(Data)
+        case absent
+        case unavailable
+    }
+
+    /// The Keychain operations this module needs, so the slot logic can be
+    /// driven against an in-memory Keychain in tests. `live` is the real one.
+    @MainActor
+    struct KeychainOps {
+        var lookup: (String) -> KeychainLookup
+        /// Writes a row with the foreground-only class; false on failure.
+        var write: (Data, String) -> Bool
+        var delete: (String) -> Void
+        /// Only the live Keychain may remember that the rename is finished.
+        var isLive = false
+
+        static let live = KeychainOps(
+            lookup: { Keychain.lookup(account: $0) },
+            write: { Keychain.write($0, account: $1, accessibility: .foregroundOnly) },
+            delete: { AppPasscode.secureDelete(account: $0) },
+            isLive: true,
+        )
+    }
+
+    /// Definitely set. False for "no code" AND for "cannot be read": only
+    /// for display and for decisions that are safe on `false`. Anything
+    /// that decides whether the app is locked uses `passcodeGate`.
+    static var isPasscodeSet: Bool {
+        passcodeGate() == .set
+    }
+
+    /// The state of the code gate: `set` when the app passcode row is
+    /// there, `unknown` when it (or a row it may still be migrated from)
+    /// could not be read, `none` only when every lookup was definite. A
+    /// duress passcode never counts on its own: it needs an app passcode.
+    static func passcodeGate(ops: KeychainOps = .live) -> PasscodeGate {
+        let settled = migrateIfNeeded(ops)
+        switch ops.lookup(realSlotAccount) {
+        case .found(let data) where data.count == slotLen: return .set
+        case .unavailable: return .unknown
+        case .found, .notFound: return settled ? .none : .unknown
+        }
     }
 
     // MARK: - Setters
@@ -117,8 +189,26 @@ enum AppPasscode {
     /// rejecting the duress passcode value if it matches an existing
     /// real one (and vice versa) at the UI layer — that check uses
     /// `check(_:)`.
+    ///
+    /// This is the primitive: it does not ask for the current code. The
+    /// settings screens use `setPasscode(_:current:verify:)`. A new code
+    /// equal to the duress passcode is refused here too, because the lock
+    /// screen would read every real unlock as the duress passcode and wipe.
     static func setPasscode(_ passcode: String) throws {
+        try validateNewCode(passcode)
+        // Equality is the only comparison possible: the duress passcode
+        // exists only as an Argon2id hash.
+        if verifyDuressPasscode(passcode) { throw PasscodeError.sameAsExisting }
+        // Setting a code where none was set starts a new counter; changing
+        // an existing code keeps it, so "change code" is no way around the
+        // wait. Asked before the sibling row below is written.
+        let wasUnset = passcodeGate() == .none
+        // The duress row is written first: a crash in between leaves a
+        // lone duress row (no code set, cleaned up by the next access)
+        // and never an app passcode whose sibling row is missing.
+        try ensureDuressRow()
         try setPasscodeIntoSlot(passcode, account: realSlotAccount)
+        if wasUnset { PasscodeLockoutStore.reset() }
     }
 
     /// Set or replace the duress passcode. Same shape as `setPasscode`.
@@ -126,6 +216,8 @@ enum AppPasscode {
     /// — entering identical strings under both labels would silently
     /// trigger the wipe on every legitimate unlock.
     static func setDuressPasscode(_ passcode: String) throws {
+        // A duress passcode needs an app passcode (and its sibling row).
+        guard isPasscodeSet else { throw PasscodeError.realPasscodeIncorrect }
         if verifyPasscode(passcode) {
             throw PasscodeError.sameAsExisting
         }
@@ -152,10 +244,16 @@ enum AppPasscode {
     /// The TRIGGER side is deliberately untouched: entering the duress
     /// passcode at the lock screen still wipes immediately, no
     /// confirmation. This guard lives only at configuration time.
-    static func setDuressPasscode(_ passcode: String, currentRealPasscode: String) throws {
-        guard verifyPasscode(currentRealPasscode) else {
-            throw PasscodeError.realPasscodeIncorrect
-        }
+    static func setDuressPasscode(
+        _ passcode: String,
+        currentRealPasscode: String,
+        verify: @MainActor (String) -> LockManager.SettingsVerification = { LockManager.shared.verifyForSettings($0) }
+    ) throws {
+        // Format first, so a typo in the new value never costs an attempt.
+        try validateNewCode(passcode)
+        // Counted in the lock screen's budget: guessing the real passcode
+        // here must not be cheaper than guessing it at the lock screen.
+        try requireCurrent(currentRealPasscode, verify: verify)
         if duressTooSimilarToReal(real: currentRealPasscode, duress: passcode) {
             throw PasscodeError.tooSimilarToReal
         }
@@ -216,12 +314,20 @@ enum AppPasscode {
     /// fallback isn't worth the friction). Returns silently if no
     /// passcode is set.
     static func clearPasscode() {
+        // No app passcode means no rows at all, so the duress row goes too.
         secureDelete(account: realSlotAccount)
+        secureDelete(account: duressSlotAccount)
     }
 
-    /// Remove the duress passcode.
+    /// Remove the duress passcode. The row is replaced by random bytes
+    /// rather than deleted, so it stays indistinguishable from a set one.
     static func clearDuressPasscode() {
-        secureDelete(account: duressSlotAccount)
+        guard isPasscodeSet, writeRandomSlot(account: duressSlotAccount) else {
+            // No app passcode (nothing to hide), or the replacement could
+            // not be written: the old hash must not stay active.
+            secureDelete(account: duressSlotAccount)
+            return
+        }
     }
 
     // MARK: - Verification
@@ -246,9 +352,10 @@ enum AppPasscode {
     /// Composite check: does `entry` match real, duress, or neither?
     ///
     /// **Always runs both Argon2id derivations, in a fixed order, at
-    /// full production cost.** If a slot is unset, the derivation runs
-    /// against `dummySalt`/`dummyHash` so wall-clock cost is identical
-    /// to "set but didn't match". The result of each derivation is
+    /// full production cost.** An unset duress slot holds random bytes,
+    /// so wall-clock cost is identical to "set but didn't match" (a slot
+    /// that cannot be read at all gets a fresh random salt instead). The
+    /// result of each derivation is
     /// constant-time-compared against the corresponding expected hash;
     /// match flags are folded WITHOUT short-circuiting and the priority
     /// (duress beats real) is applied via masked selection.
@@ -284,8 +391,7 @@ enum AppPasscode {
         let duressEq = constantTimeEquals(duressDerived, duressExpected)
 
         // A match only counts if the corresponding slot was actually
-        // set — for unset slots the expected hash is `dummyHash` and
-        // can never match any real passcode (entropy assumption).
+        // read. A random duress slot is "read" but cannot match (2^-256).
         let realMatch = realEq && realSet && !entry.isEmpty
         let duressMatch = duressEq && duressSet && !entry.isEmpty
 
@@ -300,8 +406,15 @@ enum AppPasscode {
     /// successful match — after the database is reset, the passcodes
     /// go too so the post-wipe state is a true clean slate.
     static func eraseAll() {
-        secureDelete(account: realSlotAccount)
-        secureDelete(account: duressSlotAccount)
+        // Code-bearing rows first, then the rows only a migration reads.
+        for account in allAccounts { secureDelete(account: account) }
+    }
+
+    /// True if any row this module ever wrote is still in the Keychain.
+    /// Reads only (no migration): the orphan clean-up asks this before it
+    /// erases, and a row that cannot be read does not count as present.
+    static func anyRowPresent(ops: KeychainOps = .live) -> Bool {
+        allAccounts.contains { ops.lookup($0).data != nil }
     }
 
     // MARK: - Argon2id glue
@@ -310,10 +423,7 @@ enum AppPasscode {
         _ passcode: String,
         account: String,
     ) throws {
-        guard !passcode.isEmpty else { throw PasscodeError.empty }
-        guard passcode.count >= minLength else {
-            throw PasscodeError.tooShort(minimum: minLength)
-        }
+        try validateNewCode(passcode)
         var saltBytes = [UInt8](repeating: 0, count: saltLen)
         let rc = SecRandomCopyBytes(kSecRandomDefault, saltBytes.count, &saltBytes)
         guard rc == errSecSuccess else { throw PasscodeError.derivationFailed }
@@ -335,7 +445,7 @@ enum AppPasscode {
         var slot = Data(capacity: slotLen)
         slot.append(salt)
         slot.append(hash)
-        guard Keychain.write(slot, account: account) else {
+        guard Keychain.write(slot, account: account, accessibility: .foregroundOnly) else {
             throw PasscodeError.keychainWriteFailed
         }
     }
@@ -353,96 +463,118 @@ enum AppPasscode {
         return constantTimeEquals(derived, expected)
     }
 
-    /// Read the atomic slot blob and split into (salt, expectedHash).
-    /// Returns nil if no row exists or the row is malformed. Also
-    /// migrates legacy two-row (`-hash` + `-salt`) layouts into the
-    /// atomic single-row layout on first access — so users upgrading
-    /// from a build that wrote the old slot pair don't get silently
-    /// locked out.
+    /// Set once a migration pass finished with every lookup definite and
+    /// nothing left to move, so later accesses skip the extra lookups.
+    private static var migrationSettled = false
+    /// True after a pass moved an old, named duress row: the database flag
+    /// `AppState.duressPasscodeConfigured` has to follow (see
+    /// `takeMigratedDuressFlag`). Held in memory because the database may
+    /// not be open when the migration runs.
+    private static var migratedDuressPending = false
+
+    /// Returns true (once) if a migration moved a duress passcode from an
+    /// earlier build, so the caller records it in the database.
+    static func takeMigratedDuressFlag() -> Bool {
+        defer { migratedDuressPending = false }
+        return migratedDuressPending
+    }
+
+    /// Test hook: forget that the rename already ran in this process.
+    static func forgetMigrationForTesting() {
+        migrationSettled = false
+        migratedDuressPending = false
+    }
+
+    /// Bring the Keychain rows into the current layout, idempotently:
     ///
-    /// **Constant Keychain-read count.** `check(_:)`'s constant
-    /// wall-clock guarantee covers the Argon2id derivations but the
-    /// pre-derivation Keychain probing must also be slot-set
-    /// independent: a set slot used to cost one read, an unset slot
-    /// three (the atomic read miss falling through to two legacy
-    /// reads). That delta leaks whether a duress passcode is
-    /// configured. So when the atomic slot IS present we still issue
-    /// the same two legacy-account probes the miss path makes — same
-    /// three reads either way — and discard their results.
+    /// - the row named for the app passcode (`app-passcode-slot`) or, older
+    ///   still, the two-row hash/salt pair moves to `passcode-slot-0`;
+    /// - the named duress row (`duress-passcode-slot`) or its two-row form
+    ///   moves to `passcode-slot-1`;
+    /// - while an app passcode exists, a missing `passcode-slot-1` is filled
+    ///   with random bytes so both rows always exist;
+    /// - without an app passcode no row is kept (a lone duress row would
+    ///   show that one was configured).
+    ///
+    /// Old rows are removed only after the new row was written. A row that
+    /// cannot be read right now is never read as absent: nothing is
+    /// deleted or created on its account and the pass reports `false`, so
+    /// the next access tries again. Returns true if the pass finished with
+    /// every lookup definite.
+    @discardableResult
+    static func migrateIfNeeded(_ ops: KeychainOps = .live) -> Bool {
+        if ops.isLive, migrationSettled { return true }
+        var settled = true
+        func slot(_ read: KeychainLookup) -> Data? {
+            if case .unavailable = read { settled = false }
+            if case .found(let d) = read, d.count == slotLen { return d }
+            return nil
+        }
+        func pair(hash: String, salt: String) -> (blob: Data, hash: String, salt: String)? {
+            let h = ops.lookup(hash)
+            let sa = ops.lookup(salt)
+            if case .unavailable = h { settled = false }
+            if case .unavailable = sa { settled = false }
+            guard case .found(let hd) = h, case .found(let sd) = sa,
+                  hd.count == hashLen, sd.count == saltLen else { return nil }
+            return (sd + hd, hash, salt)
+        }
+
+        let new0 = ops.lookup(realSlotAccount)
+        let new1 = ops.lookup(duressSlotAccount)
+        let named0 = slot(ops.lookup(namedRealSlotAccount))
+        let named1 = slot(ops.lookup(namedDuressSlotAccount))
+        let old0 = pair(hash: legacyRealHashAccount, salt: legacyRealSaltAccount)
+        let old1 = pair(hash: legacyDuressHashAccount, salt: legacyDuressSaltAccount)
+        let have0 = slot(new0)
+        let have1 = slot(new1)
+        var new0Unreadable = false
+        if case .unavailable = new0 { new0Unreadable = true }
+        var new1Unreadable = false
+        if case .unavailable = new1 { new1Unreadable = true }
+
+        // Slot 0: the new row wins; otherwise the newest old form.
+        var real = have0
+        // An unreadable new row may hold a newer code than any old row: never write over it.
+        if real == nil, !new0Unreadable, let source = named0 ?? old0?.blob {
+            if ops.write(source, realSlotAccount) { real = source } else { settled = false }
+        }
+        // Without a definite "no app passcode" nothing may be deleted or created.
+        guard real != nil || settled else { return false }
+
+        if real != nil {
+            // Old rows are redundant now that slot 0 is authoritative.
+            if named0 != nil { ops.delete(namedRealSlotAccount) }
+            if let old0 { ops.delete(old0.hash); ops.delete(old0.salt) }
+
+            // Slot 1: the new row wins; otherwise the old duress row; otherwise random.
+            let oldDuress = named1 ?? old1?.blob
+            if oldDuress != nil { migratedDuressPending = true }
+            if have1 == nil, !new1Unreadable {
+                guard ops.write(oldDuress ?? randomSlot(), duressSlotAccount) else { return false }
+            }
+            if oldDuress != nil, have1 != nil || !new1Unreadable {
+                if named1 != nil { ops.delete(namedDuressSlotAccount) }
+                if let old1 { ops.delete(old1.hash); ops.delete(old1.salt) }
+            }
+        } else {
+            // No app passcode: drop a lone duress row and any old leftovers.
+            if have1 != nil { ops.delete(duressSlotAccount) }
+            if named1 != nil { ops.delete(namedDuressSlotAccount) }
+            if let old1 { ops.delete(old1.hash); ops.delete(old1.salt) }
+        }
+        if settled, ops.isLive { migrationSettled = true }
+        return settled
+    }
+
+    /// Read one slot blob (64 bytes) or nil if absent, malformed or not
+    /// readable. Runs the migration first.
     private static func readSlot(_ account: String) -> Data? {
-        if let data = Keychain.read(account: account), data.count == slotLen {
-            // Atomic slot hit. Issue the two legacy probes anyway so
-            // the observable Keychain-read count is identical to the
-            // miss path; results discarded.
-            probeLegacyAccounts(for: account)
+        migrateIfNeeded()
+        if case .found(let data) = Keychain.lookup(account: account), data.count == slotLen {
             return data
         }
-        return migrateLegacySlot(into: account)
-    }
-
-    /// Issue (and discard) one read against each legacy account that
-    /// `migrateLegacySlot` would read, so a slot-hit pays the same
-    /// fixed Keychain-read count as a slot-miss. No side effects —
-    /// purely to keep `check(_:)`'s pre-derivation cost independent of
-    /// which slots are configured.
-    private static func probeLegacyAccounts(for account: String) {
-        switch account {
-        case realSlotAccount:
-            _ = Keychain.read(account: legacyRealHashAccount)
-            _ = Keychain.read(account: legacyRealSaltAccount)
-        case duressSlotAccount:
-            _ = Keychain.read(account: legacyDuressHashAccount)
-            _ = Keychain.read(account: legacyDuressSaltAccount)
-        default:
-            // Unknown account — issue two reads against the real
-            // legacy accounts so the count still matches.
-            _ = Keychain.read(account: legacyRealHashAccount)
-            _ = Keychain.read(account: legacyRealSaltAccount)
-        }
-    }
-
-    /// Read the (hash, salt) pair from the legacy two-row layout if
-    /// present, write the atomic blob under `account`, and remove the
-    /// legacy rows. Returns the migrated slot blob or nil if no
-    /// legacy data exists. The migration runs at most once per slot
-    /// per device (the legacy reads return nil after the deletes).
-    private static func migrateLegacySlot(into account: String) -> Data? {
-        let (legacyHashAccount, legacySaltAccount): (String, String)
-        switch account {
-        case realSlotAccount:
-            legacyHashAccount = legacyRealHashAccount
-            legacySaltAccount = legacyRealSaltAccount
-        case duressSlotAccount:
-            legacyHashAccount = legacyDuressHashAccount
-            legacySaltAccount = legacyDuressSaltAccount
-        default:
-            return nil
-        }
-        // Read BOTH legacy rows unconditionally — not via a
-        // short-circuiting `guard let … , let …`, which would skip
-        // the second read when the first misses. A slot-miss must
-        // issue the same fixed Keychain-read count as a slot-hit;
-        // otherwise the read-count delta leaks whether the slot
-        // (e.g. a duress passcode) is configured at all.
-        let legacyHash = Keychain.read(account: legacyHashAccount)
-        let legacySalt = Keychain.read(account: legacySaltAccount)
-        guard let legacyHash, let legacySalt,
-              legacyHash.count == hashLen,
-              legacySalt.count == saltLen else {
-            return nil
-        }
-        var blob = Data(capacity: slotLen)
-        blob.append(legacySalt)
-        blob.append(legacyHash)
-        guard Keychain.write(blob, account: account) else {
-            // Couldn't write the new slot — leave legacy rows in place
-            // so a retry later still has the material.
-            return nil
-        }
-        // Wipe legacy rows now that the atomic slot is authoritative.
-        secureDelete(account: legacyHashAccount)
-        secureDelete(account: legacySaltAccount)
-        return blob
+        return nil
     }
 
     private static func readSlotSplit(_ account: String) -> (Data, Data)? {
@@ -452,15 +584,48 @@ enum AppPasscode {
         return (Data(salt), Data(hash))
     }
 
-    /// Returns `(salt, expectedHash, isSet)`. If the slot is unset,
-    /// returns `(dummySalt, dummyHash, false)` so the caller's
-    /// derivation still pays the Argon2id cost — preserving constant
-    /// wall-clock behavior regardless of which slots are configured.
+    /// `salt(32) || hash(32)` of random bytes: what an unset duress slot
+    /// holds. Argon2id output is uniformly distributed anyway, so it cannot
+    /// be told from a real slot, and no input derives to it.
+    private static func randomSlot() -> Data {
+        var bytes = [UInt8](repeating: 0, count: slotLen)
+        let rc = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if rc != errSecSuccess {
+            // Never reached in practice; keep the shape rather than fail.
+            bytes = (0..<slotLen).map { _ in UInt8.random(in: .min ... .max) }
+        }
+        return Data(bytes)
+    }
+
+    @discardableResult
+    private static func writeRandomSlot(account: String) -> Bool {
+        Keychain.write(randomSlot(), account: account, accessibility: .foregroundOnly)
+    }
+
+    /// Make sure the duress row exists before an app passcode is written.
+    private static func ensureDuressRow() throws {
+        migrateIfNeeded()
+        switch Keychain.lookup(account: duressSlotAccount) {
+        case .found(let data) where data.count == slotLen:
+            return
+        case .found, .notFound:
+            guard writeRandomSlot(account: duressSlotAccount) else {
+                throw PasscodeError.keychainWriteFailed
+            }
+        case .unavailable:
+            throw PasscodeError.keychainWriteFailed
+        }
+    }
+
+    /// Returns `(salt, expectedHash, isSet)`. A slot that cannot be read
+    /// returns a fresh random pair and `false`, so the caller's derivation
+    /// still pays the Argon2id cost and can never match.
     private static func slotMaterial(account: String) -> (Data, Data, Bool) {
         if let (salt, hash) = readSlotSplit(account) {
             return (salt, hash, true)
         }
-        return (dummySalt, dummyHash, false)
+        let filler = randomSlot()
+        return (Data(filler.prefix(saltLen)), Data(filler.suffix(hashLen)), false)
     }
 
     /// Constant-time byte comparison. Pulls a copy through
@@ -500,7 +665,7 @@ enum AppPasscode {
     static func secureDelete(account: String) {
         // Only overwrite if a row exists; otherwise plain delete is
         // already idempotent.
-        if Keychain.read(account: account) != nil {
+        if Keychain.lookup(account: account).data != nil {
             var noise = [UInt8](repeating: 0, count: slotLen)
             let rc = SecRandomCopyBytes(kSecRandomDefault, noise.count, &noise)
             if rc == errSecSuccess {

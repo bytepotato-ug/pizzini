@@ -288,7 +288,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Par dig først med nogle kontakter. Grupper kan kun invitere personer, du har parret dig med personligt via QR-kode."</string>
     <string name="passcode_56c371">"Kode"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Koden skal være på mindst %1$d tegn."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Koden er låst permanent efter for mange mislykkede forsøg. Geninstallér appen for at få adgang igen."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Indsæt kontakt fra udklipsholder"</string>
     <string name="pasted_not_yet_verified_1da517">"Indsat, endnu ikke bekræftet"</string>
     <string name="pause_voice_message_bc3690">"Sæt lydbesked på pause"</string>
@@ -584,6 +583,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Du bekræftede dette sikkerhedsnummer med %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Du slettede denne besked"</string>
     <string name="you_re_added_as_admin_443686">"Du tilføjes automatisk som admin. Højst %1$d medlemmer pr. gruppe."</string>
+    <string name="you_re_already_paired_with_a13398">"Du er allerede parret med %1$s. Pizzini har sendt dit bundle igen, for det tilfælde at det ikke nåede frem første gang."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Du scannede QR-koden fra %1$s på denne enhed. Sammenlign sikkerhedsnummeret for at opgradere til fuld tillid."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Du blev føjet til denne gruppe af en admin, som du har parret dig med via QR-kode. Når du deltager, oprettes en afsendernøglekæde på denne enhed, og den sendes til de andre medlemmer, så de kan dekryptere dine beskeder."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Dine samtaler og kontakter er her. Den gamle telefon bliver slettet."</string>

@@ -86,6 +86,11 @@ struct ContentView: View {
                     dataNewerThanAppState
                 } else if let err = store.initError {
                     errorState(err)
+                } else if store.awaitingStorage {
+                    // The store is waiting for the device to let the app read its protected data: neither the
+                    // chat surface nor onboarding may show over an empty graph.
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     #if os(macOS)
                     macSurface
@@ -115,8 +120,10 @@ struct ContentView: View {
                         }
                     } : nil,
                     onErase: {
-                        store.duressWipe()
-                        BackupManager.shared.reload()
+                        Task {
+                            await store.duressWipeAsync()
+                            BackupManager.shared.reload()
+                        }
                     },
                     onResolved: {
                         if role == .oldPhone { store.resumeAfterFailedTransfer() } else { store.releaseRelays(.inDoubt) }
@@ -208,7 +215,7 @@ struct ContentView: View {
         }
         .modifier(OnboardingPresenter(
             isPresented: Binding(
-                get: { !store.state.onboardingCompleted && store.initError == nil && !store.transferInDoubtFromLaunch },
+                get: { !store.state.onboardingCompleted && store.initError == nil && !store.awaitingStorage && !store.transferInDoubtFromLaunch },
                 set: { _ in }
             ),
             onFinish: { enableBiometric in

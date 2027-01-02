@@ -274,21 +274,22 @@ enum MetadataStripper {
 
     // MARK: - Audio / video strip
 
-    /// AVAssetExportSession with an empty `metadata` array. Uses the
+    /// AVAssetExportSession with an empty `metadata` array and the sharing
+    /// filter, followed by `ISOBaseMedia.sanitize` on ISO containers. Uses the
     /// passthrough preset to avoid a lossy re-encode — speeds the
     /// strip from "minutes for a 4K clip" to "near-instant", and is
     /// the right semantics: we don't want to alter the recipient's
     /// view of the actual content.
     private static func awaitAVStrip(_ data: Data, ext: String) throws -> Data {
         // AVAssetExportSession needs a file URL on the input side.
-        // Stage to a tmp file in `NSTemporaryDirectory` (purged on
-        // app death — fine for this transient).
-        let tmpDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        let inURL = tmpDir.appending(path: "av-in-\(UUID().uuidString).\(ext)", directoryHint: .notDirectory)
-        let outURL = tmpDir.appending(path: "av-out-\(UUID().uuidString).\(ext)", directoryHint: .notDirectory)
+        // Stage to files under `AttachmentStaging`. iOS does not clear the
+        // temporary directory on demand, so the `defer` below is the normal
+        // cleanup and the launch and wipe purges cover a kill mid-export.
+        let inURL = try AttachmentStaging.makeURL(prefix: "av-in", filename: "in.\(ext)")
+        let outURL = try AttachmentStaging.makeURL(prefix: "av-out", filename: "out.\(ext)")
         defer {
-            try? FileManager.default.removeItem(at: inURL)
-            try? FileManager.default.removeItem(at: outURL)
+            AttachmentStaging.remove(inURL)
+            AttachmentStaging.remove(outURL)
         }
         try data.write(to: inURL, options: [.atomic])
 
@@ -307,15 +308,21 @@ enum MetadataStripper {
         ) else {
             throw StripError.encodeFailed
         }
-        // Empty metadata = exporter writes a fresh container with the
-        // a/v tracks but no tags. AVFoundation honours this for the
-        // standard Voice Memos / iPhone-camera output formats.
+        // `metadata = []` alone does not clear what the source container
+        // carries: under passthrough the QuickTime location and model
+        // entries survive it (measured). The sharing filter drops them,
+        // and the byte walker below removes what is left, including the
+        // creation times the exporter writes anew.
         session.metadata = []
+        session.metadataItemFilter = AVMetadataItemFilter.forSharing()
         let outputFileType = avFileType(forExt: ext)
 
         let semaphore = DispatchSemaphore(value: 0)
         var exportError: Error?
-        let task = Task {
+        // Detached: the caller blocks on the semaphore below, and a plain `Task` would inherit the
+        // main actor from this type and wait for a main thread that may itself be busy, which turns
+        // a slow main actor into a false export timeout.
+        let task = Task.detached {
             do {
                 try await session.export(to: outURL, as: outputFileType)
             } catch {
@@ -331,7 +338,17 @@ enum MetadataStripper {
         if let exportError {
             throw StripError.underlying("\(exportError)")
         }
-        return try Data(contentsOf: outURL, options: [.mappedIfSafe])
+        // Read into memory, not mapped: the walker writes into the bytes,
+        // and a mapped file is read-only.
+        var out = try Data(contentsOf: outURL)
+        if isoBaseMediaExtensions.contains(ext.lowercased()) {
+            do {
+                try ISOBaseMedia.sanitize(&out)
+            } catch {
+                throw StripError.decodeFailed
+            }
+        }
+        return out
     }
 
     private static func avFileType(forExt ext: String) -> AVFileType {
@@ -350,6 +367,9 @@ enum MetadataStripper {
 
     private static let imageExtensions: Set<String> = [
         "jpg", "jpeg", "png", "heic", "heif", "tiff", "tif", "webp",
+    ]
+    private static let isoBaseMediaExtensions: Set<String> = [
+        "mov", "mp4", "m4v", "m4a",
     ]
     private static let audioVideoExtensions: Set<String> = [
         "mov", "mp4", "m4v", "m4a", "mp3", "wav", "aac",

@@ -1,12 +1,12 @@
 //! The linked devices tables of the iOS schema v6 (`device_lists`, `linked_devices`, `device_peers`, `device_backlog`) and the
-//! `meta` rows that belong to them (`link_pending_since`, `primary_restore_wait_since`, `sync.<object>`), read and written as
+//! `meta` rows that belong to them (`link_pending_since`, `primary_restore_wait_since`, `primary_restore_proven`, `restore_report`, `own_list_removal_until`, `sync.<object>`), read and written as
 //! one [`DeviceStateView`]. Written the way `Storage+Devices.swift`, `DeviceDirectory.swift` and `Storage+AccountSync.swift`
 //! write them, so an iOS database and an Android database stay readable by each other.
 //!
 //! The view is small (at most 5 devices per account, at most 100 backlog items per device), so a commit that changed it
 //! replaces the tables whole, inside the commit's transaction.
 
-use pizzini_client_core::devices::directory::{BacklogItem, Channel, DeviceStateView, OwnDevice};
+use pizzini_client_core::devices::directory::{BacklogItem, Channel, DeviceStateView, OwnDevice, RestoreReport};
 use pizzini_client_core::token::{decode_chain, encode_chain};
 use rusqlite::{params, Connection};
 
@@ -50,7 +50,7 @@ pub fn save(conn: &Connection, v: &DeviceStateView, now_ms: i64) -> Result<()> {
                 identity,
                 i64::from(*device),
                 i64::from(ch.session_established),
-                ch.outbound_chain.as_ref().map(|c| encode_chain(c).to_vec()),
+                ch.outbound_chain.as_ref().map(encode_chain),
                 ch.last_chain_served_at.map(ms),
                 ch.last_bundle_served_at.map(ms),
             ],
@@ -63,7 +63,7 @@ pub fn save(conn: &Connection, v: &DeviceStateView, now_ms: i64) -> Result<()> {
             params![b.id, b.peer, i64::from(b.device), b.message_id.as_slice(), b.inner, i64::from(b.ttl), ms(b.created_at)],
         )?;
     }
-    for (key, value) in [("link_pending_since", v.link_pending_since), ("primary_restore_wait_since", v.primary_restore_wait)] {
+    for (key, value) in [("link_pending_since", v.link_pending_since), ("primary_restore_wait_since", v.primary_restore_wait), ("own_list_removal_until", v.own_list_removal_until)] {
         match value {
             Some(t) => meta_put(conn, key, &be8(ms(t) as u64))?,
             None => {
@@ -71,8 +71,35 @@ pub fn save(conn: &Connection, v: &DeviceStateView, now_ms: i64) -> Result<()> {
             }
         }
     }
+    // Device numbers are 2 to 5: at most four bytes. The report is `kept` count, `kept`, then `dropped`.
+    if v.primary_restore_proven.is_empty() {
+        conn.execute("DELETE FROM meta WHERE key = 'primary_restore_proven'", [])?;
+    } else {
+        meta_put(conn, "primary_restore_proven", &v.primary_restore_proven)?;
+    }
+    match &v.restore_report {
+        Some(r) => {
+            let mut blob = vec![u8::try_from(r.kept.len()).unwrap_or(0)];
+            blob.extend_from_slice(&r.kept);
+            blob.extend_from_slice(&r.dropped);
+            meta_put(conn, "restore_report", &blob)?;
+        }
+        None => {
+            conn.execute("DELETE FROM meta WHERE key = 'restore_report'", [])?;
+        }
+    }
     for (k, stamp) in &v.stamps {
         meta_put(conn, &format!("sync.{k}"), &be8(*stamp))?;
+    }
+    // Blocked identities that are no contact share the table with the blocked contacts (the contact rows are written with the
+    // contacts, before this runs). A row that belongs to no contact and is no longer listed is an unblocked stranger.
+    conn.execute("DELETE FROM blocked_identities WHERE identity_pub NOT IN (SELECT identity_pub FROM contacts)", [])?;
+    for identity in &v.blocked_unknown {
+        conn.execute(
+            "INSERT INTO blocked_identities (identity_pub, blocked_at) SELECT ?1, ?2
+             WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE identity_pub = ?1) ON CONFLICT(identity_pub) DO NOTHING",
+            params![identity, now_ms],
+        )?;
     }
     Ok(())
 }
@@ -118,12 +145,23 @@ pub fn load(conn: &Connection) -> Result<DeviceStateView> {
     }
     v.link_pending_since = meta_get(conn, "link_pending_since")?.as_deref().and_then(from_be8).map(|m| secs(m as i64));
     v.primary_restore_wait = meta_get(conn, "primary_restore_wait_since")?.as_deref().and_then(from_be8).map(|m| secs(m as i64));
+    v.own_list_removal_until = meta_get(conn, "own_list_removal_until")?.as_deref().and_then(from_be8).map(|m| secs(m as i64));
+    v.primary_restore_proven = meta_get(conn, "primary_restore_proven")?.filter(|b| b.len() <= 4 && b.iter().all(|d| (2..=5).contains(d))).unwrap_or_default();
+    v.restore_report = meta_get(conn, "restore_report")?.and_then(|b| {
+        let (n, rest) = b.split_first()?;
+        let n = usize::from(*n);
+        (n <= rest.len() && rest.len() <= 4).then(|| RestoreReport { kept: rest[..n].to_vec(), dropped: rest[n..].to_vec() })
+    });
     let mut s = conn.prepare("SELECT key, value FROM meta WHERE key LIKE 'sync.%' ORDER BY key")?;
     for r in s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))? {
         let (k, val) = r?;
         if let (Some(name), Some(stamp)) = (k.strip_prefix("sync."), from_be8(&val)) {
             v.stamps.push((name.to_string(), stamp));
         }
+    }
+    let mut s = conn.prepare("SELECT identity_pub FROM blocked_identities WHERE identity_pub NOT IN (SELECT identity_pub FROM contacts) ORDER BY identity_pub")?;
+    for r in s.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
+        v.blocked_unknown.push(r?);
     }
     Ok(v)
 }

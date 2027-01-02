@@ -215,6 +215,26 @@ object OpusCodec {
     /** Decodes a CAF voice note to 16 bit PCM at 48 kHz. Call only for files that passed [CafAudio.isPlayableVoiceNote]. */
     class Decoded(val pcm: ShortArray, val channels: Int, val sampleRate: Int)
 
+    /**
+     * The size of the PCM buffer for a note: what the header claims, but never more than the packets can hold. A header
+     * is the sender's word, so a tiny file that claims minutes of audio must not make the receiver allocate for them.
+     * Both products are computed in Long and anything that does not add up gives 0 (an empty buffer, nothing to play).
+     */
+    internal fun outputSamples(validFrames: Long?, rate: Int, channels: Int, packetCount: Int, framesPerPacket: Int): Int {
+        if (rate <= 0 || channels <= 0 || packetCount <= 0 || framesPerPacket <= 0) return 0
+        val claimed = (validFrames ?: 0L)
+        if (claimed <= 0L) return 0
+        val wanted = try {
+            minOf(
+                Math.multiplyExact(Math.multiplyExact(claimed, 48_000L) / rate, channels.toLong()),
+                Math.multiplyExact(Math.multiplyExact(Math.multiplyExact(packetCount.toLong(), framesPerPacket.toLong()), 48_000L) / rate, channels.toLong()),
+            )
+        } catch (_: ArithmeticException) {
+            return 0
+        }
+        return if (wanted <= 0L || wanted > Int.MAX_VALUE) 0 else wanted.toInt()
+    }
+
     fun decode(caf: ByteArray): Decoded {
         val p = CafAudio.packets(caf)
         val info = p.info
@@ -229,8 +249,7 @@ object OpusCodec {
                 setByteBuffer("csd-2", ByteBuffer.wrap(CafAudio.nanosLE(80_000_000L)))
             }, null, null, 0)
             codec.start()
-            val wanted = (info.validFrames ?: 0L) * 48_000 / rate * info.channels
-            val out = ShortArray(wanted.toInt())
+            val out = ShortArray(outputSamples(info.validFrames, rate, info.channels, p.packets.size, info.framesPerPacket))
             var written = 0
             var next = 0
             var inputDone = false

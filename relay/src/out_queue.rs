@@ -478,6 +478,62 @@ impl StatusLimiter {
     }
 }
 
+/// The hints a connection gets about its own chain frames (CHAIN_NOTICE). A
+/// hint only helps an honest client that reads it, so it must cost the relay
+/// nothing when the client does not: the bytes go through the same bounded
+/// queue as every other frame for the connection, a bucket limits the pace
+/// (a burst, then a slow refill) and a total for the life of the connection
+/// ends them for good, silently and without closing it. Bounded this way a
+/// client that never reads, or one that sends nothing but frames that earn a
+/// hint, cannot grow the memory of its connection by more than
+/// `LIFETIME` small frames.
+pub struct ChainNotices<'a> {
+    out: &'a OutHandle,
+    tokens: f64,
+    last: Instant,
+    sent: u32,
+}
+
+impl<'a> ChainNotices<'a> {
+    pub const BURST: f64 = 32.0;
+    pub const REFILL_PER_SEC: f64 = 2.0;
+    pub const LIFETIME: u32 = 4096;
+
+    pub fn new(out: &'a OutHandle, now: Instant) -> Self {
+        Self { out, tokens: Self::BURST, last: now, sent: 0 }
+    }
+
+    /// Send the hint `reason` about `chain_id` unless the connection has used
+    /// up its bucket or its total, or its queue has no room. True if it was
+    /// queued.
+    pub fn try_notice(&mut self, reason: u8, chain_id: &[u8; 16]) -> bool {
+        self.try_notice_at(reason, chain_id, Instant::now())
+    }
+
+    /// `try_notice` with the clock given, for tests.
+    pub fn try_notice_at(&mut self, reason: u8, chain_id: &[u8; 16], now: Instant) -> bool {
+        if self.sent >= Self::LIFETIME {
+            return false;
+        }
+        let elapsed = now.saturating_duration_since(self.last).as_secs_f64();
+        self.last = now;
+        self.tokens = (self.tokens + elapsed * Self::REFILL_PER_SEC).min(Self::BURST);
+        if self.tokens < 1.0 {
+            return false;
+        }
+        self.tokens -= 1.0;
+        let mut payload = Vec::with_capacity(2 + chain_id.len());
+        payload.push(crate::FRAME_TYPE_CHAIN_NOTICE);
+        payload.push(reason);
+        payload.extend_from_slice(chain_id);
+        if !self.out.try_raw(payload) {
+            return false;
+        }
+        self.sent += 1;
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -695,6 +751,65 @@ mod tests {
         assert!(!clock.observe(t0 + Duration::from_secs(61), true));
         assert!(!clock.observe(t0 + Duration::from_secs(120), true));
         assert!(clock.observe(t0 + Duration::from_secs(121), true));
+    }
+
+    #[test]
+    fn chain_notices_have_a_burst_a_refill_and_a_total_for_the_connection() {
+        let pool = pool(4 * MIB, 96 * MIB);
+        let (out, mut rx) = pool.channel(false, 4);
+        let t0 = Instant::now();
+        let mut notices = ChainNotices::new(&out, t0);
+        let id = [7u8; 16];
+        // The burst goes through and arrives as `type reason chain_id`.
+        for _ in 0..32 {
+            assert!(notices.try_notice_at(17, &id, t0));
+        }
+        let Some(Out::Raw(first)) = rx.rx.try_recv().ok() else { panic!("a raw frame is queued") };
+        assert_eq!(first[0], 16);
+        assert_eq!(first[1], 17);
+        assert_eq!(&first[2..], &id);
+        assert_eq!(first.len(), 18);
+        // Past the burst nothing goes out until the bucket has refilled: two a second.
+        assert!(!notices.try_notice_at(17, &id, t0));
+        assert!(!notices.try_notice_at(17, &id, t0 + Duration::from_millis(400)));
+        assert!(notices.try_notice_at(17, &id, t0 + Duration::from_millis(500)));
+        assert!(!notices.try_notice_at(17, &id, t0 + Duration::from_millis(500)));
+        // A client that is slow enough to stay under the bucket still ends at the total.
+        let mut now = t0 + Duration::from_secs(1);
+        let mut sent = 33u32;
+        for _ in 0..10_000 {
+            now += Duration::from_secs(1);
+            while rx.rx.try_recv().is_ok() {}
+            if notices.try_notice_at(18, &id, now) {
+                sent += 1;
+            }
+        }
+        assert_eq!(sent, ChainNotices::LIFETIME);
+        // Even after a long pause: no more, and no panic.
+        assert!(!notices.try_notice_at(18, &id, now + Duration::from_secs(86_400)));
+    }
+
+    #[test]
+    fn a_chain_notice_for_a_closed_connection_is_dropped_and_not_counted() {
+        let pool = pool(4 * MIB, 96 * MIB);
+        let (out, mut rx) = pool.channel(false, 4);
+        let t0 = Instant::now();
+        let mut notices = ChainNotices::new(&out, t0);
+        let id = [1u8; 16];
+        // The client reads nothing: the notices pile up in the bounded queue.
+        let mut queued = 0usize;
+        for i in 0..64 {
+            // A second apart, so that the bucket never runs dry.
+            if notices.try_notice_at(19, &id, t0 + Duration::from_secs(i)) {
+                queued += 1;
+            }
+        }
+        assert_eq!(queued, 64, "256 frames of room are not yet exhausted by 64");
+        while rx.rx.try_recv().is_ok() {}
+        // A closed connection refuses without counting.
+        drop(rx);
+        assert!(!notices.try_notice_at(19, &id, t0 + Duration::from_secs(1000)));
+        assert_eq!(notices.sent, 64);
     }
 
     #[test]

@@ -8,6 +8,7 @@ import app.pizzini.android.engine.PizziniEngine
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 import app.pizzini.android.lock.DuressWipe
 import app.pizzini.android.lock.LockController
 import app.pizzini.android.lock.LockCoordinator
@@ -34,6 +35,7 @@ import app.pizzini.android.service.wakeSync
 import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.security.KeystoreEpochKeys
 import app.pizzini.android.security.KeystoreKeyWrapper
+import app.pizzini.android.security.RelaxOutcome
 import app.pizzini.android.security.RollbackCounterFile
 import app.pizzini.android.storage.OpenedStorage
 import app.pizzini.android.storage.StorageMode
@@ -45,6 +47,7 @@ import app.pizzini.android.transfer.NewPhoneOps
 import app.pizzini.android.transfer.NsdDiscovery
 import app.pizzini.android.transfer.OldPhoneOps
 import app.pizzini.android.transfer.TcpTransferNet
+import app.pizzini.android.transfer.DoubtMark
 import app.pizzini.android.transfer.TransferDoubt
 import app.pizzini.android.transfer.TransferNet
 import app.pizzini.ffi.PizziniStorage
@@ -135,6 +138,19 @@ class AppGraph(private val app: Application) {
      * (nothing is lost; the move is tried again at the next start). The Home screen says so, calmly.
      */
     val storageNotice: StateFlow<Boolean> = _storageNotice.asStateFlow()
+
+    private val _keyMoveNotice = MutableStateFlow(false)
+
+    /**
+     * True after this start moved the keys to the relaxed Keystore key (a phone that releases its key only after an unlock with PIN,
+     * pattern or password). The move is one way, so the Home screen says it once; Settings keeps saying it for good.
+     */
+    val keyMoveNotice: StateFlow<Boolean> = _keyMoveNotice.asStateFlow()
+
+    fun acknowledgeKeyMoveNotice() {
+        _keyMoveNotice.value = false
+    }
+
     private var trust: TransparencyLog = TransparencyLog.EMPTY
 
     @Volatile
@@ -279,12 +295,15 @@ class AppGraph(private val app: Application) {
                 counter.rotate()
             }
             // The storage opened, so the key was usable: on a phone that needs it, move the keys to the relaxed Keystore key now.
-            runCatching { relaxKeys(w) }
+            if (runCatching { relaxKeys(w) }.getOrDefault(false)) _keyMoveNotice.value = true
             val s = o.storage
             _rollbackNotice.value = runCatching { s.database?.rollbackStatus()?.noticePending == true }.getOrDefault(false)
             _storageNotice.value = o.mode == StorageMode.INTERIM && o.importError != null
             trust = loadTrust()
             if (!s.hasIdentity()) {
+                // A mark written right before an import that never committed (the process died, the import rolled back) belongs to no
+                // identity; left alone it would put the next identity behind a decision screen.
+                DoubtMark.clearLeftover(s)
                 _phase.value = Phase.Onboarding
                 return
             }
@@ -309,11 +328,17 @@ class AppGraph(private val app: Application) {
         }
     }
 
+    /** The screen that asks for the credential unlock is up: the compat marker may now be taken for a real need. */
+    fun credentialUnlockAsked() {
+        runCatching { KeystoreCompat.of(app.noBackupFilesDir).markAsked() }
+    }
+
     /** Only on a phone with the compat marker, and a no-op otherwise. Each file moves on its own; one that cannot move yet waits for the next start. */
-    private fun relaxKeys(w: AdaptiveKeyWrapper) {
-        w.relax(File(File(app.noBackupFilesDir, "pizzini"), SealedFileStorage.KEY_FILE), markDbRelaxed = true)
+    private fun relaxKeys(w: AdaptiveKeyWrapper): Boolean {
+        val db = w.relax(File(File(app.noBackupFilesDir, "pizzini"), SealedFileStorage.KEY_FILE), markDbRelaxed = true)
         val lockKey = File(File(app.noBackupFilesDir, "pizzini-lock"), "lock.key")
-        if (lockKey.exists()) lockWrapper.relax(lockKey, markDbRelaxed = false)
+        val lockMove = if (lockKey.exists()) lockWrapper.relax(lockKey, markDbRelaxed = false) else RelaxOutcome.NOT_NEEDED
+        return db == RelaxOutcome.MIGRATED || lockMove == RelaxOutcome.MIGRATED
     }
 
     private fun openEngine(store: app.pizzini.ffi.PizziniStore, s: AppStorage, w: AdaptiveKeyWrapper): PizziniEngine {
@@ -391,9 +416,25 @@ class AppGraph(private val app: Application) {
             verifier = PasscodeVerifier(),
             wallClockMillis = System::currentTimeMillis,
             uptimeMillis = SystemClock::elapsedRealtime,
+            bootId = ::bootCount,
         )
         LockCoordinator(controller, wipe = ::duressWipe)
     }
+
+    /**
+     * Which start of the phone this is (`Settings.Global.BOOT_COUNT`), so the lock knows when its monotonic stamp stops meaning
+     * anything. -1 when the system does not tell: the lock then relies on the monotonic clock alone.
+     */
+    private fun bootCount(): Long = try {
+        Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1).toLong()
+    } catch (e: RuntimeException) {
+        -1L
+    }
+
+    /** True until the user has seen that the app lock was started afresh at this start because its key was lost (never saved). */
+    val lockResetNotice: StateFlow<Boolean> get() = lock.controller.resetNotice
+
+    fun acknowledgeLockResetNotice() = lock.controller.acknowledgeResetNotice()
 
     /**
      * What the duress passcode does: the cryptographic erasure of `ChatStore.duressWipe`, in its order. Keys first, then the lock state,
@@ -408,8 +449,9 @@ class AppGraph(private val app: Application) {
             stayReachable = false
             ReachabilityService.stop(app)
             app.stopService(Intent(app, WakeSyncService::class.java))
-            // Tell the distributor to forget us and drop the registration (the relays forget it when its endpoint answers 404 or 410).
-            runCatching { _push.value?.disable() }
+            // Tell the distributor to forget us and the relays to drop the registration, and wait (at most a second) for the relays'
+            // acknowledgement: the offline hold below cuts the connections, and a frame still queued would never leave.
+            runCatching { _push.value?.disableAndAwaitRelays(PUSH_FORGET_WAIT_MILLIS) }
             _push.value = null
             // Whatever the app already posted: the notification record itself is a telltale after a wipe.
             runCatching { app.getSystemService(NotificationManager::class.java).cancelAll() }
@@ -453,6 +495,7 @@ class AppGraph(private val app: Application) {
             _doubt.value = null
             _rollbackNotice.value = false
             _storageNotice.value = false
+            _keyMoveNotice.value = false
             // Everything else the app keeps on the disk: the Tor state and cache, the transfer scratch space, the import marks.
             // A fresh install has none of it, and no preference file entry says that the app was ever used.
             for (dir in listOfNotNull(app.noBackupFilesDir, app.cacheDir, app.filesDir)) dir.listFiles()?.forEach { it.deleteRecursively() }
@@ -557,6 +600,18 @@ class AppGraph(private val app: Application) {
             onVisibilityOrStayChanged()
         }
 
+        override fun committing(kind: SnapshotKindRecord) {
+            // Only a transfer replaces this phone's identity and so can leave two live copies; linking keeps the main device. The mark is
+            // written without showing the decision screen: the import is still running and either settles or is taken back.
+            DoubtMark.set(storage ?: throw IllegalStateException("storage is not open"), kind, System.currentTimeMillis())
+        }
+
+        override fun commitFailed() {
+            // The import rolled back, so this install holds no identity and nothing is in doubt.
+            storage?.let { DoubtMark.clear(it) }
+            _doubt.value = null
+        }
+
         override fun committed(kind: SnapshotKindRecord, snapshotHash: ByteArray, resume: ResumeMaterialRecord?) {
             // From here this install holds the identity: remember it durably (with what a relaunch needs to answer the old phone's late
             // question), and stay offline until the flow is settled.
@@ -654,5 +709,7 @@ class AppGraph(private val app: Application) {
         private const val KEY_AFTER_IMPORT_DONE = "post_import_after_done"
         private const val KEY_REMOVED = "removed_from_account"
         private const val PUSH_BLOB = "push"
+        /** How long a duress wipe waits for the relays to acknowledge the push deregistration before it goes on regardless. */
+        private const val PUSH_FORGET_WAIT_MILLIS = 1_000L
     }
 }

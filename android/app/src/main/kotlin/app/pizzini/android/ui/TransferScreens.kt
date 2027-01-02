@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pizzini.android.AppGraph
 import app.pizzini.android.backup.RestoreFailure
 import app.pizzini.android.engine.PizziniEngine
+import app.pizzini.android.lock.Confirmation
 import app.pizzini.android.transfer.TransferDoubt
 import app.pizzini.ffi.NewPhaseRecord
 import app.pizzini.ffi.OldPhaseRecord
@@ -122,6 +123,21 @@ fun TransferToNewPhoneScreen(graph: AppGraph, engine: PizziniEngine, onBack: () 
     val couldNot = stringResource(R.string.could_not_confirm_it_is_you_58874e)
     val noLock = stringResource(R.string.set_a_screen_lock_on_this_phone_9a3242)
     val notACode = stringResource(R.string.that_is_not_a_transfer_code_from_88a4a7)
+
+    fun confirmThenScan() {
+        error = null
+        vm.heldPresence = null
+        confirm(reason) { r ->
+            when (r) {
+                is Confirmation.Confirmed -> {
+                    vm.heldPresence = r.presence
+                    scanning = true
+                }
+                Confirmation.Unavailable -> error = noLock
+                Confirmation.Cancelled -> error = couldNot
+            }
+        }
+    }
     val busy = when (phase) {
         OldPhaseRecord.Connecting, is OldPhaseRecord.Checking, is OldPhaseRecord.Sending, OldPhaseRecord.WaitingForNewPhone, is OldPhaseRecord.Grace,
         OldPhaseRecord.Erasing, is OldPhaseRecord.MayHaveCompleted, OldPhaseRecord.HandedOver,
@@ -146,7 +162,11 @@ fun TransferToNewPhoneScreen(graph: AppGraph, engine: PizziniEngine, onBack: () 
                         Text(stringResource(R.string.scan_the_code_on_the_new_phone_08c86d), style = MaterialTheme.typography.titleMedium)
                         CameraPart(enabled = true, onCode = { text ->
                             scanning = false
-                            if (!vm.start(text)) error = notACode
+                            when (vm.start(text, vm.heldPresence)) {
+                                ScanStart.STARTED -> {}
+                                ScanStart.NOT_A_CODE -> error = notACode
+                                ScanStart.NOT_CONFIRMED -> error = couldNot
+                            }
                         })
                         OutlinedButton(onClick = { scanning = false }) { Text(stringResource(R.string.cancel_19766e)) }
                     } else {
@@ -163,16 +183,7 @@ fun TransferToNewPhoneScreen(graph: AppGraph, engine: PizziniEngine, onBack: () 
                         )
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                         Button(
-                            onClick = {
-                                error = null
-                                confirm(reason) { r ->
-                                    when (r) {
-                                        Presence.CONFIRMED -> scanning = true
-                                        Presence.UNAVAILABLE -> error = noLock
-                                        Presence.CANCELLED -> error = couldNot
-                                    }
-                                }
-                            },
+                            onClick = ::confirmThenScan,
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.scan_the_code_on_the_new_phone_08c86d)) }
                     }
@@ -230,7 +241,8 @@ fun TransferToNewPhoneScreen(graph: AppGraph, engine: PizziniEngine, onBack: () 
                 }
                 is OldPhaseRecord.Failed -> {
                     Text(transferFailureText(p.failure), textAlign = TextAlign.Center)
-                    Button(onClick = { vm.reset(); scanning = true }) { Text(stringResource(R.string.try_again_d8b839)) }
+                    // A retry is a new start: it goes through the confirmation again, as the first one did.
+                    Button(onClick = { vm.reset(); confirmThenScan() }) { Text(stringResource(R.string.try_again_d8b839)) }
                 }
             }
         }

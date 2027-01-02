@@ -38,6 +38,8 @@ struct Relay {
     /// Another relay program to run instead of the one of this build (only
     /// the test of a rollback sets it).
     binary: Option<std::path::PathBuf>,
+    /// Extra environment of the relay process (restarts keep it).
+    env: Vec<(&'static str, &'static str)>,
 }
 
 impl Relay {
@@ -45,12 +47,22 @@ impl Relay {
         Self::start_in(tempfile::tempdir().unwrap())
     }
 
+    fn start_with_env(env: &[(&'static str, &'static str)]) -> Relay {
+        let port = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut r = Relay { child: None, port, state_dir: tempfile::tempdir().unwrap(), binary: None, env: env.to_vec() };
+        r.spawn();
+        r
+    }
+
     fn start_in(state_dir: tempfile::TempDir) -> Relay {
         let port = {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        let mut r = Relay { child: None, port, state_dir, binary: None };
+        let mut r = Relay { child: None, port, state_dir, binary: None, env: Vec::new() };
         r.spawn();
         r
     }
@@ -76,6 +88,7 @@ impl Relay {
                 .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{}", self.port))
                 .env("PIZZINI_RELAY_HEALTH_BIND", "off")
                 .env("PIZZINI_RELAY_STATE_DIR", self.state_dir.path())
+                .envs(self.env.iter().copied())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
@@ -303,19 +316,43 @@ struct Chain {
     id: [u8; 16],
     positions: Vec<[u8; 32]>,
     length: u32,
+    /// Chain step version: 0 is BLAKE3(x), 1 is BLAKE3(tag || x).
+    version: u8,
 }
 
 impl Chain {
     fn new(tag: u8, length: u32) -> Chain {
+        Self::versioned(tag, length, 0)
+    }
+
+    fn versioned(tag: u8, length: u32, version: u8) -> Chain {
         let mut positions = vec![[tag; 32]];
         for _ in 0..length {
             let last = *positions.last().unwrap();
-            positions.push(*blake3::hash(&last).as_bytes());
+            let next = if version == 0 {
+                *blake3::hash(&last).as_bytes()
+            } else {
+                let mut h = blake3::Hasher::new();
+                h.update(b"pizzini.chain-step.v1");
+                h.update(&last);
+                *h.finalize().as_bytes()
+            };
+            positions.push(next);
         }
-        Chain { id: [tag; 16], positions, length }
+        Chain { id: [tag; 16], positions, length, version }
     }
 
+    /// 52 bytes for version 0, 53 with the version byte otherwise.
     fn register_frame(&self) -> Vec<u8> {
+        let mut f = self.register_frame_v0_form();
+        if self.version != 0 {
+            f.push(self.version);
+        }
+        f
+    }
+
+    /// The 52 byte body whatever the chain's version.
+    fn register_frame_v0_form(&self) -> Vec<u8> {
         let mut f = vec![T_REGISTER_CHAIN];
         f.extend_from_slice(&self.id);
         f.extend_from_slice(&self.positions[self.length as usize]);
@@ -935,7 +972,7 @@ fn addressing_rules_drop_bad_frames() {
 fn bundle_request_is_routed_and_limited_per_device() {
     let relay = Relay::start();
     let (a, b) = (Identity::new(), Identity::new());
-    let nonce = mine_hashcash(&b.id);
+    let nonce = mine_hashcash(&b.id, &a.id);
 
     let mut b1 = online(&relay, &b.hello_v4(1));
     let mut b2 = online(&relay, &b.hello_v4(2));
@@ -963,16 +1000,148 @@ fn bundle_request_is_routed_and_limited_per_device() {
     assert_eq!(b2.take(), vec![req(2, 1)]);
 }
 
+/// A BUNDLE_REQUEST frame from `from` (device 1) to device 1 of `to`.
+fn bundle_req_frame(to: &[u8], from: &[u8], nonce: u64) -> Vec<u8> {
+    let mut f = vec![T_BUNDLE_REQUEST];
+    blob(&mut f, to);
+    f.push(1);
+    blob(&mut f, from);
+    f.push(1);
+    f.extend_from_slice(&nonce.to_be_bytes());
+    f
+}
+
+/// The proof is bound to the requester: one identity cannot hand its proof to
+/// another, so every throwaway identity has to compute its own.
+#[test]
+fn bundle_request_proof_of_another_identity_is_refused() {
+    let relay = Relay::start();
+    let (a, c, b) = (Identity::new(), Identity::new(), Identity::new());
+    let nonce_of_a = mine_hashcash(&b.id, &a.id);
+
+    let mut b1 = online(&relay, &b.hello_v4(1));
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    let mut c1 = online(&relay, &c.hello_v4(1));
+
+    c1.send(&bundle_req_frame(&b.id, &c.id, nonce_of_a));
+    c1.barrier();
+    assert!(b1.take().is_empty(), "a proof computed for another identity must not pass");
+
+    let ok = bundle_req_frame(&b.id, &a.id, nonce_of_a);
+    a1.send(&ok);
+    a1.barrier();
+    assert_eq!(b1.take(), vec![ok]);
+}
+
+/// A proof of the previous challenge (recipient and hour only) is refused by
+/// default and accepted only while the transition switch is set.
+#[test]
+fn bundle_request_previous_challenge_needs_the_transition_switch() {
+    let (a, b) = (Identity::new(), Identity::new());
+    let nonce = mine_hashcash_v1(&b.id);
+    let frame = bundle_req_frame(&b.id, &a.id, nonce);
+
+    let relay = Relay::start();
+    let mut b1 = online(&relay, &b.hello_v4(1));
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    a1.send(&frame);
+    a1.barrier();
+    assert!(b1.take().is_empty(), "previous challenge refused by default");
+
+    let relay = Relay::start_with_env(&[("PIZZINI_RELAY_HASHCASH_ACCEPT_V1", "1")]);
+    let mut b1 = online(&relay, &b.hello_v4(1));
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    a1.send(&frame);
+    a1.barrier();
+    assert_eq!(b1.take(), vec![frame], "previous challenge accepted with the switch");
+}
+
+/// Requests to a recipient that is not connected still use up the budgets:
+/// a prober gets a bounded number of samples per hour, whether or not the
+/// target is online.
+#[test]
+fn bundle_requests_to_an_absent_recipient_still_count() {
+    let relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let nonce = mine_hashcash(&b.id, &a.id);
+    let frame = bundle_req_frame(&b.id, &a.id, nonce);
+
+    let mut a1 = online(&relay, &a.hello_v4(1));
+    for _ in 0..30 {
+        a1.send(&frame);
+    }
+    a1.barrier();
+
+    // The recipient connects afterwards: the requester's twelve are gone.
+    let mut b1 = online(&relay, &b.hello_v4(1));
+    a1.send(&frame);
+    a1.barrier();
+    assert!(b1.take().is_empty(), "requests to an absent recipient must still be counted");
+}
+
+/// The budget of the recipient device (64 per hour) is also spent by requests
+/// that find nobody connected. If counting happened only for a connected
+/// target, an absent recipient would never run out, and the number of
+/// presence samples a prober can take per hour would depend on the identities
+/// it is willing to mint instead of on the budget.
+#[test]
+fn bundle_requests_to_an_absent_recipient_use_up_the_recipient_budget() {
+    let relay = Relay::start();
+    let b = Identity::new();
+    // Five requesters at their own cap of 12, one with the remaining 4: 64.
+    let sends: [usize; 6] = [12, 12, 12, 12, 12, 4];
+    for n in sends {
+        let a = Identity::new();
+        let frame = bundle_req_frame(&b.id, &a.id, mine_hashcash(&b.id, &a.id));
+        let mut a1 = online(&relay, &a.hello_v4(1));
+        for _ in 0..n {
+            a1.send(&frame);
+        }
+        a1.barrier();
+    }
+
+    // The recipient connects afterwards; a fresh requester with a valid
+    // proof and an untouched own cap is still refused by the recipient total.
+    let mut b1 = online(&relay, &b.hello_v4(1));
+    let late = Identity::new();
+    let frame = bundle_req_frame(&b.id, &late.id, mine_hashcash(&b.id, &late.id));
+    let mut l1 = online(&relay, &late.hello_v4(1));
+    l1.send(&frame);
+    l1.barrier();
+    assert!(
+        b1.take().is_empty(),
+        "requests to an absent recipient must use up its budget of 64 per hour"
+    );
+}
+
 /// Find a nonce that satisfies the 22-bit first-contact proof of section 8.1
-/// for `recipient`. Uses all cores; takes a few seconds.
-fn mine_hashcash(recipient: &[u8]) -> u64 {
+/// for `recipient`, bound to the requesting identity `requester`. Uses all
+/// cores; takes a few seconds.
+fn mine_hashcash(recipient: &[u8], requester: &[u8]) -> u64 {
+    let hour = now_secs() / 3600;
+    let mut chal = blake3::Hasher::new();
+    chal.update(b"pizzini.hashcash.bundle.v2");
+    chal.update(&(recipient.len() as u16).to_be_bytes());
+    chal.update(recipient);
+    chal.update(&(requester.len() as u16).to_be_bytes());
+    chal.update(requester);
+    chal.update(&hour.to_be_bytes());
+    mine_challenge(*chal.finalize().as_bytes())
+}
+
+/// The proof of the previous challenge (recipient and hour only), which the
+/// relay accepts only while its transition switch is set.
+fn mine_hashcash_v1(recipient: &[u8]) -> u64 {
     let hour = now_secs() / 3600;
     let mut chal = blake3::Hasher::new();
     chal.update(b"pizzini.hashcash.bundle.v1");
     chal.update(&(recipient.len() as u16).to_be_bytes());
     chal.update(recipient);
     chal.update(&hour.to_be_bytes());
-    let challenge = *chal.finalize().as_bytes();
+    mine_challenge(*chal.finalize().as_bytes())
+}
+
+fn mine_challenge(challenge: [u8; 32]) -> u64 {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as u64;
     let found = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
     let handles: Vec<_> = (0..threads)
@@ -1164,4 +1333,225 @@ fn a_peer_without_device_keys_still_uses_hello_v3() {
     std::thread::sleep(Duration::from_millis(200));
     let mut c1 = online(&relay, &c.hello_v3());
     assert_eq!(c1.barrier()[0], T_STATUS_RESPONSE);
+}
+
+// =====================================================================
+// Chain step versions
+// =====================================================================
+
+/// Start the relay with `env` and read its stdout until a line with `needle`
+/// shows up (or 20 s pass), then stop it. Returns every line read.
+fn relay_stdout_until(env: &[(&str, &str)], needle: &str) -> Vec<String> {
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
+        .env("PIZZINI_RELAY_BIND", format!("127.0.0.1:{port}"))
+        .env("PIZZINI_RELAY_HEALTH_BIND", "off")
+        .env("PIZZINI_RELAY_STATE_DIR", dir.path())
+        .envs(env.iter().copied())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn relay");
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut lines = Vec::new();
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(line) => {
+                let hit = line.contains(needle);
+                lines.push(line);
+                if hit {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    lines
+}
+
+/// A chain of step version 1 registers with the 53 byte form, its tokens are
+/// accepted, and the version is still known after a restart: the next token
+/// is checked with the tagged step, not the old one.
+#[test]
+fn a_version_1_chain_registers_validates_and_survives_a_restart() {
+    let mut relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let chain_b = Chain::versioned(0xB1, 16, 1);
+    assert_eq!(chain_b.register_frame().len(), 1 + 53);
+    {
+        let mut cb = online(&relay, &b.hello_v3());
+        cb.send(&chain_b.register_frame());
+        cb.barrier();
+        let mut ca = online(&relay, &a.hello_v3());
+        let one = send_v3(T_SEND, &b.id, 3600, &chain_b.token(1), &unique("one"));
+        ca.send(&one);
+        ca.barrier();
+        assert_eq!(cb.take(), vec![one]);
+    }
+    relay.restart();
+    let mut cb = online(&relay, &b.hello_v3());
+    let mut ca = online(&relay, &a.hello_v3());
+    // Index 1 is spent, index 2 is next. A token from the old step does not
+    // verify on a version 1 chain, so nothing is delivered for it.
+    let old_step = Chain::new(0xB1, 16);
+    ca.send(&send_v3(T_SEND, &b.id, 3600, &old_step.token(2), &unique("old")));
+    let two = send_v3(T_SEND, &b.id, 3600, &chain_b.token(2), &unique("two"));
+    ca.send(&two);
+    ca.barrier();
+    assert_eq!(cb.take(), vec![two]);
+}
+
+/// A person with many contacts holds more than the 32 chains the register
+/// once allowed: every registration lands and every chain delivers.
+#[test]
+fn an_owner_with_forty_contacts_registers_forty_chains_and_all_deliver() {
+    let relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let chains: Vec<Chain> = (0..40u8).map(|k| Chain::new(0x40 + k, 4)).collect();
+    let mut cb = online(&relay, &b.hello_v3());
+    for chain in &chains {
+        cb.send(&chain.register_frame());
+    }
+    cb.barrier();
+    let mut ca = online(&relay, &a.hello_v3());
+    let mut sent = Vec::new();
+    for (k, chain) in chains.iter().enumerate() {
+        let frame = send_v3(T_SEND, &b.id, 3600, &chain.token(1), &unique(&format!("c{k}")));
+        ca.send(&frame);
+        sent.push(frame);
+    }
+    ca.barrier();
+    cb.barrier();
+    assert_eq!(cb.take(), sent, "no chain was refused, the 33rd to the 40th included");
+}
+
+/// A 52 byte registration is version 0 and keeps working; the same bytes of a
+/// chain made with the tagged step do not verify as version 0.
+#[test]
+fn a_52_byte_registration_is_version_0() {
+    let relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let tagged = Chain::versioned(0xC1, 16, 1);
+    let mut cb = online(&relay, &b.hello_v3());
+    cb.send(&tagged.register_frame_v0_form());
+    cb.barrier();
+    let mut ca = online(&relay, &a.hello_v3());
+    ca.send(&send_v3(T_SEND, &b.id, 3600, &tagged.token(1), &unique("tagged-as-old")));
+    ca.barrier();
+    assert!(cb.take().is_empty());
+}
+
+/// Every other 53rd byte, and a body longer than 53 bytes, is refused:
+/// nothing is stored and the connection stays up.
+#[test]
+fn a_registration_with_a_bad_version_byte_stores_nothing() {
+    let relay = Relay::start();
+    let (a, b) = (Identity::new(), Identity::new());
+    let chain_b = Chain::versioned(0xD1, 16, 1);
+    let mut cb = online(&relay, &b.hello_v3());
+    let mut ca = online(&relay, &a.hello_v3());
+    for suffix in [&[0u8][..], &[2], &[0xFF], &[1, 0], &[1, 1], &[1, 0, 0, 0]] {
+        let mut f = chain_b.register_frame_v0_form();
+        f.extend_from_slice(suffix);
+        cb.send(&f);
+        cb.barrier();
+        ca.send(&send_v3(T_SEND, &b.id, 3600, &chain_b.token(1), &unique("refused")));
+        ca.barrier();
+        // A well-shaped body with an unknown version byte is answered with a
+        // hint naming the chain (CHAIN_NOTICE, reason 19); a longer body is
+        // malformed and not answered. Neither delivers anything.
+        let mut hint = vec![16u8, 19];
+        hint.extend_from_slice(&chain_b.id);
+        let expected: Vec<Vec<u8>> = if suffix.len() == 1 { vec![hint] } else { Vec::new() };
+        assert_eq!(cb.take(), expected, "suffix {suffix:?} must not register the chain");
+    }
+    // The connection is intact and the correct form still registers.
+    cb.send(&chain_b.register_frame());
+    cb.barrier();
+    let ok = send_v3(T_SEND, &b.id, 3600, &chain_b.token(1), &unique("ok"));
+    ca.send(&ok);
+    ca.barrier();
+    assert_eq!(cb.take(), vec![ok]);
+}
+
+/// With the old step switched off, version 0 chains are not registered and
+/// version 1 chains are.
+#[test]
+fn with_the_legacy_step_off_only_version_1_registers() {
+    let relay = Relay::start_with_env(&[("PIZZINI_RELAY_LEGACY_CHAIN_STEP", "off")]);
+    let (a, b) = (Identity::new(), Identity::new());
+    let old = Chain::new(0xE1, 16);
+    let new = Chain::versioned(0xE2, 16, 1);
+    let mut cb = online(&relay, &b.hello_v3());
+    cb.send(&old.register_frame());
+    cb.send(&new.register_frame());
+    cb.barrier();
+    // The refusal of the old step is told to the registrar (CHAIN_NOTICE,
+    // reason 19, naming the chain); the new one is silent.
+    let mut hint = vec![16u8, 19];
+    hint.extend_from_slice(&old.id);
+    assert_eq!(cb.take(), vec![hint]);
+    let mut ca = online(&relay, &a.hello_v3());
+    ca.send(&send_v3(T_SEND, &b.id, 3600, &old.token(1), &unique("old")));
+    let ok = send_v3(T_SEND, &b.id, 3600, &new.token(1), &unique("new"));
+    ca.send(&ok);
+    ca.barrier();
+    assert_eq!(cb.take(), vec![ok]);
+}
+
+#[test]
+fn the_start_line_and_every_gc_pass_report_the_step_versions() {
+    let lines = relay_stdout_until(&[], "chain-validator GC:");
+    assert!(
+        lines.iter().any(|l| l.contains("chain step:") && l.contains("version 0 (legacy) on")),
+        "start line missing: {lines:?}",
+    );
+    // The first pass runs at start and prints although nothing was pruned.
+    assert!(
+        lines.iter().any(|l| l.starts_with("chain-validator GC: pruned 0 → 0 (v0=0 v1=0)")),
+        "GC line missing: {lines:?}",
+    );
+    let lines = relay_stdout_until(&[("PIZZINI_RELAY_LEGACY_CHAIN_STEP", "off")], "chain-validator GC:");
+    assert!(lines.iter().any(|l| l.contains("version 0 (legacy) off")), "{lines:?}");
+}
+
+#[test]
+fn an_invalid_legacy_step_value_stops_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pizzini-relay"))
+        .env("PIZZINI_RELAY_BIND", "127.0.0.1:0")
+        .env("PIZZINI_RELAY_HEALTH_BIND", "off")
+        .env("PIZZINI_RELAY_STATE_DIR", dir.path())
+        .env("PIZZINI_RELAY_LEGACY_CHAIN_STEP", "maybe")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn relay");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(!status.success());
+            return;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("relay kept running with an invalid PIZZINI_RELAY_LEGACY_CHAIN_STEP");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

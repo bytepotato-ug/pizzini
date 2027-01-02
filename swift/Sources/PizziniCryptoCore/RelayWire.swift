@@ -20,6 +20,33 @@ public enum RelayWire {
     public static let frameDeregisterPush: UInt8 = 11
     public static let frameRegisterChain: UInt8 = 12
     public static let frameChainSeedDelivery: UInt8 = 13
+    /// Client to relay: withdraw a registered chain (`deregisterChain`).
+    public static let frameDeregisterChain: UInt8 = 15
+    /// Relay to client only: a diagnostic about a registration or a token (`parseChainNotice`).
+    public static let frameChainNotice: UInt8 = 16
+
+    /// `mode` of DEREGISTER_CHAIN. Any other value is malformed and the relay drops the frame.
+    public enum DeregisterChainMode: UInt8, Sendable {
+        /// Delete the chain at once.
+        case remove = 0
+        /// Keep the chain valid for the relay's grace period (7 days), then drop it. The successor's seed may still sit
+        /// in the sender's offline queue until then.
+        case retire = 1
+    }
+
+    /// `reason` codes of CHAIN_NOTICE. 1 to 4 concern tokens, 17 to 19 a registration the relay did not accept. The
+    /// host treats an unknown code as a diagnostic.
+    public enum ChainNoticeReason {
+        public static let unknownChain: UInt8 = 1
+        public static let staleToken: UInt8 = 2
+        public static let badValue: UInt8 = 3
+        public static let throttled: UInt8 = 4
+        /// Reserved, never sent.
+        public static let registerCap: UInt8 = 16
+        public static let registerConflict: UInt8 = 17
+        public static let registerBadLength: UInt8 = 18
+        public static let registerBadVersion: UInt8 = 19
+    }
 
     /// Body length of a COVER frame (matches `COVER_PAYLOAD_LEN` in the relay).
     public static let coverPayloadLen = 256
@@ -197,14 +224,29 @@ public enum RelayWire {
     /// STATUS_REQUEST: the type byte alone.
     public static func statusRequest() -> Data { Data([frameStatusRequest]) }
 
-    /// REGISTER_CHAIN: `chain_id(16) || root(32) || u32_be length`.
-    public static func registerChain(chainID: Data, root: Data, length: UInt32) -> Data {
+    /// REGISTER_CHAIN: `chain_id(16) || root(32) || u32_be length`, plus
+    /// one trailing `step_version` byte (0x01) for chains of step
+    /// version 1. Version 0 keeps the 52 byte body of the first
+    /// protocol generation; the relay rejects a version byte of 0.
+    public static func registerChain(chainID: Data, root: Data, length: UInt32, version: UInt8 = 0) -> Data {
         precondition(chainID.count == 16, "chainID must be 16 bytes")
         precondition(root.count == 32, "root must be 32 bytes")
+        precondition(version <= 1, "unknown chain step version")
         var d = Data([frameRegisterChain])
         d.append(chainID)
         d.append(root)
         d.append(contentsOf: be(length))
+        if version == 1 { d.append(1) }
+        return d
+    }
+
+    /// DEREGISTER_CHAIN: `chain_id(16) || mode(u8)`, 18 bytes with the type byte. The relay answers nothing and
+    /// ignores a chain id the sender does not own, so repeating it is harmless.
+    public static func deregisterChain(chainID: Data, mode: DeregisterChainMode) -> Data {
+        precondition(chainID.count == 16, "chainID must be 16 bytes")
+        var d = Data([frameDeregisterChain])
+        d.append(chainID)
+        d.append(mode.rawValue)
         return d
     }
 
@@ -239,6 +281,21 @@ public enum RelayWire {
               let hashLen = r.u8(), Int(hashLen) == statusBinHashLen,
               let hash = r.take(Int(hashLen)) else { return nil }
         return ParsedStatus(protocolVersion: protocolVersion, gitDirty: gitDirty, crateVersion: crate, gitSha: sha, binarySha256: hash)
+    }
+
+    public struct ParsedChainNotice: Equatable {
+        public let reason: UInt8
+        public let chainID: Data
+        public init(reason: UInt8, chainID: Data) { self.reason = reason; self.chainID = chainID }
+    }
+
+    /// CHAIN_NOTICE body (after the type byte): `reason(u8) || chain_id(16)`, exactly 17 bytes. Any other length is
+    /// not a notice and is ignored, like every frame type this client does not know.
+    public static func parseChainNotice(body: Data) -> ParsedChainNotice? {
+        guard body.count == 17 else { return nil }
+        var r = Reader(body)
+        guard let reason = r.u8(), let id = r.take(16) else { return nil }
+        return ParsedChainNotice(reason: reason, chainID: id)
     }
 
     public struct ParsedRouted: Equatable {

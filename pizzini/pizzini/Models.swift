@@ -229,6 +229,10 @@ struct Contact: Codable, Identifiable, Sendable {
     /// so a malicious peer can't drive us into a tight mint loop with
     /// repeated BUNDLE_REQUESTs.
     var lastChainServedAt: Date?
+    /// Times of the last serves to this peer that were triggered by its sealed `chainRefreshRequest` (newest `ChainRefreshLimit.maxServes`).
+    /// Kept apart from `lastChainServedAt` so a refresh never postpones the bundle coupled re-issue; persisted in `meta`
+    /// (see `ChainRefreshLimit.swift`), not in the contacts row, and not part of the Codable form.
+    var chainRefreshServedAt: [Date] = []
     /// Per-contact default per-message TTL (seconds). Phase 4 picker.
     /// Default is `Contact.defaultTTLSeconds`; user-adjustable via the
     /// chat ⋯ menu. A reduction here doesn't shrink in-flight messages
@@ -386,18 +390,16 @@ struct Contact: Codable, Identifiable, Sendable {
     /// state, no resource access — so isolation buys us nothing.
     nonisolated static let chainServeCooldown: TimeInterval = 6 * 60 * 60
 
-    /// Audit M1: minimum time between chain mint+ship operations
-    /// triggered by a *sealed* `chainRefreshRequest` envelope. 30 min
-    /// matches the cost profile of the chain-only path (BLAKE3 root
-    /// derivation, no prekey burn). Independent from
-    /// `chainServeCooldown` because the bundle path's 6 h cap was
-    /// sized for ML-KEM-1024 work that the refresh path skips.
-    /// Threshold is short enough that proactive rotation (which
-    /// triggers at ~13 000 messages on a 16 384-token chain) never
-    /// hits the cap in normal use, and tight enough that a buggy
-    /// or compromised paired peer can't flood the recipient with
-    /// rotation-replacement frames.
-    nonisolated static let chainRefreshCooldown: TimeInterval = 30 * 60
+    /// Minimum time between two chain mint+ship operations triggered by a *sealed* `chainRefreshRequest` envelope from the same
+    /// contact. Each serve registers a new chain on every relay, and the relays hold a bounded number per owner, so the
+    /// request must stay rare; `ChainRefreshLimit` adds the cap on the count per 30 days. Independent from `chainServeCooldown`
+    /// (the bundle coupled path keeps its own stamp). Proactive rotation starts at about 13 000 messages on a 16 384 token
+    /// chain, so a legitimate contact never reaches the limit in normal use.
+    nonisolated static let chainRefreshCooldown: TimeInterval = ChainRefreshLimit.minGap
+
+    /// Lifetime of the sealed `chainRefreshRequest` frame on the relay. Deliberately not tied to `chainRefreshCooldown`: a
+    /// request that waits for an offline owner for hours is not worth more than one that waits half an hour.
+    nonisolated static let chainRefreshRequestTTL: TimeInterval = 30 * 60
 
     private enum CodingKeys: String, CodingKey {
         case id, identityPub, displayName, sessionEstablished, log, lastMessageAt
@@ -709,6 +711,13 @@ struct AppState: Codable, Sendable {
     /// at the root view via `.preferredColorScheme(_:)`.
     var appearanceMode: AppearanceMode
 
+    /// Whether the user has set a duress passcode. The Keychain rows of
+    /// the two codes look alike on purpose (both always exist while an app
+    /// passcode is set), so the settings screen reads this instead. It is
+    /// stored in the encrypted database, not in the snapshot JSON: a
+    /// device that receives a snapshot has its own Keychain rows.
+    var duressPasscodeConfigured: Bool = false
+
     static let currentVersion = 1
     // Empty = use the bundled trusted-onion fleet from
     // `RelayRegistry.trusted` (D5 default). A non-empty value is a
@@ -735,7 +744,8 @@ struct AppState: Codable, Sendable {
         defaultReadReceiptsEnabled: Bool = false,
         notificationsMuted: Bool = false,
         blockedIdentities: [Data] = [],
-        appearanceMode: AppearanceMode = .system
+        appearanceMode: AppearanceMode = .system,
+        duressPasscodeConfigured: Bool = false
     ) {
         self.version = version
         self.relayHost = relayHost
@@ -754,6 +764,7 @@ struct AppState: Codable, Sendable {
         self.notificationsMuted = notificationsMuted
         self.blockedIdentities = blockedIdentities
         self.appearanceMode = appearanceMode
+        self.duressPasscodeConfigured = duressPasscodeConfigured
     }
 
     /// Legacy JSON keys that earlier builds wrote but the current

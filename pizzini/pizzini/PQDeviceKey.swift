@@ -47,9 +47,17 @@ enum PQDeviceKeyProvider {
 
     @available(iOS 26.0, macOS 26.0, *)
     private static func loadOrCreate(items: DBKeyItemStore) -> SecureEnclave.MLDSA65.PrivateKey? {
-        if let persisted = items.read(account: keychainAccount), !persisted.isEmpty, persisted.count < 16_384,
-           let key = try? SecureEnclave.MLDSA65.PrivateKey(dataRepresentation: persisted) {
-            return key
+        switch items.lookup(account: keychainAccount) {
+        case .unavailable:
+            // The handle may be there: a new key would change the device's signing identity. Keep the software key this run.
+            return nil
+        case .found(let persisted):
+            if !persisted.isEmpty, persisted.count < 16_384,
+               let key = try? SecureEnclave.MLDSA65.PrivateKey(dataRepresentation: persisted) {
+                return key
+            }
+        case .notFound:
+            break
         }
         // Default access control: after first unlock, this device only, no biometry: the same posture as the database key wrap,
         // so a message that arrives while the phone is locked can still be signed for.

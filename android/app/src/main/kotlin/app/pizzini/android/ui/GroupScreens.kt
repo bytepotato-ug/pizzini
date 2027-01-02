@@ -246,6 +246,8 @@ fun GroupSettingsScreen(messaging: Messaging, groupHex: String, onBack: () -> Un
                 Text(
                     when {
                         e.offline -> stringResource(R.string.couldn_t_send_this_right_now_try_44d595)
+                        e.refusal == GroupRefusal.OUTRANKED -> stringResource(R.string.only_an_admin_who_has_been_in_d65e24)
+                        e.refusal == GroupRefusal.CANNOT_PROMOTE_OLDER -> stringResource(R.string.only_a_newer_member_can_be_made_1fa0c0)
                         e.action is GroupAction.Rename -> stringResource(R.string.couldn_t_rename_the_group_try_d46f27)
                         e.action is GroupAction.Remove -> stringResource(R.string.couldn_t_remove_this_member_try_9d8da4)
                         e.action is GroupAction.Promote -> stringResource(R.string.couldn_t_promote_this_member_try_edfeae)

@@ -140,6 +140,15 @@ enum BackgroundRefresh {
     static func handle(task: BGAppRefreshTask) {
         let store = ChatStore.shared
         log.debug("handler fired")
+        // A launch for this task can come before the Keychain is readable. Try the start once more; if the store is still
+        // not open there is nothing to drain, so end the task without success and ask for the next one.
+        Storage.startupTrigger()
+        guard Storage.startupState == .ready else {
+            log.notice("store not open yet; background refresh skipped")
+            task.setTaskCompleted(success: false)
+            BackgroundRefresh.submit()
+            return
+        }
         // Single-fire completion guard. The expiration handler and
         // the budget timer might both want to complete the task;
         // only one of them must, or BGTaskScheduler logs a fault

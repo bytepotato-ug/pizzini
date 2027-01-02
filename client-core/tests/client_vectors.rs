@@ -18,7 +18,15 @@ use serde_json::{json, Value};
 
 /// Vectors where Rust deliberately differs from Swift. Empty: every difference found while writing this was fixed on
 /// the Swift side (docs/ANDROID.md 3.4, stage 1b).
-const KNOWN_DIVERGENCES: &[(&str, &str)] = &[];
+const KNOWN_DIVERGENCES: &[(&str, &str)] = &[
+    ("seed_delivery_decode_good", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("chain_decode_max_u32_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("seed_delivery_decode_max_u32_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("chain_decode_max_u32_next", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("chain_decode_next_len_plus_1_max", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("seed_delivery_decode_one_length", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+    ("inner_chain_seed", "the Swift recording predates the 32768 length cap and the root check; remove once Swift re-records"),
+];
 
 fn hx(v: &Value) -> Vec<u8> {
     let s = v.as_str().unwrap_or_else(|| panic!("not a hex string: {v}"));
@@ -308,9 +316,9 @@ fn token_from(v: &Value) -> Option<Token> {
 
 fn replay(op: &str, input: &Value) -> Value {
     match op {
-        "chain_root" => json!(hex(&apply_hash(&arr::<32>(hx(&input["seed"])), n(&input["length"]) as u32))),
+        "chain_root" => json!(hex(&apply_hash(0, &arr::<32>(hx(&input["seed"])), n(&input["length"]) as u32))),
         "chain_walk" => {
-            let mut c = chain_from_parts(arr::<16>(hx(&input["chain_id"])), arr::<32>(hx(&input["seed"])), n(&input["length"]) as u32).unwrap();
+            let mut c = chain_from_parts(arr::<16>(hx(&input["chain_id"])), arr::<32>(hx(&input["seed"])), n(&input["length"]) as u32, 0).unwrap();
             let steps: Vec<Value> = (0..n(&input["steps"]))
                 .map(|_| {
                     let t = next_token(&mut c);
@@ -329,12 +337,13 @@ fn replay(op: &str, input: &Value) -> Value {
                 length: n(&input["length"]) as u32,
                 root: [0; 32],
                 next_index: n(&input["next_index"]) as u32,
+                version: 0,
             };
             let t = next_token(&mut c);
             json!({"token": t.map(|t| hex(&encode_token(&t))), "next_index": c.next_index, "should_rotate": c.should_rotate(), "is_exhausted": c.is_exhausted()})
         }
         "chain_state" => {
-            let c = Chain { chain_id: [0; 16], seed: [0; 32], length: n(&input["length"]) as u32, root: [0; 32], next_index: n(&input["next_index"]) as u32 };
+            let c = Chain { chain_id: [0; 16], seed: [0; 32], length: n(&input["length"]) as u32, root: [0; 32], next_index: n(&input["next_index"]) as u32, version: 0 };
             json!({"should_rotate": c.should_rotate(), "is_exhausted": c.is_exhausted()})
         }
         "chain_decode" => decode_chain(&hx(&input["wire"])).map(|c| chain_json(&c)).unwrap_or(Value::Null),
@@ -346,11 +355,11 @@ fn replay(op: &str, input: &Value) -> Value {
             json!(hex(&encode_token(&relay_scoped_token(&t, &hx(&input["namespace"])).unwrap())))
         }
         "token_verify" => match token_from(&input["token"]) {
-            Some(t) => json!(verify(&t, &arr::<32>(hx(&input["root"])), n(&input["length"]) as u32)),
+            Some(t) => json!(verify(0, &t, &arr::<32>(hx(&input["root"])), n(&input["length"]) as u32)),
             None => json!(false), // a value that is not 32 bytes cannot verify
         },
         "validator" => {
-            let mut v = Validator::new(arr(hx(&input["chain_id"])), arr(hx(&input["root"])), n(&input["length"]) as u32);
+            let mut v = Validator::new(arr(hx(&input["chain_id"])), arr(hx(&input["root"])), n(&input["length"]) as u32, 0);
             let results: Vec<bool> = input["presentations"].as_array().unwrap().iter().map(|p| token_from(p).is_some_and(|t| v.validate(&t))).collect();
             json!({"results": results, "last_index": v.last_index, "last_value": hex(&v.last_value)})
         }

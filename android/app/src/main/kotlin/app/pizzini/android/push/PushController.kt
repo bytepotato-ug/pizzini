@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A distributor app on this phone (ntfy, NextPush, Sunup, ...). */
 data class Distributor(val pkg: String, val label: String)
@@ -78,6 +80,7 @@ class PushController(
     private var state: PushState = store.load()
     private var failed = false
     private var removed = false
+    private var forgetLatch: CountDownLatch? = null
     private val _ui = MutableStateFlow(compute())
     val ui: StateFlow<PushUi> = _ui.asStateFlow()
 
@@ -137,6 +140,30 @@ class PushController(
         publish()
     }
 
+    /**
+     * [disable] for the duress wipe: returns once the relays acknowledged the DEREGISTER_PUSH (see [relaysForgot]), or after
+     * [timeoutMillis]. The wipe must never hang on the network, so a timeout is not an error; the caller goes on either way.
+     * Waiting matters because the offline hold that follows cuts the connections, and a frame still queued would never leave.
+     * @return true when the relays confirmed, or when there was nothing to tell them.
+     */
+    fun disableAndAwaitRelays(timeoutMillis: Long): Boolean {
+        // A fresh latch per call, dropped after use, so a late acknowledgement of an earlier call cannot release a later wait.
+        val latch = CountDownLatch(1)
+        val waiting = synchronized(lock) {
+            forgetLatch = latch
+            disable()
+            state.pendingDeregister
+        }
+        try {
+            return !waiting || latch.await(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        } finally {
+            synchronized(lock) { if (forgetLatch === latch) forgetLatch = null }
+        }
+    }
+
     /** The user pressed "Try again" after a failure or a removal. */
     fun retry() = synchronized(lock) {
         if (!state.enabled) return@synchronized
@@ -150,6 +177,7 @@ class PushController(
 
     /** The relays acknowledged the DEREGISTER_PUSH: nothing is left to do. */
     fun relaysForgot() = synchronized(lock) {
+        forgetLatch?.countDown()
         if (state.pendingDeregister && state.endpoint == null) {
             state = state.copy(pendingDeregister = false)
             save()

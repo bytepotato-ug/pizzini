@@ -35,6 +35,15 @@ nonisolated protocol TransferTransport: AnyObject {
     /// Exactly `count` bytes, or throws when the connection ends first.
     func receive(exactly count: Int) async throws -> Data
     func close()
+    /// Wait until the connection is usable (a network connection must be ready and local). Nothing to do for a transport that is.
+    func prepare(timeout: TimeInterval) async throws
+    /// Where the peer comes from, spelled like `TransferSource.label`; nil when the platform cannot tell.
+    var sourceLabel: String? { get }
+}
+
+extension TransferTransport {
+    func prepare(timeout: TimeInterval) async throws {}
+    var sourceLabel: String? { nil }
 }
 
 nonisolated enum TransferError: Error, Equatable {
@@ -376,12 +385,13 @@ nonisolated final class TransferSecureChannel {
     static func respond(
         over transport: TransferTransport, staticKey: Curve25519.KeyAgreement.PrivateKey, code: Data, serviceName: String,
         ephemeral: Curve25519.KeyAgreement.PrivateKey = .init(),
+        firstByteTimeout: TimeInterval? = nil,
     ) async throws -> TransferSecureChannel {
         let prologue = NoiseNKpsk0.prologue(serviceName: serviceName, code: code)
         let message: Data
         let accepted: (reply: Data, outcome: NoiseNKpsk0.Outcome)
         do {
-            message = try await readHandshakeFrame(transport)
+            message = try await readHandshakeFrame(transport, firstByteTimeout: firstByteTimeout)
             accepted = try NoiseNKpsk0.responderAccept(
                 message: message, staticKey: staticKey, code: code, prologue: prologue, ephemeral: ephemeral,
             )
@@ -402,8 +412,13 @@ nonisolated final class TransferSecureChannel {
         return d
     }
 
-    private static func readHandshakeFrame(_ transport: TransferTransport) async throws -> Data {
+    /// `firstByteTimeout` holds only the length prefix to a short deadline: the real initiator sends its first message right after
+    /// connecting, so a peer that stays silent is only holding a handshake place. The rest runs under the caller's overall deadline.
+    private static func readHandshakeFrame(_ transport: TransferTransport, firstByteTimeout: TimeInterval? = nil) async throws -> Data {
+        let watchdog = firstByteTimeout.map { TransferDeadline.watchdog(after: $0, closing: transport) }
+        defer { watchdog?.cancel() }
         let lenBytes = try await transport.receive(exactly: 2)
+        watchdog?.cancel()
         let len = Int(lenBytes[lenBytes.startIndex]) << 8 | Int(lenBytes[lenBytes.startIndex + 1])
         guard len >= 48, len <= 256 else { throw TransferError.handshakeFailed }
         return try await transport.receive(exactly: len)

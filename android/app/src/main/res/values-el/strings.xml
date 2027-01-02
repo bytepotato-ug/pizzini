@@ -288,7 +288,6 @@
     <string name="pair_some_contacts_first_groups_8adf55">"Κάντε πρώτα σύζευξη με κάποιες επαφές. Στις ομάδες μπορείτε να προσκαλέσετε μόνο επαφές με τις οποίες έχετε κάνει σύζευξη μέσω QR αυτοπροσώπως."</string>
     <string name="passcode_56c371">"Κωδικός"</string>
     <string name="passcode_must_be_at_least_lld_190056">"Ο κωδικός πρέπει να έχει τουλάχιστον %1$d χαρακτήρες."</string>
-    <string name="passcode_permanently_locked_c0f41f">"Ο κωδικός κλειδώθηκε οριστικά μετά από πάρα πολλές αποτυχημένες προσπάθειες. Εγκαταστήστε ξανά την εφαρμογή για ανάκτηση."</string>
     <string name="paste_contact_from_clipboard_ff7c3b">"Επικόλληση επαφής από το πρόχειρο"</string>
     <string name="pasted_not_yet_verified_1da517">"Επικολλήθηκε, δεν έχει επαληθευτεί ακόμη"</string>
     <string name="pause_voice_message_bc3690">"Παύση φωνητικού μηνύματος"</string>
@@ -584,6 +583,7 @@
     <string name="you_confirmed_this_safety_number_cc4b15">"Επιβεβαιώσατε αυτόν τον αριθμό ασφαλείας με την επαφή %1$s (%2$s)."</string>
     <string name="you_deleted_this_message_531e1c">"Διαγράψατε αυτό το μήνυμα"</string>
     <string name="you_re_added_as_admin_443686">"Προστίθεστε αυτόματα ως διαχειριστής. Έως %1$d μέλη ανά ομάδα."</string>
+    <string name="you_re_already_paired_with_a13398">"Έχει ήδη γίνει σύζευξη με την επαφή %1$s. Το Pizzini έστειλε ξανά το πακέτο σας, σε περίπτωση που δεν έφτασε την πρώτη φορά."</string>
     <string name="you_scanned_s_qr_code_on_this_89be46">"Σαρώσατε σε αυτή τη συσκευή τον κωδικό QR της επαφής %1$s. Συγκρίνετε τον αριθμό ασφαλείας για να αναβαθμίσετε σε πλήρη εμπιστοσύνη."</string>
     <string name="you_were_added_to_this_group_by_a8033b">"Προστεθήκατε σε αυτή την ομάδα από διαχειριστή με τον οποίο έχετε κάνει σύζευξη μέσω QR. Με την ένταξη δημιουργείται σε αυτή τη συσκευή μια αλυσίδα κλειδιών αποστολέα, που μεταδίδεται στα άλλα μέλη ώστε να μπορούν να αποκρυπτογραφούν τα μηνύματά σας."</string>
     <string name="your_chats_and_contacts_are_here_221189">"Οι συνομιλίες και οι επαφές σας είναι εδώ. Το παλιό τηλέφωνο διαγράφεται."</string>

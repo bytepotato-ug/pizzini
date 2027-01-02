@@ -1,6 +1,7 @@
 package app.pizzini.android.storage
 
 import app.pizzini.android.security.DatabaseKey
+import app.pizzini.android.security.KeyUnavailableException
 import app.pizzini.android.security.KeyWrapper
 import app.pizzini.android.security.SealException
 import app.pizzini.android.security.Sealer
@@ -43,9 +44,11 @@ class SealedFileStorage(private val dir: File, private val wrapper: KeyWrapper) 
     init {
         dir.mkdirs()
         val keyFile = File(dir, KEY_FILE)
-        sealer = if (keyFile.exists()) {
+        // notExists is false when the answer is unknown (an I/O or permission error), so only a definitely missing key file
+        // creates a new master key; anything else is read, and a failed read stops here without touching dbkey.wrap.
+        sealer = if (!Files.notExists(keyFile.toPath())) {
             val key = try {
-                wrapper.unwrap(keyFile.readBytes())
+                wrapper.unwrap(readKeyFile(keyFile))
             } catch (e: SealException) {
                 throw StorageCorruptException("the database key does not open", e)
             }
@@ -65,6 +68,12 @@ class SealedFileStorage(private val dir: File, private val wrapper: KeyWrapper) 
         }
     }
 
+    private fun readKeyFile(f: File): ByteArray = try {
+        Files.readAllBytes(f.toPath())
+    } catch (e: java.io.IOException) {
+        throw KeyUnavailableException("the database key file cannot be read now", e)
+    }
+
     /**
      * The SQLCipher key (docs/ANDROID.md 3.6): HKDF of the master key this storage seals its files with. The master key
      * is unwrapped for the moment of the derivation and wiped; the caller wipes the result after opening the database.
@@ -72,7 +81,7 @@ class SealedFileStorage(private val dir: File, private val wrapper: KeyWrapper) 
      */
     fun databaseKey(): ByteArray {
         val master = try {
-            wrapper.unwrap(File(dir, KEY_FILE).readBytes())
+            wrapper.unwrap(readKeyFile(File(dir, KEY_FILE)))
         } catch (e: SealException) {
             throw StorageCorruptException("the database key does not open", e)
         }

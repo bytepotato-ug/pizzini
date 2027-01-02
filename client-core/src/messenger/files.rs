@@ -46,7 +46,7 @@ impl Messenger {
     /// `shipPreparedAttachment` (ChatStore.swift:2750): all tokens up front, then chunk by chunk.
     #[allow(clippy::too_many_arguments)]
     async fn ship_attachment(&self, peer: &[u8], aid: [u8; 16], name: &str, mime: &str, chunks: &[FileChunkEnvelope], total: u64, caption: String) -> Result<SentFile, MessengerError> {
-        self.gate_one_to_one(peer)?;
+        self.gate_one_to_one(peer).await?;
         let remaining = self.contact(peer).and_then(|c| c.outbound_chain).map_or(0, |c| u64::from(c.length) - u64::from(c.next_index - 1));
         if remaining < chunks.len() as u64 {
             let msg = if remaining == 0 {

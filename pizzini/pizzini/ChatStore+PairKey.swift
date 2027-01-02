@@ -56,7 +56,9 @@ extension ChatStore {
               session.acceptRepairSecret(peer: card.peerId, secret: code.secret)
         else { return false }
         // The code is a card shown in person: the post-quantum fingerprint it carries is pinned like a scanned card's.
+        let numberBefore = safetyNumberWithVersion(for: state.contacts[idx])?.number
         pinPQFingerprint(from: card)
+        dropVerificationIfSafetyNumberChanged(forContactAt: idx, numberBefore: numberBefore)
         dropHeldAfterRepair(identity: card.peerId, now: now)
         persistSession()
         appendSystem(PairKeyPolicy.pairedAgainRowText(), to: idx)

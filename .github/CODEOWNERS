@@ -1,0 +1,30 @@
+# Code owners for the paths that decide what gets built, signed and
+# rolled out. A change here must be reviewed by the owner once the
+# repository's branch rules ask for code owner review; until then this
+# file is the written record of which paths are security relevant.
+# Later patterns win, so every path below is spelled out on its own.
+
+# CI and release automation
+/.github/workflows/                      @bytepotato-ceo
+/.github/CODEOWNERS                      @bytepotato-ceo
+/.github/dependabot.yml                  @bytepotato-ceo
+
+# Pins and rules for the reproducible relay build
+/scripts/relay-build-pins.env            @bytepotato-ceo
+/scripts/build-relay-release.sh          @bytepotato-ceo
+/scripts/release-gate.sh                 @bytepotato-ceo
+/deny.toml                               @bytepotato-ceo
+
+# Transparency log: signing, verification, the log itself and the
+# public operator keys the apps and scripts pin
+/scripts/*transparency*                  @bytepotato-ceo
+/scripts/check-operator-pins.sh          @bytepotato-ceo
+/scripts/generate-operator-key.sh        @bytepotato-ceo
+/transparency-log.ndjson                 @bytepotato-ceo
+/operator-key*.pub.pem                   @bytepotato-ceo
+
+# Host scripts that run as root on production machines
+/scripts/deploy/                         @bytepotato-ceo
+
+# Dependency verification of the Android build
+/android/gradle/verification-metadata.xml @bytepotato-ceo

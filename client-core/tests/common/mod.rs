@@ -27,6 +27,13 @@ use tokio::sync::mpsc;
 fn relay_binary() -> &'static PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
+        // A finished relay binary (PZ_RELAY_BIN) wins over building the relay of this working copy, so the tests can
+        // run against a relay built from another state of the tree.
+        if let Some(path) = std::env::var_os("PZ_RELAY_BIN") {
+            let bin = PathBuf::from(path);
+            assert!(bin.is_file(), "PZ_RELAY_BIN does not point to a file: {}", bin.display());
+            return bin;
+        }
         // target/<profile>/deps/<test exe>  ->  target/<profile>/pizzini-relay
         let exe = std::env::current_exe().expect("current exe");
         let profile_dir = exe.parent().and_then(|p| p.parent()).expect("profile dir").to_path_buf();

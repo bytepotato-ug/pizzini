@@ -300,7 +300,7 @@ struct SQLiteStorageTests {
         try StorageMigration.run(storage: store)
 
         // Keychain slot should be empty.
-        #expect(Keychain.read(account: "app-state") == nil, "legacy slot should be deleted post-migration")
+        #expect(Keychain.lookup(account: "app-state").data == nil, "legacy slot should be deleted post-migration")
 
         // SQLCipher should have the contact + settings.
         let settings = try store.loadSettings()

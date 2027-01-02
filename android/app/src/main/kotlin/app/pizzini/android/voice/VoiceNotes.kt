@@ -176,6 +176,8 @@ object VoicePlayback {
     private val _now = MutableStateFlow<Now?>(null)
     val now: StateFlow<Now?> = _now.asStateFlow()
     private var player: OpusCodec.Player? = null
+    /** The decoder, replaceable so a test can make it fail the way a low-memory device does. */
+    internal var decoder: (ByteArray) -> OpusCodec.Decoded = OpusCodec::decode
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** Decodes and plays [caf]; false when it is not a playable voice note (the header is checked before any decoding). */
@@ -183,8 +185,9 @@ object VoicePlayback {
         stop()
         val decoded = withContext(Dispatchers.Default) {
             try {
-                if (!CafAudio.isPlayableVoiceNote(CafAudio.info(caf))) null else OpusCodec.decode(caf)
-            } catch (e: Exception) {
+                if (!CafAudio.isPlayableVoiceNote(CafAudio.info(caf))) null else decoder(caf)
+            } catch (e: Throwable) {
+                // Includes OutOfMemoryError: a note that cannot be decoded is not played, it must not take the app down.
                 null
             }
         } ?: return false

@@ -10,6 +10,10 @@ import XCTest
 /// simulator across phases, blowing away the Keychain-persisted
 /// onboardingCompleted flag in the process. The helper is a no-op when
 /// onboarding isn't visible, so phases also work when state is preserved.
+///
+/// Phases 1 to 3 need no network and launch offline. Phases 4 and 5 move an
+/// attachment between the simulators through a relay, so they launch with
+/// the network on purpose.
 final class PairAndSendUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -80,7 +84,7 @@ final class PairAndSendUITests: XCTestCase {
     @MainActor
     func test_phase1_dismissOnboarding() throws {
         let app = XCUIApplication()
-        app.launch()
+        app.launchOffline()
         dismissOnboardingIfPresent(app)
         waitForHome(app)
     }
@@ -90,7 +94,7 @@ final class PairAndSendUITests: XCTestCase {
     @MainActor
     func test_phase2_copyMyQRToClipboard() throws {
         let app = XCUIApplication()
-        app.launch()
+        app.launchOffline()
         dismissOnboardingIfPresent(app)
         waitForHome(app)
         // Tap the toolbar "Show my QR" — narrow it down to the navbar
@@ -118,7 +122,7 @@ final class PairAndSendUITests: XCTestCase {
     @MainActor
     func test_phase3_pasteTheirQRAndAdd() throws {
         let app = XCUIApplication()
-        app.launch()
+        app.launchOffline()
         dismissOnboardingIfPresent(app)
         waitForHome(app)
         // Empty state has the paste button visible. Non-empty state

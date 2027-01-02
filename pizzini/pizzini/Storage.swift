@@ -71,15 +71,27 @@ enum Storage {
     /// up against defaults. A newer-than-app database
     /// is a separate outcome (`dataNewerThanApp`) and deletes nothing.
     static func bootstrap() throws {
+        try bootstrap(open: { try SQLiteStorage.bootstrap() }, migrate: { try StorageMigration.run(storage: SQLiteStorage.shared) })
+    }
+
+    /// `bootstrap()` with the two steps injectable (tests). Sets `startupState`: `ready` once the database is open,
+    /// `awaitingKeychain` when something could not be read (nothing was changed; `bootstrapIfNeeded` tries again),
+    /// `failed` for the two final outcomes.
+    static func bootstrap(open: () throws -> Void, migrate: () throws -> Void) throws {
         do {
-            try SQLiteStorage.bootstrap()
+            try open()
         } catch let e as SQLiteStorage.BootstrapError {
-            record(bootstrapFailure: e)
+            if case .keychainUnavailable(let status) = e {
+                startupState = .awaitingKeychain(status)
+            } else {
+                record(bootstrapFailure: e)
+            }
             throw e
         }
         unrecoverableKeyMaterialFailure = false
         dataNewerThanApp = false
-        try StorageMigration.run(storage: SQLiteStorage.shared)
+        startupState = .ready
+        try migrate()
     }
 
     /// Remember why the store could not be opened, so `ChatStore.init`
@@ -88,8 +100,10 @@ enum Storage {
     static func record(bootstrapFailure e: SQLiteStorage.BootstrapError) {
         if case .dataNewerThanApp = e {
             dataNewerThanApp = true
+            startupState = .failed(.dataNewerThanApp)
         } else {
             unrecoverableKeyMaterialFailure = true
+            startupState = .failed(.keyMaterialUnavailable)
         }
     }
 
@@ -180,6 +194,7 @@ enum Storage {
         unrecoverableKeyMaterialFailure = false
         dataNewerThanApp = false
         lastColdLoadError = nil
+        startupState = .notStarted
     }
 #endif
 
@@ -541,8 +556,8 @@ enum Storage {
     /// `errSecInteractionNotAllowed` mid-wipe) — the duress caller
     /// must NOT report a completed wipe in that case.
     /// The wipe is complete only when every secret it holds was confirmed erased.
-    nonisolated static func wipeConfirmed(keyMaterial: Bool, backupKey: Bool) -> Bool {
-        keyMaterial && backupKey
+    nonisolated static func wipeConfirmed(keyMaterial: Bool, backupKey: Bool, networkState: Bool = true) -> Bool {
+        keyMaterial && backupKey && networkState
     }
 
     @discardableResult
@@ -568,6 +583,9 @@ enum Storage {
         //    incomplete. A wipe still confirmed incomplete after the
         //    retries propagates to the duress caller via the return
         //    value.
+        // The in-memory attachment sealing key goes first: it is derived from
+        // the seed whose wrap row is deleted just below, and must not outlive it.
+        AttachmentVault.shared.forget()
         var keyMaterialErased = DBKey.eraseKeyMaterial()
         var keyEraseRetries = 0
         while !keyMaterialErased && keyEraseRetries < 2 {
@@ -592,6 +610,9 @@ enum Storage {
         //     the temporary directory, the receive spool and the import
         //     staging directory. All hold (encrypted or plain) chat data.
         BackupTempFiles.purge()
+        // The originals of picked photos and files and the stripper's
+        // intermediate files (they can hold location data).
+        AttachmentStaging.purge()
         // The transfer's late-confirmation material (a pre-shared key).
         TransferResumeStore.erase()
         // 2. Passcode slots (duress path only). Cleared right after
@@ -619,6 +640,21 @@ enum Storage {
         // 3b. Voice notes: stop a recording in progress and delete any
         //     temporary recording.
         VoiceNoteRecorder.purgeForWipe()
+        // 3c. Tor/Arti state and the cached transparency log (duress path
+        //     only; the plain reset keeps the user's network posture). Both
+        //     are files a forensic look at the container would find: the
+        //     guard selection and consensus of the embedded Tor client, and
+        //     the log this device fetched. The running Tor client is stopped
+        //     first inside `WipeInventory`. A leftover makes the wipe
+        //     incomplete, like an unconfirmed key delete.
+        if clearPasscodes {
+            let networkStateErased = WipeInventory.eraseNetworkState()
+            keyMaterialErased = wipeConfirmed(
+                keyMaterial: keyMaterialErased,
+                backupKey: backupKeyErased,
+                networkState: networkStateErased,
+            )
+        }
         // 4. Unlink the SQLCipher database file + WAL + SHM sidecars.
         SQLiteStorage.unlinkDatabaseFiles()
         // 5. Scrub the app-wide persistence surfaces that are not the
@@ -663,7 +699,12 @@ enum Storage {
             clearColdLoadError()
             unrecoverableKeyMaterialFailure = false
             dataNewerThanApp = false
+            startupState = .ready
         } catch {
+            if case SQLiteStorage.BootstrapError.keychainUnavailable(let status) = error {
+                // The wipe is done; only the fresh start has to wait for a readable Keychain.
+                startupState = .awaitingKeychain(status)
+            }
             pzLog("[pizzini.storage] eraseAndReinitialize failed: \(error)")
         }
         #if DEBUG
@@ -726,6 +767,8 @@ enum Storage {
             notificationsMuted: snapshot.notificationsMuted,
             blockedIdentities: snapshot.blockedIdentities,
             appearanceMode: snapshot.appearanceMode,
+            // The passcode rows survive this reset, so does the fact.
+            duressPasscodeConfigured: snapshot.duressPasscodeConfigured,
         )
     }
 
@@ -762,6 +805,7 @@ enum Storage {
                     notificationsMuted: preserved.notificationsMuted,
                     blockedIdentities: preserved.blockedIdentities,
                     appearanceMode: preserved.appearanceMode,
+                    duressPasscodeConfigured: preserved.duressPasscodeConfigured,
                 ))
                 // Re-persist the block-list rows: `wipeAndReopen()`
                 // truncated the table, and `persist(appState:)` only
