@@ -700,6 +700,13 @@ impl PizziniMessenger {
         self.client.connected_links().len() as u32
     }
 
+    /// Refuse (`true`) or allow (`false`) everything but STATUS_REQUEST on the link to `relay` (its host name). The app
+    /// blocks a relay whose build the transparency log marks as revoked. False for an unknown relay.
+    pub fn set_outbound_blocked(&self, relay: String, blocked: bool) -> bool {
+        let _runtime = self.handle.enter();
+        self.messenger.set_outbound_blocked(&relay, blocked)
+    }
+
     /// Ask every relay for its self report. Each answer arrives as `MessengerEventRecord::RelayStatus`: the app
     /// compares `binary_sha256` with the transparency log, and an answer also proves that the relay has registered
     /// this connection (connected only means the HELLO is written).

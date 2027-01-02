@@ -249,7 +249,16 @@ impl Link {
     /// call returns `RelayOutcome::NotAttempted` without touching the connection, so a fanout is still delivered through the
     /// other relays. The connection stays up and everything the relay sends keeps arriving. Takes effect for the next frame.
     pub fn set_outbound_blocked(&self, blocked: bool) {
-        self.0.outbound_blocked.store(blocked, Ordering::SeqCst);
+        let was = self.0.outbound_blocked.swap(blocked, Ordering::SeqCst);
+        if was && !blocked {
+            // A connection made while blocked did not send the cached push registration.
+            let cached = lock(&self.0.push_token).clone();
+            if let (Some(reg), Some(c)) = (cached, lock(&self.0.conn).as_ref()) {
+                if let Ok(bytes) = reg.frame().encode(c.wire_version).and_then(|p| encode_framed(&p)) {
+                    let _ = c.tx.try_send(OutFrame { bytes, done: None });
+                }
+            }
+        }
     }
 
     pub fn is_outbound_blocked(&self) -> bool {
