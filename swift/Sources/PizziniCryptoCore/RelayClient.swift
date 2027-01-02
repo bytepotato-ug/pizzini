@@ -407,6 +407,7 @@ public final class RelayClient: @unchecked Sendable {
         didSet {
             guard oldValue != state else { return }
             let snapshot = state
+            if snapshot != .connected { endBarriers() }
             // Diagnostic — every state transition. Without this, the
             // `.connected → .idle` flap that occasionally hits one
             // member of a multi-relay fleet (`pizziniN…` going dark
@@ -511,6 +512,11 @@ public final class RelayClient: @unchecked Sendable {
     private var handshakeBuffer = Data()
     /// Serialises "seal, then enqueue the send" so records leave in the order of their counters.
     private let sendLock = NSLock()
+    /// STATUS requests written to and answered on the current connection, and who waits for which answer.
+    private let barrierLock = NSLock()
+    private var statusAsked = 0
+    private var statusAnswered = 0
+    private var barriers: [(asked: Int, waiter: AsyncStream<Bool>.Continuation)] = []
     /// True while the current connection runs inside the channel (for tests and diagnostics).
     public var usesChannel: Bool {
         sendLock.lock()
@@ -1154,6 +1160,7 @@ public final class RelayClient: @unchecked Sendable {
             conn.cancel()
         }
         connection = nil
+        endBarriers()
         readBuffer.removeAll()
         tearDownChannel()
         // Invalidate any SOCKS retry still queued via `queue.asyncAfter`.
@@ -1284,12 +1291,61 @@ public final class RelayClient: @unchecked Sendable {
     /// idempotent — issuing it on every reconnect is the recommended
     /// pattern (the Settings panel reads the latest snapshot).
     public func requestStatus() {
-        guard let connection, state == .connected else { return }
+        sendStatusRequest(waiter: nil)
+    }
+
+    /// Asks for STATUS behind everything already handed to this connection. The relay handles the frames of a connection
+    /// in order, so its answer shows that it has handled what was sent before. The stream yields one value and ends: true
+    /// for that answer, false when the connection ends first or `limit` seconds pass.
+    public func beginBarrier(limit: TimeInterval) -> AsyncStream<Bool> {
+        let (stream, waiter) = AsyncStream.makeStream(of: Bool.self)
+        sendStatusRequest(waiter: waiter)
+        queue.asyncAfter(deadline: .now() + limit) {
+            waiter.yield(false)
+            waiter.finish()
+        }
+        return stream
+    }
+
+    /// Every STATUS request is counted, so an answer to an earlier one never counts for a later barrier.
+    private func sendStatusRequest(waiter: AsyncStream<Bool>.Continuation?) {
+        barrierLock.lock()
+        defer { barrierLock.unlock() }
         // Empty body — frame-type byte is the entire payload. The
         // relay tolerates trailing bytes for forward compatibility;
         // we don't send any so an older relay implementation can't
         // be fed a length-prefix that desynchronises its parser.
-        writeFrame(RelayWire.statusRequest(), on: connection)
+        guard let connection, state == .connected, writeFrame(RelayWire.statusRequest(), on: connection) else {
+            waiter?.yield(false)
+            waiter?.finish()
+            return
+        }
+        statusAsked += 1
+        if let waiter { barriers.append((statusAsked, waiter)) }
+    }
+
+    private func noteStatusAnswer() {
+        barrierLock.lock()
+        defer { barrierLock.unlock() }
+        statusAnswered += 1
+        for barrier in barriers where barrier.asked <= statusAnswered {
+            barrier.waiter.yield(true)
+            barrier.waiter.finish()
+        }
+        barriers.removeAll { $0.asked <= statusAnswered }
+    }
+
+    /// The counts belong to one connection.
+    private func endBarriers() {
+        barrierLock.lock()
+        defer { barrierLock.unlock() }
+        for barrier in barriers {
+            barrier.waiter.yield(false)
+            barrier.waiter.finish()
+        }
+        barriers.removeAll()
+        statusAsked = 0
+        statusAnswered = 0
     }
 
     /// Publishes our APNs device token so the relay can wake us when a
@@ -1808,6 +1864,7 @@ public final class RelayClient: @unchecked Sendable {
                 )
             }
         case Self.frameTypeStatusResponse:
+            noteStatusAnswer()
             // Layout and strictness: `RelayWire.parseStatusResponse` — a truncated /
             // malformed STATUS_RESPONSE is a relay implementation bug, not a value
             // the host should attempt to display.

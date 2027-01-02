@@ -379,7 +379,9 @@ day ahead are refused). Edits and reactions use the stamp of the action as for a
    within 20 minutes.
 5. Unlinking: primary publishes a list without the device and drops that device's
    session, channel row and backlog; its id is never reused. The removed device
-   wipes itself when it sees the list. A lost device is removed the same way.
+   wipes itself when it sees the list; that needs both devices to be connected
+   at the time of the removal, a device that is offline then keeps what it
+   holds. A lost device is removed the same way.
 6. Restoring or transferring the primary: the snapshot has the list key but not
    the device key; the restored primary makes a new device key and republishes
    the list at once (counter from the clock), attaching it to its first

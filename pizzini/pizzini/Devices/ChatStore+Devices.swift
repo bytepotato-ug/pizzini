@@ -599,7 +599,7 @@ extension ChatStore {
     @MainActor
     func reconnectIfProtocolChanged() {
         guard needsRelayProtocolV4, readyRelays.contains(where: { $0.wireVersion == 3 }) else { return }
-        connectRelay()
+        redialRelaysAfterHandled()
     }
 
     static func defaultDeviceName(_ id: UInt8) -> String {
@@ -815,7 +815,7 @@ extension ChatStore {
             // The HELLO of every relay carries the newest list: a relay that sees it takes route and push token from the removed
             // device. After the session was stored, so the HELLO reads the list just adopted.
             listOffers.openRemovalWindow()
-            restartRelaysAfterRemoval()
+            redialRelaysAfterHandled()
         }
         return stored ? .published : .publishedNotSaved
     }

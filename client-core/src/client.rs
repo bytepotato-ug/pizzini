@@ -177,7 +177,13 @@ struct OutFrame {
 struct ActiveConn {
     tx: mpsc::Sender<OutFrame>,
     wire_version: u8,
+    /// STATUS requests put into the queue of this connection, and answers read from it.
+    status_asked: u64,
+    status_answered: watch::Sender<u64>,
 }
+
+/// A STATUS answer still awaited: the count of answers of one connection, and the count that includes it.
+type Barrier = (watch::Receiver<u64>, u64);
 
 struct Shared {
     peer_id: Vec<u8>,
@@ -389,6 +395,17 @@ impl Link {
         }
     }
 
+    /// Put a STATUS request behind what is already queued for this connection. A relay handles the frames of one connection in
+    /// order, so its answer shows that it has handled everything written before. `None` when not connected.
+    fn begin_barrier(&self) -> Option<Barrier> {
+        let mut g = lock(&self.0.conn);
+        let c = g.as_mut()?;
+        let bytes = Frame::StatusRequest.encode(c.wire_version).and_then(|p| encode_framed(&p)).ok()?;
+        c.tx.try_send(OutFrame { bytes, done: None }).ok()?;
+        c.status_asked += 1;
+        Some((c.status_answered.subscribe(), c.status_asked))
+    }
+
     async fn send(&self, frame: Frame, device: Option<u8>) -> RelayOutcome {
         // The status request is the one frame a blocked link still writes: it only reads, and the host needs the answer to keep
         // the reason for the block current. Push registrations are held back too, they would tell the relay where to wake us.
@@ -407,6 +424,12 @@ impl Link {
             Ok(b) => b,
             Err(e) => return RelayOutcome::Nack { reason: e.to_string() },
         };
+        if matches!(frame, Frame::StatusRequest) {
+            // Counted before it is queued, so that a barrier never takes this answer for its own.
+            if let Some(c) = lock(&self.0.conn).as_mut().filter(|c| c.tx.same_channel(&tx)) {
+                c.status_asked += 1;
+            }
+        }
         let (done_tx, done_rx) = oneshot::channel();
         if tx.try_send(OutFrame { bytes, done: Some(done_tx) }).is_err() {
             return RelayOutcome::NetworkError { reason: "send queue full or connection closing".into() };
@@ -668,7 +691,7 @@ async fn attempt(inner: &Arc<LinkInner>, want: &mut watch::Receiver<bool>) -> (E
             let _ = tx.try_send(OutFrame { bytes: b, done: None });
         }
     }
-    *lock(&inner.conn) = Some(ActiveConn { tx: tx.clone(), wire_version: wire });
+    *lock(&inner.conn) = Some(ActiveConn { tx: tx.clone(), wire_version: wire, status_asked: 0, status_answered: watch::channel(0).0 });
     if !inner.set_state(LinkState::Connected).await {
         writer.abort();
         *lock(&inner.conn) = None;
@@ -840,6 +863,11 @@ async fn session(
                             // A reason of 0 does not exist; it still counts as a refusal.
                             inner.refused.store(reason.max(1), Ordering::Relaxed);
                         }
+                        if matches!(frame, Incoming::Status(_)) {
+                            if let Some(c) = lock(&inner.conn).as_ref() {
+                                c.status_answered.send_modify(|n| *n += 1);
+                            }
+                        }
                         let ev = Event::Frame { relay: inner.desc.host.clone(), frame };
                         // Back pressure: wait for room, but stay stoppable.
                         let sent = tokio::select! {
@@ -969,6 +997,21 @@ impl Client {
         for l in &self.links {
             let _ = l.0.want.send(true);
         }
+    }
+
+    /// Wait until every connected relay has handled what was written to it so far, at most `limit`. A connection that ends
+    /// meanwhile, or a relay that does not answer in time, is not waited for any longer.
+    pub(crate) async fn wait_until_handled(&self, limit: Duration) {
+        let barriers: Vec<Barrier> = self.links.iter().filter_map(Link::begin_barrier).collect();
+        let deadline = tokio::time::Instant::now() + limit;
+        for (mut answered, mine) in barriers {
+            let _ = tokio::time::timeout_at(deadline, answered.wait_for(|n| *n >= mine)).await;
+        }
+    }
+
+    /// Whether the host wants the connections up (`connect` without a `disconnect` after it).
+    pub(crate) fn is_wanted(&self) -> bool {
+        self.links.iter().any(|l| *l.0.want.borrow())
     }
 
     /// Close every connection and stop retrying.
