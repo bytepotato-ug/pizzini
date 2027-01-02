@@ -590,10 +590,10 @@ impl ChainValidatorStore {
         let mut legacy = false;
         let mut map = match fs::read(&path) {
             Ok(bytes) => {
-                let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
-                    .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
+                let plaintext = encrypted_file::open_state(&key, &bytes, AAD, &path)?;
                 let doc: StoreDoc =
                     serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &path)?;
                 if doc.version < DOC_VERSION {
                     legacy = true;
                 }

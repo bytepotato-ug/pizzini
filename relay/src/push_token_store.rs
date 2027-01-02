@@ -252,14 +252,9 @@ impl PushTokenStore {
         let mut migrated = false;
         let map = match fs::read(&tokens_path) {
             Ok(bytes) => {
-                // Try the domain-AAD decrypt first; on failure (pre-
-                // file written without AAD), fall back to
-                // the no-AAD decrypt. Either way, the next persist
-                // writes the file back with AAD so subsequent reads
-                // take the fast path.
-                let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
-                    .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
+                let plaintext = encrypted_file::open_state(&key, &bytes, AAD, &tokens_path)?;
                 let doc: StoreDoc = serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &tokens_path)?;
                 if doc.version < DOC_VERSION {
                     // Written by a relay older than protocol version 4: every
                     // entry is for device 1. Keep the old file once.

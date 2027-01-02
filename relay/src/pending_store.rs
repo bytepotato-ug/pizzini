@@ -75,9 +75,7 @@ use std::sync::Arc;
 const PENDING_FILE_NAME: &str = "pending.bin";
 const KEY_FILE_NAME: &str = "pending.key";
 
-/// Per-store AAD. Domain-separates this store's
-/// ciphertext from siblings'. Bumping the version suffix triggers a
-/// one-shot legacy decrypt on the next load.
+/// Per-store AAD. Domain-separates this store's ciphertext from siblings'.
 const AAD: &[u8] = b"pizzini.relay.pending.v1";
 
 /// Most bytes one recipient queue may hold. 100 frames of the largest
@@ -561,12 +559,9 @@ impl PendingStore {
         let mut migrated = false;
         let loaded = match fs::read(&pending_path) {
             Ok(bytes) => {
-                // Domain-AAD decrypt with legacy-no-AAD fallback for
-                // files written before The next persist
-                // rewrites with the AAD path.
-                let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
-                    .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
+                let plaintext = encrypted_file::open_state(&key, &bytes, AAD, &pending_path)?;
                 let doc: StoreDoc = serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &pending_path)?;
                 if doc.version < DOC_VERSION {
                     encrypted_file::backup_before_migration(&pending_path)?;
                     migrated = true;

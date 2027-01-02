@@ -130,6 +130,8 @@ mod pq_pin_store;
 mod pq_verify;
 mod push_token_store;
 mod standing;
+#[cfg(test)]
+mod state_load_tests;
 mod unified_push;
 #[cfg(test)]
 mod up_e2e_tests;

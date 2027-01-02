@@ -91,14 +91,13 @@ pub fn load_or_create_key(key_path: &Path, kind_for_error: &str) -> io::Result<[
 /// for this relay's scale (birthday bound on a 96-bit nonce is
 /// ~2^48 writes — single-digit-user persistence will never hit that).
 ///
-/// The single-arg `encrypt` form is a back-compat shim that passes an
-/// empty AAD. New call sites should prefer `encrypt_with_aad` and
-/// pass a per-store domain string (`b"pizzini.relay.replay.v1"`,
+/// The single-arg `encrypt` form passes an empty AAD and exists for tests
+/// only. Every store passes a per-store domain string to `encrypt_with_aad` (`b"pizzini.relay.replay.v1"`,
 /// `b"pizzini.relay.pending.v1"`, etc.) so the AEAD itself enforces
 /// domain separation between sibling stores (defense in
 /// depth against a future key-rotation bug that produces matching
 /// keys for two stores).
-#[allow(dead_code)] // Back-compat shim; new callers use `encrypt_with_aad`.
+#[cfg(test)]
 pub fn encrypt(key: &[u8; KEY_LEN], plaintext: &[u8]) -> io::Result<Vec<u8>> {
     encrypt_with_aad(key, plaintext, &[])
 }
@@ -146,6 +145,7 @@ pub fn seal_in_place(key: &[u8; KEY_LEN], buf: &mut Vec<u8>, aad: &[u8]) -> io::
 /// by `encrypt`. Returns the plaintext or an `io::Error` if the
 /// envelope is truncated, the tag doesn't verify (wrong key /
 /// tampered file), or the AEAD primitive fails.
+#[cfg(test)]
 pub fn decrypt(key: &[u8; KEY_LEN], bytes: &[u8]) -> io::Result<Vec<u8>> {
     decrypt_with_aad(key, bytes, &[])
 }
@@ -172,6 +172,30 @@ pub fn decrypt_with_aad(
             "encrypted file failed to decrypt — wrong key file, or file tampered with",
         )
     })
+}
+
+/// Open a store file. It has to be sealed with the store's own key and domain;
+/// anything else stops the start, so that a relay never comes up empty over a
+/// state it could not read.
+pub fn open_state(key: &[u8; KEY_LEN], bytes: &[u8], aad: &[u8], path: &Path) -> io::Result<Vec<u8>> {
+    decrypt_with_aad(key, bytes, aad).map_err(|_| {
+        io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{}: state file not readable (wrong key, tampered, or written without domain AAD)", path.display()),
+        )
+    })
+}
+
+/// Refuse a document of a newer format than this relay knows: it would read
+/// only what it understands and write the rest away.
+pub fn check_version(found: u32, known: u32, path: &Path) -> io::Result<()> {
+    if found > known {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{}: state file version {found} is newer than this relay knows ({known})", path.display()),
+        ));
+    }
+    Ok(())
 }
 
 /// Write `bytes` to `path` atomically: write to a temp sibling with mode

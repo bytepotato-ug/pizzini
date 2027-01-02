@@ -47,6 +47,9 @@ const FILE_NAME: &str = "device_auth.bin";
 const KEY_FILE_NAME: &str = "device_auth.key";
 const AAD: &[u8] = b"pizzini.relay.device-auth.v1";
 
+/// On-disk document version.
+const DOC_VERSION: u32 = 1;
+
 /// A record not touched for this long is dropped (the pins are re-learned on the next HELLO).
 pub const MAX_AGE_SECS: u64 = 180 * 24 * 60 * 60;
 /// Longest signed list the relay reads from a HELLO: 5 devices, see `pizzini-device-list`.
@@ -125,6 +128,8 @@ struct DocEntry {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Doc {
+    /// Absent in nothing this relay ever wrote; read as 0 if it is.
+    #[serde(default)]
     version: u32,
     peers: HashMap<String, DocEntry>,
 }
@@ -168,8 +173,9 @@ impl DeviceAuthStore {
         let mut peers = HashMap::new();
         match fs::read(&path) {
             Ok(bytes) => {
-                let plain = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)?;
+                let plain = encrypted_file::open_state(&key, &bytes, AAD, &path)?;
                 let doc: Doc = serde_json::from_slice(&plain).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &path)?;
                 let cutoff = encrypted_file::unix_now().saturating_sub(MAX_AGE_SECS);
                 for (peer_hex, e) in doc.peers {
                     let Some(peer) = encrypted_file::hex_decode(&peer_hex) else { continue };
@@ -356,7 +362,7 @@ impl DeviceAuthStore {
     /// file. The document is built here, under the caller's lock.
     fn write_job(&self) -> Option<WriteJob> {
         let path = self.path.as_ref()?;
-        let mut doc = Doc { version: 1, peers: HashMap::new() };
+        let mut doc = Doc { version: DOC_VERSION, peers: HashMap::new() };
         for (peer, a) in &self.peers {
             let (list_pub, counter, devices) = match &a.list {
                 Some(l) => (
@@ -659,7 +665,7 @@ mod tests {
             let mut st = DeviceAuthStore::load_or_create(dir.path()).unwrap();
             st.admit_v4(&id, 1, &a.dev(1), None, encrypted_file::unix_now()).unwrap();
             // Rewrite the file the way an older relay did: without the standing fields.
-            let mut doc = Doc { version: 1, peers: HashMap::new() };
+            let mut doc = Doc { version: DOC_VERSION, peers: HashMap::new() };
             for (peer, p) in &st.peers {
                 let keys = p.keys.iter().enumerate().filter_map(|(i, k)| k.as_ref().map(|k| ((i + 1) as u8, encrypted_file::hex_encode(k)))).collect();
                 doc.peers.insert(
