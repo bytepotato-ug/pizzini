@@ -123,7 +123,8 @@ pub unsafe extern "C" fn pizzini_identity_keypair_generate(
     // unreachable) OS RNG failure path; on Apple platforms this is getentropy/SecRandom.
     let mut rng = OsRng.unwrap_err();
     let kp = IdentityKeyPair::generate(&mut rng);
-    let bytes = kp.serialize();
+    // The serialised private key is wiped when this call returns.
+    let bytes = zeroize::Zeroizing::new(kp.serialize());
 
     if bytes.len() > out_buf_cap {
         // SAFETY: caller asserted out_len points to a valid usize.

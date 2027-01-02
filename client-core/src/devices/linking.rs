@@ -34,7 +34,7 @@ use crate::messenger::PreparedLinking;
 use pizzini_crypto_core::DeviceStore;
 
 /// What the new device receives, as the `Provisioning` of a kind 3 snapshot.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LinkProvisioning {
     /// The new device's own libsignal store (`DeviceStore::serialize_export`): the account identity, the device id, the lists, no
     /// session, no sender key, no list key, no device key.
@@ -47,6 +47,17 @@ pub struct LinkProvisioning {
     pub own_devices: Vec<OwnDevice>,
     /// Text history of the last N days to include; `None`: none.
     pub history_days: Option<u32>,
+}
+
+/// The store blob holds the account's identity key: never printed.
+impl std::fmt::Debug for LinkProvisioning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinkProvisioning")
+            .field("new_device_id", &self.new_device_id)
+            .field("new_list_counter", &self.new_list_counter)
+            .field("history_days", &self.history_days)
+            .finish_non_exhaustive()
+    }
 }
 
 fn hex(b: &[u8]) -> String {

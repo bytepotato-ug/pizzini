@@ -778,6 +778,25 @@ pub struct DeviceStore {
     pq_pending: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
+/// The seeds and shared secrets do not outlive the store in memory.
+impl Drop for DeviceStore {
+    fn drop(&mut self) {
+        self.wipe_secrets();
+    }
+}
+
+impl DeviceStore {
+    fn wipe_secrets(&mut self) {
+        self.pair_root.zeroize();
+        self.pq_seed.zeroize();
+        self.pq_list_seed.zeroize();
+        self.pq_dev_seed.zeroize();
+        for (secret, _) in &mut self.repair_offers {
+            secret.zeroize();
+        }
+    }
+}
+
 /// A signer for `Q_dev` that keeps the private key outside this process (CryptoKit's `SecureEnclave.MLDSA65` on iOS and macOS
 /// 26 and later). The core asks it for the public key once and for a signature whenever one is needed.
 pub trait PqDeviceSigner: Send + Sync {
@@ -891,6 +910,13 @@ struct PairEntry {
     repair: Option<[u8; 32]>,
     /// The repair key still has to reach our other devices (sibling records).
     repair_dirty: bool,
+}
+
+impl Drop for PairEntry {
+    fn drop(&mut self) {
+        self.theirs.zeroize();
+        self.repair.zeroize();
+    }
 }
 
 /// Contribution records per contact and process, at most, while the contact has not confirmed.
@@ -3465,7 +3491,13 @@ impl DeviceStore {
         let reg = self.pq_dev_reg_record_for_send(peer_identity, peer_device, &peer_key);
         let reg_sent = reg.is_some();
         required.extend(reg);
-        let (padded_plaintext, written) = pad_plaintext_with_tail(plaintext, &optional, required)?;
+        // The padded bytes carry the message and may carry seeds: both are wiped once sealed.
+        let padded = pad_plaintext_with_tail(plaintext, &optional, required);
+        for (_, body) in &mut optional {
+            body.zeroize();
+        }
+        let (padded, written) = padded?;
+        let padded_plaintext = Zeroizing::new(padded);
         if pq_marker_at.is_some_and(|i| written[i]) {
             self.note_pq_record_sent(false, &peer_key);
         }
@@ -7162,6 +7194,19 @@ mod tests {
         assert!(!ct_peer_contains(&peers, &absent));
         assert!(!ct_peer_contains(&peers, &[5u8; 32])); // wrong length
         assert!(!ct_peer_contains(&[], &first)); // empty contact list
+    }
+
+    #[test]
+    fn dropping_a_store_wipes_its_seeds_and_secrets() {
+        let mut store = DeviceStore::fresh().unwrap();
+        store.pair_root = Some([1; 32]);
+        store.pq_seed = Some([2; 32]);
+        store.pq_list_seed = Some([3; 32]);
+        store.pq_dev_seed = Some([4; 32]);
+        store.new_repair_offer();
+        store.wipe_secrets();
+        assert!([store.pair_root, store.pq_seed, store.pq_list_seed, store.pq_dev_seed].iter().all(Option::is_none));
+        assert!(store.repair_offers.iter().all(|(secret, _)| *secret == [0; 32]));
     }
 
     #[test]

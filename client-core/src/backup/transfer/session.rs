@@ -18,6 +18,7 @@
 //! ever follows CONFIRMED. The platform pieces (the user's confirmations, the import, the persisted "in doubt" flag) are hooks,
 //! so the order of events is the same over a socket and over the in memory pipe of the tests.
 
+use subtle::ConstantTimeEq;
 use std::sync::Arc;
 
 use super::channel::SecureChannel;
@@ -130,7 +131,7 @@ pub async fn send(
     .map_err(|_| TransferError::OutcomeUnknown)?;
     match answer {
         TransferFrame::Confirmed { hash: echoed } => {
-            if echoed != hash {
+            if !bool::from(echoed.ct_eq(&hash)) {
                 return Err(TransferError::HashMismatch);
             }
             Ok(hash)
@@ -147,7 +148,7 @@ pub async fn send(
 pub async fn ask_for_late_confirmation(channel: &SecureChannel, expected: [u8; 32]) -> Result<(), TransferError> {
     channel.send(&TransferFrame::Confirmed { hash: expected }).await?;
     match channel.receive().await? {
-        TransferFrame::Confirmed { hash } if hash == expected => Ok(()),
+        TransferFrame::Confirmed { hash } if bool::from(hash.ct_eq(&expected)) => Ok(()),
         TransferFrame::Confirmed { .. } => Err(TransferError::HashMismatch),
         TransferFrame::Rejected { reason } => Err(TransferError::PeerRejected(reason)),
         TransferFrame::Abort => Err(TransferError::Cancelled),
@@ -159,7 +160,7 @@ pub async fn ask_for_late_confirmation(channel: &SecureChannel, expected: [u8; 3
 /// hash of the committed snapshot is answered; anything else just ends the connection.
 pub async fn answer_late_confirmation(channel: &SecureChannel, committed_hash: [u8; 32]) -> Result<(), TransferError> {
     match channel.receive().await? {
-        TransferFrame::Confirmed { hash } if hash == committed_hash => {}
+        TransferFrame::Confirmed { hash } if bool::from(hash.ct_eq(&committed_hash)) => {}
         _ => return Err(TransferError::HashMismatch),
     }
     channel.send(&TransferFrame::Confirmed { hash: committed_hash }).await
@@ -269,7 +270,7 @@ async fn receive_inner(
 
     hooks.importing();
     let summary = snapshot::verify(spool).map_err(|_| TransferError::HashMismatch)?;
-    if summary.hash != announced_hash || summary.total_length != total || summary.chunk_count != count as usize {
+    if !bool::from(summary.hash.ct_eq(&announced_hash)) || summary.total_length != total || summary.chunk_count != count as usize {
         return Err(TransferError::HashMismatch);
     }
     // BEGIN named a kind (and the caller checked it); the stream's own header must say the same, or a sender could announce a
