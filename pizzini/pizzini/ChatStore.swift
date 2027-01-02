@@ -544,6 +544,10 @@ final class ChatStore: NSObject {
     /// completion or stale-cleanup. Internal-not-private so the group
     /// receive handler can mutate it.
     var groupAttachmentRouting: [Data: Data] = [:]
+    /// Set while held frames are replayed: those the core refused again.
+    @ObservationIgnored var refusedReplacementFrames: Set<Data>?
+    /// Held messages already sent whose row could not be deleted.
+    @ObservationIgnored private var releasedHeldRows: Set<Int64> = []
     /// Attachment ids already reported as not saved, oldest first.
     @ObservationIgnored private var reportedStorageFailures: [Data] = []
 
@@ -2599,27 +2603,30 @@ final class ChatStore: NSObject {
         Blake3.hash(input)
     }
 
-    func send(_ text: String, to contact: Contact) {
+    /// True once the message is taken over: sent, or stored to be sent.
+    /// `queueIfNoChain` false leaves a message that has to wait with the
+    /// caller instead of queueing it in memory.
+    @discardableResult
+    func send(_ text: String, to contact: Contact, queueIfNoChain: Bool = true) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // After a restore the old session was dropped on purpose (see
         // `invalidateRestoredSessions`): hold the message until a fresh one exists.
         if !trimmed.isEmpty, session != nil,
            let idx = contactIndex(forIdentity: contact.identityPub),
            contactNeedsNewSession(state.contacts[idx]) {
-            queueUntilNewSession(text: trimmed, forContactAt: idx)
-            return
+            return queueUntilNewSession(text: trimmed, forContactAt: idx)
         }
         guard !trimmed.isEmpty,
               let session,
               !readyRelays.isEmpty,
               let idx = contactIndex(forIdentity: contact.identityPub)
-        else { return }
+        else { return false }
         guard contact.sessionEstablished else {
             appendSystem(
                 String(localized: "Session not established yet — waiting for the other side to scan you.", comment: "System line shown inside a one-to-one chat conversation when sending is not possible yet because the contact has not completed pairing"),
                 to: idx,
             )
-            return
+            return false
         }
         // v2 hash-chained tokens: derive one from the outbound chain,
         // ship the sealed envelope with the 52-byte token blob. If
@@ -2629,15 +2636,18 @@ final class ChatStore: NSObject {
         // a fresh chain, drainPendingV2Sends re-submits the message
         // once it installs.
         if let v2Token = mintV2DeliveryToken(forContactAt: idx) {
-            sendV2(
+            return sendV2(
                 trimmed: trimmed,
                 forContactAt: idx,
                 contact: contact,
                 session: session,
                 v2Token: v2Token,
             )
+        } else if queueIfNoChain {
+            return refreshChainAndQueue(text: trimmed, forContactAt: idx)
         } else {
-            refreshChainAndQueue(text: trimmed, forContactAt: idx)
+            requestBundleWithHashcash(fromPeer: contact.identityPub)
+            return false
         }
     }
 
@@ -2652,7 +2662,7 @@ final class ChatStore: NSObject {
         contact: Contact,
         session: Session,
         v2Token: HashChainToken.Token
-    ) {
+    ) -> Bool {
         let messageId = Self.makeMessageId()
         var inner = Data([RelayClient.InnerEnvelopeKind.chat.rawValue])
         inner.append(Data(trimmed.utf8))
@@ -2672,7 +2682,7 @@ final class ChatStore: NSObject {
             // rotation / exhaustion forward.
             rollbackV2DeliveryToken(forContactAt: idx, mintedIndex: v2Token.index)
             appendSystem(String(localized: "Encrypt failed: \(String(describing: error))", comment: "System line shown inside a one-to-one chat conversation when encrypting an outgoing message failed. The placeholder is a technical error description"), to: idx)
-            return
+            return false
         }
         let ttl = state.contacts[idx].ttlSeconds
         let now = Date()
@@ -2718,7 +2728,7 @@ final class ChatStore: NSObject {
                 "v2 SEND → \(short(contact.identityPub)) ABORTED — session persist failed; "
                 + "msgid=\(hex(messageId)) queued failed (no ciphertext on wire)"
             )
-            return
+            return false
         }
         let readyCount = readyRelays.count
         // The base token stored in the outbox is scoped to each relay
@@ -2772,6 +2782,7 @@ final class ChatStore: NSObject {
         // burst of requests; the recipient's `ChainRefreshLimit` is the
         // hard rate limit on the receive side.
         maybeRequestProactiveChainRotation(forContactAt: idx)
+        return true
     }
 
     /// Send a file attachment to `contact`. Phase 2 wire path: chunked
@@ -3204,7 +3215,7 @@ final class ChatStore: NSObject {
     /// Hold a one-to-one message until a new session and a chain exist. The text
     /// is kept in the encrypted database (`held_messages`), so it survives a
     /// relaunch; `flushHeldMessages` sends it.
-    private func queueUntilNewSession(text: String, forContactAt idx: Int) {
+    private func queueUntilNewSession(text: String, forContactAt idx: Int) -> Bool {
         let contact = state.contacts[idx]
         let scope = contact.id.heldScope
         let held = (try? SQLiteStorage.shared?.heldMessages(scope: scope)) ?? []
@@ -3213,14 +3224,14 @@ final class ChatStore: NSObject {
                 String(localized: "Too many messages queued while reconnecting. Try again later.", comment: "System line shown inside a one-to-one chat conversation when too many outgoing messages are waiting for a connection refresh"),
                 to: idx,
             )
-            return
+            return false
         }
         do { try SQLiteStorage.shared?.appendHeldMessage(scope: scope, isGroup: false, text: text) } catch {
             appendSystem(
                 String(localized: "Couldn't encrypt this message. Try sending it again.", comment: "System line shown inside a group conversation when encrypting a group message failed"),
                 to: idx,
             )
-            return
+            return false
         }
         if held.isEmpty {
             appendSystem(
@@ -3231,6 +3242,7 @@ final class ChatStore: NSObject {
         if relayHolds.isEmpty, !readyRelays.isEmpty {
             startSessionRefresh(forContactAt: idx, reshipChain: true)
         }
+        return true
     }
 
     static let maxHeldMessagesPerScope = 50
@@ -3249,13 +3261,20 @@ final class ChatStore: NSObject {
     @MainActor
     func flushHeldMessages() {
         guard relayHolds.isEmpty, session != nil, !readyRelays.isEmpty, let store = SQLiteStorage.shared else { return }
+        releaseHeldMessages(from: store)
+    }
+
+    /// Send what was held. A row is deleted only once its message is taken
+    /// over; one that could not be sent stays for the next time.
+    func releaseHeldMessages(from store: SQLiteStorage) {
         for idx in state.contacts.indices {
             let contact = state.contacts[idx]
             guard !contactNeedsNewSession(contact), contact.outboundTokenChain != nil else { continue }
             let rows = (try? store.heldMessages(scope: contact.id.heldScope)) ?? []
-            for row in rows where !row.isGroup {
-                try? store.deleteHeldMessage(id: row.id)
-                send(row.text, to: contact)
+            for row in rows where !row.isGroup && !releasedHeldRows.contains(row.id) {
+                if send(row.text, to: contact, queueIfNoChain: false) {
+                    deleteReleasedHeldRow(row.id, from: store)
+                }
             }
         }
         for gIdx in state.groups.indices {
@@ -3264,15 +3283,25 @@ final class ChatStore: NSObject {
             guard !rows.isEmpty else { continue }
             if group.myCurrentDistributionId == nil { renewGroupChainAfterRestore(groupId: group.id) }
             guard state.groups.first(where: { $0.id == group.id })?.myCurrentDistributionId != nil else { continue }
-            for row in rows where row.isGroup {
+            for row in rows where row.isGroup && !releasedHeldRows.contains(row.id) {
                 if sendGroupMessage(groupId: group.id, text: row.text, replyTo: row.replyTo) {
-                    try? store.deleteHeldMessage(id: row.id)
+                    deleteReleasedHeldRow(row.id, from: store)
                 }
             }
         }
     }
 
-    private func refreshChainAndQueue(text: String, forContactAt idx: Int) {
+    /// A row that cannot be deleted is remembered, so it is not sent twice.
+    private func deleteReleasedHeldRow(_ id: Int64, from store: SQLiteStorage) {
+        do {
+            try store.deleteHeldMessage(id: id)
+        } catch {
+            releasedHeldRows.insert(id)
+            diagLog("send", "a released held message could not be deleted: \(error)")
+        }
+    }
+
+    private func refreshChainAndQueue(text: String, forContactAt idx: Int) -> Bool {
         let contact = state.contacts[idx]
         let queue = pendingV2Sends[contact.id] ?? []
         if queue.count >= Self.maxPendingV2SendsPerContact {
@@ -3285,7 +3314,7 @@ final class ChatStore: NSObject {
                 String(localized: "Too many messages queued while reconnecting. Try again later.", comment: "System line shown inside a one-to-one chat conversation when too many outgoing messages are waiting for a connection refresh"),
                 to: idx,
             )
-            return
+            return false
         }
         pendingV2Sends[contact.id, default: []].append(text)
         diagLog(
@@ -3295,6 +3324,7 @@ final class ChatStore: NSObject {
         )
         appendSystem(String(localized: "Refreshing connection — your message will go out shortly.", comment: "System line shown inside a one-to-one chat conversation while delivery keys are being refreshed before a queued message is sent"), to: idx)
         requestBundleWithHashcash(fromPeer: contact.identityPub)
+        return true
     }
 
     /// Drain queued sends after a chain arrives. Called from

@@ -30,6 +30,7 @@ extension ChatStore {
             diagLog("refresh", "a new session from an unknown, blocked or own identity was dropped")
             return
         }
+        refusedReplacementFrames?.insert(sealed)
         let show = heldSessionReplacements.hold(
             identity: peer,
             device: device,
@@ -83,23 +84,32 @@ extension ChatStore {
         guard !devices.isEmpty else { return }
         appendSystem(SessionReplacementPolicy.acceptedRowText(), to: idx)
         for d in devices {
-            let frames = heldSessionReplacements.take(identity: peer, device: d.device, now: now)
+            let frames = heldSessionReplacements.frames(identity: peer, device: d.device, now: now)
             do {
                 try session.acceptSessionReplacement(peer: peer, device: d.device)
             } catch {
                 diagLog("refresh", "accepting a held session failed: \(error)")
                 continue
             }
-            // The grant and the shorter list are saved before anything is replayed.
+            // The grant is saved before anything is replayed, and the frames
+            // stay held until their result is saved: a replay that happens
+            // twice is rejected as a duplicate, a lost frame stays lost.
             keepHeldSessionReplacements()
+            var processed: Set<Data> = []
             for f in frames {
                 guard let client = f.client ?? readyRelays.first else { continue }
+                refusedReplacementFrames = []
+                defer { refusedReplacementFrames = nil }
                 if f.chainSeed {
                     handleChainSeedFrame(f.sealed, via: client, heldSince: f.heldSince)
                 } else {
                     handleSealedFrame(f.sealed, isAckFrame: f.isAckFrame, via: client, heldSince: f.heldSince)
                 }
+                if refusedReplacementFrames?.contains(f.sealed) == false { processed.insert(f.sealed) }
             }
+            guard persistSession() else { continue }
+            heldSessionReplacements.remove(identity: peer, device: d.device, sealed: processed)
+            keepHeldSessionReplacements()
         }
     }
 
