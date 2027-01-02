@@ -19,7 +19,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -390,7 +389,7 @@ fun RestoreFromBackupScreen(graph: AppGraph, onCancel: () -> Unit) {
                     Text(pickedName ?: stringResource(R.string.choose_backup_file_5eba2d))
                 }
                 Text(stringResource(R.string.recovery_key_69b969), style = MaterialTheme.typography.labelLarge)
-                OutlinedTextField(
+                PrivateTextField(
                     value = keyText,
                     onValueChange = { keyText = it },
                     placeholder = { Text(stringResource(R.string.s_8_groups_of_4_characters_fcd6bc)) },

@@ -47,7 +47,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -299,17 +298,15 @@ fun ChatScreen(messaging: Messaging, scopeHex: String, onBack: () -> Unit, onInf
                 } else if (voiceDraft != null) {
                     DraftStrip(voiceDraft, Modifier.weight(1f))
                 } else {
-                    NoKeyboardLearning {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
-                            maxLines = 5,
-                            shape = PizziniStyle.field,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
-                        )
-                    }
+                    PrivateTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(stringResource(R.string.type_a_message_745cbc)) },
+                        maxLines = 5,
+                        shape = PizziniStyle.field,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
+                    )
                 }
                 val sendLabel = if (banner is Banner.Edit) stringResource(R.string.save_edit_a7fde1) else stringResource(R.string.send_message_93a26b)
                 if (voice.recording || (voiceDraft == null && draft.isBlank() && banner !is Banner.Edit)) {

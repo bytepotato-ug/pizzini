@@ -19,7 +19,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -260,7 +259,7 @@ fun RecoveryKeySetupScreen(graph: AppGraph, engine: PizziniEngine, onBack: () ->
             } else {
                 Text(stringResource(R.string.to_make_sure_you_wrote_it_down_9ace26), style = MaterialTheme.typography.bodyLarge)
                 for (p in vm.confirmPositions) {
-                    OutlinedTextField(
+                    PrivateTextField(
                         value = answers.value[p].orEmpty(),
                         onValueChange = { answers.value = answers.value + (p to it) },
                         label = { Text(stringResource(R.string.group_lld_0528d9, p + 1)) },

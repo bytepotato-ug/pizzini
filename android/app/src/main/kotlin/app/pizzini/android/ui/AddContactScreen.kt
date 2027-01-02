@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,7 +71,7 @@ fun AddContactScreen(messaging: Messaging, onBack: () -> Unit, onAdded: (String)
             Spacer(Modifier.height(8.dp))
             CameraPart(enabled = state == AddState.Idle, onCode = { vm.submit(it, name, inPerson = true) })
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
+            PrivateTextField(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,

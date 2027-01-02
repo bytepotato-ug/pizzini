@@ -15,23 +15,33 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -90,7 +100,7 @@ fun SecureContentDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = title?.let { t -> { Text(t) } },
-        text = content,
+        text = { FilterObscuredTouches(); content() },
         confirmButton = confirm ?: {},
         dismissButton = dismiss,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -108,7 +118,7 @@ fun SecureAlertDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },
+        text = { FilterObscuredTouches(); Text(text, modifier = Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel_19766e)) } },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -126,7 +136,7 @@ fun SecureDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = title?.let { { Text(it) } },
-        text = content,
+        text = { FilterObscuredTouches(); content() },
         confirmButton = { confirm?.invoke() },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel_19766e)) } },
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -168,7 +178,60 @@ fun CenteredMessage(title: String, body: String? = null, content: @Composable ()
 }
 
 /**
- * The keyboard of the message field must not learn from what is typed (`IME_FLAG_NO_PERSONALIZED_LEARNING`, the counterpart of
+ * The one text field of the app: what is typed into any of them (a message, a name, a search, a recovery key, a passcode) must
+ * not end up in the keyboard's learned words. `TextFieldsTest` fails on a text field built anywhere else.
+ */
+@Composable
+fun PrivateTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+) {
+    NoKeyboardLearning {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            trailingIcon = trailingIcon,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            shape = shape,
+        )
+    }
+}
+
+/**
+ * A touch that arrives while another app draws over this window is dropped, so nothing here can be operated through an overlay.
+ * The activity sets it for its own window; a dialog is a window of its own and needs it too.
+ */
+@Composable
+private fun FilterObscuredTouches() {
+    val view = LocalView.current
+    SideEffect { view.rootView.filterTouchesWhenObscured = true }
+}
+
+/**
+ * The keyboard must not learn from what is typed (`IME_FLAG_NO_PERSONALIZED_LEARNING`, the counterpart of
  * `TextInputHardening.swift`). Compose has no option for the flag, so the text input request is intercepted and the flag is
  * added to the `EditorInfo` of the connection.
  */
