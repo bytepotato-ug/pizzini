@@ -182,7 +182,7 @@ extension ChatStore {
         }
         let info = AttachmentInfo(
             attachmentId: completion.attachmentId, filename: completion.sanitizedFilename, byteSize: completion.totalSize,
-            mime: completion.mime, tier: completion.tier, sandboxRelativePath: relPath, isInbound: false,
+            mime: AttachmentMime.safe(completion.mime), tier: completion.tier, sandboxRelativePath: relPath, isInbound: false,
         )
         let row = PersistedMessage(side: .me, text: "", kind: .attachment, bytes: Int(completion.totalSize), timestamp: when, attachment: info)
         appendSiblingRow(row, to: target)

@@ -1319,33 +1319,13 @@ extension ChatStore {
             )
             return
         }
-        // First-chunk capture / subsequent-chunk verify of
-        // `(peer, attachmentId) → groupId`. A sender who flips the
-        // groupId mid-transfer is hostile (or buggy); drop the chunk
-        // and the prior reassembly state to fail the transfer cleanly.
-        let routingKey = sender + envelope.attachmentId
-        if let prior = groupAttachmentRouting[routingKey] {
-            if prior != groupId {
-                pzLog(
-                    "[pizzini.group] groupFileChunk ← \(short(sender)):"
-                        + " groupId flip mid-attachment for aid=\(short(envelope.attachmentId))"
-                        + " (prior=\(short(prior)) new=\(short(groupId))) — discarding partial",
-                )
-                groupReassembler.discard(peer: sender, attachmentId: envelope.attachmentId)
-                groupAttachmentRouting.removeValue(forKey: routingKey)
-                return
-            }
-        } else {
-            groupAttachmentRouting[routingKey] = groupId
-        }
-        let outcome = groupReassembler.feed(envelope: envelope, fromPeer: sender)
+        guard let outcome = feedGroupChunk(envelope, fromPeer: sender, groupId: groupId) else { return }
         switch outcome {
         case .progress:
             // Mid-attachment — quiet. The completion arm renders the
             // single chat row when every chunk has landed.
             break
         case .complete(let completion):
-            groupAttachmentRouting.removeValue(forKey: routingKey)
             let safeName = completion.sanitizedFilename
             let relPath = sandboxRelativePath(forURL: completion.url)
             if isTombstoned(scope: groupId, refs: [completion.attachmentId], author: sender) {
@@ -1364,8 +1344,10 @@ extension ChatStore {
                 sandboxRelativePath: relPath,
                 senderPeerId: sender,
             )
+            Storage.appendGroupMessage(groupId: groupId, newRow)
             Storage.upsertGroup(state.groups[gIdx])
             applyPendingActions(forNewRowId: newRow.id, groupAt: gIdx)
+            enforceReceivedAttachmentBudget()
             maybeFireBackgroundHaptic(forIncoming: .group(groupId: groupId))
             pzLog(
                 "[pizzini.group] received attachment \(safeName) (\(completion.totalSize) bytes,"
@@ -1373,7 +1355,44 @@ extension ChatStore {
             )
         case .rejected(let reason):
             pzLog("[pizzini.group] group reassembler rejected chunk: \(reason)")
+            if reason == .storageFailed, shouldReportStorageFailure(envelope.attachmentId) {
+                let name = state.groups[gIdx].members.first { $0.peerId == sender }?.displayName ?? short(sender)
+                appendGroupSystem(groupAt: gIdx, Self.fileNotSavedText(from: name))
+            }
         }
+    }
+
+    /// Route one group chunk to the reassembler. The first chunk of a transfer
+    /// fixes the group it belongs to; a sender who changes it mid-transfer
+    /// loses the transfer (nil). An entry exists only while the reassembler
+    /// holds the transfer open, so its limits bound this table too.
+    func feedGroupChunk(
+        _ envelope: FileChunkEnvelope, fromPeer sender: Data, groupId: Data
+    ) -> AttachmentReassembler.FeedResult? {
+        let routingKey = sender + envelope.attachmentId
+        if let prior = groupAttachmentRouting[routingKey], prior != groupId {
+            pzLog(
+                "[pizzini.group] groupFileChunk ← \(short(sender)):"
+                    + " groupId flip mid-attachment for aid=\(short(envelope.attachmentId))"
+                    + " (prior=\(short(prior)) new=\(short(groupId))) — discarding partial",
+            )
+            groupReassembler.discard(peer: sender, attachmentId: envelope.attachmentId)
+            groupAttachmentRouting.removeValue(forKey: routingKey)
+            return nil
+        }
+        let outcome = groupReassembler.feed(envelope: envelope, fromPeer: sender)
+        switch outcome {
+        case .progress:
+            groupAttachmentRouting[routingKey] = groupId
+        case .complete:
+            groupAttachmentRouting.removeValue(forKey: routingKey)
+        case .rejected:
+            // A duplicate of an open transfer leaves it open.
+            if !groupReassembler.isOpen(peer: sender, attachmentId: envelope.attachmentId) {
+                groupAttachmentRouting.removeValue(forKey: routingKey)
+            }
+        }
+        return outcome
     }
 
     // MARK: - Restore: never reuse a restored sender-key chain

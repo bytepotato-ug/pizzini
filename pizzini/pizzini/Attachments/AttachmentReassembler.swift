@@ -46,7 +46,10 @@ final class AttachmentReassembler {
         case attachmentIdMismatch
         case duplicateChunk
         case oversizedChunk
+        /// A cap refused the chunk.
         case writeFailed
+        /// The phone could not write, seal or assemble the file.
+        case storageFailed
     }
 
     struct Completion: Sendable {
@@ -281,7 +284,7 @@ final class AttachmentReassembler {
         guard let chunkURL = chunkFileURL(
             peer: peer, attachmentId: envelope.attachmentId, index: envelope.chunkIndex
         ) else {
-            return reject(.writeFailed)
+            return reject(.storageFailed)
         }
         // Chunks wait on disk for up to a day, so they are sealed like the
         // finished file: a copy of the container holds no readable part of
@@ -289,7 +292,7 @@ final class AttachmentReassembler {
         do {
             try SealedFile.write(envelope.chunkBytes, to: chunkURL)
         } catch {
-            return reject(.writeFailed)
+            return reject(.storageFailed)
         }
 
         entry.receivedIndices.insert(envelope.chunkIndex)
@@ -338,6 +341,11 @@ final class AttachmentReassembler {
         }
     }
 
+    /// True while a transfer of this (peer, attachment id) is in flight.
+    func isOpen(peer: Data, attachmentId: Data) -> Bool {
+        pending[peer + attachmentId] != nil
+    }
+
     /// Drop all in-memory + on-disk state for a (peer, attachment).
     func discard(peer: Data, attachmentId: Data) {
         let key = peer + attachmentId
@@ -354,7 +362,7 @@ final class AttachmentReassembler {
         do {
             dir = try directory(peer: entry.peer, attachmentId: entry.attachmentId)
         } catch {
-            return .failure(.writeFailed)
+            return .failure(.storageFailed)
         }
 
         // Re-sanitize the filename on the receive side: the sender's
@@ -377,7 +385,7 @@ final class AttachmentReassembler {
         do {
             try AttachmentSandbox.assertContained(url: outURL, in: dir)
         } catch {
-            return .failure(.writeFailed)
+            return .failure(.storageFailed)
         }
         // The pieces are opened and joined in memory (at most 64 MiB, the
         // codec's bound) and the result is sealed with one call, so no
@@ -390,16 +398,16 @@ final class AttachmentReassembler {
             key = try AttachmentVault.shared.key()
             root = try AttachmentSandbox.root()
         } catch {
-            return .failure(.writeFailed)
+            return .failure(.storageFailed)
         }
         for i in 0..<entry.chunkCount {
             guard let cu = chunkFileURL(peer: entry.peer, attachmentId: entry.attachmentId, index: i) else {
-                return .failure(.writeFailed)
+                return .failure(.storageFailed)
             }
             do {
                 assembled.append(try SealedFile.read(url: cu, root: root, key: key))
             } catch {
-                return .failure(.writeFailed)
+                return .failure(.storageFailed)
             }
         }
         if UInt64(assembled.count) != entry.totalSize {
@@ -410,7 +418,7 @@ final class AttachmentReassembler {
         do {
             try SealedFile.write(assembled, to: outURL, root: root, key: key)
         } catch {
-            return .failure(.writeFailed)
+            return .failure(.storageFailed)
         }
 
         // Wipe the per-chunk staging files now that they're all

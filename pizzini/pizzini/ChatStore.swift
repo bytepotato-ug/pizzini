@@ -544,6 +544,8 @@ final class ChatStore: NSObject {
     /// completion or stale-cleanup. Internal-not-private so the group
     /// receive handler can mutate it.
     var groupAttachmentRouting: [Data: Data] = [:]
+    /// Attachment ids already reported as not saved, oldest first.
+    @ObservationIgnored private var reportedStorageFailures: [Data] = []
 
     /// Session refreshes we started and whose BUNDLE_RESPONSE is still
     /// awaited, keyed by the contact's identity. The bundle handler consults
@@ -4694,6 +4696,42 @@ final class ChatStore: NSObject {
         String(localized: "Couldn't delete that. Storage is full or not working.", comment: "System line shown inside a chat when the user deleted a message or a chat but the app could not write the change to its database, so nothing was removed")
     }
 
+    /// True the first time a file is reported as not saved, so that its other
+    /// pieces add no further lines.
+    func shouldReportStorageFailure(_ attachmentId: Data) -> Bool {
+        guard !reportedStorageFailures.contains(attachmentId) else { return false }
+        reportedStorageFailures.append(attachmentId)
+        if reportedStorageFailures.count > 64 { reportedStorageFailures.removeFirst() }
+        return true
+    }
+
+    static func fileNotSavedText(from name: String) -> String {
+        String(localized: "Couldn't save a file from \(name). Ask them to send it again.", comment: "System line shown inside a chat when an incoming file could not be written to this device. The placeholder is the name of the person who sent it")
+    }
+
+    /// Keep the received files within `AttachmentBudget`.
+    func enforceReceivedAttachmentBudget(
+        perSender: UInt64 = AttachmentBudget.perSender, total: UInt64 = AttachmentBudget.total
+    ) {
+        guard let root = try? AttachmentSandbox.root() else { return }
+        var items: [String: AttachmentBudget.Item] = [:]
+        func add(_ row: PersistedMessage, from sender: Data) {
+            guard let file = row.attachment, file.isInbound, let path = file.sandboxRelativePath,
+                  FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+            else { return }
+            items[path] = .init(sender: sender, size: file.byteSize, date: row.timestamp, path: path)
+        }
+        for contact in state.contacts {
+            for row in contact.log { add(row, from: contact.identityPub) }
+        }
+        for group in state.groups {
+            for row in group.log { add(row, from: row.senderPeerId ?? group.id) }
+        }
+        for path in AttachmentBudget.evictions(Array(items.values), perSender: perSender, total: total) {
+            AttachmentSandbox.eraseStoredFile(relativePath: path)
+        }
+    }
+
     /// Persist *only* the libsignal session blob — used after every
     /// `Session.encryptSealed` / `decryptSealed` whose call-site doesn't
     /// already trigger a `persistAll()` for unrelated reasons. The
@@ -5569,7 +5607,7 @@ extension ChatStore: RelayClientDelegate {
                 attachmentId: completion.attachmentId,
                 filename: safeName,
                 byteSize: completion.totalSize,
-                mime: completion.mime,
+                mime: AttachmentMime.safe(completion.mime),
                 tier: completion.tier,
                 sandboxRelativePath: relPath,
                 isInbound: true,
@@ -5587,6 +5625,7 @@ extension ChatStore: RelayClientDelegate {
             maybeServePendingChain(forContactAt: idx)
             saved = persistContactSliceAndAppended(row, at: idx)
             applyPendingActions(forNewRowId: row.id, contactAt: idx)
+            enforceReceivedAttachmentBudget()
             maybeFireBackgroundHaptic(
                 forIncoming: .oneOnOne(peerIdentity: state.contacts[idx].identityPub),
             )
@@ -5595,6 +5634,9 @@ extension ChatStore: RelayClientDelegate {
             )
         case .rejected(let reason):
             pzLog("[pizzini] reassembler rejected chunk: \(reason)")
+            if reason == .storageFailed, shouldReportStorageFailure(envelope.attachmentId) {
+                appendSystem(Self.fileNotSavedText(from: state.contacts[idx].displayName), to: idx)
+            }
         }
         // Always ACK — the sender needs to flip ✓→✓✓ on every chunk
         // it submitted, regardless of reassembler outcome. Duplicates
@@ -5830,6 +5872,7 @@ extension ChatStore: RelayClientDelegate {
         // already been cryptographically erased.
         let sandboxCutoff = now.addingTimeInterval(-7 * 24 * 60 * 60)
         _ = AttachmentSandbox.cleanup(olderThan: sandboxCutoff)
+        enforceReceivedAttachmentBudget()
 
         // 6. Message-action bookkeeping: expired tombstones and waiting
         // actions go, and so do remembered outbox ids that are settled.
