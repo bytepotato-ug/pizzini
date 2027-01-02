@@ -4285,19 +4285,24 @@ final class ChatStore: NSObject {
             invalidateRestoredGroupChains()
             persistSession()
         }
-        if kind == .backup, !invalidateRestoredSessions() {
+        if kind == .backup, !recoverFromRollbackIfOwed() {
             // Fail closed: without a persisted drop the restored ratchet state
             // could be used after the next launch.
             initError = String(localized: "Pizzini could not renew the secure sessions after the restore. Restart the app and try again.", comment: "Error shown after restoring a backup when the old secure sessions could not be removed")
             return
         }
-        UserDefaults.standard.set(kind == .transfer ? "transfer" : (kind == .linkedDevice ? "link" : "restore"), forKey: Self.postImportTaskDefaultsKey)
+        // A backup records "restore" in `recoverFromRollbackIfOwed`.
+        if kind != .backup {
+            UserDefaults.standard.set(kind == .transfer ? "transfer" : "link", forKey: Self.postImportTaskDefaultsKey)
+        }
         connectRelay()
         refreshAppBadge()
     }
 
     /// Drop every restored libsignal session, mark each contact as needing a new
-    /// PreKey session and persist. A dropped session cannot encrypt, so no code
+    /// PreKey session and persist. That covers the sessions to our own sibling
+    /// devices and every channel of the device directory: their ratchets are as
+    /// old as the rest. A dropped session cannot encrypt, so no code
     /// path can send with a restored ratchet; `send` queues until a new session
     /// exists (`contactNeedsNewSession`).
     @MainActor
@@ -4314,6 +4319,20 @@ final class ChatStore: NSObject {
             state.contacts[idx].sessionEstablished = false
             state.contacts[idx].outboundTokenChain = nil
             Storage.upsertContact(state.contacts[idx])
+        }
+        do {
+            // Our own identity: the sessions to the sibling devices only.
+            try session.invalidateRestoredPeer(try session.identityPublic())
+        } catch {
+            return false
+        }
+        for (key, _) in devices.channels {
+            mutateDeviceChannel(key.identity, key.device) {
+                $0.sessionEstablished = false
+                $0.outboundChain = nil
+                $0.lastChainServedAt = nil
+                $0.lastBundleServedAt = nil
+            }
         }
         invalidateRestoredGroupChains()
         return persistSession()

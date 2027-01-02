@@ -424,7 +424,18 @@ public final class Session: @unchecked Sendable {
     }
 
     /// Discard restored ratchets while preserving a contact's established PQ list pin.
+    ///
+    /// Given the own identity, drops the sessions to the sibling devices (every
+    /// device but this one) and touches nothing else: the own identity is
+    /// neither forgotten nor registered as a peer.
     public func invalidateRestoredPeer(_ peerIdentity: Data) throws {
+        if peerIdentity == (try identityPublic()) {
+            let own = try localDevice()
+            for device in 1...Session.maxDevices where device != own {
+                try forgetPeerReference(Session.peerReference(identity: peerIdentity, device: device, forceQualified: true))
+            }
+            return
+        }
         if pqListStatus(peer: peerIdentity).required {
             for device in 1...Session.maxDevices {
                 try forgetPeerReference(Session.peerReference(identity: peerIdentity, device: device, forceQualified: true))

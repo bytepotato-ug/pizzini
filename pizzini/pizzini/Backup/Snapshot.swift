@@ -721,6 +721,12 @@ nonisolated enum SnapshotImporter {
                     movedPaths.append(dest)
                     try? fm.removeItem(at: f.url)
                 }
+                // A restored backup holds ratchets the peers have moved past.
+                // The order to drop them commits with the data itself, so a
+                // launch that dies right after this still does it first.
+                if summary.kind == .backup {
+                    try RollbackGuard.putMeta(db, RollbackGuard.taskKey, "restore")
+                }
                 try db.execute("COMMIT;")
                 committed = true
             } catch {
