@@ -5,6 +5,7 @@ import app.pizzini.android.transfer.Discovery
 import app.pizzini.android.transfer.LinkPrefix
 import app.pizzini.android.transfer.NetworkPolicy
 import app.pizzini.android.transfer.TcpTransferNet
+import app.pizzini.android.transfer.requireRegistered
 import app.pizzini.android.transfer.sameSubnet
 import app.pizzini.ffi.HostException
 import org.junit.Assert.assertEquals
@@ -47,6 +48,13 @@ class TransferAddressTest {
         assertFalse(sameSubnet(own, v6("fd00bbbb", 9)))
         assertFalse("another family", sameSubnet(listOf(LinkPrefix(ip(192, 168, 1, 20), 24)), v6("fe80", 1)))
         assertFalse("nothing known", sameSubnet(emptyList(), ip(192, 168, 1, 2)))
+    }
+
+    @Test
+    fun aRegistrationWithoutAnAnswerIsAFailure() {
+        requireRegistered(true, null)
+        assertThrows(IllegalStateException::class.java) { requireRegistered(false, null) }
+        assertThrows(IllegalStateException::class.java) { requireRegistered(true, 3) }
     }
 
     @Test

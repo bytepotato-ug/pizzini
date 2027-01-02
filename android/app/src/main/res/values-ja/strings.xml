@@ -292,6 +292,7 @@
     <string name="not_a_contact_card_301fcb">"連絡先カードではありません"</string>
     <string name="not_now_a0e63d">"今はしない"</string>
     <string name="nothing_to_paste_2076bf">"貼り付けるものがありません"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizziniの通知がオフのため、新しいメッセージは通知されません。"</string>
     <string name="off_ca7981">"オフ"</string>
     <string name="offline_8e2c7a">"オフライン"</string>
     <string name="on_130011">"オン"</string>
@@ -302,6 +303,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"あなたが管理者にできるのは、自分よりあとに参加したメンバーだけです。"</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"この操作ができるのは、グループへの参加がより早い管理者だけです。"</string>
     <string name="only_this_device_keeps_your_683a7c">"アカウントが残るのは、この端末だけです。"</string>
+    <string name="open_notification_settings_c6885c">"通知設定を開く"</string>
     <string name="open_settings_3f9401">"設定を開く"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"任意です。ロック画面でこのパスコードを入力すると、Pizziniはすべてのメッセージ、連絡先、鍵を消去し、空の状態で開き直します。意に反してアプリのロック解除を強要されたときのために使います。"</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"任意です。設定すると、自動ロック時間が過ぎてPizziniを開くたびに、このパスコードを求めます。"</string>
@@ -322,6 +324,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizziniは、自分自身のスクリーンショットをブロックします。Androidは、チャット、連絡先、QRコードの代わりに真っ黒な画面を取得します。画面録画、別のディスプレイへの画面のキャスト、最近使ったアプリの一覧（Pizziniはプレビューを表示しません）も同じです。\n\nこれは、ダイアログやメニューを含む、Pizziniのすべてのウィンドウに当てはまります。Pizziniが開く他のアプリの画面（Androidのファイルピッカーなど）はPizziniのウィンドウではないため、Pizziniは保護できません。\n\n防げないもの：画面に向けた2台目のカメラです。スマートフォンのどんな機能でも防げません。ルート化した端末や改変したシステムは、この保護を無視することもあります。最も危険な状況では、会話を画面のない場所に移し、直接会って話してください。\n\n暗号化は、どちらの場合も影響を受けません。この保護をオフにするスイッチはありません。"</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"この種類のファイルからは隠れた情報を取り除けないため、送信しませんでした。代わりにJPEG、PNG、MP4、M4Aのいずれかを送信してください。"</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizziniは、この端末ではデータベースのロックを解除できません。"</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"現在、Pizziniの古いデータが書き戻されても検出できません。スマートフォンの空き容量を確認してください。"</string>
     <string name="pizzini_contact_qr_e1977d">"Pizziniの連絡先QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizziniを起動できませんでした"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizziniは、電話番号を求めません。サインアップもアカウントも、中央のディレクトリもありません。\n\nあなたのアイデンティティは、iPhone上で生成されるランダムなIDです。友人とは、直接会って互いのQRコードを読み取ることで共有します。ペアリングの流れはこれだけです。\n\nこれによって得られるもの:\n\n• 通信事業者に対して開示を求められるものがありません。\n• アカウントに対するSIMスワップ攻撃は成立しません。転送先を変更できる番号がないからです。\n• 再利用された電話番号が、他人のチャットを引き継ぐこともありません。\n\nチャットが使えるようになるには、双方が互いを読み取る必要があります。片方だけの読み取りでは、セッションは成立しません。"</string>

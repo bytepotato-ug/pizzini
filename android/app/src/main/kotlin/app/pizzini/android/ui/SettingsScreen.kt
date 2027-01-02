@@ -99,6 +99,7 @@ fun SettingsScreen(
                         },
                     )
                 }
+                NotificationHint(wanted = stay)
             }
             HorizontalDivider()
             Section(stringResource(R.string.push_notifications_a1fa44)) { PushSection(graph) }

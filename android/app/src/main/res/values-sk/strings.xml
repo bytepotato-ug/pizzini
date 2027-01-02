@@ -301,6 +301,7 @@
     <string name="not_a_contact_card_301fcb">"Nie je kontaktná karta"</string>
     <string name="not_now_a0e63d">"Teraz nie"</string>
     <string name="nothing_to_paste_2076bf">"Nie je čo vložiť"</string>
+    <string name="notifications_are_off_for_ca9848">"Upozornenia pre Pizzini sú vypnuté, takže sa o nových správach nedozviete."</string>
     <string name="off_ca7981">"Vypnuté"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Zapnuté"</string>
@@ -311,6 +312,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Za správcu môžete vymenovať len člena, ktorý je v skupine kratšie než vy."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Môže to urobiť len správca, ktorý je v skupine dlhšie."</string>
     <string name="only_this_device_keeps_your_683a7c">"Iba toto zariadenie si ponechá váš účet."</string>
+    <string name="open_notification_settings_c6885c">"Otvoriť nastavenia upozornení"</string>
     <string name="open_settings_3f9401">"Otvoriť Nastavenia"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Voliteľné. Ak tento kód niekedy zadáte na zamknutej obrazovke, Pizzini vymaže každú správu, kontakt a kľúč a otvorí sa v prázdnom stave. Použite ho, ak vás niekto nútí aplikáciu odomknúť proti vašej vôli."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Voliteľné. Po nastavení Pizzini žiada o tento kód pri každom otvorení po uplynutí času automatického zámku."</string>
@@ -331,6 +333,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokuje snímky vlastnej obrazovky. Android namiesto vašich konverzácií, kontaktov alebo QR kódu zachytí jednoliato čierny snímok. To isté platí pre nahrávanie obrazovky, odosielanie obrazovky na iný displej a prehľad nedávnych aplikácií, kde Pizzini nezobrazuje žiadny náhľad.\n\nTýka sa to každého okna Pizzini vrátane jeho dialógov a ponúk. Obrazovky iných aplikácií, ktoré Pizzini otvára, napríklad výber súborov v Androide, nie sú okná Pizzini, a Pizzini ich preto chrániť nemôže.\n\nČo to zastaviť nemôže: druhý fotoaparát namierený na vašu obrazovku. To v telefóne nezastaví nič. Telefón s rootom alebo upravený systém môžu túto ochranu tiež ignorovať. V situáciách s najvyšším rizikom veďte rozhovor tam, kde žiadna obrazovka nie je, osobne.\n\nŠifrovanie tým nie je nijako dotknuté. Neexistuje prepínač, ktorým by sa ochrana vypla."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Z tohto typu súboru Pizzini nedokáže odstrániť skryté údaje, preto nebol odoslaný. Pošlite namiesto neho JPEG, PNG, MP4 alebo M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini nedokáže na tomto zariadení odomknúť svoju databázu."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini momentálne nezistí, ak sa vráti staršia kópia jeho údajov. Skontrolujte, či má telefón voľné miesto."</string>
     <string name="pizzini_contact_qr_e1977d">"QR kontaktu Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini sa nepodarilo spustiť"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini nežiada telefónne číslo. Nie je tu registrácia, účet ani centrálny adresár.\n\nVaša identita je náhodné ID vygenerované vo vašom telefóne. S priateľmi ho zdieľate vzájomným naskenovaním QR kódov osobne. To je celý priebeh párovania.\n\nČo vám to prináša:\n\n• Nie je čo vyžiadať od telefónneho operátora.\n• Útoky výmenou SIM karty proti vášmu účtu nie sú možné: neexistuje číslo, ktoré by sa dalo presmerovať.\n• Recyklované telefónne čísla nemôžu zdediť cudzie konverzácie.\n\nAby sa konverzácia odomkla, musia sa obe strany navzájom naskenovať. Jednostranné naskenovanie reláciu nevytvorí."</string>

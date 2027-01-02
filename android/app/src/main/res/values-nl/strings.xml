@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"Geen contactkaart"</string>
     <string name="not_now_a0e63d">"Niet nu"</string>
     <string name="nothing_to_paste_2076bf">"Niets om te plakken"</string>
+    <string name="notifications_are_off_for_ca9848">"Meldingen voor Pizzini staan uit, dus je krijgt geen bericht over nieuwe berichten."</string>
     <string name="off_ca7981">"Uit"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Aan"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Je kunt alleen leden die na jou bij de groep zijn gekomen beheerder maken."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Alleen een beheerder die langer in de groep zit, kan dit doen."</string>
     <string name="only_this_device_keeps_your_683a7c">"Alleen dit apparaat houdt je account."</string>
+    <string name="open_notification_settings_c6885c">"Meldingsinstellingen openen"</string>
     <string name="open_settings_3f9401">"Open Instellingen"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Optioneel. Als je deze toegangscode ooit op het vergrendelscherm invoert, wist Pizzini elk bericht, elk contact en elke sleutel en opent de app weer als leeg. Gebruik dit als je ooit tegen je wil wordt gedwongen de app te ontgrendelen."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Optioneel. Als je dit instelt, vraagt Pizzini om deze toegangscode wanneer je de app opent na de tijd voor automatisch vergrendelen."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokkeert schermafbeeldingen van zichzelf. Android legt in plaats van je chats, contacten of QR-code een effen zwart beeld vast. Hetzelfde geldt voor schermopname, voor het casten van het scherm naar een ander scherm en voor het overzicht van recente apps, waarin Pizzini geen voorbeeld toont.\n\nDit geldt voor elk venster van Pizzini, ook voor de dialogen en menu’s. Schermen van andere apps die Pizzini opent, zoals de bestandskiezer van Android, zijn geen vensters van Pizzini, en Pizzini kan ze niet beschermen.\n\nWat dit niet kan tegenhouden: een tweede camera die op je scherm is gericht. Niets op een telefoon kan dat. Een geroote telefoon of een aangepast systeem kan de bescherming ook negeren. Voer in de risicovolste situaties het gesprek op een plek waar geen scherm is, persoonlijk.\n\nDe versleuteling blijft in beide gevallen onaangetast. Er is geen schakelaar om de bescherming uit te zetten."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini kan verborgen informatie niet uit dit soort bestanden verwijderen, dus het is niet verstuurd. Verstuur in plaats daarvan een JPEG, PNG, MP4 of M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini kan de database op dit apparaat niet ontgrendelen."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini kan nu niet merken als een oudere kopie van zijn gegevens wordt teruggezet. Controleer of de telefoon vrije opslagruimte heeft."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini-contact-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini kon niet starten"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini vraagt niet om een telefoonnummer. Er is geen registratie, geen account en geen centraal adresboek.\n\nJe identiteit is een willekeurige id die op je telefoon wordt gemaakt. Die deel je met vrienden door elkaars QR-codes persoonlijk te scannen. Dat is de hele koppelprocedure.\n\nDit levert je op:\n\n• Er valt niets op te eisen bij een telefoonprovider.\n• SIM-swapaanvallen op je account zijn niet mogelijk, want er is geen nummer om om te leiden.\n• Hergebruikte telefoonnummers kunnen de chats van een ander niet overnemen.\n\nBeide kanten moeten elkaar scannen om een chat te ontgrendelen. Eenzijdig scannen start geen sessie."</string>

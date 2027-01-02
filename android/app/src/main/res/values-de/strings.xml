@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"Keine Kontaktkarte"</string>
     <string name="not_now_a0e63d">"Nicht jetzt"</string>
     <string name="nothing_to_paste_2076bf">"Nichts zum Einfügen"</string>
+    <string name="notifications_are_off_for_ca9848">"Benachrichtigungen sind für Pizzini aus, du erfährst also nicht von neuen Nachrichten."</string>
     <string name="off_ca7981">"Aus"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"An"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Du kannst nur Mitglieder zu Admins machen, die nach dir in die Gruppe gekommen sind."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Das kann nur eine Admin-Person, die schon länger in der Gruppe ist."</string>
     <string name="only_this_device_keeps_your_683a7c">"Nur dieses Gerät behält dein Konto."</string>
+    <string name="open_notification_settings_c6885c">"Benachrichtigungseinstellungen öffnen"</string>
     <string name="open_settings_3f9401">"Einstellungen öffnen"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Optional. Wenn du diesen Code je auf dem Sperrbildschirm eingibst, löscht Pizzini jede Nachricht, jeden Kontakt und jeden Schlüssel und öffnet sich wieder leer. Nutze ihn, falls du je gezwungen wirst, die App gegen deinen Willen zu entsperren."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Optional. Wenn gesetzt, fragt Pizzini nach diesem Code, sobald du die App nach der Zeit der automatischen Sperre öffnest."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blockiert Screenshots von sich selbst. Android erfasst statt deiner Chats, Kontakte oder deines QR-Codes ein komplett schwarzes Bild. Dasselbe gilt für Bildschirmaufnahmen, für das Übertragen des Bildschirms auf ein anderes Display und für die Übersicht der zuletzt verwendeten Apps, in der Pizzini keine Vorschau zeigt.\n\nDas betrifft jedes Fenster von Pizzini, auch seine Dialoge und Menüs. Bildschirme anderer Apps, die Pizzini öffnet, etwa die Dateiauswahl von Android, sind keine Fenster von Pizzini, und Pizzini kann sie nicht schützen.\n\nWas das nicht verhindern kann: eine zweite Kamera, die auf deinen Bildschirm gerichtet ist. Das kann nichts auf einem Telefon. Ein gerootetes Telefon oder ein verändertes System kann den Schutz außerdem ignorieren. Für die riskantesten Situationen führe das Gespräch dort, wo es keinen Bildschirm gibt, persönlich.\n\nDie Verschlüsselung ist in beiden Fällen unberührt. Es gibt keinen Schalter, um den Schutz auszuschalten."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini kann aus dieser Art von Datei keine versteckten Infos entfernen, deshalb wurde sie nicht gesendet. Sende stattdessen JPEG, PNG, MP4 oder M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini kann seine Datenbank auf diesem Gerät nicht entsperren."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini kann gerade nicht erkennen, ob eine ältere Kopie seiner Daten zurückgespielt wird. Prüfe, ob auf dem Telefon Speicher frei ist."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini-Kontakt-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini konnte nicht starten"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini fragt nicht nach einer Telefonnummer. Es gibt keine Registrierung, kein Konto und kein zentrales Verzeichnis.\n\nDeine Identität ist eine zufällige ID, die auf deinem Telefon erzeugt wird. Du gibst sie weiter, indem ihr euch persönlich gegenseitig die QR-Codes scannt. Das ist der gesamte Kopplungsablauf.\n\nWas dir das bringt:\n\n• Bei einem Mobilfunkanbieter gibt es nichts, was sich per Beschluss herausverlangen ließe.\n• SIM-Swap-Angriffe auf dein Konto sind nicht möglich, denn es gibt keine Nummer, die sich umleiten ließe.\n• Neu vergebene Telefonnummern können keine fremden Chats erben.\n\nBeide Seiten müssen sich gegenseitig scannen, damit ein Chat freigeschaltet wird. Ein einseitiger Scan baut keine Sitzung auf."</string>

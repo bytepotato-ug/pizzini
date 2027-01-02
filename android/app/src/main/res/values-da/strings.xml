@@ -296,6 +296,7 @@
     <string name="not_a_contact_card_301fcb">"Ikke et kontaktkort"</string>
     <string name="not_now_a0e63d">"Ikke nu"</string>
     <string name="nothing_to_paste_2076bf">"Intet at indsætte"</string>
+    <string name="notifications_are_off_for_ca9848">"Notifikationer er slået fra for Pizzini, så du får ikke besked om nye meddelelser."</string>
     <string name="off_ca7981">"Fra"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Til"</string>
@@ -306,6 +307,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Du kan kun gøre medlemmer til admin, hvis de er kommet med i gruppen efter dig."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Det kan kun en admin, der har været længere i gruppen."</string>
     <string name="only_this_device_keeps_your_683a7c">"Kun denne enhed beholder din konto."</string>
+    <string name="open_notification_settings_c6885c">"Åbn indstillinger for notifikationer"</string>
     <string name="open_settings_3f9401">"Åbn Indstillinger"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Valgfri. Hvis du nogensinde indtaster denne kode på låseskærmen, sletter Pizzini hver besked, hver kontakt og hver nøgle og åbner igen i en tom tilstand. Brug den, hvis du bliver tvunget til at låse appen op mod din vilje."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Valgfri. Når den er sat, beder Pizzini om denne kode, hver gang du åbner appen efter autolåstiden."</string>
@@ -326,6 +328,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokerer skærmbilleder af sig selv. Android optager et helt sort billede i stedet for dine samtaler, kontakter eller din QR-kode. Det samme gælder skærmoptagelse, casting af skærmen til et andet display og oversigten over seneste apps, hvor Pizzini ikke viser nogen forhåndsvisning.\n\nDet dækker alle Pizzinis vinduer, også dialoger og menuer. Skærme fra andre apps, som Pizzini åbner, for eksempel Androids filvælger, er ikke Pizzinis vinduer, og Pizzini kan ikke beskytte dem.\n\nHvad det ikke kan stoppe: et andet kamera, der peger på din skærm. Det kan intet på en telefon. En rootet telefon eller et ændret system kan også ignorere beskyttelsen. I de mest risikofyldte situationer bør du tage samtalen et sted, hvor der ingen skærm er, personligt.\n\nKrypteringen er upåvirket i begge tilfælde. Der er ingen mulighed for at slå beskyttelsen fra."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini kan ikke fjerne skjulte oplysninger fra denne type fil, så den blev ikke sendt. Send en JPEG, PNG, MP4 eller M4A i stedet."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini kan ikke låse sin database op på denne enhed."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini kan lige nu ikke opdage, hvis en ældre kopi af dens data lægges tilbage. Tjek, at telefonen har ledig plads."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini-kontakt-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini kunne ikke starte"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini beder ikke om et telefonnummer. Der er ingen tilmelding, ingen konto og intet centralt register.\n\nDin identitet er et tilfældigt id, der genereres på din telefon. Du deler det med venner ved at scanne hinandens QR-koder personligt. Det er hele parringsforløbet.\n\nDet får du ud af det:\n\n• Intet, som kan kræves udleveret hos et teleselskab.\n• Angreb med SIM-skift mod din konto er ikke mulige, for der er intet nummer at omdirigere.\n• Genbrugte telefonnumre kan ikke arve en andens samtaler.\n\nBegge parter skal scanne hinanden, for at en samtale åbnes. En scanning i kun én retning opretter ikke en session."</string>

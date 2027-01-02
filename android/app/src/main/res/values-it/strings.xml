@@ -296,6 +296,7 @@
     <string name="not_a_contact_card_301fcb">"Non è una scheda contatto"</string>
     <string name="not_now_a0e63d">"Non ora"</string>
     <string name="nothing_to_paste_2076bf">"Niente da incollare"</string>
+    <string name="notifications_are_off_for_ca9848">"Le notifiche di Pizzini sono disattivate: non saprai dei nuovi messaggi."</string>
     <string name="off_ca7981">"Disattivato"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Attivato"</string>
@@ -306,6 +307,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Puoi promuovere ad admin solo chi è nel gruppo da meno tempo di te."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Può farlo solo un admin che è nel gruppo da più tempo."</string>
     <string name="only_this_device_keeps_your_683a7c">"Solo questo dispositivo mantiene il tuo account."</string>
+    <string name="open_notification_settings_c6885c">"Apri le impostazioni di notifica"</string>
     <string name="open_settings_3f9401">"Apri Impostazioni"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Facoltativo. Se inserisci questo codice nella schermata di blocco, Pizzini cancella ogni messaggio, contatto e chiave e si riapre in uno stato vuoto. Usalo se mai qualcuno ti costringesse a sbloccare l’app contro la tua volontà."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Facoltativo. Se impostato, Pizzini chiede questo codice ogni volta che lo apri dopo il tempo di blocco automatico."</string>
@@ -326,6 +328,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini impedisce di catturare il proprio schermo. Android cattura un fotogramma completamente nero al posto delle tue chat, dei contatti o del codice QR. Lo stesso vale per la registrazione dello schermo, per la trasmissione dello schermo a un altro display e per la panoramica delle app recenti, dove Pizzini non mostra alcuna anteprima.\n\nQuesto copre ogni finestra di Pizzini, comprese le sue finestre di dialogo e i suoi menu. Le schermate di altre app che Pizzini apre, come il selettore file di Android, non sono finestre di Pizzini, e Pizzini non può proteggerle.\n\nCiò che questo non può impedire: una seconda fotocamera puntata sul tuo schermo. Nulla su un telefono può farlo. Anche un telefono con root o un sistema modificato può ignorare la protezione. Per le situazioni più a rischio, porta la conversazione in un luogo dove non esiste alcuno schermo, di persona.\n\nLa cifratura non è toccata in nessun caso. Non esiste un interruttore per disattivare la protezione."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini non può rimuovere le informazioni nascoste da questo tipo di file, quindi non è stato inviato. Invia invece un file JPEG, PNG, MP4 o M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini non riesce a sbloccare il proprio database su questo dispositivo."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Al momento Pizzini non può accorgersi se viene ripristinata una copia più vecchia dei suoi dati. Controlla che il telefono abbia spazio libero."</string>
     <string name="pizzini_contact_qr_e1977d">"QR contatto Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Impossibile avviare Pizzini"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini non chiede un numero di telefono. Non c’è registrazione, non c’è un account, non c’è una rubrica centrale.\n\nLa tua identità è un ID casuale generato sul tuo telefono. Lo condividi con gli amici scansionando i rispettivi codici QR di persona. Questo è l’intero processo di abbinamento.\n\nCosa ottieni così:\n\n• Niente da richiedere a un operatore telefonico con un’ordinanza.\n• Gli attacchi di SIM swap contro il tuo account non sono possibili: non c’è un numero da reindirizzare.\n• I numeri di telefono riassegnati non possono ereditare le chat di qualcun altro.\n\nPer sbloccare una chat, entrambe le parti devono scansionarsi a vicenda. Una scansione a senso unico non stabilisce una sessione."</string>

@@ -298,6 +298,7 @@
     <string name="not_a_contact_card_301fcb">"Nu este un card de contact"</string>
     <string name="not_now_a0e63d">"Nu acum"</string>
     <string name="nothing_to_paste_2076bf">"Nimic de lipit"</string>
+    <string name="notifications_are_off_for_ca9848">"Notificările pentru Pizzini sunt dezactivate, așa că nu vei afla de mesajele noi."</string>
     <string name="off_ca7981">"Dezactivat"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Activat"</string>
@@ -308,6 +309,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Puteți numi administrator doar un membru care este în grup de mai puțin timp decât dvs."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Doar un administrator care este în grup de mai mult timp poate face acest lucru."</string>
     <string name="only_this_device_keeps_your_683a7c">"Doar acest dispozitiv păstrează contul dvs."</string>
+    <string name="open_notification_settings_c6885c">"Deschide setările de notificări"</string>
     <string name="open_settings_3f9401">"Deschide Configurări"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Opțional. Dacă introduceți vreodată acest cod pe ecranul de blocare, Pizzini șterge toate mesajele, contactele și cheile și se redeschide într-o stare goală. Folosiți-l dacă vi se cere cu forța să deblocați aplicația împotriva voinței dumneavoastră."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Opțional. Când este setat, Pizzini cere acest cod ori de câte ori îl deschideți după timpul de blocare automată."</string>
@@ -328,6 +330,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blochează capturile de ecran ale propriei aplicații. Android capturează un cadru complet negru în locul conversațiilor, contactelor sau codului dumneavoastră QR. Același lucru este valabil pentru înregistrarea ecranului, pentru transmiterea ecranului către alt afișaj și pentru vizualizarea aplicațiilor recente, unde Pizzini nu afișează nicio previzualizare.\n\nAceasta acoperă fiecare fereastră Pizzini, inclusiv casetele de dialog și meniurile. Ecranele altor aplicații pe care le deschide Pizzini, precum selectorul de fișiere al Android, nu sunt ferestre Pizzini, iar Pizzini nu le poate proteja.\n\nCe nu poate opri: o a doua cameră îndreptată spre ecranul dumneavoastră. Nimic pe un telefon nu poate. Un telefon cu root sau un sistem modificat poate, de asemenea, ignora protecția. Pentru situațiile cu cel mai mare risc, mutați conversația într-un loc unde nu există niciun ecran, față în față.\n\nCriptarea nu este afectată în niciun caz. Nu există un comutator pentru dezactivarea protecției."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini nu poate elimina informațiile ascunse din acest tip de fișier, așa că fișierul nu a fost trimis. Trimiteți în schimb un JPEG, PNG, MP4 sau M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini nu poate debloca baza de date pe acest dispozitiv."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini nu poate observa acum dacă este pusă la loc o copie mai veche a datelor sale. Verifică dacă telefonul are spațiu liber."</string>
     <string name="pizzini_contact_qr_e1977d">"Cod QR de contact Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini nu a putut porni"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini nu cere un număr de telefon. Nu există înscriere, cont sau director central.\n\nIdentitatea dumneavoastră este un ID aleatoriu generat pe telefon. O transmiteți prin scanarea reciprocă a codurilor QR față în față. Aceasta este întreaga procedură de asociere.\n\nCe obțineți astfel:\n\n• Nimic care să poată fi solicitat unui operator de telefonie prin citație.\n• Atacurile SIM-swap împotriva contului nu sunt posibile: nu există un număr de redirecționat.\n• Numerele de telefon reciclate nu pot moșteni conversațiile altcuiva.\n\nAmbele părți trebuie să se scaneze reciproc pentru ca o conversație să se deblocheze. O scanare într-un singur sens nu stabilește o sesiune."</string>

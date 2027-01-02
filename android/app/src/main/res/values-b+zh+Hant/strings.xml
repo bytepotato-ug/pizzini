@@ -292,6 +292,7 @@
     <string name="not_a_contact_card_301fcb">"不是聯絡人名片"</string>
     <string name="not_now_a0e63d">"暫時不要"</string>
     <string name="nothing_to_paste_2076bf">"沒有可貼上的內容"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizzini 的通知已關閉，因此不會告知你有新訊息。"</string>
     <string name="off_ca7981">"關閉"</string>
     <string name="offline_8e2c7a">"離線"</string>
     <string name="on_130011">"開啟"</string>
@@ -302,6 +303,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"你只能將比你晚加入的成員設為管理員。"</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"只有加入群組比你更久的管理員才能執行這項操作。"</string>
     <string name="only_this_device_keeps_your_683a7c">"只有這台裝置會保有你的帳號。"</string>
+    <string name="open_notification_settings_c6885c">"開啟通知設定"</string>
     <string name="open_settings_3f9401">"打開設定"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"選填。如果你在鎖定畫面輸入這組密碼，Pizzini 會清除所有訊息、聯絡人和金鑰，並以空白狀態重新開啟。萬一你被迫違背自己的意願解鎖 App，就可以使用它。"</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"選用。設定後，在自動鎖定時間之後開啟 Pizzini 時，Pizzini 都會要求輸入這組密碼。"</string>
@@ -322,6 +324,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini 會封鎖對自己畫面的截圖。Android 會擷取一片純黑的畫面，而不是你的聊天、聯絡人或 QR Code。螢幕錄影、把畫面投放到其他螢幕，以及最近使用的 App 總覽（Pizzini 不顯示預覽）也一樣。\n\n這涵蓋 Pizzini 的每個視窗，包括它的對話框與選單。Pizzini 開啟的其他 App 的畫面，例如 Android 的檔案選擇器，不是 Pizzini 的視窗，Pizzini 無法保護。\n\n這無法阻止的事：對準你螢幕的第二支相機。手機上沒有任何機制能阻止這件事。已 root 的手機或被修改過的系統，也可以忽略這項保護。在風險最高的情況下，請把對話移到完全沒有螢幕的地方，當面談。\n\n不論哪種情況，加密都不受影響。沒有可以關閉這項保護的開關。"</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini 無法移除這類檔案中的隱藏資訊，因此沒有傳送。請改傳 JPEG、PNG、MP4 或 M4A 檔案。"</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini 無法在這台裝置上解鎖它的資料庫。"</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini 目前無法察覺資料是否被換回較舊的副本。請確認手機還有可用儲存空間。"</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini 聯絡人 QR Code"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini 無法啟動"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini 不會要求電話號碼。沒有註冊，沒有帳號，也沒有中央目錄。\n\n你的身分是在你手機上產生的隨機 ID。你當面互相掃描 QR Code，就能把它分享給朋友。整個配對流程就是這樣。\n\n這帶來的好處：\n\n• 電信業者手上沒有任何資料可供傳喚調閱。\n• 不可能對你的帳號進行 SIM 卡交換攻擊，因為沒有號碼可以被轉接。\n• 被回收再發的電話號碼，無法繼承別人的聊天。\n\n雙方必須互相掃描，聊天才會解鎖。單向掃描不會建立工作階段。"</string>

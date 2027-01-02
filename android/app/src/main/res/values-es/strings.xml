@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"No es una tarjeta de contacto"</string>
     <string name="not_now_a0e63d">"Ahora no"</string>
     <string name="nothing_to_paste_2076bf">"Nada que pegar"</string>
+    <string name="notifications_are_off_for_ca9848">"Las notificaciones de Pizzini están desactivadas, así que no se te avisará de los mensajes nuevos."</string>
     <string name="off_ca7981">"Desactivado"</string>
     <string name="offline_8e2c7a">"sin conexión"</string>
     <string name="on_130011">"Activado"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Solo puedes nombrar admin a miembros que lleven menos tiempo que tú en el grupo."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Solo puede hacerlo una persona admin que lleve más tiempo en el grupo."</string>
     <string name="only_this_device_keeps_your_683a7c">"Solo este dispositivo conserva tu cuenta."</string>
+    <string name="open_notification_settings_c6885c">"Abrir ajustes de notificaciones"</string>
     <string name="open_settings_3f9401">"Abrir Ajustes"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Opcional. Si introduces alguna vez este código en la pantalla de bloqueo, Pizzini borra todos los mensajes, contactos y claves, y se vuelve a abrir vacía. Úsalo si alguna vez te obligan a desbloquear la app contra tu voluntad."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Opcional. Si se define, Pizzini pide este código cada vez que lo abres después del tiempo de bloqueo automático."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini impide que se capture su propia pantalla. Android captura un fotograma completamente negro en lugar de tus chats, contactos o código QR. Lo mismo vale para la grabación de pantalla, para emitir la pantalla a otra pantalla y para la vista de apps recientes, donde Pizzini no muestra vista previa.\n\nEsto abarca cada ventana de Pizzini, incluidos sus diálogos y menús. Las pantallas de otras apps que Pizzini abre, como el selector de archivos de Android, no son ventanas de Pizzini, y Pizzini no puede protegerlas.\n\nLo que esto no puede impedir: una segunda cámara apuntando a tu pantalla. Nada en un teléfono puede. Un teléfono con root o un sistema modificado también puede ignorar la protección. En las situaciones de mayor riesgo, lleva la conversación a un lugar donde no haya ninguna pantalla, en persona.\n\nEl cifrado no se ve afectado en ningún caso. No existe un interruptor para desactivar la protección."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini no puede eliminar la información oculta de este tipo de archivo, así que no se ha enviado. Envía un JPEG, PNG, MP4 o M4A en su lugar."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini no puede desbloquear su base de datos en este dispositivo."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Ahora mismo Pizzini no puede detectar si se restaura una copia antigua de sus datos. Comprueba que el teléfono tenga espacio libre."</string>
     <string name="pizzini_contact_qr_e1977d">"QR de contacto de Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini no pudo iniciarse"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini no pide un número de teléfono. No hay registro, ni cuenta, ni directorio central.\n\nTu identidad es un ID aleatorio generado en tu teléfono. Lo compartes con tus amistades escaneando los códigos QR de la otra parte en persona. Ese es todo el proceso de emparejamiento.\n\nLo que consigues con esto:\n\n• Nada que reclamar judicialmente a un operador de telefonía.\n• Los ataques de SIM swapping contra tu cuenta no son posibles: no hay ningún número que redirigir.\n• Los números de teléfono reciclados no pueden heredar chats ajenos.\n\nAmbas partes deben escanearse mutuamente para que un chat se desbloquee. Un escaneo en un solo sentido no establece una sesión."</string>

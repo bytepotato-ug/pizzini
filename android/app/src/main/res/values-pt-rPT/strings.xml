@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"Não é um cartão de contacto"</string>
     <string name="not_now_a0e63d">"Agora não"</string>
     <string name="nothing_to_paste_2076bf">"Nada para colar"</string>
+    <string name="notifications_are_off_for_ca9848">"As notificações do Pizzini estão desativadas, por isso não será avisado de novas mensagens."</string>
     <string name="off_ca7981">"Desativado"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Ativado"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Só pode promover a admin um membro que esteja no grupo há menos tempo do que você."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Só um admin que esteja no grupo há mais tempo pode fazer isto."</string>
     <string name="only_this_device_keeps_your_683a7c">"Só este dispositivo mantém a sua conta."</string>
+    <string name="open_notification_settings_c6885c">"Abrir definições de notificações"</string>
     <string name="open_settings_3f9401">"Abrir Definições"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Opcional. Se alguma vez introduzir este código no ecrã de bloqueio, o Pizzini apaga todas as mensagens, contactos e chaves e volta a abrir vazio. Use-o se alguma vez lhe exigirem que desbloqueie a app contra a sua vontade."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Opcional. Quando definido, o Pizzini pede este código sempre que o abre depois do tempo de bloqueio automático."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"O Pizzini impede que o seu próprio ecrã seja capturado. O Android captura uma imagem totalmente preta em vez das suas conversas, contactos ou código QR. O mesmo se aplica à gravação de ecrã, à transmissão do ecrã para outro ecrã e à vista de apps recentes, onde o Pizzini não mostra pré-visualização.\n\nIsto abrange todas as janelas do Pizzini, incluindo as suas caixas de diálogo e menus. Os ecrãs de outras apps que o Pizzini abre, como o seletor de ficheiros do Android, não são janelas do Pizzini, e o Pizzini não as pode proteger.\n\nO que isto não consegue impedir: uma segunda câmara apontada ao seu ecrã. Nada num telemóvel o consegue. Um telemóvel com root ou um sistema modificado também pode ignorar a proteção. Nas situações de maior risco, leve a conversa para um local onde não exista nenhum ecrã, em pessoa.\n\nA cifragem não é afetada em nenhum dos casos. Não existe um interruptor para desativar a proteção."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"O Pizzini não consegue remover as informações ocultas deste tipo de ficheiro, pelo que não foi enviado. Envie antes um JPEG, PNG, MP4 ou M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"O Pizzini não consegue desbloquear a sua base de dados neste dispositivo."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"De momento, o Pizzini não consegue detetar se for reposta uma cópia antiga dos seus dados. Verifique se o telefone tem espaço livre."</string>
     <string name="pizzini_contact_qr_e1977d">"Código QR de contacto do Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"O Pizzini não conseguiu arrancar"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"O Pizzini não pede número de telefone. Não há inscrição, nem conta, nem diretório central.\n\nA sua identidade é um ID aleatório gerado no seu telemóvel. Partilha-o com as pessoas que conhece, lendo os códigos QR umas das outras, pessoalmente. É todo o processo de emparelhamento.\n\nO que isto lhe dá:\n\n• Nada que possa ser exigido por via judicial a um operador móvel.\n• Os ataques de troca de SIM contra a sua conta não são possíveis, porque não há nenhum número a redirecionar.\n• Números de telefone reciclados não podem herdar as conversas de outra pessoa.\n\nAs duas partes têm de ler o código QR uma da outra para a conversa ser desbloqueada. Uma leitura num só sentido não estabelece uma sessão."</string>

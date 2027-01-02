@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"Carte de contact non valide"</string>
     <string name="not_now_a0e63d">"Pas maintenant"</string>
     <string name="nothing_to_paste_2076bf">"Rien à coller"</string>
+    <string name="notifications_are_off_for_ca9848">"Les notifications de Pizzini sont désactivées : vous ne serez pas averti des nouveaux messages."</string>
     <string name="off_ca7981">"Désactivé"</string>
     <string name="offline_8e2c7a">"hors ligne"</string>
     <string name="on_130011">"Activé"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Vous ne pouvez promouvoir admin qu’un membre plus récent que vous dans le groupe."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Seul un admin présent dans le groupe depuis plus longtemps peut faire cela."</string>
     <string name="only_this_device_keeps_your_683a7c">"Seul cet appareil garde votre compte."</string>
+    <string name="open_notification_settings_c6885c">"Ouvrir les réglages de notification"</string>
     <string name="open_settings_3f9401">"Ouvrir les Réglages"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Facultatif. Si vous saisissez un jour ce code sur l’écran de verrouillage, Pizzini efface chaque message, contact et clé, et se rouvre à vide. À utiliser si on vous force un jour à déverrouiller l’app contre votre gré."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Facultatif. Lorsqu’il est défini, Pizzini demande ce code chaque fois que vous l’ouvrez après le délai de verrouillage automatique."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini bloque les captures d’écran de lui-même. Android capture une image entièrement noire à la place de vos discussions, de vos contacts ou de votre QR code. Il en va de même pour l’enregistrement d’écran, pour la diffusion de l’écran vers un autre affichage et pour l’aperçu des apps récentes, où Pizzini n’affiche aucun aperçu.\n\nCela couvre chaque fenêtre de Pizzini, y compris ses boîtes de dialogue et ses menus. Les écrans d’autres apps que Pizzini ouvre, comme le sélecteur de fichiers d’Android, ne sont pas des fenêtres de Pizzini, et Pizzini ne peut pas les protéger.\n\nCe que cela ne peut pas empêcher : un second appareil photo braqué sur votre écran. Rien sur un téléphone ne le peut. Un téléphone rooté ou un système modifié peut aussi ignorer la protection. Dans les situations les plus à risque, déplacez la conversation vers un endroit sans aucun écran, en personne.\n\nLe chiffrement n’est affecté dans aucun cas. Il n’existe aucun réglage pour désactiver la protection."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini ne peut pas supprimer les informations cachées de ce type de fichier : il n’a donc pas été envoyé. Envoyez plutôt un fichier JPEG, PNG, MP4 ou M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini ne peut pas déverrouiller sa base de données sur cet appareil."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini ne peut pas détecter pour le moment si une ancienne copie de ses données est remise en place. Vérifiez qu’il reste de l’espace sur le téléphone."</string>
     <string name="pizzini_contact_qr_e1977d">"QR code de contact Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini n’a pas pu démarrer"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini ne demande pas de numéro de téléphone. Il n’y a ni inscription, ni compte, ni annuaire central.\n\nVotre identité est un identifiant aléatoire généré sur votre téléphone. Vous le partagez avec vos proches en scannant mutuellement vos QR codes en personne. Voilà tout l’appairage.\n\nCe que cela vous apporte :\n\n• Rien à réclamer à un opérateur téléphonique par voie judiciaire.\n• Les attaques par échange de SIM contre votre compte sont impossibles : il n’y a pas de numéro à rediriger.\n• Un numéro de téléphone recyclé ne peut pas hériter des discussions d’une autre personne.\n\nLes deux personnes doivent se scanner mutuellement pour qu’une discussion s’ouvre. Un scan à sens unique n’établit pas de session."</string>

@@ -69,6 +69,8 @@ fun PushSection(graph: AppGraph) {
         }
         Text(stringResource(R.string.wakes_pizzini_when_a_message_is_c6b6e9), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
 
+        NotificationHint(wanted = ui.status != PushStatus.OFF)
+
         if (ui.status != PushStatus.OFF) {
             val chosen = ui.distributors.firstOrNull { it.pkg == ui.chosen }
             chosen?.let {

@@ -42,11 +42,10 @@ object Notifications {
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
-        try {
-            context.getSystemService(NotificationManager::class.java).notify(ID_MESSAGE, n)
-        } catch (e: SecurityException) {
-            // POST_NOTIFICATIONS was refused: the user chose not to see any.
-        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        // Refused or switched off: `notify` would drop it without a word. The settings screen says so (ui/NotificationHint.kt).
+        if (!manager.areNotificationsEnabled()) return
+        manager.notify(ID_MESSAGE, n)
     }
 
     /** The short notification of the wake-up sync service (Android requires one while a foreground service runs). */

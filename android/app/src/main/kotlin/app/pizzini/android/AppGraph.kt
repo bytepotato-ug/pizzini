@@ -129,6 +129,16 @@ class AppGraph(private val app: Application) {
 
     /** The counter outside the database (rollback detection, security/RollbackCounter.kt). */
     private var rollbackCounter: RollbackCounterFile? = null
+    private val _counterWarning = MutableStateFlow(false)
+
+    /** The counter that detects a restored older database can not be written at the moment. */
+    val counterWarning: StateFlow<Boolean> = _counterWarning.asStateFlow()
+
+    private fun refreshCounterWarning() {
+        _counterWarning.value = rollbackCounter?.failing == true ||
+            runCatching { storage?.database?.rollbackStatus()?.counterFailing == true }.getOrDefault(false)
+    }
+
     private val _rollbackNotice = MutableStateFlow(false)
 
     /**
@@ -317,6 +327,7 @@ class AppGraph(private val app: Application) {
             if (runCatching { relaxKeys(w) }.getOrDefault(false)) _keyMoveNotice.value = true
             val s = o.storage
             _rollbackNotice.value = runCatching { s.database?.rollbackStatus()?.noticePending == true }.getOrDefault(false)
+            _counterWarning.value = counter.failing || runCatching { s.database?.rollbackStatus()?.counterFailing == true }.getOrDefault(false)
             _storageNotice.value = o.mode == StorageMode.INTERIM && o.importError != null
             trust = loadTrust()
             if (!s.hasIdentity()) {
@@ -583,6 +594,7 @@ class AppGraph(private val app: Application) {
                 // Backgrounded: the epoch of the rollback counter ends here (an older copy of the data directory cannot be verified any more).
                 rollbackCounter?.rotate()
             }
+            refreshCounterWarning()
         }
     }
 

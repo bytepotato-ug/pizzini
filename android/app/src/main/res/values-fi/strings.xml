@@ -296,6 +296,7 @@
     <string name="not_a_contact_card_301fcb">"Ei ole yhteystietokortti"</string>
     <string name="not_now_a0e63d">"Ei nyt"</string>
     <string name="nothing_to_paste_2076bf">"Ei mitään liitettävää"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizzinin ilmoitukset ovat pois päältä, joten et saa tietoa uusista viesteistä."</string>
     <string name="off_ca7981">"Pois"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Päällä"</string>
@@ -306,6 +307,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Voit ylentää ylläpitäjäksi vain jäsenen, joka on liittynyt ryhmään sinua myöhemmin."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Vain ylläpitäjä, joka on ollut ryhmässä pidempään, voi tehdä tämän."</string>
     <string name="only_this_device_keeps_your_683a7c">"Vain tämä laite säilyttää tilisi."</string>
+    <string name="open_notification_settings_c6885c">"Avaa ilmoitusasetukset"</string>
     <string name="open_settings_3f9401">"Avaa Asetukset"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Valinnainen. Jos joskus syötät tämän pääsykoodin lukitusnäytöllä, Pizzini pyyhkii jokaisen viestin, yhteystiedon ja avaimen ja avautuu tyhjään tilaan. Käytä sitä, jos sinut joskus pakotetaan avaamaan sovellus tahtosi vastaisesti."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Valinnainen. Kun tämä on asetettu, Pizzini pyytää tätä pääsykoodia aina, kun avaat sen automaattisen lukituksen ajan jälkeen."</string>
@@ -326,6 +328,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini estää kuvakaappaukset itsestään. Android tallentaa keskustelujesi, yhteystietojesi tai QR-koodisi sijaan tasaisen mustan ruudun. Sama koskee näytön tallennusta, näytön lähettämistä toiselle näytölle ja viimeisimpien sovellusten yleisnäkymää, jossa Pizzini ei näytä esikatselua.\n\nTämä kattaa jokaisen Pizzinin ikkunan, myös sen valintaikkunat ja valikot. Muiden sovellusten näytöt, jotka Pizzini avaa, kuten Androidin tiedostonvalitsin, eivät ole Pizzinin ikkunoita, eikä Pizzini voi suojata niitä.\n\nMitä tämä ei voi estää: toista kameraa, joka on suunnattu näyttöösi. Mikään puhelimessa ei voi. Roottattu puhelin tai muokattu järjestelmä voi myös ohittaa suojauksen. Suurimman riskin tilanteissa vie keskustelu paikkaan, jossa ei ole näyttöä, kasvokkain.\n\nSalaukseen tällä ei ole vaikutusta kummassakaan tapauksessa. Suojausta ei voi kytkeä pois päältä."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini ei voi poistaa piilotietoja tällaisesta tiedostosta, joten sitä ei lähetetty. Lähetä sen sijaan JPEG-, PNG-, MP4- tai M4A-tiedosto."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini ei voi avata tietokantaansa tällä laitteella."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini ei juuri nyt huomaa, jos vanhempi kopio sen tiedoista palautetaan. Tarkista, että puhelimessa on vapaata tilaa."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzinin yhteystieto-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzinia ei voitu käynnistää"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini ei kysy puhelinnumeroa. Ei rekisteröitymistä, ei tiliä, ei keskitettyä hakemistoa.\n\nIdentiteettisi on satunnainen tunnus, joka luodaan puhelimessasi. Jaat sen ystävillesi skannaamalla toistenne QR-koodit kasvokkain. Siinä kaikki, mitä yhdistäminen vaatii.\n\nTämä tuo mukanaan:\n\n• Puhelinoperaattorilta ei ole mitään, mitä viranomainen voisi vaatia luovutettavaksi.\n• SIM-kortin kaappaushyökkäykset tiliäsi vastaan eivät ole mahdollisia, koska ei ole numeroa, jonka voisi ohjata uudelleen.\n• Kierrätetyt puhelinnumerot eivät voi periä toisen ihmisen keskusteluja.\n\nMolempien on skannattava toistensa koodit, jotta keskustelu avautuu. Yksipuolinen skannaus ei muodosta istuntoa."</string>

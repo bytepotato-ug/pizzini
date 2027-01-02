@@ -298,6 +298,7 @@
     <string name="not_a_contact_card_301fcb">"Not a contact card"</string>
     <string name="not_now_a0e63d">"Not now"</string>
     <string name="nothing_to_paste_2076bf">"Nothing to paste"</string>
+    <string name="notifications_are_off_for_ca9848">"Notifications are off for Pizzini, so you won’t be told about new messages."</string>
     <string name="off_ca7981">"Off"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"On"</string>
@@ -308,6 +309,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Only a newer member can be made admin by you."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Only an admin who has been in the group longer can do this."</string>
     <string name="only_this_device_keeps_your_683a7c">"Only this device keeps your account."</string>
+    <string name="open_notification_settings_c6885c">"Open notification settings"</string>
     <string name="open_settings_3f9401">"Open Settings"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Optional. If you ever enter this passcode at the lock screen, Pizzini wipes every message, contact, and key, and re-opens to an empty state. Use it if you're ever forced to unlock the app against your will."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Optional. When set, Pizzini asks for this passcode whenever you open it after the auto-lock time."</string>
@@ -328,6 +330,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blocks screenshots of itself. Android captures a solid black frame instead of your chats, contacts, or QR code. The same applies to screen recording, to casting the screen to another display, and to the recent apps overview, where Pizzini shows no preview.\n\nThis covers every Pizzini window, including its dialogs and menus. Screens of other apps that Pizzini opens, such as Android's file picker, are not Pizzini's windows, and Pizzini cannot protect them.\n\nWhat this can't stop: a second camera pointed at your screen. Nothing on a phone can. A rooted phone or a modified system can also ignore the protection. For the highest-risk situations, take the conversation somewhere no screen exists, in person.\n\nEncryption is unaffected either way. There is no switch to turn the protection off."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini can't unlock its database on this device."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini contact QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini couldn't start"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini doesn't ask for a phone number. There's no signup, no account, no central directory.\n\nYour identity is a random ID generated on your phone. You share it with friends by scanning each other's QR codes in person. That's the whole pairing flow.\n\nWhat this gets you:\n\n• Nothing to subpoena from a phone carrier.\n• SIM-swap attacks against your account aren't possible — there's no number to redirect.\n• Recycled phone numbers can't inherit someone else's chats.\n\nBoth sides must scan each other for a chat to unlock. A one-way scan does not establish a session."</string>

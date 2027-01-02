@@ -11,6 +11,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+/** No answer counts as a failure: a code for a service nobody can find would only run into the other phone's timeout. */
+fun requireRegistered(answered: Boolean, errorCode: Int?) {
+    check(answered && errorCode == null) { "the service could not be registered" }
+}
+
 /**
  * Which of the names seen on the network to try next. The exact name of the transfer comes first. Android renames a service
  * whose name is taken to "name (2)", so those count too, but only once the exact one had its chance; a candidate that was tried
@@ -63,8 +68,13 @@ class NsdDiscovery(context: Context) : Discovery {
         }
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
         // The registration is asynchronous; the QR code may be shown a moment before it is complete, so wait a little but do not block for long.
-        registered.await(5, TimeUnit.SECONDS)
-        if (failed.get() != null) throw IllegalStateException("the service could not be registered")
+        val answered = registered.await(5, TimeUnit.SECONDS)
+        try {
+            requireRegistered(answered, failed.get())
+        } catch (e: IllegalStateException) {
+            runCatching { nsd.unregisterService(listener) }
+            throw e
+        }
         return Discovery.Withdrawal { runCatching { nsd.unregisterService(listener) } }
     }
 

@@ -78,6 +78,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
 
     val storageNotice by graph.storageNotice.collectAsState()
     val rollbackNotice by graph.rollbackNotice.collectAsState()
+    val counterWarning by graph.counterWarning.collectAsState()
     val backgroundFailed by graph.failures.failed.collectAsState()
     val lockResetNotice by graph.lockResetNotice.collectAsState()
     val keyMoveNotice by graph.keyMoveNotice.collectAsState()
@@ -90,6 +91,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
             engine,
             storageNotice = storageNotice,
             backgroundFailed = backgroundFailed,
+            counterWarning = counterWarning,
             rollbackNotice = rollbackNotice,
             onRollbackNoticeSeen = graph::acknowledgeRollbackNotice,
             lockResetNotice = lockResetNotice,

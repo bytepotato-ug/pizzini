@@ -639,6 +639,9 @@
     "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Warning line in the chat list and in Settings, Security. A best effort check, no guarantee either way. 'Rooted' is the Android term.",
     "This file could not be saved on this phone. Ask the sender to send it again.": "In a chat, on the tile of a received file or voice message whose content could not be written to the phone.",
     "Added from your other device. Not verified here.": "System line in the chat of a contact that was added on another device of this account.",
-    "Something went wrong in the background. Close Pizzini and open it again.": "Calm notice on the chat list when background work of the app failed."
+    "Something went wrong in the background. Close Pizzini and open it again.": "Calm notice on the chat list when background work of the app failed.",
+    "Notifications are off for Pizzini, so you won’t be told about new messages.": "Settings screen, under an option that relies on notifications, while Android blocks the app's notifications.",
+    "Open notification settings": "Button that opens the system notification settings of the app.",
+    "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Warning on the chat list while the rollback protection can not be written."
   }
 }

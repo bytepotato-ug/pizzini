@@ -292,6 +292,7 @@
     <string name="not_a_contact_card_301fcb">"연락처 카드가 아니에요"</string>
     <string name="not_now_a0e63d">"나중에"</string>
     <string name="nothing_to_paste_2076bf">"붙여넣을 내용 없음"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizzini 알림이 꺼져 있어 새 메시지를 알려 드릴 수 없습니다."</string>
     <string name="off_ca7981">"꺼짐"</string>
     <string name="offline_8e2c7a">"오프라인"</string>
     <string name="on_130011">"켜짐"</string>
@@ -302,6 +303,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"나보다 나중에 들어온 멤버만 관리자로 지정할 수 있어요."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"그룹에 더 오래 있었던 관리자만 할 수 있어요."</string>
     <string name="only_this_device_keeps_your_683a7c">"이 기기만 계정을 유지해요."</string>
+    <string name="open_notification_settings_c6885c">"알림 설정 열기"</string>
     <string name="open_settings_3f9401">"설정 열기"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"선택 사항이에요. 잠금 화면에서 이 암호를 입력하면 Pizzini가 모든 메시지, 연락처, 키를 삭제하고 빈 상태로 다시 열려요. 원하지 않는데 강제로 앱 잠금을 풀어야 하는 상황에 대비해 쓰세요."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"선택 사항이에요. 설정해 두면 자동 잠금 시간이 지난 뒤 Pizzini를 열 때마다 이 암호를 요청해요."</string>
@@ -322,6 +324,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini는 자신의 화면에 대한 스크린샷을 차단해요. Android는 내 대화, 연락처, QR 코드 대신 새까만 화면을 캡처해요. 화면 녹화, 다른 디스플레이로의 화면 전송, 최근 앱 목록(Pizzini는 미리보기를 표시하지 않아요)도 마찬가지예요.\n\n이 보호는 대화상자와 메뉴를 포함한 Pizzini의 모든 창에 적용돼요. Pizzini가 여는 다른 앱의 화면, 예를 들어 Android의 파일 선택기는 Pizzini의 창이 아니므로 Pizzini가 보호할 수 없어요.\n\n막지 못하는 것: 내 화면을 향한 다른 카메라예요. 휴대전화에서는 그 무엇도 이를 막을 수 없어요. 루팅한 휴대전화나 변조된 시스템도 이 보호를 무시할 수 있어요. 위험도가 가장 높은 상황에서는 화면이 전혀 없는 곳으로 가서, 직접 만나 대화하세요.\n\n어느 경우든 암호화에는 영향이 없어요. 이 보호를 끄는 스위치는 없어요."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"이 형식의 파일에서는 숨겨진 정보를 제거할 수 없어서 보내지 않았어요. 대신 JPEG, PNG, MP4, M4A 파일을 보내세요."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini가 이 기기에서 데이터베이스를 열 수 없어요."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"지금은 Pizzini 데이터의 이전 사본이 되돌려져도 알아챌 수 없습니다. 휴대전화에 저장 공간이 남아 있는지 확인하세요."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini 연락처 QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini를 시작하지 못했어요"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini는 전화번호를 요구하지 않아요. 가입도, 계정도, 중앙 디렉터리도 없어요.\n\n내 신원은 내 휴대폰에서 만든 임의의 ID예요. 직접 만나 서로의 QR 코드를 스캔해서 친구와 공유해요. 페어링 과정은 이게 전부예요.\n\n이렇게 하면 얻는 것:\n\n• 통신사에 제출을 요구할 정보가 없어요.\n• 계정에 대한 SIM 스와프 공격이 불가능해요. 돌릴 번호가 없으니까요.\n• 재사용된 전화번호가 다른 사람의 대화를 물려받을 수 없어요.\n\n대화가 열리려면 양쪽이 서로를 스캔해야 해요. 한쪽만 스캔해서는 세션이 만들어지지 않아요."</string>

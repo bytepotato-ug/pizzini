@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"Kişi kartı değil"</string>
     <string name="not_now_a0e63d">"Şimdi değil"</string>
     <string name="nothing_to_paste_2076bf">"Yapıştırılacak bir şey yok"</string>
+    <string name="notifications_are_off_for_ca9848">"Pizzini bildirimleri kapalı, bu yüzden yeni mesajlardan haberiniz olmayacak."</string>
     <string name="off_ca7981">"Kapalı"</string>
     <string name="offline_8e2c7a">"çevrimdışı"</string>
     <string name="on_130011">"Açık"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Yalnızca gruba sizden sonra katılan bir üyeyi yönetici yapabilirsiniz."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Bunu yalnızca daha uzun süredir grupta olan bir yönetici yapabilir."</string>
     <string name="only_this_device_keeps_your_683a7c">"Hesabınızı yalnızca bu cihaz korur."</string>
+    <string name="open_notification_settings_c6885c">"Bildirim ayarlarını aç"</string>
     <string name="open_settings_3f9401">"Ayarlar’ı aç"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"İsteğe bağlı. Bu parolayı kilit ekranında girerseniz Pizzini her mesajı, kişiyi ve anahtarı siler ve boş bir durumda yeniden açılır. Uygulamanın kilidini isteğiniz dışında açmaya zorlanırsanız kullanın."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"İsteğe bağlı. Ayarlandığında Pizzini, otomatik kilit süresinden sonra her açışınızda bu parolayı ister."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini kendisinin ekran görüntülerini engeller. Android, sohbetleriniz, kişileriniz veya QR kodunuz yerine düz siyah bir kare yakalar. Aynı şey ekran kaydı, ekranı başka bir görüntüleme cihazına yansıtma ve Pizzini’nin önizleme göstermediği son uygulamalar genel bakışı için de geçerlidir.\n\nBu, iletişim kutuları ve menüleri dahil Pizzini’nin her penceresini kapsar. Pizzini’nin açtığı başka uygulamaların ekranları, örneğin Android’in dosya seçicisi, Pizzini’nin pencereleri değildir ve Pizzini onları koruyamaz.\n\nBunun engelleyemediği şey: ekranınıza çevrilmiş ikinci bir kamera. Bir telefondaki hiçbir şey bunu engelleyemez. Root’lu bir telefon veya değiştirilmiş bir sistem de korumayı yok sayabilir. En yüksek riskli durumlarda, konuşmayı ekranın olmadığı bir yere, yüz yüze taşıyın.\n\nŞifreleme her iki durumda da etkilenmez. Korumayı kapatacak bir anahtar yoktur."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini bu tür dosyalardaki gizli bilgileri kaldıramadığı için dosya gönderilmedi. Bunun yerine JPEG, PNG, MP4 veya M4A gönderin."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini, veritabanının kilidini bu cihazda açamıyor."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini şu anda verilerinin eski bir kopyası geri yüklenirse bunu fark edemiyor. Telefonda boş alan olduğundan emin olun."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini kişi QR kodu"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini başlatılamadı"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini telefon numarası istemez. Kayıt yok, hesap yok, merkezi dizin yok.\n\nKimliğiniz telefonunuzda üretilen rastgele bir kimliktir. Bunu arkadaşlarınızla yüz yüze birbirinizin QR kodlarını tarayarak paylaşırsınız. Eşleştirme akışının tamamı budur.\n\nBunun size sağladıkları:\n\n• Bir telefon operatöründen celp edilecek bir şey yoktur.\n• Hesabınıza yönelik SIM değiştirme saldırıları mümkün değildir: yönlendirilecek bir numara yoktur.\n• Geri dönüştürülmüş telefon numaraları başkasının sohbetlerini devralamaz.\n\nBir sohbetin açılması için iki taraf da birbirini taramalıdır. Tek yönlü bir tarama oturum kurmaz."</string>

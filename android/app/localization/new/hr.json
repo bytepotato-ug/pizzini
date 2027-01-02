@@ -97,5 +97,8 @@
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Ovaj je telefon možda rootan. Aplikacije s root ovlastima mogu čitati ono što Pizzini prikazuje i pohranjuje. Ova provjera može nešto propustiti i može pogriješiti.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Ovu datoteku nije bilo moguće spremiti na telefon. Zamolite pošiljatelja da je pošalje ponovno.",
   "Added from your other device. Not verified here.": "Dodano s vašeg drugog uređaja. Ovdje nije provjereno.",
-  "Something went wrong in the background. Close Pizzini and open it again.": "Nešto je pošlo po zlu u pozadini. Zatvorite Pizzini i ponovno ga otvorite."
+  "Something went wrong in the background. Close Pizzini and open it again.": "Nešto je pošlo po zlu u pozadini. Zatvorite Pizzini i ponovno ga otvorite.",
+  "Notifications are off for Pizzini, so you won’t be told about new messages.": "Obavijesti za Pizzini su isključene pa nećete saznati za nove poruke.",
+  "Open notification settings": "Otvori postavke obavijesti",
+  "Pizzini can’t currently notice if an older copy of its data is put back. Check that the phone has free storage.": "Pizzini trenutno ne može primijetiti ako se vrati starija kopija njegovih podataka. Provjerite ima li telefon slobodnog prostora."
 }

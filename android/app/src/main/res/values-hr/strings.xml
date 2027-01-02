@@ -298,6 +298,7 @@
     <string name="not_a_contact_card_301fcb">"Nije kontaktna kartica"</string>
     <string name="not_now_a0e63d">"Ne sada"</string>
     <string name="nothing_to_paste_2076bf">"Nema ničega za lijepljenje"</string>
+    <string name="notifications_are_off_for_ca9848">"Obavijesti za Pizzini su isključene pa nećete saznati za nove poruke."</string>
     <string name="off_ca7981">"Isključeno"</string>
     <string name="offline_8e2c7a">"izvan mreže"</string>
     <string name="on_130011">"Uključeno"</string>
@@ -308,6 +309,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Za administratora možete postaviti samo člana koji je u grupi kraće od vas."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"To može samo administrator koji je u grupi dulje."</string>
     <string name="only_this_device_keeps_your_683a7c">"Samo ovaj uređaj zadržava vaš račun."</string>
+    <string name="open_notification_settings_c6885c">"Otvori postavke obavijesti"</string>
     <string name="open_settings_3f9401">"Otvori Postavke"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Neobavezno. Ako ikad unesete ovu šifru na zaslonu zaključavanja, Pizzini briše svaku poruku, kontakt i ključ te se ponovno otvara u praznom stanju. Koristite je ako vas ikad netko prisili da otključate aplikaciju protiv svoje volje."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Neobavezno. Kad je postavljena, Pizzini traži ovu šifru svaki put kad ga otvorite nakon vremena automatskog zaključavanja."</string>
@@ -328,6 +330,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokira snimke vlastitog zaslona. Android umjesto vaših razgovora, kontakata ili QR koda bilježi potpuno crn kadar. Isto vrijedi za snimanje zaslona, emitiranje zaslona na drugi zaslon i pregled nedavnih aplikacija, u kojem Pizzini ne prikazuje pregled.\n\nTo obuhvaća svaki prozor aplikacije Pizzini, uključujući njezine dijaloge i izbornike. Zasloni drugih aplikacija koje Pizzini otvara, na primjer Androidov odabirač datoteka, nisu prozori aplikacije Pizzini i Pizzini ih ne može zaštititi.\n\nŠto ovo ne može zaustaviti: drugu kameru usmjerenu na vaš zaslon. To na telefonu ne može zaustaviti ništa. Telefon s rootom ili izmijenjen sustav također mogu zanemariti zaštitu. U situacijama najvećeg rizika razgovor preselite tamo gdje nema zaslona, osobno.\n\nŠifriranje time nije dotaknuto. Ne postoji prekidač kojim bi se zaštita isključila."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini iz ove vrste datoteke ne može ukloniti skrivene podatke, pa datoteka nije poslana. Umjesto toga pošaljite JPEG, PNG, MP4 ili M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini ne može otključati svoju bazu podataka na ovom uređaju."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini trenutno ne može primijetiti ako se vrati starija kopija njegovih podataka. Provjerite ima li telefon slobodnog prostora."</string>
     <string name="pizzini_contact_qr_e1977d">"QR kod kontakta za Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini se nije mogao pokrenuti"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini ne traži telefonski broj. Nema registracije, nema računa, nema središnjeg imenika.\n\nVaš identitet je nasumični ID generiran na vašem telefonu. Dijelite ga s prijateljima tako da uživo skenirate QR kodove jedni drugih. To je cijeli postupak povezivanja.\n\nŠto time dobivate:\n\n• Nema ničega što bi se moglo zatražiti sudskim putem od telefonskog operatera.\n• Napadi zamjenom SIM kartice na vaš račun nisu mogući: nema broja koji bi se preusmjerio.\n• Reciklirani telefonski brojevi ne mogu naslijediti tuđe razgovore.\n\nZa otključavanje razgovora obje strane moraju skenirati jedna drugu. Jednosmjerno skeniranje ne uspostavlja sesiju."</string>

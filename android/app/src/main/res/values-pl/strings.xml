@@ -301,6 +301,7 @@
     <string name="not_a_contact_card_301fcb">"To nie jest karta kontaktu"</string>
     <string name="not_now_a0e63d">"Nie teraz"</string>
     <string name="nothing_to_paste_2076bf">"Nie ma czego wkleić"</string>
+    <string name="notifications_are_off_for_ca9848">"Powiadomienia Pizzini są wyłączone, więc nie dowiesz się o nowych wiadomościach."</string>
     <string name="off_ca7981">"Wył."</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Wł."</string>
@@ -311,6 +312,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Możesz mianować administratorem tylko członka, który jest w grupie krócej niż ty."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Może to zrobić tylko administrator, który jest w grupie dłużej."</string>
     <string name="only_this_device_keeps_your_683a7c">"Tylko to urządzenie zachowuje twoje konto."</string>
+    <string name="open_notification_settings_c6885c">"Otwórz ustawienia powiadomień"</string>
     <string name="open_settings_3f9401">"Otwórz Ustawienia"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Opcjonalnie. Jeśli kiedykolwiek wpiszesz ten kod na ekranie blokady, Pizzini wymaże każdą wiadomość, kontakt i klucz i otworzy się jako pusta aplikacja. Użyj go, gdyby ktoś zmuszał cię do odblokowania aplikacji wbrew twojej woli."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Opcjonalne. Po ustawieniu Pizzini prosi o ten kod przy każdym otwarciu po czasie automatycznej blokady."</string>
@@ -331,6 +333,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"Pizzini blokuje zrzuty ekranu samego siebie. Android zamiast twoich czatów, kontaktów czy kodu QR zapisuje jednolicie czarną klatkę. To samo dotyczy nagrywania ekranu, przesyłania obrazu na inny wyświetlacz i przeglądu ostatnich aplikacji, w którym Pizzini nie pokazuje podglądu.\n\nObejmuje to każde okno Pizzini, także jego okna dialogowe i menu. Ekrany innych aplikacji, które Pizzini otwiera, na przykład selektor plików Androida, nie są oknami Pizzini, więc Pizzini nie może ich chronić.\n\nCzego to nie powstrzyma: drugiego aparatu skierowanego na twój ekran. Żadna funkcja telefonu tego nie powstrzyma. Telefon z rootem albo zmodyfikowany system też mogą zignorować tę ochronę. W sytuacjach największego ryzyka przenieś rozmowę w miejsce bez żadnego ekranu, na żywo.\n\nSzyfrowanie pozostaje bez zmian w obu przypadkach. Nie ma przełącznika, który wyłączałby tę ochronę."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"Pizzini nie potrafi usunąć ukrytych informacji z tego rodzaju pliku, więc go nie wysłano. Wyślij zamiast niego JPEG, PNG, MP4 lub M4A."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"Pizzini nie może odblokować swojej bazy danych na tym urządzeniu."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"Pizzini nie może teraz wykryć przywrócenia starszej kopii swoich danych. Sprawdź, czy w telefonie jest wolne miejsce."</string>
     <string name="pizzini_contact_qr_e1977d">"Kod QR kontaktu Pizzini"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"Pizzini nie mogła się uruchomić"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"Pizzini nie prosi o numer telefonu. Nie ma rejestracji, konta ani centralnego katalogu.\n\nTwoją tożsamością jest losowy identyfikator wygenerowany na twoim telefonie. Przekazujesz go znajomym, skanując osobiście nawzajem swoje kody QR. To cały proces parowania.\n\nCo to daje:\n\n• Nie ma czego zażądać od operatora sieci komórkowej nakazem sądowym.\n• Ataki SIM-swap na twoje konto nie są możliwe, bo nie ma numeru do przekierowania.\n• Ponownie przydzielone numery telefonów nie mogą odziedziczyć cudzych czatów.\n\nAby czat się odblokował, obie strony muszą zeskanować nawzajem swoje kody. Skan jednostronny nie ustanawia sesji."</string>

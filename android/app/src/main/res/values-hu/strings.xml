@@ -295,6 +295,7 @@
     <string name="not_a_contact_card_301fcb">"Nem névjegykártya"</string>
     <string name="not_now_a0e63d">"Most nem"</string>
     <string name="nothing_to_paste_2076bf">"Nincs mit beilleszteni"</string>
+    <string name="notifications_are_off_for_ca9848">"A Pizzini értesítései ki vannak kapcsolva, ezért nem fogsz értesülni az új üzenetekről."</string>
     <string name="off_ca7981">"Ki"</string>
     <string name="offline_8e2c7a">"offline"</string>
     <string name="on_130011">"Be"</string>
@@ -305,6 +306,7 @@
     <string name="only_a_newer_member_can_be_made_1fa0c0">"Csak olyan tagot tehet adminná, aki Önnél később csatlakozott."</string>
     <string name="only_an_admin_who_has_been_in_d65e24">"Ezt csak olyan admin teheti meg, aki régebb óta tagja a csoportnak."</string>
     <string name="only_this_device_keeps_your_683a7c">"Csak ez az eszköz tartja meg az Ön fiókját."</string>
+    <string name="open_notification_settings_c6885c">"Értesítési beállítások megnyitása"</string>
     <string name="open_settings_3f9401">"Beállítások megnyitása"</string>
     <string name="optional_if_you_ever_enter_this_1aa9ca">"Nem kötelező. Ha ezt a jelkódot valaha megadja a zárolási képernyőn, a Pizzini minden üzenetet, névjegyet és kulcsot töröl, és üres állapotban nyílik meg újra. Arra az esetre használja, ha valaki az akarata ellenére kényszerítené az alkalmazás feloldására."</string>
     <string name="optional_when_set_pizzini_asks_9fbba1">"Opcionális. Ha beállítja, a Pizzini az automatikus zárolási idő után minden megnyitáskor kéri ezt a jelkódot."</string>
@@ -325,6 +327,7 @@
     <string name="pizzini_blocks_screenshots_of_ede6cc">"A Pizzini letiltja a saját képernyőképeit. Az Android a csevegései, a névjegyei vagy a QR-kódja helyett egyszínű fekete képkockát rögzít. Ugyanez vonatkozik a képernyőfelvételre, a képernyő másik kijelzőre tükrözésére és a legutóbbi alkalmazások áttekintésére, ahol a Pizzini nem mutat előnézetet.\n\nEz a Pizzini minden ablakára vonatkozik, a párbeszédpaneleket és a menüket is beleértve. Más alkalmazások képernyői, amelyeket a Pizzini megnyit, például az Android fájlválasztója, nem a Pizzini ablakai, és a Pizzini nem tudja őket védeni.\n\nAmit ez nem tud megakadályozni: egy második kamerát, amely a képernyőjére néz. A telefonon semmi sem tudja megakadályozni. A rootolt telefon vagy a módosított rendszer a védelmet is figyelmen kívül hagyhatja. A legnagyobb kockázatú helyzetekben vigye a beszélgetést olyan helyre, ahol nincs képernyő, személyesen.\n\nA titkosítást mindkét esetben nem érinti. A védelem kikapcsolására nincs kapcsoló."</string>
     <string name="pizzini_can_t_remove_hidden_info_ba7f46">"A Pizzini az ilyen típusú fájlból nem tudja eltávolítani a rejtett adatokat, ezért nem küldte el. Küldjön helyette JPEG, PNG, MP4 vagy M4A fájlt."</string>
     <string name="pizzini_can_t_unlock_its_719f6d">"A Pizzini nem tudja feloldani az adatbázisát ezen az eszközön."</string>
+    <string name="pizzini_cant_currently_notice_if_d2485b">"A Pizzini most nem venné észre, ha az adatainak egy régebbi másolatát állítanák vissza. Ellenőrizd, hogy van-e szabad hely a telefonon."</string>
     <string name="pizzini_contact_qr_e1977d">"Pizzini névjegy-QR"</string>
     <string name="pizzini_couldn_t_start_f4aad7">"A Pizzini nem tudott elindulni"</string>
     <string name="pizzini_doesn_t_ask_for_a_phone_544f8c">"A Pizzini nem kér telefonszámot. Nincs regisztráció, nincs fiók, nincs központi címtár.\n\nAz Ön identitása egy véletlenszerű azonosító, amelyet a telefonja állít elő. Úgy osztja meg a barátaival, hogy személyesen beolvassák egymás QR-kódját. Ez az egész párosítási folyamat.\n\nMit nyer ezzel:\n\n• Nincs mit hatósági végzéssel kikérni egy mobilszolgáltatótól.\n• A fiókja ellen SIM-cserés támadás nem lehetséges: nincs szám, amelyet át lehetne irányítani.\n• Az újrakiosztott telefonszámok nem örökölhetik más csevegéseit.\n\nA csevegés feloldásához mindkét félnek be kell olvasnia a másikat. Az egyoldalú beolvasás nem hoz létre munkamenetet."</string>

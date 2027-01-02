@@ -72,6 +72,7 @@ fun HomeScreen(
     onOpenHit: (String, ChatSearch.Focus) -> Unit = { _, _ -> },
     storageNotice: Boolean = false,
     backgroundFailed: Boolean = false,
+    counterWarning: Boolean = false,
     rollbackNotice: Boolean = false,
     onRollbackNoticeSeen: () -> Unit = {},
     lockResetNotice: Boolean = false,
@@ -109,6 +110,14 @@ fun HomeScreen(
             if (backgroundFailed || connection.failed) {
                 Text(
                     stringResource(R.string.something_went_wrong_in_the_b5d5eb),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (counterWarning) {
+                Text(
+                    stringResource(R.string.pizzini_cant_currently_notice_if_d2485b),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

@@ -6,6 +6,7 @@ import app.pizzini.android.tempDir
 import app.pizzini.ffi.RollbackCounterRead
 import app.pizzini.ffi.RollbackVerdictRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -49,6 +50,26 @@ class RollbackCounterTest {
         assertEquals(RollbackCounterRead.Value(7uL), c.load())
         c.store(3uL) // the core lowers it after a detected rollback
         assertEquals(RollbackCounterRead.Value(3uL), c.load())
+    }
+
+    @Test
+    fun aWriteThatFailsIsNotedUntilOneWorksAgain() {
+        var broken = false
+        val inner = MemoryEpochKeys()
+        val keys = object : EpochKeys by inner {
+            override fun mac(epoch: Long, data: ByteArray) = if (broken) null else inner.mac(epoch, data)
+        }
+        val c = counter(tempDir(), keys)
+        c.store(1uL)
+        assertFalse(c.failing)
+        broken = true
+        assertThrows(app.pizzini.ffi.HostException::class.java) { c.store(2uL) }
+        assertTrue(c.failing)
+        assertFalse(c.rotate())
+        assertTrue(c.failing)
+        broken = false
+        assertTrue(c.rotate())
+        assertFalse(c.failing)
     }
 
     @Test
