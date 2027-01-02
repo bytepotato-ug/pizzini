@@ -65,16 +65,16 @@ enum MetadataStripper {
                 // The synchronous wrapper blocks the caller;
                 // ChatStore.sendFile dispatches off the main thread.
                 return try awaitAVStrip(data, ext: ext)
-            case .wave, .id3:
-                // mp3, aac and wav carry their tags in the bytes, and the
-                // system exporter cannot rewrite them (it ends the process
-                // for mp3). Until the byte rules for them are wired in,
-                // they are not sent.
-                throw StripError.unsupportedMedia
+            case .wave:
+                return try stripAudio(data, with: AudioTagStripper.stripWAV)
+            case .id3:
+                return try stripAudio(data, with: AudioTagStripper.stripID3)
             }
         }
-        if lowerExt == "mp3" || lowerExt == "aac" || lowerExt == "wav" {
-            throw StripError.unsupportedMedia
+        // Raw MPEG and ADTS frames carry no magic number, so the name
+        // decides: tags are cut from both ends.
+        if lowerExt == "mp3" || lowerExt == "aac" {
+            return try stripAudio(data, with: AudioTagStripper.stripID3)
         }
         // A photo or video extension on bytes that match no container the
         // app can clean: refuse, because what cannot be read cannot be cleaned.
@@ -103,6 +103,18 @@ enum MetadataStripper {
         // not strip what we do not understand; the warning copy at attach
         // and receive time is the user-facing safety net.
         return data
+    }
+
+    // MARK: - Audio strip
+
+    private static func stripAudio(
+        _ data: Data, with rule: (Data) throws -> Data
+    ) throws -> Data {
+        do {
+            return try rule(data)
+        } catch {
+            throw StripError.decodeFailed
+        }
     }
 
     // MARK: - Image strip
