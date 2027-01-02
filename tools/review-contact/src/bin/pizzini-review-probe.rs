@@ -13,12 +13,7 @@ use pizzini_client_core::client::Timing;
 use pizzini_client_core::connector::Connector;
 use pizzini_client_core::fleet::trusted_relays;
 use pizzini_review_contact::probe::{run, ProbeConfig, Steps};
-use pizzini_review_contact::socks::SocksConnector;
-
-fn socks_address(value: Option<String>) -> Result<SocketAddr, String> {
-    let value = value.ok_or("--socks needs an address (host:port)")?;
-    value.parse().map_err(|_| format!("--socks: not an IP address and port: {value}"))
-}
+use pizzini_review_contact::socks::{socks_address, SocksConnector};
 
 #[tokio::main]
 async fn main() {
@@ -86,17 +81,4 @@ fn arti_connector() -> Arc<dyn Connector> {
 fn arti_connector() -> Arc<dyn Connector> {
     eprintln!("no Tor client: pass --socks <host:port> or build with --features arti");
     std::process::exit(2);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::socks_address;
-
-    #[test]
-    fn a_socks_address_that_cannot_be_read_is_an_error() {
-        assert!(socks_address(Some("127.0.0.1:9050".into())).is_ok());
-        for bad in [None, Some(String::new()), Some("localhost".into()), Some("127.0.0.1".into())] {
-            assert!(socks_address(bad.clone()).is_err(), "{bad:?}");
-        }
-    }
 }

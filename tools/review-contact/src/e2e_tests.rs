@@ -300,3 +300,38 @@ async fn idle_conversations_are_forgotten() {
     let _ = MessengerEvent::StateChanged;
     let _ = Inner::Ack { message_id: [0; 16] };
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_full_table_gives_up_the_oldest_silent_contact_and_the_status_says_so() {
+    let w = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let status = dir.path().join("status");
+    let mut cfg = w.node_config(dir.path());
+    cfg.accept = AcceptUnknown { max_contacts: 2, per_hour: 30, serve_cooldown_secs: 1.0 };
+    cfg.limits.evict_after = Duration::ZERO;
+    cfg.status_file = Some(status.clone());
+    let mut bot = node::start(cfg).await.unwrap();
+    for link in bot.client.links() {
+        link.request_status().await;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let mut reviewers = Vec::new();
+    for round in 0..3 {
+        let (p, _) = probe::pair(&w.probe_config(&bot.card, Steps::default())).await.unwrap_or_else(|e| panic!("reviewer {round}: {e}"));
+        reviewers.push(p);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(bot.messenger.contacts().len() < 2, "a place stays free");
+    }
+    assert_eq!(bot.counters.accepted_hour(), 3);
+
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let line = std::fs::read_to_string(&status).unwrap();
+    assert!(line.starts_with("tick_unix=") && line.contains(" unix=") && line.trim_end().ends_with(" accepted_hour=3"), "{line}");
+    let tick: u64 = line["tick_unix=".len()..line.find(' ').unwrap()].parse().unwrap();
+    assert!(tick > 0, "{line}");
+
+    bot.stop();
+    let ended = tokio::time::timeout(Duration::from_secs(5), bot.task_ended()).await.expect("an ended task is reported");
+    assert!(ended.contains("background task"), "{ended}");
+}
