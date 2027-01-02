@@ -49,7 +49,7 @@ chacha20poly1305 = "0.10"
 # can compare the relay-reported digest against an
 # operator-published transparency-log entry without translating
 # hash families.
-sha2 = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 # Timing-decorrelation jitter on the recipient-correlated push
 # trigger (`maybe_send_push`), mirroring the posture of the iOS
 # group-text fanout jitter. Also used by the F-203 fix-review unit
