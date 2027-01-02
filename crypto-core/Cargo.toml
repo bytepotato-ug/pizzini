@@ -69,7 +69,7 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # graph has rsa 0.10 and only signature 3, so that conflict is gone; there
 # is still no reason to go back to 0.1.0. Same FIPS 205 verification, same
 # OpenSSL known-answer vector in the tests.
-slh-dsa = { version = "=0.2.0-rc.5", default-features = false }
+slh-dsa = { version = "=0.2.0", default-features = false }
 # FIPS 204 ML-DSA-65 (Cryspen libcrux, formally verified code, Apache-2.0): the post-quantum identity signatures
 # of docs/PROTOCOL.md 11.11. Pinned exactly: 0.0.12 fixes RUSTSEC-2026-0076, -0077 and -0125. Owners on crates.io
 # (checked 2026-12-03): franziskuskiefer, keks, team github:celabshq:crates. New supply-chain delta, because
