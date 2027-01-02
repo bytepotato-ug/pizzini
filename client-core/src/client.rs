@@ -1082,21 +1082,45 @@ impl Drop for Client {
 // Supervision of the long lived tasks (docs/ANDROID.md 3.3 point 2)
 // ---------------------------------------------------------------------
 
-/// Run a link, and run it again if its task panics. tokio catches a panic of a
-/// spawned task and reports it as a `JoinError`, which needs the unwinding
-/// panic strategy; with `panic = "abort"` the process ends at the panic and
-/// this loop never sees it (the policy is in docs/ANDROID.md 3.3).
-async fn supervise(inner: Arc<LinkInner>, want: watch::Receiver<bool>) {
+/// A link that panicked this many times within [`PANIC_WINDOW`] stays down.
+pub const MAX_LINK_PANICS: usize = 5;
+const PANIC_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// The link state after the last allowed panic. `reconnect_now` or a new `connect` tries again.
+pub const STOPPED_TEXT: &str = "internal error, stopped";
+
+/// Run a link, and run it again if its task panics, waiting longer each time and giving up after
+/// [`MAX_LINK_PANICS`]. tokio catches a panic of a spawned task and reports it as a `JoinError`, which needs the
+/// unwinding panic strategy; with `panic = "abort"` the process ends at the panic and this loop never sees it (the
+/// policy is in docs/ANDROID.md 3.3).
+async fn supervise(inner: Arc<LinkInner>, mut want: watch::Receiver<bool>) {
+    let mut panics: Vec<tokio::time::Instant> = Vec::new();
     loop {
         let h = tokio::spawn(run_link(inner.clone(), want.clone()));
         match h.await {
             Ok(()) => return,
             Err(e) if e.is_panic() => {
                 *lock(&inner.conn) = None;
+                let now = tokio::time::Instant::now();
+                panics.retain(|t| now.duration_since(*t) < PANIC_WINDOW);
+                panics.push(now);
+                if panics.len() >= MAX_LINK_PANICS {
+                    want.borrow_and_update();
+                    if !inner.set_state(LinkState::Failed(STOPPED_TEXT.into())).await {
+                        return;
+                    }
+                    tokio::select! {
+                        () = inner.kick.notified() => {}
+                        r = want.changed() => { if r.is_err() { return; } }
+                    }
+                    panics.clear();
+                    continue;
+                }
                 if !inner.set_state(LinkState::Failed("internal error, reconnecting".into())).await {
                     return;
                 }
-                tokio::time::sleep(inner.shared.timing.backoff_floor).await;
+                let timing = &inner.shared.timing;
+                let pause = timing.backoff_floor.saturating_mul(1 << (panics.len() - 1)).min(timing.backoff_ceiling);
+                tokio::time::sleep(pause).await;
             }
             Err(_) => return, // cancelled
         }

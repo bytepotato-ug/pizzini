@@ -291,6 +291,9 @@ pub enum MessengerEvent {
     /// it fails, what was received is still shown but is only in memory, and the host tells the person (a full disk, a locked
     /// database). The core saves again by itself; nothing for the host to retry.
     StorageHealth { failing: bool },
+    /// Something inside the messenger failed and was dropped (a panic, caught in builds that unwind). With `poisoned` the
+    /// state in memory may be half updated.
+    InternalError { poisoned: bool },
     /// A line for the host's diagnostic log (no key material, no content).
     Diag(String),
     /// The answer to `PizziniClient::request_status` on one relay link.
@@ -566,8 +569,12 @@ impl Messenger {
         let mut events_in = events_in;
         tokio::spawn(async move {
             // One event at a time, in order: the ratchet is order sensitive.
+            // Each event in a task of its own, so that a panic drops that event only (unwinding builds).
             while let Some(ev) = events_in.recv().await {
-                pump.on_event(ev).await;
+                let one = pump.clone();
+                if tokio::spawn(async move { one.on_event(ev).await }).await.is_err_and(|e| e.is_panic()) {
+                    pump.report_panic("an event").await;
+                }
             }
         });
         if let Some(every) = tick_interval {
@@ -577,7 +584,10 @@ impl Messenger {
                 iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     iv.tick().await;
-                    t.tick().await;
+                    let one = t.clone();
+                    if tokio::spawn(async move { one.tick().await }).await.is_err_and(|e| e.is_panic()) {
+                        t.report_panic("the maintenance walk").await;
+                    }
                 }
             });
         }
@@ -588,6 +598,14 @@ impl Messenger {
 
     fn now(&self) -> f64 {
         (self.0.cfg.clock)()
+    }
+
+    /// A task of the messenger panicked and was dropped. The host tells the person; `poisoned` says the panic left the
+    /// messenger's state mid update, so only a restart of the app brings back a consistent one.
+    async fn report_panic(&self, what: &str) {
+        let poisoned = self.0.state.is_poisoned();
+        self.diag(format!("internal error in {what}, dropped (state poisoned: {poisoned})"));
+        self.emit(MessengerEvent::InternalError { poisoned }).await;
     }
 
     fn st(&self) -> MutexGuard<'_, State> {
