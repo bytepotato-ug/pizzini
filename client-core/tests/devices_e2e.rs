@@ -23,6 +23,7 @@ use pizzini_client_core::envelope::{AccountChange, Inner};
 use pizzini_client_core::fleet::RelayDescriptor;
 use pizzini_client_core::messenger::{Clock, Messenger, MessengerConfig, MessengerEvent, Persister, RemovedReason, SendOutcome, StoreSigner};
 use pizzini_crypto_core::DeviceStore;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 struct MapConnector(HashMap<String, u16>);
@@ -117,12 +118,17 @@ fn now_secs() -> u64 {
 }
 
 fn make_peer(name: &'static str, relays: &[(String, u16)], store: DeviceStore, tick: Option<Duration>) -> Peer {
+    make_peer_dialing(name, relays, relays, store, tick)
+}
+
+/// A peer that knows the relays as `relays` and reaches them on the ports of `dial`.
+fn make_peer_dialing(name: &'static str, relays: &[(String, u16)], dial: &[(String, u16)], store: DeviceStore, tick: Option<Duration>) -> Peer {
     let store = Arc::new(Mutex::new(store));
     let (id, vk, device) = {
         let s = store.lock().unwrap();
         (s.identity_public_bytes(), s.delivery_token_verify_key_bytes().unwrap(), s.local_device())
     };
-    let map: HashMap<String, u16> = relays.iter().cloned().collect();
+    let map: HashMap<String, u16> = dial.iter().cloned().collect();
     let (client, events) = Client::new(ClientConfig {
         peer_id: id.clone(),
         verify_key: vk,
@@ -259,6 +265,75 @@ fn one_relay() -> (Relay, Vec<(String, u16)>) {
     let r = Relay::start();
     let list = vec![("relay-a.test".to_string(), r.port)];
     (r, list)
+}
+
+/// A TCP forwarder in front of a relay. After `hold_open_connections`, what the connections open at that moment send reaches
+/// the relay late, while connections opened afterwards are forwarded at once: a relay that reads a new connection before it has
+/// read what the old one still carried, as a busy relay or a slow network path does.
+struct SlowOldPath {
+    port: u16,
+    opened: Arc<AtomicU64>,
+    held_below: Arc<AtomicU64>,
+}
+
+impl SlowOldPath {
+    async fn start(relay_port: u16) -> Self {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let opened = Arc::new(AtomicU64::new(0));
+        let held_below = Arc::new(AtomicU64::new(0));
+        let (count, held) = (opened.clone(), held_below.clone());
+        tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                let n = count.fetch_add(1, Ordering::SeqCst);
+                let relay = tokio::net::TcpStream::connect(("127.0.0.1", relay_port)).await.unwrap();
+                client.set_nodelay(true).unwrap();
+                relay.set_nodelay(true).unwrap();
+                let (mut from_client, mut to_client) = client.into_split();
+                let (mut from_relay, mut to_relay) = relay.into_split();
+                tokio::spawn(async move { tokio::io::copy(&mut from_relay, &mut to_client).await });
+                let held = held.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 64 * 1024];
+                    while let Ok(len @ 1..) = from_client.read(&mut buf).await {
+                        if n < held.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(1500)).await;
+                        }
+                        if to_relay.write_all(&buf[..len]).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        Self { port, opened, held_below }
+    }
+
+    fn hold_open_connections(&self) {
+        self.held_below.store(self.opened.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+}
+
+/// The main device tells the removed device first and reconnects afterwards; the new connection makes the relay cut the removed
+/// device off for good, so it must not overtake the notice.
+#[tokio::test]
+async fn the_removal_notice_is_not_overtaken_by_the_reconnect_that_cuts_the_device_off() {
+    let (r, relays) = one_relay();
+    let path = SlowOldPath::start(r.port).await;
+    let main_path = vec![(relays[0].0.clone(), path.port)];
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    let b1 = make_peer_dialing("B1", &relays, &main_path, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    pair(&a, &b1).await;
+    let b2 = link_second_device(&b1, &relays, &[&a]).await;
+    eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+    eventually(60, "B1 has a channel to B2", || b1.m.siblings() == vec![2] && b1.client.connected_links().len() == 1).await;
+    // Let the linking traffic settle, so that only the removal travels over the held connection.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    path.hold_open_connections();
+    assert!(b1.m.remove_linked_device(2).await);
+    b2.ev.wait(20, "the removed device learns it", |e| matches!(e, MessengerEvent::DeviceRemovedSelf { .. }).then_some(())).await;
+    assert!(b2.m.is_removed_from_account());
 }
 
 #[tokio::test]

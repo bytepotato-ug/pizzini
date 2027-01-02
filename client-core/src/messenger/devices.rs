@@ -20,6 +20,9 @@ use crate::devices::rules::{self, backlog_ttl, channel_policy, link_pending, rel
 use crate::devices::sync::StampTable;
 use crate::envelope::SentTranscript;
 
+/// How long a redial waits for the relays to confirm that they handled what the old connections carried.
+const REDIAL_BARRIER_LIMIT: Duration = Duration::from_secs(5);
+
 /// Why a device erases itself (the host acts on [`MessengerEvent::DeviceRemovedSelf`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemovedReason {
@@ -458,6 +461,15 @@ impl Messenger {
         let m = self.clone();
         m.0.redials.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         tokio::spawn(async move {
+            // What is still on its way through the old connections must be handled first: a notice to a removed device that the
+            // relay reads after the new HELLO can never be delivered.
+            let wanted = m.0.client.is_wanted();
+            m.0.client.wait_until_handled(REDIAL_BARRIER_LIMIT).await;
+            if wanted && !m.0.client.is_wanted() {
+                // The host disconnected meanwhile.
+                m.0.redials.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                return;
+            }
             m.0.client.disconnect();
             tokio::time::sleep(Duration::from_millis(150)).await;
             m.0.client.connect();
