@@ -14,6 +14,6 @@ publish = false
 license = "AGPL-3.0-or-later"
 
 [dependencies]
-uniffi = { version = "=0.32.2", features = ["cli"] }
+uniffi = { version = "=0.33.0", features = ["cli"] }
 
 [workspace]
