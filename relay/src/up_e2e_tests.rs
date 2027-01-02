@@ -137,6 +137,8 @@ struct Harness {
     routes: Routes,
     pending: Pending,
     device_auth: DeviceAuth,
+    pq_pins: PqPins,
+    conns: Arc<ConnRegistry>,
     _dir: tempfile::TempDir,
 }
 
@@ -179,6 +181,7 @@ impl Harness {
         let (r, pt) = (routes.clone(), push_tokens.clone());
         let pending_handle = pending.clone();
         let device_auth_handle = device_auth.clone();
+        let (pq_pins_handle, conns_handle) = (pq_pins.clone(), conns.clone());
         tokio::spawn(async move {
             loop {
                 let Ok((stream, peer)) = listener.accept().await else { return };
@@ -211,7 +214,7 @@ impl Harness {
                 });
             }
         });
-        Harness { addr, push_tokens, routes, pending: pending_handle, device_auth: device_auth_handle, _dir: dir }
+        Harness { addr, push_tokens, routes, pending: pending_handle, device_auth: device_auth_handle, pq_pins: pq_pins_handle, conns: conns_handle, _dir: dir }
     }
 
     async fn connect(&self, who: &Who) -> Conn {
@@ -1267,4 +1270,122 @@ fn a_full_lane_of_one_push_service_leaves_the_other_open() {
         assert!(gate.owe(&n.to_be_bytes(), PushKind::UnifiedPush));
     }
     assert!(gate.owe(b"c", PushKind::Apns));
+}
+
+// ---------------------------------------------------------------------
+// The counters of the report line
+// ---------------------------------------------------------------------
+
+async fn reaches(counter: &std::sync::atomic::AtomicU64, want: u64) {
+    eventually(|| async { counter.load(std::sync::atomic::Ordering::Relaxed) == want }).await;
+}
+
+fn bundle_request(to: &[u8], from: &[u8], nonce: u64) -> Vec<u8> {
+    let mut f = vec![FRAME_TYPE_BUNDLE_REQUEST];
+    blob(&mut f, to);
+    blob(&mut f, from);
+    f.extend_from_slice(&nonce.to_be_bytes());
+    f
+}
+
+fn mine(meets: impl Fn(u64) -> bool) -> u64 {
+    (0..).find(|n| meets(*n)).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refused_streams_and_hellos_are_counted_by_reason() {
+    let h = Harness::start(None).await;
+    let stats = &h.conns.stats;
+
+    drop(TcpStream::connect(h.addr).await.unwrap());
+    reaches(&stats.closed_before_first_byte, 1).await;
+
+    let mut s = TcpStream::connect(h.addr).await.unwrap();
+    s.write_all(&[0x42]).await.unwrap();
+    reaches(&stats.hello_refused_other, 1).await;
+
+    let mut hello = Who::new().hello_v3();
+    *hello.last_mut().unwrap() ^= 1;
+    let mut c = Conn { s: TcpStream::connect(h.addr).await.unwrap() };
+    c.send(&hello).await;
+    reaches(&stats.hello_refused_proof, 1).await;
+
+    let pinned = Who::new();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    h.pq_pins.lock().await.admit_v5(&pinned.id, &[1u8; 32], now).unwrap();
+    let _c = h.connect(&pinned).await;
+    reaches(&stats.hello_refused_pin, 1).await;
+
+    let with_device_key = Who::new();
+    h.device_auth.lock().await.admit_v4(&with_device_key.id, 1, &[5u8; 33], None, now).unwrap();
+    let _c = h.connect(&with_device_key).await;
+    reaches(&stats.hello_refused_device, 1).await;
+
+    assert_eq!(stats.hello_refused_other.load(std::sync::atomic::Ordering::Relaxed), 1, "each refusal is counted once");
+    assert_eq!(stats.connection_errors.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refused_frames_are_counted_by_reason() {
+    let h = Harness::start(None).await;
+    let stats = &h.conns.stats;
+    let (me, other) = (Who::new(), Who::new());
+    let mut c = h.connect(&me).await;
+
+    c.send(&[FRAME_TYPE_SEND, 0]).await;
+    c.send(&bundle_request(&me.id, &other.id, 0)).await;
+
+    let chain = Chain::new(0xC7, 16);
+    c.send(&chain.register_frame()).await;
+    let mut contradicting = Chain::new(0xC7, 8).register_frame();
+    c.send(&contradicting).await;
+    let end = contradicting.len();
+    contradicting[1] ^= 1;
+    contradicting[end - 4..].copy_from_slice(&0u32.to_be_bytes());
+    c.send(&contradicting).await;
+
+    let hour = current_hour_bucket();
+    let proof = |nonce: u64, challenge: [u8; 32]| {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&challenge);
+        hasher.update(&nonce.to_be_bytes());
+        leading_zero_bits(hasher.finalize().as_bytes()) >= HASHCASH_BITS
+    };
+    let v1 = mine(|n| proof(n, build_hashcash_challenge_v1(&other.id, hour)));
+    let v2 = mine(|n| proof(n, build_hashcash_challenge(&other.id, &me.id, hour)));
+    let mut bad = 0;
+    while verify_hashcash(&other.id, &me.id, bad, true).is_some() {
+        bad += 1;
+    }
+    c.send(&bundle_request(&other.id, &me.id, bad)).await;
+    c.send(&bundle_request(&other.id, &me.id, v1)).await;
+    for _ in 0..=BUNDLE_REQ_PER_REQUESTER_PER_HOUR {
+        c.send(&bundle_request(&other.id, &me.id, v2)).await;
+    }
+    c.barrier().await;
+    let g = |c: &std::sync::atomic::AtomicU64| c.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(g(&stats.malformed_frames), 1);
+    assert_eq!(g(&stats.spoofed_from), 1);
+    assert_eq!(g(&stats.register_conflict), 1);
+    assert_eq!(g(&stats.register_refused), 1);
+    assert_eq!(g(&stats.hashcash_invalid), 1);
+    assert_eq!(g(&stats.hashcash_v1_refused), 1);
+    assert_eq!(g(&stats.hourly_limited), 1);
+    assert_eq!(g(&stats.connection_errors), 0);
+
+    // A second HELLO ends the connection with an error.
+    c.send(&me.hello_v3()).await;
+    reaches(&stats.connection_errors, 1).await;
+}
+
+/// Takes the HELLO time limit (30 s) once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_two_hello_timeouts_are_told_apart() {
+    let h = Harness::start(None).await;
+    let _silent = TcpStream::connect(h.addr).await.unwrap();
+    let mut started = TcpStream::connect(h.addr).await.unwrap();
+    started.write_all(&[0]).await.unwrap();
+    tokio::time::sleep(HELLO_READ_TIMEOUT + Duration::from_secs(1)).await;
+    reaches(&h.conns.stats.first_byte_timeouts, 1).await;
+    reaches(&h.conns.stats.hello_timeouts, 1).await;
 }

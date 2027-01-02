@@ -6,8 +6,9 @@
 //! - No client accounts and no plaintext message bodies.
 //! - Persist only encrypted restart-survival state needed for offline
 //!   delivery, APNs wakeups, and delivery-token/rate-limit continuity.
-//! - Keep peer-id-aware diagnostics behind `debug_assertions` so a release
-//!   relay does not write routing metadata to stdout/stderr.
+//! - Keep peer-id-aware diagnostics off unless the operator sets
+//!   `PIZZINI_RELAY_DIAG`, in every build profile, so a relay does not write
+//!   routing metadata to stdout/stderr.
 //!
 //! Dev workflows can override `PIZZINI_RELAY_BIND` for simulator/LAN
 //! testing. That exposes routing identifiers to the chosen network even
@@ -1487,6 +1488,7 @@ async fn main() -> std::io::Result<()> {
     let chain_validators: ChainValidators = Arc::new(Mutex::new(chain_validator_inst));
     // Read once; a rollout switch, off unless set.
     let hashcash_accept_v1 = parse_hashcash_accept_v1(std::env::var("PIZZINI_RELAY_HASHCASH_ACCEPT_V1").ok().as_deref());
+    println!("  peer diagnostics: {}", if relay_diag_enabled() { "ON (PIZZINI_RELAY_DIAG)" } else { "OFF" });
     println!(
         "  hashcash: requester-bound proofs; previous (recipient and hour only) proofs {} (override: PIZZINI_RELAY_HASHCASH_ACCEPT_V1=1)",
         if hashcash_accept_v1 { "accepted" } else { "refused" },
@@ -1676,7 +1678,7 @@ async fn main() -> std::io::Result<()> {
                     )
                     .await
                     {
-                        eprintln!("[{peer_addr}] connection closed: {e}");
+                        dev_peer_elog!("[{peer_addr}] connection closed: {e}");
                     }
                 });
             }
@@ -1887,6 +1889,36 @@ struct Handshaken {
     tier: Tier,
 }
 
+/// Add one to a counter of the report line.
+fn count(counter: &std::sync::atomic::AtomicU64) {
+    counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Counts one refusal when dropped: in the class named last, or in none.
+struct Tally<'a>(std::cell::Cell<Option<&'a std::sync::atomic::AtomicU64>>);
+
+impl<'a> Tally<'a> {
+    fn new(class: &'a std::sync::atomic::AtomicU64) -> Self {
+        Self(std::cell::Cell::new(Some(class)))
+    }
+
+    fn is(&self, class: &'a std::sync::atomic::AtomicU64) {
+        self.0.set(Some(class));
+    }
+
+    fn dismiss(&self) {
+        self.0.set(None);
+    }
+}
+
+impl Drop for Tally<'_> {
+    fn drop(&mut self) {
+        if let Some(class) = self.0.get() {
+            count(class);
+        }
+    }
+}
+
 /// Everything from the first byte up to and including the admission of the
 /// HELLO: the channel handshake, the HELLO itself, its proofs and the checks
 /// against the pinned device lists and post-quantum pins. The caller bounds the
@@ -1900,6 +1932,8 @@ async fn handshake(
     pq_pins: &PqPins,
     channel: &Arc<ChannelConfig>,
     peer_addr: SocketAddr,
+    stats: &conn_registry::ConnStats,
+    saw_byte: &mut bool,
 ) -> std::io::Result<Handshaken> {
     stream.set_nodelay(true)?;
     // The first byte tells the two kinds of client apart (docs/PROTOCOL.md 7.14.2): a legacy stream starts with the high byte
@@ -1908,10 +1942,17 @@ async fn handshake(
     let mut first_byte = [0u8; 1];
     let peeked = tokio::time::timeout(HELLO_READ_TIMEOUT, stream.peek(&mut first_byte))
         .await
-        .map_err(|_| invalid("first byte timed out"))??;
+        .map_err(|_| {
+            count(&stats.first_byte_timeouts);
+            invalid("first byte timed out")
+        })??;
     if peeked == 0 {
+        count(&stats.closed_before_first_byte);
         return Err(invalid("closed before the first byte"));
     }
+    *saw_byte = true;
+    // Anything that ends the HELLO phase from here on without a class of its own.
+    let other = Tally::new(&stats.hello_refused_other);
     let mut channel_binding: Option<[u8; 32]> = None;
     let (mut reader, mut writer): (Box<dyn tokio::io::AsyncRead + Unpin + Send>, Box<dyn tokio::io::AsyncWrite + Unpin + Send>) =
         if first_byte[0] == pizzini_relay_channel::MAGIC {
@@ -1921,7 +1962,10 @@ async fn handshake(
             // The handshake is bounded by the same timeout as a legacy HELLO.
             let (ch, _key_id) = tokio::time::timeout(HELLO_READ_TIMEOUT, pizzini_relay_channel::stream::accept(stream, &channel.keys))
                 .await
-                .map_err(|_| invalid("channel handshake timed out"))?
+                .map_err(|_| {
+                    other.is(&stats.hello_timeouts);
+                    invalid("channel handshake timed out")
+                })?
                 .map_err(|e| {
                     eprintln!("[{peer_addr}] channel handshake refused: {e}");
                     e
@@ -1953,7 +1997,13 @@ async fn handshake(
             idle_closed: None,
         },
     )
-    .await?;
+    .await
+    .inspect_err(|e| {
+        // The frame's own time limit runs out together with the phase's.
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            other.is(&stats.hello_timeouts);
+        }
+    })?;
     if first.is_empty() || first[0] != FRAME_TYPE_HELLO {
         return Err(invalid("first frame must be HELLO"));
     }
@@ -1974,6 +2024,7 @@ async fn handshake(
         (Some(pq), Some(binding)) => match verify_hello_v5(&parsed_hello, pq, &binding, &hello_replays).await {
             Ok(f) => Some(f),
             Err(e) => {
+                other.is(&stats.hello_refused_proof);
                 eprintln!("[{peer_addr}] HELLO v5 proof rejected: {e}");
                 return Err(invalid(&format!("HELLO v5 proof failed: {e}")));
             }
@@ -1984,6 +2035,7 @@ async fn handshake(
         }
         (None, _) => {
             if let Err(e) = verify_hello_possession_proof(&parsed_hello, &hello_replays).await {
+                other.is(&stats.hello_refused_proof);
                 eprintln!("[{peer_addr}] HELLO possession proof rejected: {e}");
                 return Err(invalid(&format!("HELLO possession proof failed: {e}")));
             }
@@ -1995,6 +2047,7 @@ async fn handshake(
     // of this one. Only a peer that proved its identity key is told, and this
     // stands before the pin check, whose notice would suggest that waiting helps.
     if channel.require && proven_fingerprint.is_none() {
+        other.is(&stats.hello_refused_v5);
         eprintln!("[{peer_addr}] HELLO v{} refused: this relay requires v5", parsed_hello.version);
         send_refusal(&mut writer, REFUSED_V5_REQUIRED, 0).await;
         return Err(invalid("HELLO refused: this relay requires v5"));
@@ -2009,6 +2062,7 @@ async fn handshake(
             None => pins.admit_plain(&parsed_hello.peer_id, now),
         };
         if let Err(r) = early {
+            other.is(&stats.hello_refused_pin);
             eprintln!("[{peer_addr}] HELLO refused by the post-quantum pin: {}", r.text());
             let days = pins.days_left(&parsed_hello.peer_id, now);
             drop(pins);
@@ -2023,6 +2077,7 @@ async fn handshake(
     let (removed_devices, tier) = match admit_hello_devices(&parsed_hello, device_auth).await {
         Ok(r) => r,
         Err(why) => {
+            other.is(&stats.hello_refused_device);
             eprintln!("[{peer_addr}] HELLO refused by device authentication: {why}");
             return Err(invalid(&format!("HELLO refused: {why}")));
         }
@@ -2037,6 +2092,7 @@ async fn handshake(
             None => pins.admit_plain(&parsed_hello.peer_id, now),
         };
         if let Err(r) = verdict {
+            other.is(&stats.hello_refused_pin);
             eprintln!("[{peer_addr}] HELLO refused by the post-quantum pin: {}", r.text());
             // Tell the client WHY before closing (docs/PROTOCOL.md 7.14.5a), so it can show a calm explanation and back off
             // instead of looping. Only a peer that proved possession of its identity key (and `Q_id`) ever gets here, and the
@@ -2047,6 +2103,7 @@ async fn handshake(
             return Err(invalid(&format!("HELLO refused: {}", r.text())));
         }
     }
+    other.dismiss();
     Ok(Handshaken { reader, writer, hello: parsed_hello, removed_devices, tier })
 }
 
@@ -2081,11 +2138,15 @@ async fn handle_connection(
     // One time limit for the whole of the HELLO phase, and the same `kill`
     // that ends a connection later ends it here: without it making room would
     // not reach a connection that is stalled in the handshake.
+    let mut saw_byte = false;
     let hs = tokio::select! {
         r = tokio::time::timeout(
             HELLO_READ_TIMEOUT,
-            handshake(stream, &hello_replays, &device_auth, &pq_pins, &channel, peer_addr),
-        ) => r.map_err(|_| invalid("HELLO phase timed out"))??,
+            handshake(stream, &hello_replays, &device_auth, &pq_pins, &channel, peer_addr, &conns.stats, &mut saw_byte),
+        ) => r.map_err(|_| {
+            count(if saw_byte { &conns.stats.hello_timeouts } else { &conns.stats.first_byte_timeouts });
+            invalid("HELLO phase timed out")
+        })??,
         _ = kill.notified() => return Err(invalid("closed to make room")),
     };
     let Handshaken { mut reader, mut writer, hello: parsed_hello, removed_devices, tier } = hs;
@@ -2147,12 +2208,8 @@ async fn handle_connection(
             );
         }
     }
-    // Gate peer-id-bearing log lines behind
-    // `dev_peer_log!` so the relay's "no per-peer log lines in
-    // production" hard rule is enforced in code, not just policy.
-    // `dev_peer_log!` is a no-op when `debug_assertions` is off
-    // (i.e. `cargo build --release`). Operators who want full logs
-    // can run debug builds.
+    // Peer-id-bearing lines go through `dev_peer_log!`, which prints only
+    // with `PIZZINI_RELAY_DIAG` set.
     dev_peer_log!("[{peer_addr}] HELLO from peer {} (proof verified, verify key registered)", short_hex(&peer_id));
 
     // The standing of the identity at the time of its HELLO decides which share
@@ -2216,6 +2273,10 @@ async fn handle_connection(
             Err(invalid("outbound backlog stayed above half of its limit"))
         }
     };
+
+    if read_result.is_err() {
+        count(&conns.stats.connection_errors);
+    }
 
     // Read side closed → this connection is done. Remove our route entry
     // *if* it still belongs to us (a newer HELLO from the same peer would
@@ -2481,7 +2542,8 @@ async fn read_loop(
                 let registration = match parse_register_push(&frame[1..], senders.unified.as_deref()) {
                     Ok(t) => t,
                     Err(e) => {
-                        eprintln!("malformed REGISTER_PUSH: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed REGISTER_PUSH: {e}");
                         continue;
                     }
                 };
@@ -2528,7 +2590,8 @@ async fn read_loop(
                 let reg = match parse_register_chain(&frame[1..], self_id) {
                     Ok(r) => r,
                     Err(e) => {
-                        eprintln!("malformed REGISTER_CHAIN: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed REGISTER_CHAIN: {e}");
                         // A body of the right shape with a step version byte
                         // that does not exist is answered; any other malformed
                         // body is not, there is no chain to name.
@@ -2560,6 +2623,7 @@ async fn read_loop(
                         short_hex(self_id),
                     ),
                     chain_validator_store::RegisterOutcome::Conflict => {
+                        count(&conns.stats.register_conflict);
                         dev_peer_elog!(
                             "REGISTER_CHAIN from {}: chain_id conflict; ignoring",
                             short_hex(self_id),
@@ -2567,6 +2631,7 @@ async fn read_loop(
                         notices.try_notice(NOTICE_REG_CONFLICT, &reg.chain_id);
                     }
                     chain_validator_store::RegisterOutcome::BadLength => {
+                        count(&conns.stats.register_refused);
                         dev_peer_elog!(
                             "REGISTER_CHAIN from {}: bad length {} (max {})",
                             short_hex(self_id),
@@ -2575,11 +2640,12 @@ async fn read_loop(
                         );
                         notices.try_notice(NOTICE_REG_BAD_LENGTH, &reg.chain_id);
                     }
-                    chain_validator_store::RegisterOutcome::BadDevice => dev_peer_elog!(
-                        "REGISTER_CHAIN from {}: bad device id",
-                        short_hex(self_id),
-                    ),
+                    chain_validator_store::RegisterOutcome::BadDevice => {
+                        count(&conns.stats.register_refused);
+                        dev_peer_elog!("REGISTER_CHAIN from {}: bad device id", short_hex(self_id));
+                    }
                     chain_validator_store::RegisterOutcome::BadVersion => {
+                        count(&conns.stats.register_refused);
                         dev_peer_elog!(
                             "REGISTER_CHAIN from {}: chain step version {} not accepted",
                             short_hex(self_id),
@@ -2595,14 +2661,16 @@ async fn read_loop(
                 // stays, as for the other malformed small frames.
                 let body = &frame[1..];
                 if body.len() != DEREGISTER_CHAIN_BODY_LEN {
-                    eprintln!("malformed DEREGISTER_CHAIN: {} body bytes", body.len());
+                    count(&conns.stats.malformed_frames);
+                    dev_peer_elog!("malformed DEREGISTER_CHAIN: {} body bytes", body.len());
                     continue;
                 }
                 let mut chain_id = [0u8; chain_validator_store::CHAIN_ID_LEN];
                 chain_id.copy_from_slice(&body[..chain_validator_store::CHAIN_ID_LEN]);
                 let mode = body[chain_validator_store::CHAIN_ID_LEN];
                 if mode > chain_validator_store::DEREGISTER_RETIRE {
-                    eprintln!("malformed DEREGISTER_CHAIN: unknown mode {mode}");
+                    count(&conns.stats.malformed_frames);
+                    dev_peer_elog!("malformed DEREGISTER_CHAIN: unknown mode {mode}");
                     continue;
                 }
                 match deregister_chain(chain_validators, self_id, self_device, &chain_id, mode).await {
@@ -2637,12 +2705,14 @@ async fn read_loop(
                         PUSH_KIND_APNS => Some(PushKind::Apns),
                         PUSH_KIND_UNIFIED_PUSH => Some(PushKind::UnifiedPush),
                         k => {
-                            eprintln!("malformed DEREGISTER_PUSH: unknown kind {k}");
+                            count(&conns.stats.malformed_frames);
+                            dev_peer_elog!("malformed DEREGISTER_PUSH: unknown kind {k}");
                             continue;
                         }
                     },
                     n => {
-                        eprintln!("malformed DEREGISTER_PUSH: trailing {} bytes", n - 1);
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed DEREGISTER_PUSH: trailing {} bytes", n - 1);
                         continue;
                     }
                 };
@@ -2672,7 +2742,8 @@ async fn read_loop(
                 let parsed = match parse_sealed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed sealed frame: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed sealed frame: {e}");
                         continue;
                     }
                 };
@@ -2826,7 +2897,8 @@ async fn read_loop(
                 let parsed = match parse_bundle_request_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed bundle request: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed bundle request: {e}");
                         continue;
                     }
                 };
@@ -2834,6 +2906,7 @@ async fn read_loop(
                     continue;
                 }
                 if parsed.from_id != self_id || parsed.from_device != self_device {
+                    count(&conns.stats.spoofed_from);
                     dev_peer_elog!(
                         "rejecting bundle request with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -2850,12 +2923,12 @@ async fn read_loop(
                     hashcash_accept_v1,
                 ) {
                     Some(HashcashProof::Current) => {}
-                    Some(HashcashProof::Legacy) => {
-                        // No peer in the line: it only tells the operator
-                        // when the transition switch can be removed.
-                        eprintln!("hashcash v1 proof accepted (legacy)");
-                    }
+                    // Tells the operator when the transition switch can be removed.
+                    Some(HashcashProof::Legacy) => count(&conns.stats.hashcash_v1_accepted),
                     None => {
+                        let v1 = !hashcash_accept_v1
+                            && verify_hashcash(&parsed.to_id, &parsed.from_id, parsed.hashcash_nonce, true).is_some();
+                        count(if v1 { &conns.stats.hashcash_v1_refused } else { &conns.stats.hashcash_invalid });
                         dev_peer_elog!(
                             "rejecting bundle request {} → {}: invalid hashcash (need {HASHCASH_BITS} zero bits)",
                             short_hex(&parsed.from_id),
@@ -2870,8 +2943,7 @@ async fn read_loop(
                 // target in one hour. Increment-and-check is atomic
                 // under the Mutex; the cap is checked AFTER the
                 // increment so the counter records the attempt either
-                // way (a flood that fails the cap still shows up in GC
-                // logs / operator monitoring).
+                // way; refused requests are counted in the report line.
                 let bucket = current_hour_bucket();
                 let refusal = {
                     let mut store = bundle_req_rate.lock().await;
@@ -2885,6 +2957,7 @@ async fn read_loop(
                     .err()
                 };
                 if let Some(why) = refusal {
+                    count(&conns.stats.hourly_limited);
                     dev_peer_elog!(
                         "rejecting bundle request {} → {}: {:?} hourly cap exceeded",
                         short_hex(&parsed.from_id),
@@ -2924,7 +2997,8 @@ async fn read_loop(
                 let parsed = match parse_routed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed bundle frame: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed bundle frame: {e}");
                         continue;
                     }
                 };
@@ -2932,6 +3006,7 @@ async fn read_loop(
                     continue;
                 }
                 if parsed.from_id != self_id || parsed.from_device != self_device {
+                    count(&conns.stats.spoofed_from);
                     dev_peer_elog!(
                         "rejecting bundle frame with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),
@@ -2971,7 +3046,8 @@ async fn read_loop(
                 let parsed = match parse_routed_for(&frame[1..], version) {
                     Ok(p) => p,
                     Err(e) => {
-                        eprintln!("malformed CHAIN_SEED_DELIVERY frame: {e}");
+                        count(&conns.stats.malformed_frames);
+                        dev_peer_elog!("malformed CHAIN_SEED_DELIVERY frame: {e}");
                         continue;
                     }
                 };
@@ -2979,6 +3055,7 @@ async fn read_loop(
                     continue;
                 }
                 if parsed.from_id != self_id || parsed.from_device != self_device {
+                    count(&conns.stats.spoofed_from);
                     dev_peer_elog!(
                         "rejecting CHAIN_SEED_DELIVERY with spoofed from_id {} (connection is {})",
                         short_hex(&parsed.from_id),

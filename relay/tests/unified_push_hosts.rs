@@ -26,12 +26,16 @@ fn relay(hosts: Option<&str>) -> (Child, tempfile::TempDir) {
 
 /// The start-up line about UnifiedPush.
 fn announcement(hosts: Option<&str>) -> String {
+    startup_line(hosts, "unified push:")
+}
+
+fn startup_line(hosts: Option<&str>, about: &str) -> String {
     let (mut child, _state) = relay(hosts);
     let lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
-    let line = lines.map_while(Result::ok).find(|l| l.contains("unified push:"));
+    let line = lines.map_while(Result::ok).find(|l| l.contains(about));
     let _ = child.kill();
     let _ = child.wait();
-    line.expect("the relay says what it does with UnifiedPush")
+    line.expect(about)
 }
 
 #[test]
@@ -58,4 +62,9 @@ fn an_unusable_list_stops_the_relay() {
 fn the_start_says_which_hosts_are_allowed() {
     assert!(announcement(Some("NTFY.sh, push.example.org")).ends_with("these hosts only: ntfy.sh, push.example.org)"));
     assert!(announcement(None).ends_with("of public hosts only)"));
+}
+
+#[test]
+fn the_start_says_that_peer_diagnostics_are_off() {
+    assert!(startup_line(None, "peer diagnostics:").ends_with("OFF"));
 }

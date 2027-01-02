@@ -117,6 +117,40 @@ pub struct ConnStats {
     pub seeds_dropped: AtomicU64,
     /// REGISTER_PUSH frames past a connection's budget.
     pub register_push_dropped: AtomicU64,
+    /// HELLOs whose proof of possession failed.
+    pub hello_refused_proof: AtomicU64,
+    /// HELLOs refused by the post-quantum pin.
+    pub hello_refused_pin: AtomicU64,
+    /// HELLOs refused by device authentication.
+    pub hello_refused_device: AtomicU64,
+    /// v3 or v4 HELLOs refused because v5 is required.
+    pub hello_refused_v5: AtomicU64,
+    /// Streams refused before or at the HELLO for another reason.
+    pub hello_refused_other: AtomicU64,
+    /// Connections that sent nothing within the HELLO time limit.
+    pub first_byte_timeouts: AtomicU64,
+    /// Connections that began but did not finish the HELLO in time.
+    pub hello_timeouts: AtomicU64,
+    /// Connections closed without a byte (probes do this).
+    pub closed_before_first_byte: AtomicU64,
+    /// Admitted connections that ended with an error.
+    pub connection_errors: AtomicU64,
+    /// Frames dropped because they could not be read.
+    pub malformed_frames: AtomicU64,
+    /// Frames naming a sender other than the connection.
+    pub spoofed_from: AtomicU64,
+    /// Bundle requests without a valid proof.
+    pub hashcash_invalid: AtomicU64,
+    /// Bundle requests with a version 1 proof while that is refused.
+    pub hashcash_v1_refused: AtomicU64,
+    /// Bundle requests admitted with a version 1 proof.
+    pub hashcash_v1_accepted: AtomicU64,
+    /// Bundle requests past an hourly limit.
+    pub hourly_limited: AtomicU64,
+    /// Chain registrations that contradict a registered chain.
+    pub register_conflict: AtomicU64,
+    /// Chain registrations with an unusable length, device or version.
+    pub register_refused: AtomicU64,
 }
 
 /// What the stores and the accept loop did under pressure, gathered for the
@@ -155,7 +189,7 @@ impl ConnStats {
     pub fn line(&self, stores: &StoreCounts) -> String {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         format!(
-            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} pool_evicted={} pool_refused={} chains_evicted={} pins_evicted={} auth_evicted={} push_evicted={} push_refused={} accept_errors={} out_congested_kills={} journal_damaged_bytes={} persist_failures={} push_auth_rejected={} | info: route_replaced={} idle_closed={} seeds_dropped={} queue_evicted={} register_push_dropped={} push_ok={} push_removed={} push_failed={}",
+            "conn_evicted_unbound={} conn_evicted_new={} conn_evicted_established={} conn_refused={} pool_evicted={} pool_refused={} chains_evicted={} pins_evicted={} auth_evicted={} push_evicted={} push_refused={} accept_errors={} out_congested_kills={} journal_damaged_bytes={} persist_failures={} push_auth_rejected={} | info: route_replaced={} idle_closed={} seeds_dropped={} queue_evicted={} register_push_dropped={} push_ok={} push_removed={} push_failed={} hello_refused_proof={} hello_refused_pin={} hello_refused_device={} hello_refused_v5={} hello_refused_other={} first_byte_timeouts={} hello_timeouts={} closed_before_first_byte={} connection_errors={} malformed_frames={} spoofed_from={} hashcash_invalid={} hashcash_v1_refused={} hashcash_v1_accepted={} hourly_limited={} register_conflict={} register_refused={}",
             g(&self.evicted_unbound),
             g(&self.evicted_new),
             g(&self.evicted_established),
@@ -180,6 +214,23 @@ impl ConnStats {
             stores.push_ok,
             stores.push_removed,
             stores.push_failed,
+            g(&self.hello_refused_proof),
+            g(&self.hello_refused_pin),
+            g(&self.hello_refused_device),
+            g(&self.hello_refused_v5),
+            g(&self.hello_refused_other),
+            g(&self.first_byte_timeouts),
+            g(&self.hello_timeouts),
+            g(&self.closed_before_first_byte),
+            g(&self.connection_errors),
+            g(&self.malformed_frames),
+            g(&self.spoofed_from),
+            g(&self.hashcash_invalid),
+            g(&self.hashcash_v1_refused),
+            g(&self.hashcash_v1_accepted),
+            g(&self.hourly_limited),
+            g(&self.register_conflict),
+            g(&self.register_refused),
         )
     }
 }
@@ -428,7 +479,7 @@ mod tests {
         for field in ["conn_evicted_new=2", "pool_evicted=5", "chains_evicted=6", "accept_errors=7", "out_congested_kills=3", "conn_refused=0", "journal_damaged_bytes=0", "persist_failures=0", "push_auth_rejected=10", "pins_evicted=0", "push_evicted=0"] {
             assert!(warn.split(' ').any(|f| f == field), "{field} in {warn}");
         }
-        for field in ["idle_closed=4", "queue_evicted=8", "push_ok=9", "push_removed=0", "push_failed=0", "route_replaced=0", "seeds_dropped=0"] {
+        for field in ["idle_closed=4", "queue_evicted=8", "push_ok=9", "push_removed=0", "push_failed=0", "route_replaced=0", "seeds_dropped=0", "hello_refused_v5=0", "connection_errors=0", "register_refused=0"] {
             assert!(info.split(' ').any(|f| f == field), "{field} in {info}");
         }
         assert!(!warn.contains("idle_closed") && !warn.contains("queue_evicted"));
