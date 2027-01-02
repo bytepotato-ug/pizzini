@@ -11,7 +11,7 @@
 //! (stage 2), linked devices (stage 4: an envelope from device other than 1, or from our own identity, is
 //! dropped), storage (stage 3: the host persists the snapshots and the state this hands out).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -403,6 +403,9 @@ struct State {
     rotation_requested_at: HashMap<Vec<u8>, f64>,
     /// Per contact, when we last served a chain on its refresh request ([`crate::chain_refresh`]); persisted.
     chain_refresh_served: HashMap<Vec<u8>, Vec<f64>>,
+    /// (contact, device) pairs that were unblocked and still wait for a new chain. In memory only: after a restart the
+    /// register of issued chains says the same (revoked rows and no active one).
+    chains_owed: HashSet<(Vec<u8>, u8)>,
     /// The chains this device issued to its contacts ([`crate::issued`]); persisted, never part of a backup.
     issued: Vec<crate::issued::IssuedChain>,
     /// Per relay: when the issued chains were last announced on a connection, and the connection they belong to (memory only).
@@ -445,6 +448,8 @@ struct State {
 }
 
 struct Inner_ {
+    /// Serialises the passes that serve chains owed after an unblock.
+    owed_pass: tokio::sync::Mutex<()>,
     client: Arc<Client>,
     store: Arc<Mutex<DeviceStore>>,
     persister: Arc<dyn Persister>,
@@ -501,6 +506,7 @@ impl Messenger {
         let m = Messenger(Arc::new(Inner_ {
             ship: Default::default(),
             redials: Default::default(),
+            owed_pass: Default::default(),
             client,
             store,
             persister,
@@ -517,6 +523,7 @@ impl Messenger {
                 pending_sends: HashMap::new(),
                 rotation_requested_at: HashMap::new(),
                 chain_refresh_served: HashMap::new(),
+                chains_owed: HashSet::new(),
                 issued: Vec::new(),
                 announcer: announce::Announcer::default(),
                 decoy_last: HashMap::new(),
@@ -947,16 +954,21 @@ impl Messenger {
     }
 
     /// Blocking also withdraws every chain issued to the contact at the relays: a token the contact already holds would
-    /// otherwise keep passing there and keep waking this device. Unblocking leaves the register alone; the contact finds
-    /// out its chain is unknown and asks for a new one.
+    /// otherwise keep passing there and keep waking this device. Unblocking issues a new chain to each of the contact's
+    /// devices: without one the contact would go on writing with a chain the relays no longer accept.
     pub fn set_blocked(&self, peer: &[u8], blocked: bool) -> bool {
-        let ok = self.st().contacts.get_mut(peer).map(|c| c.blocked = blocked).is_some();
-        if ok {
-            let revoked = if blocked { self.issued_revoke_contact(peer) } else { Vec::new() };
-            self.changed();
-            self.withdraw_revoked(revoked);
+        let Some(was_blocked) = self.st().contacts.get_mut(peer).map(|c| std::mem::replace(&mut c.blocked, blocked)) else {
+            return false;
+        };
+        let revoked = if blocked { self.issued_revoke_contact(peer) } else { Vec::new() };
+        self.changed();
+        self.withdraw_revoked(revoked);
+        if blocked {
+            self.st().chains_owed.retain(|(p, _)| p.as_slice() != peer);
+        } else if was_blocked {
+            self.owe_chains(peer);
         }
-        ok
+        true
     }
 
     pub fn set_ttl_seconds(&self, peer: &[u8], seconds: u32) -> bool {
@@ -1305,6 +1317,7 @@ impl Messenger {
         self.retry_failed_storage().await;
         self.announce_due().await;
         self.device_maintenance().await;
+        self.serve_owed_chains().await;
         self.settle_group_requests();
         let flipped = self.st().outbox.expire(now);
         for id in flipped {

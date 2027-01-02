@@ -2,7 +2,7 @@
 //! later connection, against relay stand-ins that only write down the frames they get.
 //!
 //! The register of issued chains outlives the contact row, so a deleted contact's chains stay withdrawn on later connections
-//! until the rows age out. Unblocking changes nothing at the relays. None of this needs a storage layer: a messenger without
+//! until the rows age out. Unblocking issues a new chain. None of this needs a storage layer: a messenger without
 //! one (the in-memory fallback of Android) takes the same path and fails at nothing.
 
 mod common;
@@ -115,11 +115,12 @@ impl Connector for MapConnector {
     }
 }
 
-struct Save;
+/// Saves unless told not to: an issue stops before anything is sent when its register row cannot be saved.
+struct Save(Arc<AtomicBool>);
 
 impl Persister for Save {
     fn persist(&self, snapshot: &[u8]) -> bool {
-        !snapshot.is_empty()
+        !snapshot.is_empty() && self.0.load(Ordering::SeqCst)
     }
 }
 
@@ -129,6 +130,7 @@ struct Owner {
     clock: Arc<AtomicU64>,
     contact: Vec<u8>,
     relays: Vec<Relay>,
+    saves: Arc<AtomicBool>,
     hosts: Vec<String>,
 }
 
@@ -163,6 +165,7 @@ async fn owner(hello_version: u8) -> Owner {
         (s.identity_public_bytes(), s.delivery_token_verify_key_bytes().unwrap())
     };
     let map: HashMap<String, u16> = hosts.iter().cloned().zip(ports.iter().copied()).collect();
+    let saves = Arc::new(AtomicBool::new(true));
     let (client, events) = Client::new(ClientConfig {
         peer_id: id.clone(),
         verify_key: vk,
@@ -181,7 +184,7 @@ async fn owner(hello_version: u8) -> Owner {
     let c2 = clock.clone();
     let clk: Clock = Arc::new(move || c2.load(Ordering::SeqCst) as f64);
     let cfg = MessengerConfig { clock: clk, tick_interval: None, decoy_delay: (Duration::from_secs(60), Duration::from_secs(61)), ..MessengerConfig::default() };
-    let (m, _rx) = Messenger::start(client.clone(), events, store.clone(), Arc::new(Save), cfg).expect("messenger");
+    let (m, _rx) = Messenger::start(client.clone(), events, store.clone(), Arc::new(Save(saves.clone())), cfg).expect("messenger");
 
     let mut peer = DeviceStore::fresh().unwrap();
     let contact = peer.identity_public_bytes();
@@ -210,7 +213,7 @@ async fn owner(hello_version: u8) -> Owner {
     }
     // The first connection's pass (with nothing registered yet) has to be over before a test changes the register.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    Owner { m, client, clock, contact, relays, hosts }
+    Owner { m, client, clock, contact, relays, saves, hosts }
 }
 
 impl Owner {
@@ -346,18 +349,45 @@ async fn the_withdrawal_survives_deleting_the_contact_row() {
 }
 
 #[tokio::test]
-async fn unblocking_leaves_the_register_and_the_relays_alone() {
+async fn unblocking_issues_a_new_chain_and_keeps_the_old_ones_revoked() {
     let (o, _) = with_register().await;
     assert!(o.m.set_blocked(&o.contact, true));
     o.frames(0, 3).await;
     o.frames(1, 3).await;
     o.relays[0].clear();
     o.relays[1].clear();
-    let before = o.m.issued_chains();
     assert!(o.m.set_blocked(&o.contact, false));
-    assert_eq!(o.m.issued_chains(), before, "no row changes");
-    assert!(o.quiet(0).await.is_empty() && o.quiet(1).await.is_empty(), "nothing is sent");
     assert!(!o.m.contact(&o.contact).unwrap().blocked);
+    for i in 0..2 {
+        let f = o.frames(i, 1).await;
+        assert_eq!(f.iter().filter(|(t, _)| *t == REGISTER).count(), 1, "relay {i}: the new chain is registered");
+        assert!(f.iter().all(|(t, _)| *t == REGISTER), "relay {i}: nothing is taken back");
+    }
+    let rows = o.m.issued_chains();
+    let of_contact: Vec<_> = rows.iter().filter(|r| r.owner_identity == o.contact && r.owner_device == 1).collect();
+    assert_eq!(of_contact.iter().filter(|r| r.state == ChainState::Active).count(), 1);
+    assert_eq!(of_contact.iter().filter(|r| r.state == ChainState::Revoked).count(), 2, "the old ones stay withdrawn");
+}
+
+#[tokio::test]
+async fn a_chain_that_could_not_be_issued_on_unblock_is_issued_on_a_later_tick() {
+    let (o, _) = with_register().await;
+    assert!(o.m.set_blocked(&o.contact, true));
+    o.frames(0, 3).await;
+    o.relays[0].clear();
+    o.saves.store(false, Ordering::SeqCst);
+    assert!(o.m.set_blocked(&o.contact, false));
+    o.quiet(0).await;
+    assert!(o.states().iter().all(|(n, s)| *n == 9 || *s == ChainState::Revoked), "the seed did not go out: no new chain");
+    o.relays[0].clear();
+
+    o.saves.store(true, Ordering::SeqCst);
+    o.m.tick().await;
+    o.m.tick().await;
+    let f = o.frames(0, 1).await;
+    assert_eq!(f.iter().filter(|(t, _)| *t == REGISTER).count(), 1, "one new chain, however often the walk runs");
+    let active = o.m.issued_chains().iter().filter(|r| r.owner_identity == o.contact && r.state == ChainState::Active).count();
+    assert_eq!(active, 1);
 }
 
 #[tokio::test]
