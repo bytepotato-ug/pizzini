@@ -769,7 +769,7 @@ class PizziniEngine(
             crateVersion = s.crateVersion,
             gitSha = s.gitSha,
             binarySha256Hex = hex(s.binarySha256),
-            inTransparencyLog = trust.contains(s.binarySha256),
+            verdict = trust.verdict(s.binarySha256),
         )
         _reports.update { list -> list.filter { it.host != r.host } + r }
         // The relay answers again: whatever it remembered no longer applies.

@@ -3,6 +3,7 @@ package app.pizzini.android.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.pizzini.android.trust.Verdict
 import app.pizzini.android.engine.ActionResultUi
 import app.pizzini.android.engine.AddResult
 import app.pizzini.android.engine.ChatRow
@@ -416,7 +417,14 @@ class BlockedContactsViewModel(private val messaging: Messaging) : ViewModel() {
     }
 }
 
-enum class RelayLinkState { OFFLINE, CONNECTING, REQUESTING, VERIFIED, NOT_IN_LOG }
+enum class RelayLinkState { OFFLINE, CONNECTING, REQUESTING, VERIFIED, NOT_IN_LOG, REVOKED, UNVERIFIABLE }
+
+/** The warning the chat list shows: a withdrawn build outweighs an unknown one. Null when no relay calls for one. */
+fun relayWarning(reports: List<RelayReport>): Verdict? = when {
+    reports.any { it.verdict == Verdict.REVOKED } -> Verdict.REVOKED
+    reports.any { it.verdict == Verdict.MISMATCH } -> Verdict.MISMATCH
+    else -> null
+}
 
 data class RelayRow(val label: String, val host: String, val state: RelayLinkState, val report: RelayReport?)
 
@@ -434,8 +442,12 @@ class RelayStatusViewModel(private val messaging: Messaging) : ViewModel() {
         fun buildRows(m: Messaging, c: ConnectionState, reports: List<RelayReport>): List<RelayRow> = m.relays.map { ref ->
             val r = reports.firstOrNull { it.host == ref.host }
             val state = when {
-                r != null && r.inTransparencyLog -> RelayLinkState.VERIFIED
-                r != null -> RelayLinkState.NOT_IN_LOG
+                r != null -> when (r.verdict) {
+                    Verdict.VERIFIED -> RelayLinkState.VERIFIED
+                    Verdict.MISMATCH -> RelayLinkState.NOT_IN_LOG
+                    Verdict.REVOKED -> RelayLinkState.REVOKED
+                    Verdict.UNVERIFIABLE -> RelayLinkState.UNVERIFIABLE
+                }
                 c.relaysOnline > 0 -> RelayLinkState.REQUESTING
                 c.running && !c.torFailed -> RelayLinkState.CONNECTING
                 else -> RelayLinkState.OFFLINE

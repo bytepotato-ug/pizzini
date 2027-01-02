@@ -251,6 +251,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"새 복구 키를 만들까요?"</string>
     <string name="make_a_new_recovery_key_5edcc0">"새 복구 키 만들기"</string>
     <string name="mark_as_not_verified_54d86d">"확인되지 않음으로 표시"</string>
+    <string name="matches_a_signed_build_67b964">"서명된 빌드와 일치"</string>
     <string name="mechanism_primitives_and_code_990e12">"작동 방식, 기본 요소, 코드 수준의 세부 내용이에요. 기본 내용을 모두 포함해요."</string>
     <string name="members_1044a4">"멤버"</string>
     <string name="messages_04d7b4">"메시지"</string>
@@ -491,6 +492,7 @@
     <string name="the_numbers_are_different_85cddf">"번호가 달라요"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"번호가 일치하지 않아서 전송을 중단했어요. 아무것도 삭제되지 않았어요."</string>
     <string name="the_numbers_match_14908c">"번호가 같아요"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"이 릴레이가 실행하는 빌드를 운영자가 철회했어요."</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"다른 기기에 내 대화와 신원의 전체 사본이 있어요. 내 새 휴대폰이 아니었다면 지금 새 신원을 만드세요. 연락처가 나를 다시 추가해야 해요. 직접 선택할 때까지 이 휴대폰은 오프라인으로 유지돼요."</string>
     <string name="the_other_phone_has_a_newer_a7f322">"상대 휴대폰에 더 최신 버전의 Pizzini가 있어요. 이 휴대폰을 업데이트하고 다시 시도하세요."</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"상대 휴대폰이 내 로컬 네트워크에 없어요. 전송은 가까이 있는 두 휴대폰 사이에서만 바로 작동해요."</string>
@@ -498,6 +500,7 @@
     <string name="the_recovery_key_has_32_7c723c">"복구 키는 4자씩 8그룹, 총 32자예요. 모두 입력했는지 확인하세요."</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"릴레이 바이너리는 고정된 Docker 툴체인(`scripts/build-relay-release.sh`)에서 재현할 수 있어요.\n\n• 다이제스트로 고정한 `rust:1.95.0-bookworm` 컨테이너.\n• 오프라인에서 의존성을 해결하는 `cargo vendor`.\n• 바이너리에서 빌드 호스트 경로를 없애는 `--remap-path-prefix`.\n• 소스 커밋 타임스탬프로 고정한 `SOURCE_DATE_EPOCH`.\n\n소스를 가진 사람이라면 누구나 똑같은 바이트를 다시 빌드해서 `transparency-log.ndjson`에 공개된 SHA-256을 확인할 수 있어요. 투명성 로그의 각 항목은 운영자가 Ed25519와 SLH-DSA-SHA2-128s로 두 번 서명해요.\n\n이것으로 얻는 것: 릴레이 바이너리를 몰래 바꿔치기해도 감사하는 사람들을 피할 수 없어요. 얻지 못하는 것: 운영자가 소스의 포크를 실행하는 경우에 대한 보호예요. 서명된 바이너리 체인은 ‘운영자가 배포했다고 밝힌 것’만 알려 줄 뿐, ‘배포된 것이 오픈 소스 코드’라는 것까지는 알려 주지 않아요. 소스를 비교하는 일은 사용자의 몫이에요."</string>
     <string name="the_relay_fleet_b385c2">"릴레이 모음"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"릴레이가 스스로 보고한 빌드는 운영자가 서명해 로그에 올린 빌드예요."</string>
     <string name="the_relay_s_source_code_is_e88eec">"릴레이의 소스 코드는 AGPL-3.0으로 공개되어 있어요. 누구나 운영할 수 있어요. 수수료도, 토큰도, 특정 업체도 필요 없어요.\n\nAndroid용 Pizzini는 함께 들어 있는 릴레이 세 곳하고만 통신하며, 현재 세 곳 모두 독일의 서버 한 대에 있어요. 이 버전에는 직접 만든 릴레이 주소를 입력하는 칸이 없어요. iPhone 앱에는 있어요.\n\n현재는 한 운영자가 기본 릴레이 세 곳을 모두 서버 한 대에서 운영해요. 릴레이 세 곳이 막아 주는 것은 릴레이 프로세스 하나가 오프라인이 되는 경우이지, 그 서버나 운영자의 문제가 아니에요. 아래의 ‘Pizzini가 아직 하지 않는 것’을 참고하세요."</string>
     <string name="the_relay_shuttles_encrypted_b16598">"릴레이는 내 휴대폰에서 연락처의 휴대폰으로 암호화된 바이트를 전달해요. 릴레이가 볼 수 있는 것은 다음과 같아요.\n\n• 어떤 ID가 연결돼 있는지. 내 ID는 내 신원의 공개 키이고, 모든 연락처에게 똑같아요\n• 메시지를 받는 사람(수신자의 ID)\n• 메시지가 전송되었다는 사실(시점, 크기)\n• 그래서 어떤 ID가 어떤 ID에게 보내는지 알 수 있어요. 메시지에는 보낸 사람 항목이 없지만, 보낸 ID의 연결로 들어와요\n\n볼 수 없는 것은 다음과 같아요.\n\n• 내 IP 주소. Tor가 가려 줘요\n• 내가 한 말이나 첨부 파일의 내용\n• 내 이름, 전화번호, 연락처 목록\n• 계정 기록(계정이 없어요)\n\n현재 기본 릴레이는 Tor 어니언 서비스 세 개이고, 모두 독일의 서버 한 대에서 돌아가요. 내 휴대폰은 세 개에 동시에 연결하고 가장 먼저 전달하는 쪽이 이겨요. 여러 나라와 독립된 운영자로 나누는 것은 계획 중이에요."</string>
     <string name="the_safety_number_with_this_935295">"이 연락처와의 안전 번호가 바뀌었어요. 이제 두 사람의 양자 내성 신원이 포함되기 때문이에요. 확인하려면 상대와 다시 비교하세요."</string>
@@ -538,10 +541,9 @@
     <string name="this_phone_only_releases_pizzini_4f649a">"이 휴대전화는 PIN, 패턴 또는 비밀번호로 잠금을 해제한 뒤에만 Pizzini의 키를 내어줘요. 휴대전화를 잠근 다음 PIN, 패턴 또는 비밀번호로 잠금을 해제하고 다시 시도를 누르세요. 다음부터는 Pizzini가 이 문제를 해결해요."</string>
     <string name="this_recovery_key_does_not_open_131c3e">"이 복구 키로는 이 백업을 열 수 없거나 파일이 손상되었어요. 이 백업을 만들 때 표시된 키를 사용했는지 확인하세요."</string>
     <string name="this_relay_can_t_accept_another_271544">"이 릴레이는 지금 다른 양자 내성 신원을 받을 수 없어요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요."</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"이 릴레이는 서명된 로그 항목 어디에도 없어요."</string>
-    <string name="this_relay_matches_a_signed_f89c51">"이 릴레이는 서명된 운영자 로그 항목과 일치해요."</string>
     <string name="this_relay_remembers_a_different_25d8a5">"이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 예를 들어 이전 백업을 복원한 뒤에 생길 수 있어요. 그 신원이 며칠 동안 연결되지 않으면 릴레이가 스스로 잊어요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요."</string>
     <string name="this_relay_remembers_a_different_2e5cac">"이 릴레이는 이 계정에 대해 다른 양자 내성 신원을 기억하고 있어요. 이전 백업을 복원하거나 앱을 다시 설치한 뒤에 생길 수 있어요. 그 신원이 다시 연결되지 않으면 릴레이가 스스로 잊어요. 걸리는 시간은 약 %1$s예요. 그 뒤에는 이 계정이 정상적으로 연결돼요. 다른 릴레이는 계속 작동할 수 있어요. Pizzini가 약 한 시간에 한 번 다시 시도해요."</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"이 릴레이는 이 앱 버전이 알지 못하는 빌드를 실행하고 있어요. 앱을 업데이트하세요."</string>
     <string name="three_file_types_mobileconfig_5a1b39">"`.mobileconfig`, `.shortcut`, `.svg` 세 가지 파일 형식은 iPhone에서 탭하면 코드를 실행해요. 구성 프로파일은 네트워크와 보안 설정을 바꿀 수 있고, 단축어는 임의의 스크립트를 실행할 수 있으며, SVG는 뷰어가 실행하는 인라인 JavaScript를 담을 수 있어요.\n\n내 휴대전화에서는 실행되지 않더라도 Pizzini는 이 파일들을 보내지 않아요. 대화 상대가 iPhone에서 Pizzini를 쓰고 있을 수 있기 때문이에요. 이 확인은 파일을 고른 직후, 무언가를 읽거나 보내기 전에 파일 이름으로 이뤄져요. 그래서 작정하고 시도하는 발신자도 확인을 피해 갈 수 없어요.\n\n동료와 꼭 공유해야 한다면, 상황을 분명히 알려 주고 다른 방법으로 보내세요."</string>
     <string name="time_for_a_backup_31c53d">"백업할 시간이에요"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"제대로 적었는지 확인하려면 이 세 그룹을 입력하세요."</string>

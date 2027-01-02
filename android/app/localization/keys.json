@@ -315,8 +315,6 @@
     "This phone does not have enough free storage for your Pizzini data. Free up space and try again.",
     "This recovery key does not open this backup, or the file is damaged. Make sure you use the key shown when this backup was made.",
     "This relay can't accept another post-quantum identity right now. Your other relays may still work. Pizzini tries again about once an hour.",
-    "This relay is NOT in any signed log entry.",
-    "This relay matches a signed operator log entry.",
     "This relay remembers a different post-quantum identity for this account, for example after restoring an older backup. It forgets it by itself after a few days without a connection from that identity. Your other relays may still work. Pizzini tries again about once an hour.",
     "This relay remembers a different post-quantum identity for this account. That can happen after restoring an older backup or reinstalling. The relay forgets it by itself in about %@ if that identity does not connect again, and then this account connects normally. Your other relays may still work. Pizzini tries again about once an hour.",
     "Time for a backup",
@@ -532,7 +530,11 @@
     "Trial ended",
     "%lld days left in your free trial",
     "Free trial and purchase",
-    "Full version"
+    "Full version",
+    "Matches a signed build",
+    "This relay runs a build this app version does not know. Update the app.",
+    "The operator withdrew the build this relay runs.",
+    "The relay itself reports a build the operator signed into the log."
   ],
   "new": {
     "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead.": "Line under the message box when the chosen photo, video or audio file is of a format whose hidden data (location, time, device) cannot be removed, so the app did not send it.",

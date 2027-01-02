@@ -1,5 +1,6 @@
 package app.pizzini.android.engine
 
+import app.pizzini.android.trust.Verdict
 import app.pizzini.android.security.KeyProtection
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -170,7 +171,7 @@ data class RelayReport(
     val crateVersion: String,
     val gitSha: String,
     val binarySha256Hex: String,
-    val inTransparencyLog: Boolean,
+    val verdict: Verdict,
 )
 
 sealed interface AddResult {

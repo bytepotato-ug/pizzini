@@ -251,6 +251,7 @@
     <string name="make_a_new_recovery_key_37ccc5">"新しいリカバリキーを作成しますか？"</string>
     <string name="make_a_new_recovery_key_5edcc0">"新しいリカバリキーを作成"</string>
     <string name="mark_as_not_verified_54d86d">"未確認に戻す"</string>
+    <string name="matches_a_signed_build_67b964">"署名済みビルドと一致"</string>
     <string name="mechanism_primitives_and_code_990e12">"仕組み、プリミティブ、コードレベルの詳細です。「基本」の内容もすべて含みます。"</string>
     <string name="members_1044a4">"メンバー"</string>
     <string name="messages_04d7b4">"メッセージ"</string>
@@ -491,6 +492,7 @@
     <string name="the_numbers_are_different_85cddf">"番号が異なる"</string>
     <string name="the_numbers_did_not_match_so_the_02eb59">"番号が一致しなかったため、転送は中止されました。何も消去されていません。"</string>
     <string name="the_numbers_match_14908c">"番号が一致する"</string>
+    <string name="the_operator_withdrew_the_build_9072cb">"このリレーが実行しているビルドは、運用者によって撤回されました。"</string>
     <string name="the_other_device_has_a_full_copy_9c72f2">"もう一方のデバイスには、あなたのチャットとアイデンティティの完全なコピーがあります。自分の新しい端末でなかった場合は、今すぐ新しいアイデンティティを作成してください。連絡先は、あなたをもう一度追加する必要があります。あなたが選ぶまで、この端末はオフラインのままです。"</string>
     <string name="the_other_phone_has_a_newer_a7f322">"もう一方の端末には、より新しいバージョンのPizziniが入っています。この端末をアップデートして、もう一度お試しください。"</string>
     <string name="the_other_phone_is_not_on_your_0bbce9">"もう一方の端末は、あなたのローカルネットワークにありません。転送は、近くにある2台の端末同士で直接行う場合にだけ機能します。"</string>
@@ -498,6 +500,7 @@
     <string name="the_recovery_key_has_32_7c723c">"リカバリキーは、4文字ずつの8グループで、全部で32文字です。すべて入力したか確認してください。"</string>
     <string name="the_relay_binary_is_reproducible_ee8afb">"リレーのバイナリは、バージョンを固定したDockerのツールチェーンで再現できます(`scripts/build-relay-release.sh`)。\n\n• ダイジェストで固定した`rust:1.95.0-bookworm`コンテナ。\n• オフラインで依存関係を解決するための`cargo vendor`。\n• ビルドホストのパスをバイナリから取り除く`--remap-path-prefix`。\n• ソースのコミット時刻に固定した`SOURCE_DATE_EPOCH`。\n\nソースを入手すれば、誰でもまったく同じバイト列を再ビルドでき、`transparency-log.ndjson`に公開されているSHA-256を検証できます。透明性ログの各エントリには、運用者が2回、Ed25519とSLH-DSA-SHA2-128sで署名しています。\n\nこれで得られるもの: リレーのバイナリを、監査する人に気づかれないまま差し替えることはできません。得られないもの: 運用者が、ソースのフォークを動かしていることへの防御です。署名付きバイナリの連鎖が示すのは「運用者が展開したと申告したものがこれだ」ということだけで、「運用者が展開したものがオープンソースのコードだ」ということではありません。ソースの差分を確認するのは、ユーザーの責任です。"</string>
     <string name="the_relay_fleet_b385c2">"リレー群"</string>
+    <string name="the_relay_itself_reports_a_build_a70ab8">"リレー自身の報告によると、運用者が署名してログに記録したビルドです。"</string>
     <string name="the_relay_s_source_code_is_e88eec">"リレーのソースコードは、AGPL-3.0で公開されています。誰でも運用できます。料金もトークンもベンダーも不要です。\n\nAndroid版Pizziniは、同梱された3つのリレーとしか通信しません。現在、3つとも1台のドイツのサーバーにあります。このバージョンには、独自のリレーアドレスを入力する欄はありません。iPhone版にはあります。\n\n現在は、1人の運用者が、同梱された3つのリレーすべてを1台のサーバーで運用しています。3つのリレーが守るのは、1つのリレープロセスがオフラインになる場合であり、そのサーバーや運用者に問題が起きる場合ではありません。下の「Pizziniがまだ行っていないこと」を参照してください。"</string>
     <string name="the_relay_shuttles_encrypted_b16598">"リレーは、暗号化されたバイト列を、あなたのiPhoneから連絡先のiPhoneへ中継します。リレーに見えるのは次のとおりです。\n\n• どのIDが接続しているか。あなたのIDはアイデンティティの公開鍵で、すべての連絡先に対して同じです\n• メッセージの宛先(受信者のID)\n• メッセージが送られたという事実(時刻とサイズ)\n• そのため、どのIDがどのIDに送っているかが分かります。メッセージには送信者の欄はありませんが、送信したIDの接続を通じて届くためです\n\nリレーに見えないのは次のとおりです。\n\n• あなたのIPアドレス(Torが隠します)\n• 会話の内容や、添付ファイルの中身\n• あなたの名前、電話番号、連絡先リスト\n• アカウントの履歴(アカウントがないため存在しません)\n\n現在のリレー群は、Torのオニオンサービス3つで、すべてドイツの1台のサーバで稼働しています。iPhoneは3つすべてに同時に接続し、最初に届けたものが採用されます。これを複数の国と、独立した運用者に分散させることは、今後の予定です。"</string>
     <string name="the_safety_number_with_this_935295">"この連絡先との安全番号が変わりました。新しい番号に、お二人の耐量子アイデンティティが含まれるようになったためです。確認するには、もう一度相手と見比べてください。"</string>
@@ -538,10 +541,9 @@
     <string name="this_phone_only_releases_pizzini_4f649a">"この端末は、PIN、パターン、またはパスワードでロックを解除した後にだけ、Pizziniの鍵を使えるようにします。端末をロックし、PIN、パターン、またはパスワードでロックを解除してから、「もう一度試す」をタップしてください。次回からは、Pizziniがこの問題を修正します。"</string>
     <string name="this_recovery_key_does_not_open_131c3e">"このリカバリキーではこのバックアップを開けないか、ファイルが壊れています。このバックアップを作成したときに表示されたキーを使っているか確認してください。"</string>
     <string name="this_relay_can_t_accept_another_271544">"このリレーは今、別の耐量子アイデンティティを受け付けられません。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
-    <string name="this_relay_is_not_in_any_signed_03c0d9">"このリレーは、署名済みのどのログのエントリにもありません。"</string>
-    <string name="this_relay_matches_a_signed_f89c51">"このリレーは、署名済みの運用者ログのエントリと一致しています。"</string>
     <string name="this_relay_remembers_a_different_25d8a5">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。たとえば、古いバックアップを復元した場合などに起こります。そのアイデンティティから数日間接続がなければ、リレーは自動的に忘れます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
     <string name="this_relay_remembers_a_different_2e5cac">"このリレーは、このアカウントについて別の耐量子アイデンティティを記憶しています。古いバックアップの復元や再インストールのあとに起こることがあります。そのアイデンティティが再び接続しなければ、リレーは自動的に忘れます。目安は約%1$sです。そのあとは、このアカウントは通常どおり接続できます。ほかのリレーは使える場合があります。Pizziniは約1時間に1回、再試行します。"</string>
+    <string name="this_relay_runs_a_build_this_app_0e536e">"このリレーは、このバージョンのアプリが認識できないビルドを実行しています。アプリをアップデートしてください。"</string>
     <string name="three_file_types_mobileconfig_5a1b39">"`.mobileconfig`、`.shortcut`、`.svg` の3種類のファイルは、iPhoneでタップするとコードを実行します。構成プロファイルはネットワークやセキュリティの設定を変更でき、ショートカットは任意のスクリプトを実行でき、SVGはビューアが実行するインラインのJavaScriptを含められます。\n\nあなたの端末ではこれらを実行しなくても、Pizziniはこれらを送りません。やり取りする相手が、iPhoneでPizziniを使っているかもしれないからです。この確認は、ファイルを選んだ直後、何かを読み込んだり送ったりする前に、ファイル名で行われます。そのため、悪意を持って狙う送り手でも、確認をすり抜けることはできません。\n\nどうしても同僚に共有する必要がある場合は、状況をはっきり伝えたうえで、別の方法で送ってください。"</string>
     <string name="time_for_a_backup_31c53d">"バックアップの時間です"</string>
     <string name="to_make_sure_you_wrote_it_down_9ace26">"正しく書き留めたかを確認するため、この3つのグループを入力してください。"</string>

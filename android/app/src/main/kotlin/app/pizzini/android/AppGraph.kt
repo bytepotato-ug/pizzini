@@ -702,8 +702,7 @@ class AppGraph(private val app: Application) {
     }
 
     private fun loadTrust(): TransparencyLog = try {
-        fun asset(name: String) = app.assets.open("trust/$name").use { it.readBytes().toString(Charsets.UTF_8) }
-        TransparencyLog.build(asset("transparency-log.ndjson"), asset("operator-key.pub.pem"), asset("operator-key-slh-dsa.pub.pem"))
+        TransparencyLog.evaluate(app.assets.open("trust/transparency-log.ndjson").use { it.readBytes() })
     } catch (e: Exception) {
         TransparencyLog.EMPTY
     }
