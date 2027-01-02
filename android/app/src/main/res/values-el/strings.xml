@@ -457,6 +457,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Δείξτε το μόνο στο πρόσωπο με το οποίο θέλετε να συνομιλήσετε."</string>
     <string name="slide_to_cancel_9dbad6">"Σύρετε για ακύρωση"</string>
     <string name="software_only_this_phone_does_1d8742">"Μόνο λογισμικό: αυτό το τηλέφωνο δεν προστατεύει με υλικό το κλειδί που φυλάσσει τα δεδομένα σας."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Κάτι πήγε στραβά στο παρασκήνιο. Κλείστε το Pizzini και ανοίξτε το ξανά."</string>
     <string name="source_commit_08bcf7">"Commit πηγής"</string>
     <string name="start_3_day_free_trial_626ce5">"Έναρξη δωρεάν δοκιμής 3 ημερών"</string>
     <string name="starting_tor_0b3bc8">"Εκκίνηση του Tor…"</string>

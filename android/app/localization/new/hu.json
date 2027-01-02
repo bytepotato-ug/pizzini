@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Ezen a telefonon nincs képernyőzár, így a Pizzini kulcsait semmilyen képernyőzár nem védi. Állíts be egyet a telefon beállításaiban.",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Lehet, hogy ez a telefon rootolva van. A root jogosultságú alkalmazások elolvashatják, amit a Pizzini megjelenít és tárol. Az ellenőrzés nem vesz észre mindent, és tévedhet is.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Ezt a fájlt nem sikerült menteni a telefonra. Kérd meg a feladót, hogy küldje el újra.",
-  "Added from your other device. Not verified here.": "A másik eszközödről hozzáadva. Itt nincs ellenőrizve."
+  "Added from your other device. Not verified here.": "A másik eszközödről hozzáadva. Itt nincs ellenőrizve.",
+  "Something went wrong in the background. Close Pizzini and open it again.": "Valami hiba történt a háttérben. Zárd be a Pizzinit, majd nyisd meg újra."
 }

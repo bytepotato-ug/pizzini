@@ -462,6 +462,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Показуйте це лише тій людині, з якою хочете спілкуватися."</string>
     <string name="slide_to_cancel_9dbad6">"Проведіть, щоб скасувати"</string>
     <string name="software_only_this_phone_does_1d8742">"Лише програмно: цей телефон не захищає апаратно ключ, що охороняє ваші дані."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Щось пішло не так у фоновому режимі. Закрийте Pizzini та відкрийте знову."</string>
     <string name="source_commit_08bcf7">"Коміт джерела"</string>
     <string name="start_3_day_free_trial_626ce5">"Спробувати 3 дні безкоштовно"</string>
     <string name="starting_tor_0b3bc8">"Запуск Tor…"</string>

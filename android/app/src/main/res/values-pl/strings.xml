@@ -462,6 +462,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Pokaż to tylko osobie, z którą chcesz rozmawiać."</string>
     <string name="slide_to_cancel_9dbad6">"Przesuń, aby anulować"</string>
     <string name="software_only_this_phone_does_1d8742">"Tylko oprogramowanie: ten telefon nie chroni sprzętowo klucza, który strzeże twoich danych."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Coś poszło nie tak w tle. Zamknij Pizzini i otwórz ponownie."</string>
     <string name="source_commit_08bcf7">"Commit źródłowy"</string>
     <string name="start_3_day_free_trial_626ce5">"Wypróbuj 3 dni za darmo"</string>
     <string name="starting_tor_0b3bc8">"Uruchamianie Tora…"</string>

@@ -459,6 +459,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Ovo pokažite samo osobi s kojom želite razgovarati."</string>
     <string name="slide_to_cancel_9dbad6">"Povucite za otkazivanje"</string>
     <string name="software_only_this_phone_does_1d8742">"Samo softver: ovaj telefon ne štiti hardverom ključ koji čuva vaše podatke."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Nešto je pošlo po zlu u pozadini. Zatvorite Pizzini i ponovno ga otvorite."</string>
     <string name="source_commit_08bcf7">"Izvorni commit"</string>
     <string name="start_3_day_free_trial_626ce5">"Isprobaj 3 dana besplatno"</string>
     <string name="starting_tor_0b3bc8">"Pokretanje mreže Tor…"</string>

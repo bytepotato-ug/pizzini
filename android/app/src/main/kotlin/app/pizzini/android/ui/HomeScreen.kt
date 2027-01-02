@@ -71,6 +71,7 @@ fun HomeScreen(
     onNewGroup: () -> Unit = {},
     onOpenHit: (String, ChatSearch.Focus) -> Unit = { _, _ -> },
     storageNotice: Boolean = false,
+    backgroundFailed: Boolean = false,
     rollbackNotice: Boolean = false,
     onRollbackNoticeSeen: () -> Unit = {},
     lockResetNotice: Boolean = false,
@@ -102,6 +103,14 @@ fun HomeScreen(
                     stringResource(R.string.your_messages_are_kept_the_old_9b7f3e),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (backgroundFailed || connection.failed) {
+                Text(
+                    stringResource(R.string.something_went_wrong_in_the_b5d5eb),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }

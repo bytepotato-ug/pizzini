@@ -710,6 +710,27 @@ class PizziniEngineTest {
     }
 
     @Test
+    fun aConnectionLoopThatKeepsFailingGivesUpInsteadOfEndingTheProcess() {
+        val broken = object : TorRuntime by NoTor {
+            @Volatile var calls = 0
+            override fun status(): TorState {
+                calls++
+                error("broken")
+            }
+        }
+        val opened = StorageOpener.open(tempDir(), PlainKeyWrapper())
+        val store = PizziniEngine.createIdentity(opened.storage)
+        val engine = PizziniEngine(
+            store, opened.storage, broken, TransparencyLog.EMPTY, KeyProtection.SOFTWARE,
+            EngineOptions(transport = ClientTransport.LOOPBACK, failurePauseMillis = 1),
+        )
+        cleanup += { engine.close() }
+        engine.start()
+        await("the engine to give up") { engine.connection.value.takeIf { it.failed && !it.running } }
+        assertEquals("the first try and five more", 6, broken.calls)
+    }
+
+    @Test
     fun aVoiceNoteTravelsAsTheAttachmentAnIphoneSends() {
         LoopbackRelay().use { relay ->
             val alice = node(relay.port)

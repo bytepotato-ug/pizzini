@@ -12,6 +12,8 @@ data class ConnectionState(
     val torPercent: Int = 0,
     val torReady: Boolean = false,
     val torFailed: Boolean = false,
+    /** Background work gave up; the app has to be opened again. */
+    val failed: Boolean = false,
     val relaysOnline: Int = 0,
     val relaysTotal: Int = 0,
 )

@@ -456,6 +456,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Csak annak mutassa meg, akivel csevegni szeretne."</string>
     <string name="slide_to_cancel_9dbad6">"Húzza el a megszakításhoz"</string>
     <string name="software_only_this_phone_does_1d8742">"Csak szoftveres: ez a telefon nem védi hardveresen az adatait őrző kulcsot."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Valami hiba történt a háttérben. Zárd be a Pizzinit, majd nyisd meg újra."</string>
     <string name="source_commit_08bcf7">"Forrás-commit"</string>
     <string name="start_3_day_free_trial_626ce5">"Kipróbálom 3 napig ingyen"</string>
     <string name="starting_tor_0b3bc8">"A Tor indítása…"</string>

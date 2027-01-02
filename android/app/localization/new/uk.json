@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "На цьому телефоні немає блокування екрана, тож ключі Pizzini воно не захищає. Установіть блокування в налаштуваннях телефону.",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Можливо, на цьому телефоні отримано root-права. Застосунки з root-правами можуть читати те, що Pizzini показує та зберігає. Ця перевірка може щось пропустити й може помилятися.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Не вдалося зберегти цей файл на телефоні. Попросіть відправника надіслати його ще раз.",
-  "Added from your other device. Not verified here.": "Додано з вашого іншого пристрою. Тут не перевірено."
+  "Added from your other device. Not verified here.": "Додано з вашого іншого пристрою. Тут не перевірено.",
+  "Something went wrong in the background. Close Pizzini and open it again.": "Щось пішло не так у фоновому режимі. Закрийте Pizzini та відкрийте знову."
 }

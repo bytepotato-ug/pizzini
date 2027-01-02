@@ -453,6 +453,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"チャットしたい相手にだけ見せてください。"</string>
     <string name="slide_to_cancel_9dbad6">"スライドしてキャンセル"</string>
     <string name="software_only_this_phone_does_1d8742">"ソフトウェアのみ: この端末は、データを守る鍵をハードウェアでは保護していません。"</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"バックグラウンドで問題が発生しました。Pizziniを閉じて、もう一度開いてください。"</string>
     <string name="source_commit_08bcf7">"ソースのコミット"</string>
     <string name="start_3_day_free_trial_626ce5">"3日間の無料トライアルを開始"</string>
     <string name="starting_tor_0b3bc8">"Torを起動中…"</string>

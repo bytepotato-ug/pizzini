@@ -453,6 +453,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"대화하려는 사람에게만 보여 주세요."</string>
     <string name="slide_to_cancel_9dbad6">"밀어서 취소"</string>
     <string name="software_only_this_phone_does_1d8742">"소프트웨어만: 이 휴대전화는 데이터를 지키는 키를 하드웨어로 보호하지 않아요."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"백그라운드에서 문제가 발생했습니다. Pizzini를 닫았다가 다시 여세요."</string>
     <string name="source_commit_08bcf7">"소스 커밋"</string>
     <string name="start_3_day_free_trial_626ce5">"3일 무료 체험 시작"</string>
     <string name="starting_tor_0b3bc8">"Tor 시작 중…"</string>

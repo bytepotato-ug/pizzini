@@ -78,6 +78,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
 
     val storageNotice by graph.storageNotice.collectAsState()
     val rollbackNotice by graph.rollbackNotice.collectAsState()
+    val backgroundFailed by graph.failures.failed.collectAsState()
     val lockResetNotice by graph.lockResetNotice.collectAsState()
     val keyMoveNotice by graph.keyMoveNotice.collectAsState()
     val unlock = graph.unlock
@@ -88,6 +89,7 @@ private fun MainNav(graph: AppGraph, engine: PizziniEngine) {
         route == "home" -> HomeScreen(
             engine,
             storageNotice = storageNotice,
+            backgroundFailed = backgroundFailed,
             rollbackNotice = rollbackNotice,
             onRollbackNoticeSeen = graph::acknowledgeRollbackNotice,
             lockResetNotice = lockResetNotice,

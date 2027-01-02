@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Ta telefon nima zaklepanja zaslona, zato ključev aplikacije Pizzini ne varuje nobeno. Nastavite ga v nastavitvah telefona.",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Ta telefon je morda rootan. Aplikacije s korenskimi pravicami lahko berejo, kar Pizzini prikazuje in shranjuje. To preverjanje lahko kaj spregleda in se lahko zmoti.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Te datoteke ni bilo mogoče shraniti v telefon. Prosite pošiljatelja, naj jo pošlje znova.",
-  "Added from your other device. Not verified here.": "Dodano z vaše druge naprave. Tukaj ni preverjeno."
+  "Added from your other device. Not verified here.": "Dodano z vaše druge naprave. Tukaj ni preverjeno.",
+  "Something went wrong in the background. Close Pizzini and open it again.": "V ozadju je šlo nekaj narobe. Zaprite Pizzini in ga znova odprite."
 }

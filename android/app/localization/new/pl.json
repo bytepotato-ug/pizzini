@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Ten telefon nie ma blokady ekranu, więc kluczy Pizzini nie chroni żadna blokada. Ustaw ją w ustawieniach telefonu.",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Ten telefon może być zrootowany. Aplikacje z uprawnieniami roota mogą odczytać to, co Pizzini wyświetla i przechowuje. To sprawdzenie może coś przeoczyć i może się mylić.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Nie udało się zapisać tego pliku w telefonie. Poproś nadawcę o ponowne wysłanie.",
-  "Added from your other device. Not verified here.": "Dodano z Twojego drugiego urządzenia. Tutaj niezweryfikowane."
+  "Added from your other device. Not verified here.": "Dodano z Twojego drugiego urządzenia. Tutaj niezweryfikowane.",
+  "Something went wrong in the background. Close Pizzini and open it again.": "Coś poszło nie tak w tle. Zamknij Pizzini i otwórz ponownie."
 }

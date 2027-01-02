@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Bu telefonda ekran kilidi yok, bu yüzden Pizzini’nin anahtarlarını koruyan bir ekran kilidi de yok. Telefonun ayarlarından bir tane belirleyin.",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Bu telefon rootlanmış olabilir. Root yetkisine sahip uygulamalar, Pizzini’nin gösterdiklerini ve sakladıklarını okuyabilir. Bu denetim bazı şeyleri kaçırabilir ve yanılabilir.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Bu dosya telefona kaydedilemedi. Gönderenden yeniden göndermesini isteyin.",
-  "Added from your other device. Not verified here.": "Diğer cihazınızdan eklendi. Burada doğrulanmadı."
+  "Added from your other device. Not verified here.": "Diğer cihazınızdan eklendi. Burada doğrulanmadı.",
+  "Something went wrong in the background. Close Pizzini and open it again.": "Arka planda bir sorun oluştu. Pizzini’yi kapatıp yeniden açın."
 }

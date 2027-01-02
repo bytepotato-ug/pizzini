@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "このスマートフォンには画面ロックがないため、Pizzini の鍵は画面ロックで保護されていません。スマートフォンの設定で画面ロックを設定してください。",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "このスマートフォンは root 化されている可能性があります。root 権限を持つアプリは、Pizzini が表示・保存する内容を読み取れます。この判定は見逃すことも、誤ることもあります。",
   "This file could not be saved on this phone. Ask the sender to send it again.": "このファイルはこのスマートフォンに保存できませんでした。送信者にもう一度送ってもらってください。",
-  "Added from your other device. Not verified here.": "別のデバイスから追加されました。このデバイスでは未確認です。"
+  "Added from your other device. Not verified here.": "別のデバイスから追加されました。このデバイスでは未確認です。",
+  "Something went wrong in the background. Close Pizzini and open it again.": "バックグラウンドで問題が発生しました。Pizziniを閉じて、もう一度開いてください。"
 }

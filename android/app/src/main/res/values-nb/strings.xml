@@ -457,6 +457,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Vis denne bare til personen du vil snakke med."</string>
     <string name="slide_to_cancel_9dbad6">"Skyv for å avbryte"</string>
     <string name="software_only_this_phone_does_1d8742">"Bare programvare: Denne telefonen beskytter ikke nøkkelen som sikrer dataene dine, med maskinvare."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Noe gikk galt i bakgrunnen. Lukk Pizzini og åpne det igjen."</string>
     <string name="source_commit_08bcf7">"Kildecommit"</string>
     <string name="start_3_day_free_trial_626ce5">"Prøv gratis i 3 dager"</string>
     <string name="starting_tor_0b3bc8">"Starter Tor…"</string>

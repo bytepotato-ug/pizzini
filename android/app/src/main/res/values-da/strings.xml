@@ -457,6 +457,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Vis kun dette til den person, du vil skrive med."</string>
     <string name="slide_to_cancel_9dbad6">"Stryg for at annullere"</string>
     <string name="software_only_this_phone_does_1d8742">"Kun software: Denne telefon beskytter ikke nøglen, der sikrer dine data, med hardware."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Noget gik galt i baggrunden. Luk Pizzini, og åbn det igen."</string>
     <string name="source_commit_08bcf7">"Kilde-commit"</string>
     <string name="start_3_day_free_trial_626ce5">"Prøv gratis i 3 dage"</string>
     <string name="starting_tor_0b3bc8">"Starter Tor…"</string>

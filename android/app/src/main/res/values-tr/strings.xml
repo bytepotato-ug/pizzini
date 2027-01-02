@@ -456,6 +456,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Bunu yalnızca sohbet etmek istediğiniz kişiye gösterin."</string>
     <string name="slide_to_cancel_9dbad6">"İptal etmek için kaydırın"</string>
     <string name="software_only_this_phone_does_1d8742">"Yalnızca yazılım: bu telefon, verilerinizi koruyan anahtarı donanımla korumuyor."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Arka planda bir sorun oluştu. Pizzini’yi kapatıp yeniden açın."</string>
     <string name="source_commit_08bcf7">"Kaynak commit"</string>
     <string name="start_3_day_free_trial_626ce5">"3 gün ücretsiz dene"</string>
     <string name="starting_tor_0b3bc8">"Tor başlatılıyor…"</string>

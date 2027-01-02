@@ -453,6 +453,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"只給你想聊天的對象看。"</string>
     <string name="slide_to_cancel_9dbad6">"滑動即可取消"</string>
     <string name="software_only_this_phone_does_1d8742">"僅軟體：這支手機不會以硬體保護守護你資料的金鑰。"</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"背景作業發生問題。請關閉 Pizzini 後重新開啟。"</string>
     <string name="source_commit_08bcf7">"原始碼提交"</string>
     <string name="start_3_day_free_trial_626ce5">"開始 3 天免費試用"</string>
     <string name="starting_tor_0b3bc8">"正在啟動 Tor⋯"</string>

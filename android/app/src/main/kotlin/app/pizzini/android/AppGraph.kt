@@ -2,6 +2,7 @@ package app.pizzini.android
 
 import android.app.Application
 import android.content.Context
+import app.pizzini.android.engine.Failures
 import app.pizzini.android.engine.ArtiRuntime
 import app.pizzini.android.voice.VoiceNotes
 import app.pizzini.android.engine.PizziniEngine
@@ -107,7 +108,8 @@ sealed interface Phase {
  * service share one engine. Plain constructor wiring, no injection framework.
  */
 class AppGraph(private val app: Application) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val failures = Failures()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + failures.handler)
     private val mutex = Mutex()
 
     /** Start and stop of the engine, one after the other. */
@@ -190,7 +192,7 @@ class AppGraph(private val app: Application) {
 
     /** Run [block] on the process wide scope (a broadcast receiver hands its work here and finishes when it is done). */
     fun launchBackground(block: suspend () -> Unit) {
-        scope.launch { block() }
+        scope.launch { failures.contained("broadcast", block) }
     }
 
     /** The push state machine once the identity is open; null after [timeoutMillis] (locked phone, no identity yet). */

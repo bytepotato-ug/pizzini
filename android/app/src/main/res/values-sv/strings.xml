@@ -457,6 +457,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Visa det här bara för den du vill chatta med."</string>
     <string name="slide_to_cancel_9dbad6">"Svep för att avbryta"</string>
     <string name="software_only_this_phone_does_1d8742">"Endast programvara: Den här telefonen skyddar inte nyckeln till dina data med maskinvara."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Något gick fel i bakgrunden. Stäng Pizzini och öppna det igen."</string>
     <string name="source_commit_08bcf7">"Käll-commit"</string>
     <string name="start_3_day_free_trial_626ce5">"Prova gratis i 3 dagar"</string>
     <string name="starting_tor_0b3bc8">"Startar Tor…"</string>

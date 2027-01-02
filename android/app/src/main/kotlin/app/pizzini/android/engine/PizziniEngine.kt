@@ -29,6 +29,8 @@ import app.pizzini.ffi.postImportRun
 import app.pizzini.ffi.safetyNumber
 import app.pizzini.ffi.safetyNumberV2
 import app.pizzini.ffi.trustedRelays
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +59,8 @@ class EngineOptions(
     val groupFanoutJitterMs: ULong? = null,
     /** Tests only: runs before the ACK of a received message leaves, so a test can hold it back and "kill" the engine meanwhile. */
     val ackGate: (suspend () -> Unit)? = null,
+    /** Tests shorten the pause after a failed round of the connection loop. */
+    val failurePauseMillis: Long = 5_000,
     /**
      * The main device keeps the signed list of the account's devices and has a post-quantum identity (the default, as on iOS). A test of
      * the older session rules switches it off.
@@ -99,9 +103,19 @@ class PizziniEngine(
     override val keyProtection: KeyProtection,
     private val options: EngineOptions = EngineOptions(),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    parentScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     override val keyBoundToUnlockedDevice: Boolean = true,
 ) : Messaging {
+    private val failures = Failures()
+
+    /** Whatever a coroutine of the engine throws ends here, not the process. */
+    private val scope = CoroutineScope(
+        parentScope.coroutineContext + CoroutineExceptionHandler { _, e ->
+            failures.report("engine", e)
+            _connection.update { it.copy(failed = true) }
+        },
+    )
+
     /** The database of stage 3, or null in the interim mode. */
     private val db: PizziniStorage? = storage.database
 
@@ -473,7 +487,7 @@ class PizziniEngine(
     }
 
     private suspend fun run() {
-        _connection.update { it.copy(running = true, torPercent = 0, torReady = false, torFailed = false) }
+        _connection.update { it.copy(running = true, torPercent = 0, torReady = false, torFailed = false, failed = false) }
         var failed = false
         try {
             tor.start()
@@ -484,44 +498,59 @@ class PizziniEngine(
         var connected = false
         var polls = 0
         var statusAsked = false
+        val limit = RestartLimit(pauseMillis = options.failurePauseMillis)
         while (true) {
-            val t = if (failed) TorState(0, false, true, "failed") else tor.status()
-            if (!connected && (t.ready || t.blocked || polls > BOOTSTRAP_WAIT_POLLS)) {
-                check(restored) { "connect before the state was loaded" }
-                m.connect()
-                connected = true
-                // The main device keeps a signed list of the account's devices, and makes its post-quantum identity and the keys
-                // that sign it on the first run of this version (PROTOCOL 11.9, 11.11, 11.12). Never while a store is only loaded.
-                if (options.manageOwnDeviceList && localDeviceId == 1.toUByte() && ownListEnsured.compareAndSet(false, true)) {
-                    scope.launch {
-                        try {
-                            m.ensureOwnDeviceList()
-                            refreshOwnDevices()
-                            persistSignal.trySend(Unit)
-                        } catch (e: Exception) {
-                            ownListEnsured.set(false)
+            try {
+                val t = if (failed) TorState(0, false, true, "failed") else tor.status()
+                if (!connected && (t.ready || t.blocked || polls > BOOTSTRAP_WAIT_POLLS)) {
+                    check(restored) { "connect before the state was loaded" }
+                    m.connect()
+                    connected = true
+                    // The main device keeps a signed list of the account's devices, and makes its post-quantum identity and the keys
+                    // that sign it on the first run of this version (PROTOCOL 11.9, 11.11, 11.12). Never while a store is only loaded.
+                    if (options.manageOwnDeviceList && localDeviceId == 1.toUByte() && ownListEnsured.compareAndSet(false, true)) {
+                        scope.launch {
+                            try {
+                                m.ensureOwnDeviceList()
+                                refreshOwnDevices()
+                                persistSignal.trySend(Unit)
+                            } catch (e: Exception) {
+                                ownListEnsured.set(false)
+                            }
                         }
                     }
                 }
+                val online = m.connectedRelays().toInt()
+                _connection.update { it.copy(running = true, torPercent = t.percent, torReady = t.ready, torFailed = t.blocked || failed, relaysOnline = online) }
+                if (online > 0 && (!statusAsked || polls % STATUS_EVERY_POLLS == 0)) {
+                    statusAsked = true
+                    m.requestRelayStatus()
+                }
+                if (polls % TICK_EVERY_POLLS == 0) {
+                    m.tick()
+                    // A sweep as a safety net: nothing that changed without an event stays unwritten for long.
+                    markAllDirty()
+                    persistSignal.trySend(Unit)
+                }
+                push.sync(online)
+                if (online > 0) retryBundleRequests()
+                if (online > 0 && db != null) sendOwedAcks()
+                if (online > 0 && rollbackTaskOwed) runRollbackTask()
+                publishContacts()
+                polls++
+                limit.succeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures.report("connection", e)
+                val pause = limit.failed()
+                if (pause == null) {
+                    // No endless retrying: the screen says that something is wrong, and the next start tries again.
+                    _connection.update { it.copy(running = false, relaysOnline = 0, failed = true) }
+                    return
+                }
+                delay(pause)
             }
-            val online = m.connectedRelays().toInt()
-            _connection.update { it.copy(running = true, torPercent = t.percent, torReady = t.ready, torFailed = t.blocked || failed, relaysOnline = online) }
-            if (online > 0 && (!statusAsked || polls % STATUS_EVERY_POLLS == 0)) {
-                statusAsked = true
-                m.requestRelayStatus()
-            }
-            if (polls % TICK_EVERY_POLLS == 0) {
-                m.tick()
-                // A sweep as a safety net: nothing that changed without an event stays unwritten for long.
-                markAllDirty()
-                persistSignal.trySend(Unit)
-            }
-            push.sync(online)
-            if (online > 0) retryBundleRequests()
-            if (online > 0 && db != null) sendOwedAcks()
-            if (online > 0 && rollbackTaskOwed) runRollbackTask()
-            publishContacts()
-            polls++
             delay(POLL_MILLIS)
         }
     }

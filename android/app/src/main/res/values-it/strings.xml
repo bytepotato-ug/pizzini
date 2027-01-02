@@ -457,6 +457,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Mostralo solo alla persona con cui vuoi chattare."</string>
     <string name="slide_to_cancel_9dbad6">"Scorri per annullare"</string>
     <string name="software_only_this_phone_does_1d8742">"Solo software: questo telefono non protegge con l’hardware la chiave che custodisce i tuoi dati."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Qualcosa è andato storto in background. Chiudi Pizzini e riaprilo."</string>
     <string name="source_commit_08bcf7">"Commit sorgente"</string>
     <string name="start_3_day_free_trial_626ce5">"Prova gratis per 3 giorni"</string>
     <string name="starting_tor_0b3bc8">"Avvio di Tor…"</string>

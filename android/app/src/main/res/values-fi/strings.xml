@@ -457,6 +457,7 @@
     <string name="show_this_only_to_the_person_you_c9b37e">"Näytä tämä vain sille, jonka kanssa haluat keskustella."</string>
     <string name="slide_to_cancel_9dbad6">"Pyyhkäise peruuttaaksesi"</string>
     <string name="software_only_this_phone_does_1d8742">"Vain ohjelmisto: tämä puhelin ei suojaa tietosi lukitsevaa avainta laitteistolla."</string>
+    <string name="something_went_wrong_in_the_b5d5eb">"Jokin meni vikaan taustalla. Sulje Pizzini ja avaa se uudelleen."</string>
     <string name="source_commit_08bcf7">"Lähdekommit"</string>
     <string name="start_3_day_free_trial_626ce5">"Kokeile 3 päivää ilmaiseksi"</string>
     <string name="starting_tor_0b3bc8">"Käynnistetään Toria…"</string>

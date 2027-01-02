@@ -96,5 +96,6 @@
   "This phone has no screen lock, so no screen lock protects Pizzini's keys. Set one in the phone's settings.": "Tässä puhelimessa ei ole näytön lukitusta, joten mikään näytön lukitus ei suojaa Pizzinin avaimia. Ota lukitus käyttöön puhelimen asetuksissa.",
   "This phone may be rooted. Apps with root rights can read what Pizzini shows and stores. This check can miss things and can be wrong.": "Tämä puhelin saattaa olla rootattu. Root-oikeuksilla toimivat sovellukset voivat lukea, mitä Pizzini näyttää ja tallentaa. Tarkistus voi jättää jotain huomaamatta ja erehtyä.",
   "This file could not be saved on this phone. Ask the sender to send it again.": "Tiedostoa ei voitu tallentaa tähän puhelimeen. Pyydä lähettäjää lähettämään se uudelleen.",
-  "Added from your other device. Not verified here.": "Lisätty toiselta laitteeltasi. Ei vahvistettu tällä laitteella."
+  "Added from your other device. Not verified here.": "Lisätty toiselta laitteeltasi. Ei vahvistettu tällä laitteella.",
+  "Something went wrong in the background. Close Pizzini and open it again.": "Jokin meni vikaan taustalla. Sulje Pizzini ja avaa se uudelleen."
 }
