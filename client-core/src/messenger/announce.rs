@@ -62,6 +62,13 @@ impl Announcer {
 
     /// A pass is about to send for the connection of `generation`. `false` when that connection is already over (nothing is
     /// recorded then); otherwise the time of the pass is noted for the cooldown.
+    /// The next connection of `relay` is served at once, whatever the cooldown says.
+    pub(super) fn forget_cooldown(&mut self, relay: &str) {
+        if let Some(r) = self.relays.get_mut(relay) {
+            r.last_pass = None;
+        }
+    }
+
     pub(super) fn begin_pass(&mut self, relay: &str, generation: u64, now: f64) -> bool {
         match self.relays.get_mut(relay) {
             Some(r) if r.generation == generation => {
@@ -127,6 +134,22 @@ impl Messenger {
     }
 
     /// A relay disconnected: a pending announcement for that connection is dropped.
+    /// Block or unblock sending over one relay (the host does this for a build the operator withdrew). Everything but the
+    /// status request is held back. Lifting the block announces the chains again: a pass that ran while blocked reached
+    /// nothing. False when there is no such relay. Needs a tokio runtime.
+    pub fn set_outbound_blocked(&self, relay: &str, blocked: bool) -> bool {
+        let Some(link) = self.0.client.link(relay) else { return false };
+        let was = link.is_outbound_blocked();
+        link.set_outbound_blocked(blocked);
+        if was && !blocked {
+            self.st().announcer.forget_cooldown(relay);
+            if link.state() == LinkState::Connected {
+                self.chain_link_up(relay);
+            }
+        }
+        true
+    }
+
     pub(super) fn chain_link_down(&self, relay: &str) {
         self.st().announcer.disconnected(relay);
     }

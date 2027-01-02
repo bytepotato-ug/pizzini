@@ -5,6 +5,7 @@ import app.pizzini.android.storage.AppStorage
 import app.pizzini.android.storage.LegacyNames
 import app.pizzini.android.storage.StoredContact
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.trust.Verdict
 import app.pizzini.ffi.ClientOptions
 import app.pizzini.ffi.ClientTiming
 import app.pizzini.ffi.ClientTransport
@@ -835,6 +836,9 @@ class PizziniEngine(
             binarySha256Hex = hex(s.binarySha256),
             verdict = trust.verdict(s.binarySha256),
         )
+        // A build the operator withdrew gets nothing from us but status requests. Anything else, also "unknown" and
+        // "no usable log", only warns, and a later report of such a build lifts the block.
+        m.setOutboundBlocked(ev.relay, r.verdict == Verdict.REVOKED)
         _reports.update { list -> list.filter { it.host != r.host } + r }
         // The relay answers again: whatever it remembered no longer applies.
         _refusals.update { it - r.host }
@@ -1091,7 +1095,7 @@ class PizziniEngine(
             lastAttempt[peerHex] = clock()
         }
         return try {
-            val added = m.addContactCard(cardText.trim(), inPerson)
+            val added = m.addNamedContactCard(cardText.trim(), name.trim(), inPerson)
             // The core reports `alreadyPaired` for every known contact; only a scan in person may go on to replace pins.
             if (added.alreadyPaired && !inPerson) {
                 // A pasted card for a contact the user has: the core repeated the bundle request and nothing else. The name and

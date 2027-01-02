@@ -30,6 +30,7 @@ use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 
 const BUNDLE_REQUEST: u8 = 3;
+const REGISTER_PUSH: u8 = 5;
 const REGISTER: u8 = 12;
 const DEREGISTER: u8 = 15;
 const CHAIN_NOTICE: u8 = 16;
@@ -76,7 +77,7 @@ async fn relay() -> Relay {
                     if rd.read_exact(&mut body).await.is_err() {
                         return;
                     }
-                    if matches!(body.first(), Some(&(BUNDLE_REQUEST | REGISTER | DEREGISTER))) {
+                    if matches!(body.first(), Some(&(BUNDLE_REQUEST | REGISTER_PUSH | REGISTER | DEREGISTER))) {
                         keep.lock().unwrap().push((body[0], body[1..].to_vec()));
                     }
                 }
@@ -469,4 +470,27 @@ async fn a_hint_about_the_chain_of_a_second_device_asks_that_device_once_an_hour
     o.relays[0].send_notice(1, &id0);
     o.settle(0, BUNDLE_REQUEST, 2).await;
     assert_eq!(o.relays[0].count(BUNDLE_REQUEST), 2);
+}
+
+#[tokio::test]
+async fn lifting_an_outbound_block_announces_the_chains_and_the_push_registration_the_block_held_back() {
+    let o = owner(3, false).await;
+    o.m.import_issued(vec![o.row(1, ChainState::Active)]);
+    assert!(o.m.set_outbound_blocked(&o.hosts[0], true));
+    assert!(!o.m.set_outbound_blocked("unknown.test", true));
+    let link = o.client.link(&o.hosts[0]).unwrap().clone();
+    link.register_push(b"0123456789abcdef0123456789abcdef").await;
+    // The relay comes back while it is still blocked: the pass of that connection reaches nothing.
+    o.advance(400);
+    for r in &o.relays {
+        r.clear();
+        r.kill_connections();
+    }
+    o.reconnected(0).await;
+    o.settle(1, REGISTER, 1).await;
+    assert_eq!((o.relays[0].count(REGISTER), o.relays[0].count(REGISTER_PUSH)), (0, 0));
+
+    assert!(o.m.set_outbound_blocked(&o.hosts[0], false));
+    o.settle(0, REGISTER, 1).await;
+    assert_eq!((o.relays[0].count(REGISTER), o.relays[0].count(REGISTER_PUSH)), (1, 1));
 }

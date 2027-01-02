@@ -17,6 +17,7 @@ import app.pizzini.android.storage.StorageMode
 import app.pizzini.android.storage.StorageOpener
 import app.pizzini.android.tempDir
 import app.pizzini.android.trust.TransparencyLog
+import app.pizzini.android.trust.Verdict
 import app.pizzini.ffi.ClientTransport
 import app.pizzini.ffi.PizziniStorage
 import app.pizzini.ffi.PizziniStore
@@ -73,13 +74,14 @@ class PizziniEngineTest {
         fresh: Boolean = true,
         ownList: Boolean = true,
         counter: app.pizzini.ffi.RollbackCounterHost? = null,
+        trust: TransparencyLog = TransparencyLog.EMPTY,
         wrapStorage: (app.pizzini.android.storage.AppStorage) -> app.pizzini.android.storage.AppStorage = { it },
     ): Node {
         val opened = StorageOpener.open(dir, wrapper, counter = counter)
         assertEquals(StorageMode.DATABASE, opened.mode)
         val storage = wrapStorage(opened.storage)
         val store = if (fresh) PizziniEngine.createIdentity(storage) else PizziniEngine.restoreIdentity(storage)
-        val engine = PizziniEngine(store, storage, NoTor, TransparencyLog.EMPTY, KeyProtection.SOFTWARE, options(port, ownList))
+        val engine = PizziniEngine(store, storage, NoTor, trust, KeyProtection.SOFTWARE, options(port, ownList))
         cleanup += { engine.close() }
         engine.start()
         await("relay link") { engine.connection.value.takeIf { it.relaysOnline >= 1 } }
@@ -352,6 +354,36 @@ class PizziniEngineTest {
             send(bob, alice.id, "and me")
             await("Alice got the text under the old session") { msgs(alice, bob.id).singleOrNull { !it.outgoing && it.text == "and me" } }
             assertTrue(bob.engine.chat(alice.id).value.none { it is ChatRow.Session && it.renewed })
+        }
+    }
+
+    @Test
+    fun aRelayWithAWithdrawnBuildGetsNothingUntilItReportsAnotherOne() {
+        LoopbackRelay().use { relay ->
+            // The set the log of `a` reads: the test withdraws the running relay build and takes that back.
+            val withdrawn = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            val a = node(relay.port, trust = TransparencyLog(emptySet(), withdrawn, true, null))
+            val b = node(relay.port)
+            assertEquals(AddResult.Added(b.id), runBlocking { a.engine.addContact(b.card, "B") })
+            assertEquals(AddResult.Added(a.id), runBlocking { b.engine.addContact(a.card, "A") })
+            await("sessions") { a.engine.contacts.value.firstOrNull { it.sessionReady } }
+            await("sessions") { b.engine.contacts.value.firstOrNull { it.sessionReady } }
+            fun atB(text: String) = b.engine.chat(a.id).value.filterIsInstance<ChatRow.Message>().firstOrNull { it.text == text }
+            runBlocking { a.engine.sendText(b.id, "before") }
+            await("delivery") { atB("before") }
+
+            withdrawn += a.engine.relayReports.value.single().binarySha256Hex
+            a.engine.requestRelayStatus()
+            await("revoked") { a.engine.relayReports.value.firstOrNull { it.verdict == Verdict.REVOKED } }
+            runBlocking { a.engine.sendText(b.id, "held back") }
+            Thread.sleep(3_000)
+            assertNull(atB("held back"))
+
+            withdrawn.clear()
+            a.engine.requestRelayStatus()
+            await("no longer revoked") { a.engine.relayReports.value.firstOrNull { it.verdict == Verdict.MISMATCH } }
+            runBlocking { a.engine.sendText(b.id, "after") }
+            await("delivery after the block") { atB("after") }
         }
     }
 

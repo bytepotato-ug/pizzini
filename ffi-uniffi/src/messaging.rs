@@ -700,6 +700,13 @@ impl PizziniMessenger {
         self.client.connected_links().len() as u32
     }
 
+    /// Refuse (`true`) or allow (`false`) everything but STATUS_REQUEST on the link to `relay` (its host name). The app
+    /// blocks a relay whose build the transparency log marks as revoked. False for an unknown relay.
+    pub fn set_outbound_blocked(&self, relay: String, blocked: bool) -> bool {
+        let _runtime = self.handle.enter();
+        self.messenger.set_outbound_blocked(&relay, blocked)
+    }
+
     /// Ask every relay for its self report. Each answer arrives as `MessengerEventRecord::RelayStatus`: the app
     /// compares `binary_sha256` with the transparency log, and an answer also proves that the relay has registered
     /// this connection (connected only means the HELLO is written).
@@ -761,11 +768,17 @@ impl PizziniMessenger {
     /// `in_person`: the card was scanned in front of the user. Only then may it replace the pins of an existing contact;
     /// a pasted card for an existing contact comes back with `already_paired` and changes nothing.
     pub async fn add_contact_card(&self, card: String, in_person: bool) -> Result<ContactCardRecord, PizziniError> {
+        self.add_named_contact_card(card, String::new(), in_person).await
+    }
+
+    /// `add_contact_card` with the name the user typed: a new contact gets it, and our other devices learn the contact
+    /// under that name.
+    pub async fn add_named_contact_card(&self, card: String, name: String, in_person: bool) -> Result<ContactCardRecord, PizziniError> {
         let c = ContactCard::validate(&card).map_err(card_error)?;
         let m = self.messenger.clone();
         let id = c.peer_id.to_vec();
         let (pq, list) = (c.pq_fingerprint, c.list_fingerprint);
-        let out = self.handle.spawn(async move { m.add_contact_with_card(&id, pq, list, in_person).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
+        let out = self.handle.spawn(async move { m.add_named_contact(&id, &name, pq, list, in_person).await }).await.map_err(|_| PizziniError::Internal)?.map_err(messenger_error)?;
         Ok(ContactCardRecord {
             peer_id: c.peer_id.to_vec(),
             host: c.host,

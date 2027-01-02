@@ -785,3 +785,36 @@ async fn a_contacts_envelope_only_changes_the_channel_of_the_device_that_sent_it
     .await;
     assert_eq!(latest().0, one, "the chain of device 1 stays");
 }
+
+#[tokio::test]
+async fn a_contact_added_on_one_device_reaches_the_other_once() {
+    let (_r, relays) = one_relay();
+    let a = make_peer("A", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    let b1 = make_peer("B1", &relays, DeviceStore::fresh().unwrap(), Some(Duration::from_millis(700)));
+    pair(&a, &b1).await;
+    let b2 = link_second_device(&b1, &relays, &[&a]).await;
+    eventually(60, "B2 confirms the link", || b2.m.link_pending_since().is_none()).await;
+
+    let added = |e: &MessengerEvent| matches!(e, MessengerEvent::AccountSynced { change: AccountChange::ContactAdded { .. } });
+    for (from, to, name, in_person, source) in [(&b1, &b2, "Carol", true, 0), (&b2, &b1, "Dan", false, 1)] {
+        let other = DeviceStore::fresh().unwrap().identity_public_bytes();
+        from.m.add_named_contact(&other, name, None, None, in_person).await.unwrap();
+        let (identity, got_source, got_name, at) = to
+            .ev
+            .wait(60, "the other device learns the contact", |e| match e {
+                MessengerEvent::AccountSynced { change: AccountChange::ContactAdded { identity, source, name, added_at_millis, .. } } => {
+                    Some((identity.clone(), *source, name.clone(), *added_at_millis))
+                }
+                _ => None,
+            })
+            .await;
+        assert_eq!((identity, got_source, got_name.as_str()), (other.clone(), source, name));
+        assert!(at > 0);
+        assert_eq!(to.m.contact(&other).expect("the contact exists there").display_name, name);
+        assert!(from.ev.none_within(1_500, added).await, "the device that took the contact over does not send it back");
+
+        // Adding it again is a retry of the bundle request, not news for the other device.
+        from.m.add_named_contact(&other, "renamed", None, None, in_person).await.unwrap();
+        assert!(to.ev.none_within(1_500, added).await);
+    }
+}
