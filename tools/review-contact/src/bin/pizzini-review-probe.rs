@@ -13,7 +13,7 @@ use pizzini_client_core::client::Timing;
 use pizzini_client_core::connector::Connector;
 use pizzini_client_core::fleet::trusted_relays;
 use pizzini_review_contact::probe::{run, ProbeConfig, Steps};
-use pizzini_review_contact::socks::SocksConnector;
+use pizzini_review_contact::socks::{socks_address, SocksConnector};
 
 #[tokio::main]
 async fn main() {
@@ -24,7 +24,14 @@ async fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--socks" => socks = args.next().and_then(|v| v.parse().ok()),
+            // A typo must not quietly dial another way.
+            "--socks" => match socks_address(args.next()) {
+                Ok(addr) => socks = Some(addr),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                }
+            },
             "--no-group" => steps.group = false,
             "--no-file" => steps.file = false,
             "--timeout-secs" => timeout = args.next().and_then(|v| v.parse().ok()).unwrap_or(240),

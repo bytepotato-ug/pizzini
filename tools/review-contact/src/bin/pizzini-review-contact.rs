@@ -57,7 +57,7 @@ async fn main() {
         status_file,
         maintenance_every: Duration::from_secs(600),
     };
-    let node = match node::start(cfg).await {
+    let mut node = match node::start(cfg).await {
         Ok(n) => n,
         Err(e) => {
             eprintln!("start failed: {e}");
@@ -65,7 +65,9 @@ async fn main() {
         }
     };
     eprintln!("pizzini-review-contact started; card published; relays {}", node.client.links().len());
-    // The work runs in background tasks; this thread only keeps the process alive. A stop signal ends it, and the state on disk
-    // is complete at every moment.
-    std::future::pending::<()>().await;
+    // The work runs in background tasks. A stop signal ends the process, and the state on disk is complete at every moment.
+    // A task that ends by itself does too, with an error, so that systemd starts the service again.
+    let why = node.task_ended().await;
+    eprintln!("{why}; giving up");
+    std::process::exit(1);
 }

@@ -12,6 +12,9 @@
 //!
 //!   * `https` only, port 443 only, no credentials, no fragment, ASCII only,
 //!     at most `MAX_ENDPOINT_BYTES` before and after URL normalisation.
+//!   * The operator may restrict the endpoints to a list of host names
+//!     (`PIZZINI_RELAY_UNIFIED_PUSH_HOSTS`, off by default): then the host has
+//!     to equal one of them, subdomains and IP literals do not count.
 //!   * The host must be a public DNS name with at least one dot, or a public
 //!     IP literal. `localhost`, `*.localhost`, `*.local`, `*.internal` and
 //!     similar are refused by name (belt), and every address the name
@@ -71,6 +74,11 @@ const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs
 /// HTTP attempts in flight at once, across all recipients. Wake-ups beyond
 /// this wait for a slot (each attempt is bounded by `REQUEST_TIMEOUT`).
 const MAX_CONCURRENT_ATTEMPTS: usize = 64;
+/// Of those, at most this many to one host, so that a slow distributor cannot
+/// hold up the wake-ups to all others.
+const MAX_CONCURRENT_PER_HOST: usize = 32;
+/// The longest an attempt waits for a slot of its host.
+const HOST_SLOT_WAIT: Duration = Duration::from_secs(10);
 /// Wake-ups per destination host and minute. A public distributor such as
 /// ntfy.sh legitimately receives many; the cap only stops the relay from being
 /// used as a hammer against one host.
@@ -95,6 +103,7 @@ pub enum EndpointError {
     Port,
     Host(&'static str),
     Address,
+    NotListed,
 }
 
 impl std::fmt::Display for EndpointError {
@@ -110,29 +119,68 @@ impl std::fmt::Display for EndpointError {
             Self::Port => f.write_str("endpoint port is not allowed"),
             Self::Host(why) => write!(f, "endpoint host refused: {why}"),
             Self::Address => f.write_str("endpoint address is not public"),
+            Self::NotListed => f.write_str("endpoint host is not on the allowed list"),
         }
     }
 }
 
-/// What the guard allows. Production is fixed; tests may relax it (see
-/// `Policy::for_tests`). The relaxation cannot be constructed in a normal
+/// What the guard allows. The production guard can only be narrowed, to a list
+/// of hosts; tests may relax it (see `Policy::for_tests`). The relaxation cannot be constructed in a normal
 /// build, so no configuration or frame can turn the guard off.
 #[derive(Debug, Clone)]
 pub struct Policy {
     port: u16,
     /// Test only: accept loopback and name shapes the production guard refuses.
     relaxed: bool,
+    /// Lowercase host names without a trailing dot; `None`: any public host.
+    hosts: Option<Arc<Vec<String>>>,
 }
 
 impl Policy {
     pub const fn production() -> Policy {
-        Policy { port: 443, relaxed: false }
+        Policy { port: 443, relaxed: false, hosts: None }
     }
 
     #[cfg(test)]
     pub fn for_tests(port: u16) -> Policy {
-        Policy { port, relaxed: true }
+        Policy { port, relaxed: true, hosts: None }
     }
+
+    pub fn restricted_to(mut self, hosts: Option<Vec<String>>) -> Policy {
+        self.hosts = hosts.map(Arc::new);
+        self
+    }
+
+    fn lists(&self, host: &EndpointHost) -> bool {
+        let Some(hosts) = &self.hosts else { return true };
+        match host {
+            EndpointHost::Domain(d) => {
+                let d = d.trim_end_matches('.');
+                hosts.iter().any(|h| h == d)
+            }
+            EndpointHost::Ip(_) => false,
+        }
+    }
+}
+
+/// `PIZZINI_RELAY_UNIFIED_PUSH_HOSTS`: a comma separated list of public DNS
+/// names. Anything else in it, or nothing at all, is an error, so that a typo
+/// cannot silently widen or empty the list.
+pub fn parse_allowed_hosts(value: &str) -> Result<Vec<String>, String> {
+    value
+        .split(',')
+        .map(|entry| {
+            let host = entry.trim().trim_end_matches('.').to_ascii_lowercase();
+            let name = host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+                // A last label of digits only is an IPv4 address in some spelling.
+                && host.rsplit('.').next().is_some_and(|l| l.bytes().any(|b| b.is_ascii_alphabetic()) && !l.starts_with("0x"));
+            if name && domain_is_public_shape(&host).is_ok() {
+                Ok(host)
+            } else {
+                Err(format!("{entry:?} is not a public host name"))
+            }
+        })
+        .collect()
 }
 
 /// Address filter. `true` means the address may be connected to.
@@ -259,6 +307,9 @@ pub fn validate_endpoint(raw: &str, policy: &Policy) -> Result<(Url, EndpointHos
         }
         EndpointHost::Domain(host_str.to_string())
     };
+    if !policy.lists(&host) {
+        return Err(EndpointError::NotListed);
+    }
     Ok((url, host))
 }
 
@@ -330,6 +381,8 @@ pub struct UnifiedPushClient {
     policy: Policy,
     attempts: Arc<Semaphore>,
     limiter: std::sync::Mutex<HostLimiter>,
+    host_slots: std::sync::Mutex<HashMap<String, Arc<Semaphore>>>,
+    host_slot_wait: Duration,
     retry_delays: Vec<Duration>,
     #[cfg(test)]
     test_roots: Vec<reqwest::Certificate>,
@@ -341,6 +394,8 @@ impl UnifiedPushClient {
             policy: Policy::production(),
             attempts: Arc::new(Semaphore::new(MAX_CONCURRENT_ATTEMPTS)),
             limiter: std::sync::Mutex::new(HostLimiter::default()),
+            host_slots: std::sync::Mutex::new(HashMap::new()),
+            host_slot_wait: HOST_SLOT_WAIT,
             retry_delays: RETRY_DELAYS.to_vec(),
             #[cfg(test)]
             test_roots: Vec::new(),
@@ -361,6 +416,33 @@ impl UnifiedPushClient {
     pub fn without_test_roots(mut self) -> UnifiedPushClient {
         self.test_roots.clear();
         self
+    }
+
+    /// Only endpoints on these hosts; `None` keeps any public host.
+    pub fn restricted_to(mut self, hosts: Option<Vec<String>>) -> UnifiedPushClient {
+        self.policy = self.policy.restricted_to(hosts);
+        self
+    }
+
+    /// The slots of one host. Hosts nobody is using are forgotten when the
+    /// table is full.
+    fn slots_of(&self, host: &str) -> Arc<Semaphore> {
+        let mut table = self.host_slots.lock().unwrap();
+        if table.len() >= MAX_TRACKED_HOSTS && !table.contains_key(host) {
+            table.retain(|_, s| Arc::strong_count(s) > 1);
+        }
+        table.entry(host.to_string()).or_insert_with(|| Arc::new(Semaphore::new(MAX_CONCURRENT_PER_HOST))).clone()
+    }
+
+    /// One slot of the host, then one of all: waiting for the host holds none
+    /// of the shared slots.
+    async fn slot(
+        &self,
+        host: &str,
+    ) -> Option<(tokio::sync::OwnedSemaphorePermit, tokio::sync::OwnedSemaphorePermit)> {
+        let of_host = tokio::time::timeout(self.host_slot_wait, self.slots_of(host).acquire_owned()).await.ok()?.ok()?;
+        let of_all = self.attempts.clone().acquire_owned().await.ok()?;
+        Some((of_host, of_all))
     }
 
     pub fn policy(&self) -> &Policy {
@@ -388,8 +470,9 @@ impl UnifiedPushClient {
                 tokio::time::sleep(self.retry_delays[round - 1]).await;
             }
             // One slot per attempt, released before the next pause.
-            let Ok(_slot) = self.attempts.clone().acquire_owned().await else {
-                return WakeOutcome::Failed("shutting down".into());
+            let Some(_slot) = self.slot(&host_key).await else {
+                last = "host busy".into();
+                continue;
             };
             match self.attempt(&url, &host).await {
                 Attempt::Delivered => return WakeOutcome::Delivered,
@@ -625,6 +708,50 @@ mod tests {
         for (u, want) in bad {
             assert_eq!(validate_endpoint(u, &p).err(), Some(want), "{u}");
         }
+    }
+
+    #[test]
+    fn an_allow_list_names_whole_hosts_only() {
+        let p = Policy::production().restricted_to(Some(vec!["ntfy.sh".into(), "push.example.org".into()]));
+        for u in ["https://ntfy.sh/up", "https://NTFY.SH/up", "https://ntfy.sh./up", "https://ntfy.sh:443/up", "https://push.example.org/x"] {
+            assert!(validate_endpoint(u, &p).is_ok(), "{u}");
+        }
+        for u in [
+            "https://a.ntfy.sh/up",
+            "https://ntfy.sh.evil.org/up",
+            "https://evilntfy.sh/up",
+            "https://example.org/up",
+            "https://1.1.1.1/up",
+            "https://[2606:4700:4700::1111]/up",
+        ] {
+            assert_eq!(validate_endpoint(u, &p).err(), Some(EndpointError::NotListed), "{u}");
+        }
+        assert_eq!(validate_endpoint("https://ntfy.sh:8443/up", &p).err(), Some(EndpointError::Port));
+        assert_eq!(validate_endpoint("https://u@ntfy.sh/up", &p).err(), Some(EndpointError::Credentials));
+        // Without a list every public host stays allowed.
+        assert!(validate_endpoint("https://example.org/up", &Policy::production().restricted_to(None)).is_ok());
+    }
+
+    #[test]
+    fn the_host_list_is_read_strictly() {
+        assert_eq!(parse_allowed_hosts(" NTFY.sh, push.example.org. ").unwrap(), ["ntfy.sh", "push.example.org"]);
+        for bad in ["", " ", "ntfy.sh,", "ntfy", "localhost", "a.local", "1.2.3.4", "127.1", "0x7f.0x1", "::1", "https://ntfy.sh", "ntfy.sh:443", "*.ntfy.sh", "ntfy.sh/up"] {
+            assert!(parse_allowed_hosts(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn one_busy_host_leaves_slots_for_the_others() {
+        let mut c = UnifiedPushClient::new();
+        c.host_slot_wait = Duration::from_millis(50);
+        let mut held = Vec::new();
+        for _ in 0..MAX_CONCURRENT_PER_HOST {
+            held.push(c.slot("slow.example.org").await.expect("a slot"));
+        }
+        assert!(c.slot("slow.example.org").await.is_none(), "the host is full");
+        assert!(c.slot("other.example.org").await.is_some(), "others are not held up");
+        held.pop();
+        assert!(c.slot("slow.example.org").await.is_some());
     }
 
     #[test]

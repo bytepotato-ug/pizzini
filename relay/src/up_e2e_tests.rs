@@ -137,6 +137,8 @@ struct Harness {
     routes: Routes,
     pending: Pending,
     device_auth: DeviceAuth,
+    pq_pins: PqPins,
+    conns: Arc<ConnRegistry>,
     _dir: tempfile::TempDir,
 }
 
@@ -155,7 +157,6 @@ impl Harness {
             )
             .unwrap(),
         ));
-        let verify_keys: VerifyKeys = Arc::new(Mutex::new(HashMap::new()));
         let hello_replays: HelloReplays = Arc::new(Mutex::new(HelloReplaySet::default()));
         let send_dedupes: SendDedupes = Arc::new(Mutex::new(HashMap::new()));
         let bundle_req_rate: BundleReqRate =
@@ -168,7 +169,7 @@ impl Harness {
             Arc::new(Mutex::new(device_auth_store::DeviceAuthStore::load_or_create(state_dir).unwrap()));
         let pq_pins: PqPins = Arc::new(Mutex::new(pq_pin_store::PqPinStore::in_memory()));
         let channel = Arc::new(ChannelConfig { keys: Vec::new(), require: false });
-        let senders = PushSenders { apns: None, unified: unified.map(Arc::new), jitter_max: Duration::ZERO };
+        let senders = PushSenders { apns: None, unified: unified.map(Arc::new), jitter_max: Duration::ZERO, stats: Arc::default() };
         let push_gate = PushGate::new(MAX_INFLIGHT_PUSH);
         let status = Arc::new(RelayStatus::capture().unwrap());
 
@@ -179,6 +180,7 @@ impl Harness {
         let (r, pt) = (routes.clone(), push_tokens.clone());
         let pending_handle = pending.clone();
         let device_auth_handle = device_auth.clone();
+        let (pq_pins_handle, conns_handle) = (pq_pins.clone(), conns.clone());
         tokio::spawn(async move {
             loop {
                 let Ok((stream, peer)) = listener.accept().await else { return };
@@ -186,7 +188,6 @@ impl Harness {
                     r.clone(),
                     pt.clone(),
                     pending.clone(),
-                    verify_keys.clone(),
                     chain_validators.clone(),
                     hello_replays.clone(),
                     bundle_req_rate.clone(),
@@ -201,17 +202,17 @@ impl Harness {
                     out_pool.clone(),
                     conns.clone(),
                 );
-                let admitted = args.16.admit_unbound();
+                let admitted = args.15.admit_unbound();
                 tokio::spawn(async move {
                     let _ = handle_connection(
                         stream, args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10,
-                        args.11, args.12, args.13, args.14, args.15, args.16, admitted, false, peer,
+                        args.11, args.12, args.13, args.14, args.15, admitted, false, peer,
                     )
                     .await;
                 });
             }
         });
-        Harness { addr, push_tokens, routes, pending: pending_handle, device_auth: device_auth_handle, _dir: dir }
+        Harness { addr, push_tokens, routes, pending: pending_handle, device_auth: device_auth_handle, pq_pins: pq_pins_handle, conns: conns_handle, _dir: dir }
     }
 
     async fn connect(&self, who: &Who) -> Conn {
@@ -784,6 +785,7 @@ async fn gate_fixture(url: &str) -> (PushTokens, PushSenders, Arc<PushGate>, Vec
         apns: None,
         unified: Some(Arc::new(server.client(vec![]))),
         jitter_max: Duration::from_secs(3600),
+        stats: Arc::default(),
     };
     (push_tokens, senders, PushGate::new(MAX_INFLIGHT_PUSH), recipient, server, dir)
 }
@@ -886,7 +888,7 @@ async fn quick_fixture(
     let recipient = devices::store_key(&Who::new().id, 1);
     push_tokens.lock().await.insert_unified_push(recipient.clone(), url.clone()).unwrap();
     let senders =
-        PushSenders { apns: None, unified: Some(Arc::new(server.client(vec![]))), jitter_max: Duration::ZERO };
+        PushSenders { apns: None, unified: Some(Arc::new(server.client(vec![]))), jitter_max: Duration::ZERO, stats: Arc::default() };
     (push_tokens, senders, PushGate::with_buckets(MAX_INFLIGHT_PUSH, buckets), recipient, server, dir, url)
 }
 
@@ -915,7 +917,7 @@ async fn a_chain_over_its_limit_wakes_nothing_while_another_chain_does() {
         assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
         quiet(&gate).await;
     }
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
     assert_eq!(gate.in_flight_len(), 0, "a refused wake-up does not stay in flight");
     assert_eq!(maybe_send_push(&recipient, &CHAIN_B, &tokens, &senders, &gate).await, WakeOutcome::Started);
     quiet(&gate).await;
@@ -930,7 +932,7 @@ async fn the_recipient_bucket_holds_however_many_chains_there_are() {
         assert_eq!(maybe_send_push(&recipient, &[n; 16], &tokens, &senders, &gate).await, WakeOutcome::Started);
         quiet(&gate).await;
     }
-    assert_eq!(maybe_send_push(&recipient, &[9; 16], &tokens, &senders, &gate).await, WakeOutcome::Limited);
+    assert_eq!(maybe_send_push(&recipient, &[9; 16], &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
     assert_eq!(server.hits().len(), 3);
 }
 
@@ -973,7 +975,7 @@ async fn the_stricter_of_target_budget_and_time_limits_decides() {
     assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Started);
     quiet(&gate).await;
     for _ in 0..30 {
-        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
+        assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
     }
     let now = std::time::Instant::now();
     for i in 0..9 {
@@ -1021,15 +1023,15 @@ async fn a_held_back_wakeup_is_made_up_for_exactly_once() {
     // Held back by the chain limit: owed one wake-up. Five more messages in
     // the meantime owe nothing more: one task per recipient.
     for _ in 0..5 {
-        if maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await == WakeOutcome::Limited {
-            defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &off.routes, &off.pending);
+        if maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await == WakeOutcome::Limited(PushKind::UnifiedPush) {
+            defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &off.routes, &off.pending);
         }
     }
     assert_eq!(server.hits().len(), 1, "nothing goes out before the refill");
     eventually(|| async { server.hits().len() == 2 }).await;
     tokio::time::sleep(Duration::from_millis(900)).await;
     assert_eq!(server.hits().len(), 2, "made up for once, not repeatedly");
-    assert!(gate.owed.lock().unwrap().is_empty(), "the owed note is cleared");
+    assert!(gate.unified.owed.lock().unwrap().is_empty(), "the owed note is cleared");
 }
 
 /// No catch-up when the recipient has connected in the meantime or has
@@ -1043,8 +1045,8 @@ async fn the_catch_up_is_skipped_for_a_connected_recipient_or_an_empty_queue() {
 
     // Empty queue.
     let empty = offline(&recipient, false);
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
-    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &empty.routes, &empty.pending);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
+    defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &empty.routes, &empty.pending);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(server.hits().len(), 1, "nothing queued, nothing to announce");
 
@@ -1060,8 +1062,8 @@ async fn the_catch_up_is_skipped_for_a_connected_recipient_or_an_empty_queue() {
     let (out, _rx) = pool.channel(false, PROTOCOL_VERSION_V4);
     let route = Route { out, kill: None };
     live.routes.lock().await.insert(recipient.clone(), route);
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
-    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &live.routes, &live.pending);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
+    defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &live.routes, &live.pending);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(server.hits().len(), 1, "a connected recipient fetches its queue itself");
 }
@@ -1073,26 +1075,26 @@ async fn a_catch_up_held_back_again_starts_no_further_catch_up() {
     let off = offline(&recipient, true);
     maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await;
     quiet(&gate).await;
-    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited);
-    defer_wake(&recipient, CHAIN_A, &tokens, &senders, &gate, &off.routes, &off.pending);
+    assert_eq!(maybe_send_push(&recipient, &CHAIN_A, &tokens, &senders, &gate).await, WakeOutcome::Limited(PushKind::UnifiedPush));
+    defer_wake(&recipient, CHAIN_A, PushKind::UnifiedPush, &tokens, &senders, &gate, &off.routes, &off.pending);
     // Somebody takes the refilled unit first (a clock ahead of the task).
     let ahead = std::time::Instant::now() + Duration::from_millis(300);
     assert_eq!(gate.take_buckets(&recipient, &CHAIN_A, ahead), wake_buckets::Take::Granted);
     tokio::time::sleep(Duration::from_millis(700)).await;
     assert_eq!(server.hits().len(), 1, "the retry was refused");
-    assert!(gate.owed.lock().unwrap().is_empty(), "and left nothing scheduled");
+    assert!(gate.unified.owed.lock().unwrap().is_empty(), "and left nothing scheduled");
 }
 
 #[tokio::test]
 async fn at_most_4096_recipients_are_owed_a_wakeup() {
     let gate = PushGate::new(8);
     for n in 0..MAX_OWED_WAKEUPS as u32 {
-        assert!(gate.owe(&n.to_be_bytes()), "recipient {n}");
+        assert!(gate.owe(&n.to_be_bytes(), PushKind::UnifiedPush), "recipient {n}");
     }
-    assert!(!gate.owe(&u32::MAX.to_be_bytes()), "the set is full");
-    assert!(!gate.owe(&0u32.to_be_bytes()), "and a recipient is owed once");
-    gate.settle_owed(&0u32.to_be_bytes());
-    assert!(gate.owe(&u32::MAX.to_be_bytes()), "room again");
+    assert!(!gate.owe(&u32::MAX.to_be_bytes(), PushKind::UnifiedPush), "the set is full");
+    assert!(!gate.owe(&0u32.to_be_bytes(), PushKind::UnifiedPush), "and a recipient is owed once");
+    gate.settle_owed(&0u32.to_be_bytes(), PushKind::UnifiedPush);
+    assert!(gate.owe(&u32::MAX.to_be_bytes(), PushKind::UnifiedPush), "room again");
 }
 
 /// Revocation end to end with a registered wake-up target: after the owner
@@ -1125,4 +1127,263 @@ async fn a_revoked_chain_neither_queues_nor_wakes_the_device() {
     ca.send(&send_frame(&b.id, &kept.token(1), b"from a contact")).await;
     ca.barrier().await;
     eventually(|| async { server.hits().len() == 1 }).await;
+}
+
+// ---------------------------------------------------------------------
+// APNs answers
+// ---------------------------------------------------------------------
+
+/// A local stand-in for one APNs environment: answers the requests with
+/// `answers` in turn (the last one repeats) and counts them.
+async fn apns_server(answers: Vec<(u16, &'static str, Option<u64>)>) -> (String, Arc<StdMutex<usize>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let hits = Arc::new(StdMutex::new(0));
+    let counted = hits.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else { return };
+            let (hits, answers) = (counted.clone(), answers.clone());
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                // One connection may carry several requests; one read each is
+                // enough for requests this small.
+                loop {
+                    match stream.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(_) => {}
+                    }
+                    let n = {
+                        let mut hits = hits.lock().unwrap();
+                        *hits += 1;
+                        *hits - 1
+                    };
+                    let (code, reason, retry_after) = answers[n.min(answers.len() - 1)];
+                    let body = if reason.is_empty() { String::new() } else { format!("{{\"reason\":\"{reason}\"}}") };
+                    let extra = retry_after.map_or(String::new(), |s| format!("retry-after: {s}\r\n"));
+                    let resp = format!("HTTP/1.1 {code} X\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    return;
+                }
+            });
+        }
+    });
+    (url, hits)
+}
+
+const OK: (u16, &str, Option<u64>) = (200, "", None);
+const BAD_TOKEN: (u16, &str, Option<u64>) = (400, "BadDeviceToken", None);
+
+async fn apns_wakeup(
+    mode: apns::ApnsEndpoint,
+    production: Vec<(u16, &'static str, Option<u64>)>,
+    sandbox: Vec<(u16, &'static str, Option<u64>)>,
+) -> (apns::ApnsOutcome, usize, usize) {
+    let (p, p_hits) = apns_server(production).await;
+    let (s, s_hits) = apns_server(sandbox).await;
+    let client = ApnsClient::for_tests(mode, p, s, vec![Duration::from_millis(5); 2]);
+    let out = client.send_wakeup(&[7; 32]).await;
+    let hits = (*p_hits.lock().unwrap(), *s_hits.lock().unwrap());
+    (out, hits.0, hits.1)
+}
+
+#[tokio::test]
+async fn apns_answers_are_told_apart() {
+    use apns::ApnsEndpoint::{Auto, Production};
+    use apns::ApnsOutcome::*;
+    assert_eq!(apns_wakeup(Auto, vec![OK], vec![OK]).await, (Delivered, 1, 0));
+    assert_eq!(apns_wakeup(Auto, vec![(410, "Unregistered", None)], vec![OK]).await, (Gone, 1, 0));
+    // A token is dead once both environments say it is not theirs.
+    assert_eq!(apns_wakeup(Auto, vec![BAD_TOKEN], vec![OK]).await, (Delivered, 1, 1));
+    assert_eq!(apns_wakeup(Auto, vec![BAD_TOKEN], vec![BAD_TOKEN]).await, (Gone, 1, 1));
+    // One environment alone cannot tell.
+    assert!(matches!(apns_wakeup(Production, vec![BAD_TOKEN], vec![OK]).await, (Failed(_), 1, 0)));
+    for status in [401, 403] {
+        let (out, p, _) = apns_wakeup(Auto, vec![(status, "InvalidProviderToken", None)], vec![OK]).await;
+        assert_eq!((out, p), (AuthRejected("InvalidProviderToken".into()), 1));
+    }
+    assert!(matches!(apns_wakeup(Auto, vec![(413, "PayloadTooLarge", None)], vec![OK]).await, (Failed(_), 1, 0)));
+    // Transient answers are tried three times at most.
+    for status in [429, 500, 503] {
+        assert_eq!(apns_wakeup(Auto, vec![(status, "Busy", None), OK], vec![OK]).await, (Delivered, 2, 0));
+        assert!(matches!(apns_wakeup(Auto, vec![(status, "Busy", None)], vec![OK]).await, (Failed(_), 3, 0)));
+    }
+}
+
+#[tokio::test]
+async fn apns_retry_after_is_waited_for_and_a_transport_failure_is_retried() {
+    let started = std::time::Instant::now();
+    let (out, hits, _) = apns_wakeup(apns::ApnsEndpoint::Production, vec![(429, "TooManyRequests", Some(1)), OK], vec![OK]).await;
+    assert_eq!((out, hits), (apns::ApnsOutcome::Delivered, 2));
+    assert!(started.elapsed() >= Duration::from_secs(1), "{:?}", started.elapsed());
+
+    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", gone.local_addr().unwrap());
+    drop(gone);
+    let client = ApnsClient::for_tests(apns::ApnsEndpoint::Production, url.clone(), url, vec![Duration::from_millis(5); 2]);
+    let apns::ApnsOutcome::Failed(why) = client.send_wakeup(&[7; 32]).await else { panic!("no server") };
+    assert!(!why.contains("0707"), "the device token must not be in the error: {why}");
+}
+
+/// A dead token loses its registration; one that was replaced in the meantime
+/// stays, and the outcomes are counted.
+#[tokio::test]
+async fn a_dead_apns_token_is_dropped_and_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let push_tokens: PushTokens = Arc::new(Mutex::new(PushTokenStore::load_or_create(dir.path()).unwrap()));
+    let recipient = devices::store_key(&Who::new().id, 1);
+    push_tokens.lock().await.insert(recipient.clone(), vec![7; 32]).unwrap();
+    assert!(!push_tokens.lock().await.remove_apns_if(&recipient, &[8; 32]), "a newer token stays");
+    let (p, _) = apns_server(vec![(410, "Unregistered", None)]).await;
+    let client = ApnsClient::for_tests(apns::ApnsEndpoint::Production, p.clone(), p, vec![]);
+    let stats = Arc::new(PushStats::default());
+    let senders = PushSenders { apns: Some(Arc::new(client)), unified: None, jitter_max: Duration::ZERO, stats: stats.clone() };
+    let gate = PushGate::new(8);
+    maybe_send_push(&recipient, &CHAIN_A, &push_tokens, &senders, &gate).await;
+    quiet(&gate).await;
+    assert_eq!(push_tokens.lock().await.len(), 0);
+    assert_eq!(stats.removed.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_rejected_apns_key_is_logged_once_an_hour() {
+    let stats = PushStats::default();
+    let t = std::time::Instant::now();
+    assert!(stats.note_auth_rejected(t));
+    assert!(!stats.note_auth_rejected(t + Duration::from_secs(59 * 60)));
+    assert!(stats.note_auth_rejected(t + Duration::from_secs(60 * 60)));
+    assert_eq!(stats.auth_rejected.load(Ordering::Relaxed), 3);
+}
+
+/// Each kind of push service has its own places: filling those of one leaves
+/// the other as it was.
+#[test]
+fn a_full_lane_of_one_push_service_leaves_the_other_open() {
+    let gate = PushGate::new(1);
+    let _held = gate.try_admit(b"a", Tier::Established, PushKind::UnifiedPush).expect("first");
+    assert!(gate.try_admit(b"b", Tier::Established, PushKind::UnifiedPush).is_none());
+    assert!(gate.try_admit(b"c", Tier::Established, PushKind::Apns).is_some());
+    for n in 0..MAX_OWED_WAKEUPS as u32 {
+        assert!(gate.owe(&n.to_be_bytes(), PushKind::UnifiedPush));
+    }
+    assert!(gate.owe(b"c", PushKind::Apns));
+}
+
+// ---------------------------------------------------------------------
+// The counters of the report line
+// ---------------------------------------------------------------------
+
+async fn reaches(counter: &std::sync::atomic::AtomicU64, want: u64) {
+    eventually(|| async { counter.load(std::sync::atomic::Ordering::Relaxed) == want }).await;
+}
+
+fn bundle_request(to: &[u8], from: &[u8], nonce: u64) -> Vec<u8> {
+    let mut f = vec![FRAME_TYPE_BUNDLE_REQUEST];
+    blob(&mut f, to);
+    blob(&mut f, from);
+    f.extend_from_slice(&nonce.to_be_bytes());
+    f
+}
+
+fn mine(meets: impl Fn(u64) -> bool) -> u64 {
+    (0..).find(|n| meets(*n)).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refused_streams_and_hellos_are_counted_by_reason() {
+    let h = Harness::start(None).await;
+    let stats = &h.conns.stats;
+
+    drop(TcpStream::connect(h.addr).await.unwrap());
+    reaches(&stats.closed_before_first_byte, 1).await;
+
+    let mut s = TcpStream::connect(h.addr).await.unwrap();
+    s.write_all(&[0x42]).await.unwrap();
+    reaches(&stats.hello_refused_other, 1).await;
+
+    let mut hello = Who::new().hello_v3();
+    *hello.last_mut().unwrap() ^= 1;
+    let mut c = Conn { s: TcpStream::connect(h.addr).await.unwrap() };
+    c.send(&hello).await;
+    reaches(&stats.hello_refused_proof, 1).await;
+
+    let pinned = Who::new();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    h.pq_pins.lock().await.admit_v5(&pinned.id, &[1u8; 32], now).unwrap();
+    let _c = h.connect(&pinned).await;
+    reaches(&stats.hello_refused_pin, 1).await;
+
+    let with_device_key = Who::new();
+    h.device_auth.lock().await.admit_v4(&with_device_key.id, 1, &[5u8; 33], None, now).unwrap();
+    let _c = h.connect(&with_device_key).await;
+    reaches(&stats.hello_refused_device, 1).await;
+
+    assert_eq!(stats.hello_refused_other.load(std::sync::atomic::Ordering::Relaxed), 1, "each refusal is counted once");
+    assert_eq!(stats.connection_errors.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refused_frames_are_counted_by_reason() {
+    let h = Harness::start(None).await;
+    let stats = &h.conns.stats;
+    let (me, other) = (Who::new(), Who::new());
+    let mut c = h.connect(&me).await;
+
+    c.send(&[FRAME_TYPE_SEND, 0]).await;
+    c.send(&bundle_request(&me.id, &other.id, 0)).await;
+
+    let chain = Chain::new(0xC7, 16);
+    c.send(&chain.register_frame()).await;
+    let mut contradicting = Chain::new(0xC7, 8).register_frame();
+    c.send(&contradicting).await;
+    let end = contradicting.len();
+    contradicting[1] ^= 1;
+    contradicting[end - 4..].copy_from_slice(&0u32.to_be_bytes());
+    c.send(&contradicting).await;
+
+    let hour = current_hour_bucket();
+    let proof = |nonce: u64, challenge: [u8; 32]| {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&challenge);
+        hasher.update(&nonce.to_be_bytes());
+        leading_zero_bits(hasher.finalize().as_bytes()) >= HASHCASH_BITS
+    };
+    let v1 = mine(|n| proof(n, build_hashcash_challenge_v1(&other.id, hour)));
+    let v2 = mine(|n| proof(n, build_hashcash_challenge(&other.id, &me.id, hour)));
+    let mut bad = 0;
+    while verify_hashcash(&other.id, &me.id, bad, true).is_some() {
+        bad += 1;
+    }
+    c.send(&bundle_request(&other.id, &me.id, bad)).await;
+    c.send(&bundle_request(&other.id, &me.id, v1)).await;
+    for _ in 0..=BUNDLE_REQ_PER_REQUESTER_PER_HOUR {
+        c.send(&bundle_request(&other.id, &me.id, v2)).await;
+    }
+    c.barrier().await;
+    let g = |c: &std::sync::atomic::AtomicU64| c.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(g(&stats.malformed_frames), 1);
+    assert_eq!(g(&stats.spoofed_from), 1);
+    assert_eq!(g(&stats.register_conflict), 1);
+    assert_eq!(g(&stats.register_refused), 1);
+    assert_eq!(g(&stats.hashcash_invalid), 1);
+    assert_eq!(g(&stats.hashcash_v1_refused), 1);
+    assert_eq!(g(&stats.hourly_limited), 1);
+    assert_eq!(g(&stats.connection_errors), 0);
+
+    // A second HELLO ends the connection with an error.
+    c.send(&me.hello_v3()).await;
+    reaches(&stats.connection_errors, 1).await;
+}
+
+/// Takes the HELLO time limit (30 s) once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_two_hello_timeouts_are_told_apart() {
+    let h = Harness::start(None).await;
+    let _silent = TcpStream::connect(h.addr).await.unwrap();
+    let mut started = TcpStream::connect(h.addr).await.unwrap();
+    started.write_all(&[0]).await.unwrap();
+    tokio::time::sleep(HELLO_READ_TIMEOUT + Duration::from_secs(1)).await;
+    reaches(&h.conns.stats.first_byte_timeouts, 1).await;
+    reaches(&h.conns.stats.hello_timeouts, 1).await;
 }

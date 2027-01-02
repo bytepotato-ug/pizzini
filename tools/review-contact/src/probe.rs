@@ -186,16 +186,16 @@ pub async fn run(cfg: ProbeConfig) -> Result<Vec<String>, String> {
         .await?;
         p.m.send_group_text(&gid, "group hello", None).await.map_err(|e| format!("group text: {e:?}"))?;
         let b3 = bot.clone();
-        p.wait(cfg.step_timeout, "the echo in the group", move |m, e| match e {
+        p.wait(cfg.step_timeout, "the answer in the group", move |m, e| match e {
             MessengerEvent::RowAdded { scope, row_id } if scope.as_slice() == gid.as_slice() => m
                 .rows(scope)
                 .iter()
-                .find(|r| r.id == *row_id && r.sender_peer_id.as_deref() == Some(b3.as_slice()) && r.text.contains("Echo: group hello"))
+                .find(|r| r.id == *row_id && r.sender_peer_id.as_deref() == Some(b3.as_slice()) && r.text == crate::bot::group_text())
                 .map(|_| ()),
             _ => None,
         })
         .await?;
-        out.push(format!("group joined and echoed in {:.1} s", sent.elapsed().as_secs_f64()));
+        out.push(format!("group joined and answered in {:.1} s", sent.elapsed().as_secs_f64()));
     }
     Ok(out)
 }

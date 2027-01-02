@@ -1267,6 +1267,63 @@ fn a_removed_device_cannot_take_over_a_route() {
     assert_eq!(b1.barrier()[0], T_STATUS_RESPONSE);
 }
 
+/// A device key pinned without a list gives way to the first list that names
+/// another key for device 1, and the connection made with it is ended.
+#[test]
+fn the_first_list_ends_a_connection_pinned_without_one() {
+    let relay = Relay::start();
+    let b = Identity::new();
+    let mut rng = rand::rngs::OsRng.unwrap_err();
+    let other_dev = KeyPair::generate(&mut rng);
+    let listless = || b.hello_v4_full(1, &other_dev, &[], b"pizzini.hello.v4", 1, now_secs(), rand::random());
+
+    let mut early = online(&relay, &listless());
+    let l1 = b.list(&[1], 1000);
+    let mut real = online(&relay, &b.hello_v4_list(1, &l1));
+    assert!(early.is_closed(), "the connection under the replaced key is ended");
+    assert_eq!(real.barrier()[0], T_STATUS_RESPONSE);
+    assert!(Client::open(&relay, &listless()).is_closed(), "the replaced key stays out");
+}
+
+/// The status line of the health endpoint.
+fn health(port: u16) -> String {
+    let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) else { return String::new() };
+    let _ = s.write_all(b"GET /healthz HTTP/1.1\r\n\r\n");
+    let mut reply = String::new();
+    let _ = s.read_to_string(&mut reply);
+    reply.lines().next().unwrap_or_default().to_string()
+}
+
+fn health_becomes(port: u16, want: &str) -> bool {
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while std::time::Instant::now() < end {
+        if health(port).contains(want) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    false
+}
+
+#[cfg(unix)]
+#[test]
+fn health_is_degraded_while_the_state_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let bind: &'static str = Box::leak(format!("127.0.0.1:{port}").into_boxed_str());
+    let relay = Relay::start_with_env(&[("PIZZINI_RELAY_HEALTH_BIND", bind)]);
+    assert!(health_becomes(port, "200 OK"));
+    let mode = |m| std::fs::set_permissions(relay.state_dir.path(), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    // A new device pin is due to be written at the next flush.
+    let mut a = online(&relay, &Identity::new().hello_v4(1));
+    assert_eq!(a.barrier()[0], T_STATUS_RESPONSE);
+    let degraded = health_becomes(port, "503");
+    mode(0o700);
+    assert!(degraded);
+    assert!(health_becomes(port, "200 OK"), "the next successful write ends it");
+}
+
 /// Device 2 is removed by a newer list. Its old HELLO (old list, its old key) is refused,
 /// an older list cannot bring it back, and its live connection is dropped.
 #[test]

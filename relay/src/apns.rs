@@ -101,8 +101,56 @@ fn try_order(mode: ApnsEndpoint, remembered: Option<ApnsEndpoint>) -> Vec<ApnsEn
 /// APNs answers a token from the other environment with
 /// `400 {"reason":"BadDeviceToken"}`. Only that answer justifies trying
 /// the other environment; every other rejection is final.
-fn is_wrong_environment(status: u16, body: &str) -> bool {
-    status == 400 && body.contains("BadDeviceToken")
+fn is_wrong_environment(status: u16, reason: &str) -> bool {
+    status == 400 && reason.contains("BadDeviceToken")
+}
+
+/// What one wake-up came to, after the retries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApnsOutcome {
+    Delivered,
+    /// The token is dead: `410`, or `BadDeviceToken` from both environments.
+    /// The caller drops the registration.
+    Gone,
+    /// APNs refused the provider token (`401`, `403`): the relay's key, key
+    /// id or team id is wrong. Nothing about the device.
+    AuthRejected(String),
+    Failed(String),
+}
+
+/// A refused request: status (0 for a transport failure), the reason APNs gave
+/// and how long it asked us to wait.
+struct Rejection {
+    status: u16,
+    reason: String,
+    retry_after: Option<Duration>,
+}
+
+impl Rejection {
+    fn transport(what: String) -> Self {
+        Rejection { status: 0, reason: what, retry_after: None }
+    }
+
+    /// Worth another try: nothing reached APNs, or it is busy or failing.
+    fn is_transient(&self) -> bool {
+        self.status == 0 || self.status == 429 || (500..=599).contains(&self.status)
+    }
+}
+
+/// Pauses before the second and third attempt of a transient failure.
+const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(8)];
+/// The longest pause a `Retry-After` header can ask for: the wake-up holds a
+/// place of the push gate while it waits.
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(30);
+
+/// The `reason` of an APNs error body. Only a short word is taken over, so that
+/// nothing else of a response can reach the log.
+fn reason_of(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("reason").and_then(|r| r.as_str()).map(str::to_string))
+        .filter(|r| r.len() <= 64 && r.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 /// Upper bound for the per-token environment memory in `Auto` mode. The
@@ -246,6 +294,10 @@ pub struct ApnsClient {
     cached_jwt: Arc<Mutex<Option<CachedJwt>>>,
     /// `Auto` mode: which environment last accepted a given device token.
     env_memory: Arc<Mutex<HashMap<Vec<u8>, ApnsEndpoint>>>,
+    retry_delays: Vec<Duration>,
+    /// Tests: a local server that stands in for an environment.
+    #[cfg(test)]
+    test_hosts: Option<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -309,7 +361,40 @@ impl ApnsClient {
             http,
             cached_jwt: Arc::new(Mutex::new(None)),
             env_memory: Arc::new(Mutex::new(HashMap::new())),
+            retry_delays: RETRY_DELAYS.to_vec(),
+            #[cfg(test)]
+            test_hosts: None,
         })
+    }
+
+    /// Tests: a client that speaks plain HTTP to `production` and `sandbox`.
+    #[cfg(test)]
+    pub fn for_tests(endpoint: ApnsEndpoint, production: String, sandbox: String, retry_delays: Vec<Duration>) -> Self {
+        let der = ring::signature::EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new()).unwrap();
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der.as_ref(), &SystemRandom::new()).unwrap();
+        ApnsClient {
+            cfg: ApnsConfig {
+                team_id: "TEAM".into(),
+                key_id: "KEY".into(),
+                bundle_id: "com.example".into(),
+                key_path: PathBuf::new(),
+                endpoint,
+            },
+            signing_key: Arc::new(key),
+            http: reqwest::Client::builder().no_proxy().timeout(HTTP_TIMEOUT).build().unwrap(),
+            cached_jwt: Arc::new(Mutex::new(None)),
+            env_memory: Arc::new(Mutex::new(HashMap::new())),
+            retry_delays,
+            test_hosts: Some((production, sandbox)),
+        }
+    }
+
+    fn base_url(&self, env: ApnsEndpoint) -> String {
+        #[cfg(test)]
+        if let Some((production, sandbox)) = &self.test_hosts {
+            return if env == ApnsEndpoint::Sandbox { sandbox.clone() } else { production.clone() };
+        }
+        env.host().to_string()
     }
 
     pub fn endpoint(&self) -> ApnsEndpoint {
@@ -319,12 +404,14 @@ impl ApnsClient {
     /// Sends the canonical "New message" wake-up push. Payload contains
     /// no peer data — see the module docs for why. In `Auto` mode a
     /// `BadDeviceToken` answer from one environment is retried once in
-    /// the other, and the environment that worked is remembered.
-    pub async fn send_wakeup(&self, device_token: &[u8]) -> Result<(), String> {
+    /// the other, and the environment that worked is remembered. A transient
+    /// failure (transport, `429`, `5xx`) is retried up to two times.
+    pub async fn send_wakeup(&self, device_token: &[u8]) -> ApnsOutcome {
         let remembered = self.env_memory.lock().await.get(device_token).copied();
-        let mut last_err = String::new();
-        for env in try_order(self.cfg.endpoint, remembered) {
-            match self.send_wakeup_to(env, device_token).await {
+        let order = try_order(self.cfg.endpoint, remembered);
+        let mut wrong_environment = 0;
+        for &env in &order {
+            match self.send_with_retries(env, device_token).await {
                 Ok(()) => {
                     if self.cfg.endpoint == ApnsEndpoint::Auto && remembered != Some(env) {
                         let mut mem = self.env_memory.lock().await;
@@ -333,25 +420,46 @@ impl ApnsClient {
                         }
                         mem.insert(device_token.to_vec(), env);
                     }
-                    return Ok(());
+                    return ApnsOutcome::Delivered;
                 }
-                Err((status, reason)) => {
-                    last_err = format!("apns rejected ({status}) by {env:?}: {reason}");
-                    if !is_wrong_environment(status, &reason) {
-                        break;
-                    }
+                Err(r) if is_wrong_environment(r.status, &r.reason) => wrong_environment += 1,
+                Err(r) => {
+                    let what = format!("apns rejected ({}) by {env:?}: {}", r.status, r.reason);
+                    return match r.status {
+                        410 => ApnsOutcome::Gone,
+                        401 | 403 => ApnsOutcome::AuthRejected(r.reason),
+                        _ => ApnsOutcome::Failed(what),
+                    };
                 }
             }
         }
-        Err(last_err)
+        // A relay set to one environment cannot tell a dead token from one of
+        // the other environment, so only two answers end a registration.
+        if wrong_environment == order.len() && order.len() == 2 {
+            ApnsOutcome::Gone
+        } else {
+            ApnsOutcome::Failed("apns rejected: BadDeviceToken".to_string())
+        }
     }
 
-    /// One wake-up request to one environment. `Err((status, body))`;
-    /// status 0 stands for a transport failure.
-    async fn send_wakeup_to(&self, env: ApnsEndpoint, device_token: &[u8]) -> Result<(), (u16, String)> {
-        let jwt = self.current_jwt().await.map_err(|e| (0, e))?;
+    async fn send_with_retries(&self, env: ApnsEndpoint, device_token: &[u8]) -> Result<(), Rejection> {
+        let mut delays = self.retry_delays.iter();
+        loop {
+            let Err(rejection) = self.send_wakeup_to(env, device_token).await else { return Ok(()) };
+            if !rejection.is_transient() {
+                return Err(rejection);
+            }
+            let Some(&delay) = delays.next() else { return Err(rejection) };
+            let asked = rejection.retry_after.map_or(Duration::ZERO, |d| d.min(RETRY_AFTER_MAX));
+            tokio::time::sleep(delay.max(asked)).await;
+        }
+    }
+
+    /// One wake-up request to one environment.
+    async fn send_wakeup_to(&self, env: ApnsEndpoint, device_token: &[u8]) -> Result<(), Rejection> {
+        let jwt = self.current_jwt().await.map_err(Rejection::transport)?;
         let token_hex = hex_encode(device_token);
-        let url = format!("{}/3/device/{token_hex}", env.host());
+        let url = format!("{}/3/device/{token_hex}", self.base_url(env));
         let body = wakeup_body();
         let mut req = self
             .http
@@ -368,13 +476,20 @@ impl ApnsClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| (0, format!("apns post: {e}")))?;
+            // The URL holds the device token and must not reach a log.
+            .map_err(|e| Rejection::transport(format!("apns post: {}", e.without_url())))?;
         let status = resp.status();
         if status.is_success() {
             return Ok(());
         }
-        let reason = resp.text().await.unwrap_or_default();
-        Err((status.as_u16(), reason))
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse().ok())
+            .map(Duration::from_secs);
+        let reason = reason_of(&resp.text().await.unwrap_or_default());
+        Err(Rejection { status: status.as_u16(), reason, retry_after })
     }
 
     async fn current_jwt(&self) -> Result<String, String> {

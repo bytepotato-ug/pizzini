@@ -110,6 +110,8 @@ pub enum ChannelError {
     Record,
     /// 2^64 records on one direction.
     Exhausted,
+    /// The OS random source failed.
+    Random,
 }
 
 impl std::fmt::Display for ChannelError {
@@ -123,6 +125,7 @@ impl std::fmt::Display for ChannelError {
             ChannelError::Confirm => "relay key confirmation failed",
             ChannelError::Record => "bad record",
             ChannelError::Exhausted => "record counter exhausted",
+            ChannelError::Random => "the OS random source failed",
         };
         f.write_str(s)
     }
@@ -295,14 +298,21 @@ pub struct ClientRandom {
 }
 
 impl ClientRandom {
+    /// Panics if the OS random source fails; see [`Self::try_fresh`].
     pub fn fresh() -> Self {
-        use rand::TryRngCore as _;
+        Self::try_fresh().expect("the OS random source works")
+    }
+
+    pub fn try_fresh() -> Result<Self, ChannelError> {
+        Self::draw(&mut rand::rngs::OsRng)
+    }
+
+    fn draw(g: &mut impl rand::TryRngCore) -> Result<Self, ChannelError> {
         let mut r = Self { x25519_secret: [0; 32], kem_seed: [0; KEM_SEED_LEN], encaps: [0; 32] };
-        let mut g = rand::rngs::OsRng;
-        g.try_fill_bytes(&mut r.x25519_secret).expect("the OS random source works");
-        g.try_fill_bytes(&mut r.kem_seed).expect("the OS random source works");
-        g.try_fill_bytes(&mut r.encaps).expect("the OS random source works");
-        r
+        g.try_fill_bytes(&mut r.x25519_secret).map_err(|_| ChannelError::Random)?;
+        g.try_fill_bytes(&mut r.kem_seed).map_err(|_| ChannelError::Random)?;
+        g.try_fill_bytes(&mut r.encaps).map_err(|_| ChannelError::Random)?;
+        Ok(r)
     }
 }
 
@@ -320,13 +330,20 @@ pub struct ServerRandom {
 }
 
 impl ServerRandom {
+    /// Panics if the OS random source fails; see [`Self::try_fresh`].
     pub fn fresh() -> Self {
-        use rand::TryRngCore as _;
+        Self::try_fresh().expect("the OS random source works")
+    }
+
+    pub fn try_fresh() -> Result<Self, ChannelError> {
+        Self::draw(&mut rand::rngs::OsRng)
+    }
+
+    fn draw(g: &mut impl rand::TryRngCore) -> Result<Self, ChannelError> {
         let mut r = Self { x25519_secret: [0; 32], encaps: [0; 32] };
-        let mut g = rand::rngs::OsRng;
-        g.try_fill_bytes(&mut r.x25519_secret).expect("the OS random source works");
-        g.try_fill_bytes(&mut r.encaps).expect("the OS random source works");
-        r
+        g.try_fill_bytes(&mut r.x25519_secret).map_err(|_| ChannelError::Random)?;
+        g.try_fill_bytes(&mut r.encaps).map_err(|_| ChannelError::Random)?;
+        Ok(r)
     }
 }
 
@@ -451,8 +468,9 @@ pub fn server_accept(keys: &[RelayKeys], msg1: &[u8], rnd: &ServerRandom) -> Res
     let ct_s_bytes: [u8; CT_LEN] = msg1[at..at + CT_LEN].try_into().map_err(|_| ChannelError::Length)?;
 
     let dh_es = x_agree(&key.x_secret, &e_c)?;
-    let dk_arr: [u8; SK_LEN] = key.dk.as_slice().try_into().map_err(|_| ChannelError::Length)?;
-    let dk = mlkem768::MlKem768PrivateKey::from(dk_arr);
+    // The copy made to build the key is wiped when this function ends.
+    let dk_arr: Zeroizing<[u8; SK_LEN]> = Zeroizing::new(key.dk.as_slice().try_into().map_err(|_| ChannelError::Length)?);
+    let dk = mlkem768::MlKem768PrivateKey::from(*dk_arr);
     let ss_s = Zeroizing::new(mlkem768::decapsulate(&dk, &mlkem768::MlKem768Ciphertext::from(ct_s_bytes)));
 
     let e_r = x_public(&rnd.x25519_secret);
@@ -614,6 +632,26 @@ mod tests {
         let (cs, msg1) = client_start(pinned, &crand())?;
         let (msg2, server, _) = server_accept(keys, &msg1, &srand())?;
         Ok((cs.finish(&msg2)?, server))
+    }
+
+    #[test]
+    fn a_failing_random_source_is_an_error_not_a_panic() {
+        struct Broken;
+        impl rand::TryRngCore for Broken {
+            type Error = std::fmt::Error;
+            fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+                Err(std::fmt::Error)
+            }
+            fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+                Err(std::fmt::Error)
+            }
+            fn try_fill_bytes(&mut self, _: &mut [u8]) -> Result<(), Self::Error> {
+                Err(std::fmt::Error)
+            }
+        }
+        assert_eq!(ClientRandom::draw(&mut Broken).err(), Some(ChannelError::Random));
+        assert_eq!(ServerRandom::draw(&mut Broken).err(), Some(ChannelError::Random));
+        assert!(ClientRandom::try_fresh().is_ok() && ServerRandom::try_fresh().is_ok());
     }
 
     #[test]

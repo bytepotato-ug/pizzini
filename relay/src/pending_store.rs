@@ -75,9 +75,7 @@ use std::sync::Arc;
 const PENDING_FILE_NAME: &str = "pending.bin";
 const KEY_FILE_NAME: &str = "pending.key";
 
-/// Per-store AAD. Domain-separates this store's
-/// ciphertext from siblings'. Bumping the version suffix triggers a
-/// one-shot legacy decrypt on the next load.
+/// Per-store AAD. Domain-separates this store's ciphertext from siblings'.
 const AAD: &[u8] = b"pizzini.relay.pending.v1";
 
 /// Most bytes one recipient queue may hold. 100 frames of the largest
@@ -554,17 +552,16 @@ impl PendingStore {
         let pending_path = state_dir.join(PENDING_FILE_NAME);
         let key_path = state_dir.join(KEY_FILE_NAME);
 
+        encrypted_file::tidy(&pending_path);
+        encrypted_file::tidy(&key_path);
         let key = encrypted_file::load_or_create_key(&key_path, "pending-queue")?;
 
         let mut migrated = false;
         let loaded = match fs::read(&pending_path) {
             Ok(bytes) => {
-                // Domain-AAD decrypt with legacy-no-AAD fallback for
-                // files written before The next persist
-                // rewrites with the AAD path.
-                let plaintext = encrypted_file::decrypt_with_aad(&key, &bytes, AAD)
-                    .or_else(|_| encrypted_file::decrypt(&key, &bytes))?;
+                let plaintext = encrypted_file::open_state(&key, &bytes, AAD, &pending_path)?;
                 let doc: StoreDoc = serde_json::from_slice(&plaintext).map_err(io::Error::other)?;
+                encrypted_file::check_version(doc.version, DOC_VERSION, &pending_path)?;
                 if doc.version < DOC_VERSION {
                     encrypted_file::backup_before_migration(&pending_path)?;
                     migrated = true;
@@ -2165,7 +2162,7 @@ mod tests {
         let store = Arc::new(tokio::sync::Mutex::new(store));
         let flushing = {
             let store = store.clone();
-            tokio::spawn(async move { crate::persist::flush_off_lock(&store, "pending").await })
+            tokio::spawn(async move { crate::persist::flush_off_lock(&store).await })
         };
         tokio::time::sleep(Duration::from_millis(150)).await;
         let started = std::time::Instant::now();
@@ -2182,7 +2179,7 @@ mod tests {
         assert_eq!(on_disk.total_frames(), 50);
         assert!(store.lock().await.dirty);
         drop(on_disk);
-        crate::persist::flush_off_lock(&*store, "pending").await;
+        crate::persist::flush_off_lock(&*store).await;
         let on_disk = PendingStore::load_or_create(&dir, 100, 1000, 8 * 1024 * 1024).unwrap();
         assert_eq!(on_disk.total_frames(), 50, "50 + 1 new - 1 drained");
         let _ = fs::remove_dir_all(&dir);
@@ -2274,7 +2271,7 @@ mod tests {
             })
         };
         let t = std::time::Instant::now();
-        crate::persist::flush_off_lock(&*store, "pending").await;
+        crate::persist::flush_off_lock(&*store).await;
         let took = t.elapsed();
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         sampler.join().unwrap();
