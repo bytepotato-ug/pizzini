@@ -80,6 +80,58 @@ func resolveSecureLayer(in textField: UITextField) -> CALayer? {
     return textField.layer.sublayers?.last ?? textField.layer.sublayers?.first
 }
 
+enum SecureScreenshotProbe {
+    /// Samples a 4×4 grid in the centre 50% of the image. Returns true
+    /// iff the fraction of "red" pixels exceeds `threshold`: too much red
+    /// leaked through the secure container, the trick has stopped working.
+    /// An image that cannot be read proves nothing and counts as a leak.
+    static func showsLeak(image: UIImage, threshold: Double) -> Bool {
+        guard let cg = image.cgImage else { return true }
+        let w = cg.width
+        let h = cg.height
+        guard w > 0, h > 0 else { return true }
+        guard let data = cg.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data)
+        else { return true }
+        let bpr = cg.bytesPerRow
+        let bpp = cg.bitsPerPixel / 8
+        let alphaInfo = cg.alphaInfo
+
+        var redHits = 0
+        var samples = 0
+        let gridN = 4
+        for gy in 1...gridN {
+            for gx in 1...gridN {
+                let x = (w * gx) / (gridN + 1)
+                let y = (h * gy) / (gridN + 1)
+                let offset = y * bpr + x * bpp
+                guard offset + 3 < bpr * h else { continue }
+                let b0 = bytes[offset]
+                let b1 = bytes[offset + 1]
+                let b2 = bytes[offset + 2]
+                let red: UInt8
+                let green: UInt8
+                let blue: UInt8
+                if alphaInfo == .premultipliedFirst || alphaInfo == .first {
+                    red = max(b0, b1, b2)
+                    green = min(b0, b1, b2)
+                    blue = (UInt8(b0) &+ UInt8(b1) &+ UInt8(b2)) &- red &- green
+                } else {
+                    red = b0
+                    green = b1
+                    blue = b2
+                }
+                if red > 200, green < 80, blue < 80 {
+                    redHits += 1
+                }
+                samples += 1
+            }
+        }
+        guard samples > 0 else { return true }
+        return Double(redHits) / Double(samples) > threshold
+    }
+}
+
 /// Runtime self-test for the `isSecureTextEntry` screenshot-mask side
 /// effect. Renders a sentinel red square inside a
 /// `NonInteractiveSecureTextField`'s secure canvas and asks
@@ -172,57 +224,7 @@ enum SecureScreenshotSelfTest {
             // render and would mask the test.
             secureField.drawHierarchy(in: secureField.bounds, afterScreenUpdates: true)
         }
-        return !sampleIsRed(image: image, threshold: 0.10)
-    }
-
-    /// Samples a 4×4 grid in the centre 50% of the image. Returns true
-    /// iff the fraction of "red" pixels exceeds `threshold`. Used by
-    /// `run()` — if too much red leaked through the secure container,
-    /// the trick has stopped working.
-    private static func sampleIsRed(image: UIImage, threshold: Double) -> Bool {
-        guard let cg = image.cgImage else { return false }
-        let w = cg.width
-        let h = cg.height
-        guard w > 0, h > 0 else { return false }
-        guard let data = cg.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data)
-        else { return false }
-        let bpr = cg.bytesPerRow
-        let bpp = cg.bitsPerPixel / 8
-        let alphaInfo = cg.alphaInfo
-
-        var redHits = 0
-        var samples = 0
-        let gridN = 4
-        for gy in 1...gridN {
-            for gx in 1...gridN {
-                let x = (w * gx) / (gridN + 1)
-                let y = (h * gy) / (gridN + 1)
-                let offset = y * bpr + x * bpp
-                guard offset + 3 < bpr * h else { continue }
-                let b0 = bytes[offset]
-                let b1 = bytes[offset + 1]
-                let b2 = bytes[offset + 2]
-                let red: UInt8
-                let green: UInt8
-                let blue: UInt8
-                if alphaInfo == .premultipliedFirst || alphaInfo == .first {
-                    red = max(b0, b1, b2)
-                    green = min(b0, b1, b2)
-                    blue = (UInt8(b0) &+ UInt8(b1) &+ UInt8(b2)) &- red &- green
-                } else {
-                    red = b0
-                    green = b1
-                    blue = b2
-                }
-                if red > 200, green < 80, blue < 80 {
-                    redHits += 1
-                }
-                samples += 1
-            }
-        }
-        guard samples > 0 else { return false }
-        return Double(redHits) / Double(samples) > threshold
+        return !SecureScreenshotProbe.showsLeak(image: image, threshold: 0.10)
     }
 
     /// Extract the major-version component as an integer-valued

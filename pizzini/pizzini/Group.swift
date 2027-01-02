@@ -454,7 +454,7 @@ struct ChatGroup: Codable, Identifiable, Sendable {
             attachmentId: attachmentId,
             filename: filename,
             byteSize: byteSize,
-            mime: mime,
+            mime: AttachmentMime.safe(mime),
             tier: tier,
             sandboxRelativePath: sandboxRelativePath,
             isInbound: true,

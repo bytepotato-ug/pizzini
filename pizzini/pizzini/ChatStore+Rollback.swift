@@ -3,7 +3,8 @@ import Foundation
 // Fail safe after a detected rollback of the local state (RollbackGuard.swift, storage-core/src/rollback.rs). The database is
 // older than what this device itself committed, so the ratchet state in it may be one the peers have already moved past: encrypting
 // with it would use message keys again, and old delivery token indexes, a removed device and a block would be back. A restored backup
-// has the same problem and the same cure (PROTOCOL 11.8 "Restored state is never used", 21.4), and this reuses it step by step:
+// has the same problem and the same cure (PROTOCOL 11.8 "Restored state is never used", 21.4): the backup import records the same
+// task in its own transaction, and both run this, step by step:
 // every session is dropped, the primary waits for the newest own device list, and a session refresh towards every contact runs
 // as soon as a relay is up (the post import task "restore"). Nothing connects before that.
 extension ChatStore {

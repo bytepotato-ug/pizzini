@@ -525,7 +525,7 @@ public final class TorController: ObservableObject {
         // Fast path: tor's local cache holds the descriptor from an
         // earlier prime in this tor session. Skip the round-trip.
         if preparedOnions.contains(address) {
-            torLog.debug("hsfetch: skip (descriptor already primed this tor session) addr=\(address.prefix(8), privacy: .public)…")
+            torLog.debug("hsfetch: skip (descriptor already primed this tor session) addr=\(TorController.logName(address), privacy: .public)")
             return
         }
 
@@ -1085,7 +1085,7 @@ public final class TorController: ObservableObject {
             if let t = outcome.token {
                 Self.removeObserverUnsafe(controller, t)
             }
-            torLog.info("hsfetch: RECEIVED address=\(self.address.prefix(8), privacy: .public)…")
+            torLog.info("hsfetch: RECEIVED address=\(TorController.logName(self.address), privacy: .public)")
             continuation.resume()
         }
 
@@ -1095,7 +1095,7 @@ public final class TorController: ObservableObject {
             if let t = outcome.token {
                 Self.removeObserverUnsafe(controller, t)
             }
-            torLog.error("hsfetch: FAILED address=\(self.address.prefix(8), privacy: .public)… reason=\(reason, privacy: .public)")
+            torLog.error("hsfetch: FAILED address=\(TorController.logName(self.address), privacy: .public) reason=\(reason, privacy: .public)")
             continuation.resume(
                 throwing: TorControllerError.hsDescriptorUnavailable(
                     onion: address,
@@ -1110,7 +1110,7 @@ public final class TorController: ObservableObject {
             if let t = outcome.token {
                 Self.removeObserverUnsafe(controller, t)
             }
-            torLog.error("hsfetch: TIMEOUT address=\(self.address.prefix(8), privacy: .public)… after \(Int(seconds))s")
+            torLog.error("hsfetch: TIMEOUT address=\(TorController.logName(self.address), privacy: .public) after \(Int(seconds))s")
             continuation.resume(
                 throwing: TorControllerError.hsDescriptorUnavailable(
                     onion: address,
@@ -1146,7 +1146,7 @@ public final class TorController: ObservableObject {
             // we want to be able to tell those two cases apart in
             // the next log dump.
             let matches = (hsAddress == address)
-            torLog.debug("hsfetch: observed HS_DESC \(action, privacy: .public) addr=\(hsAddress.prefix(8), privacy: .public)… match=\(matches)")
+            torLog.debug("hsfetch: observed HS_DESC \(action, privacy: .public) addr=\(TorController.logName(hsAddress), privacy: .public) match=\(matches)")
             guard matches else { return false }
             switch action {
             case "RECEIVED":
@@ -1237,6 +1237,15 @@ public final class TorController: ObservableObject {
     }
 
 
+    /// How an onion address is named in the system log.
+    nonisolated private static func logName(_ address: String) -> String {
+        #if DEBUG
+        return "\(address.prefix(8))…"
+        #else
+        return "onion"
+        #endif
+    }
+
     /// MainActor-side path-change handler. First sample seeds the
     /// fingerprint and exits; subsequent samples that differ from
     /// the recorded one rotate tor's stream-isolation pool via
@@ -1247,12 +1256,18 @@ public final class TorController: ObservableObject {
         let previous = lastPathFingerprint
         lastPathFingerprint = fp
         guard Self.shouldRotateCircuits(previous: previous, current: fp) else {
+            #if DEBUG
             if previous == nil {
                 torLog.debug("path: initial fingerprint=\(fp, privacy: .public)")
             }
+            #endif
             return
         }
-        torLog.notice("path: changed \(previous ?? "<nil>", privacy: .public) → \(fp, privacy: .public) — rotating circuits")
+        #if DEBUG
+        torLog.notice("path: changed \(previous ?? "<nil>", privacy: .public) → \(fp, privacy: .public), rotating circuits")
+        #else
+        torLog.notice("path: changed, rotating circuits")
+        #endif
         // Await tor's acknowledgement of NEWNYM (or a short fixed
         // grace period) BEFORE posting the redial notification. If
         // the redial's fresh SOCKS5 dials began before tor honoured
@@ -1491,7 +1506,7 @@ public final class TorController: ObservableObject {
     /// stranding the caller until the deadline.
     private func runHsFetch(address: String, on controller: TORController) async throws {
         let fetchStart = Date()
-        torLog.info("hsfetch: begin address=\(address.prefix(8), privacy: .public)…")
+        torLog.info("hsfetch: begin address=\(TorController.logName(address), privacy: .public)")
         // Extend the active event subscription to include HS_DESC.
         // listenForEvents() REPLACES the active set, so we have to
         // re-issue every currently-subscribed event (STATUS_CLIENT
@@ -1543,7 +1558,7 @@ public final class TorController: ObservableObject {
             // tor accepts both `.onion` and bare-label arguments;
             // we send the bare label for symmetry with the HS_DESC
             // event format.
-            torLog.debug("hsfetch: dispatching HSFETCH \(address.prefix(8), privacy: .public)…")
+            torLog.debug("hsfetch: dispatching HSFETCH \(TorController.logName(address), privacy: .public)")
             controller.sendCommand(
                 "HSFETCH",
                 arguments: [address],

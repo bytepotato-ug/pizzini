@@ -144,13 +144,32 @@ struct MediaPolicyTests {
         }
     }
 
-    @Test("mp3, aac and wav no longer reach the system exporter")
-    func audioWithoutExporter() {
-        let id3 = mediaVectorBytes("494433 0300 00 00000005 4142434445 FFFB9000AABBCCDD")
-        #expect(refused(id3, "a.mp3"))
-        #expect(refused(id3, "a.aac"))
-        #expect(refused(mediaVectorBytes("52494646 24000000 57415645"), "a.wav"))
-        #expect(refused(Data("anything".utf8), "a.mp3"))
+    @Test("mp3, aac and wav are sent without their tags")
+    func audioIsCleaned() throws {
+        let frames = mediaVectorBytes("FFFB9000AABBCCDD")
+        let tagged = mediaVectorBytes("494433 0300 00 00000005 4142434445") + frames
+        for name in ["a.mp3", "a.aac", "a.bin"] {
+            #expect(try MetadataStripper.stripped(tagged, filename: name, mimeType: "audio/mpeg") == frames, "\(name)")
+        }
+        // No ID3 head: the name decides, and the trailing tag still goes.
+        let tail = Data("TAG".utf8) + Data(count: 125)
+        #expect(try MetadataStripper.stripped(frames + tail, filename: "a.mp3", mimeType: "audio/mpeg") == frames)
+        let wav = mediaVectorBytes(
+            "52494646 28000000 57415645 666D7420 04000000 01000100 4C495354 04000000 494E464F 64617461 04000000 01020304")
+        let cleaned = mediaVectorBytes(
+            "52494646 1C000000 57415645 666D7420 04000000 01000100 64617461 04000000 01020304")
+        #expect(try MetadataStripper.stripped(wav, filename: "a.wav", mimeType: "audio/wav") == cleaned)
+    }
+
+    @Test("a damaged or mislabelled audio file is not sent")
+    func damagedAudio() {
+        let overlong = mediaVectorBytes("494433 0300 00 0000007F 4142 FFFB9000")
+        #expect(throws: MetadataStripper.StripError.decodeFailed) {
+            _ = try MetadataStripper.stripped(overlong, filename: "a.mp3", mimeType: "audio/mpeg")
+        }
+        #expect(throws: MetadataStripper.StripError.decodeFailed) {
+            _ = try MetadataStripper.stripped(Data("anything".utf8), filename: "a.wav", mimeType: "audio/wav")
+        }
     }
 
     @Test("a text file that merely starts with ID3 passes through")

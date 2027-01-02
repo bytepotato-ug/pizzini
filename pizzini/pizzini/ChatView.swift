@@ -495,6 +495,7 @@ struct ChatView: View {
                     Button("Done") { repairCode = nil }.buttonStyle(.borderedProminent)
                 }
                 .padding(24)
+                .screenCaptureShielded()
                 .presentationDetents([.medium])
             }
             #if os(iOS)
@@ -510,6 +511,7 @@ struct ChatView: View {
             #endif
             .sheet(isPresented: $showSafetyNumber) {
                 SafetyNumberView(store: store, contactID: contactID)
+                    .screenCaptureShielded()
             }
             .alert("Rename contact", isPresented: $renaming) {
                 TextField("name", text: $renameDraft)

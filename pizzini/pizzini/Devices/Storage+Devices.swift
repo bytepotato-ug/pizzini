@@ -15,40 +15,32 @@ extension Storage {
 
     @discardableResult
     static func saveDeviceList(_ signed: SignedDeviceList, for identity: Data) -> Bool {
-        guard let store = SQLiteStorage.shared else { return false }
-        do { try store.saveDeviceList(signed, for: identity); return true }
-        catch { pzLog("[pizzini.storage] saveDeviceList failed: \(error)"); return false }
+        write("saveDeviceList") { store in try store.saveDeviceList(signed, for: identity) }
     }
 
-    static func deleteDeviceState(identity: Data) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteDeviceState(identity: identity) }
-        catch { pzLog("[pizzini.storage] deleteDeviceState failed: \(error)") }
+    @discardableResult
+    static func deleteDeviceState(identity: Data) -> Bool {
+        write("deleteDeviceState") { store in try store.deleteDeviceState(identity: identity) }
     }
 
     @discardableResult
     static func saveOwnDevices(_ devices: [DeviceDirectory.OwnDevice]) -> Bool {
-        guard let store = SQLiteStorage.shared else { return false }
-        do { try store.saveOwnDevices(devices); return true }
-        catch { pzLog("[pizzini.storage] saveOwnDevices failed: \(error)"); return false }
+        write("saveOwnDevices") { store in try store.saveOwnDevices(devices) }
     }
 
-    static func saveDeviceChannel(_ ch: DeviceDirectory.Channel, key: DeviceDirectory.Key) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.saveDeviceChannel(ch, key: key) }
-        catch { pzLog("[pizzini.storage] saveDeviceChannel failed: \(error)") }
+    @discardableResult
+    static func saveDeviceChannel(_ ch: DeviceDirectory.Channel, key: DeviceDirectory.Key) -> Bool {
+        write("saveDeviceChannel") { store in try store.saveDeviceChannel(ch, key: key) }
     }
 
-    static func deleteDeviceChannel(key: DeviceDirectory.Key) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.deleteDeviceChannel(key: key); try store.clearBacklog(peer: key.identity, device: key.device) }
-        catch { pzLog("[pizzini.storage] deleteDeviceChannel failed: \(error)") }
+    @discardableResult
+    static func deleteDeviceChannel(key: DeviceDirectory.Key) -> Bool {
+        write("deleteDeviceChannel") { store in try store.deleteDeviceChannel(key: key); try store.clearBacklog(peer: key.identity, device: key.device) }
     }
 
-    static func appendBacklog(peer: Data, device: UInt8, messageId: Data, inner: Data, ttl: UInt32) {
-        guard let store = SQLiteStorage.shared else { return }
-        do { try store.appendBacklog(peer: peer, device: device, messageId: messageId, inner: inner, ttl: ttl) }
-        catch { pzLog("[pizzini.storage] appendBacklog failed: \(error)") }
+    @discardableResult
+    static func appendBacklog(peer: Data, device: UInt8, messageId: Data, inner: Data, ttl: UInt32) -> Bool {
+        write("appendBacklog") { store in try store.appendBacklog(peer: peer, device: device, messageId: messageId, inner: inner, ttl: ttl) }
     }
 
     static func backlog(peer: Data, device: UInt8) -> [SQLiteStorage.BacklogItem] {

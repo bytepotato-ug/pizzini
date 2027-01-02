@@ -1133,7 +1133,6 @@ private struct GroupChatBubble: View {
             }
             .padding(.horizontal, PizziniStyle.inset)
             .padding(.vertical, PizziniStyle.small)
-            .textSelection(.enabled)
             .background(bubbleColor)
             .clipShape(RoundedRectangle(cornerRadius: PizziniStyle.bubble, style: .continuous))
             .overlay(focusedMatchRing)

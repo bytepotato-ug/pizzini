@@ -59,6 +59,12 @@ struct ChatStoreSessionReplacementTests {
         }
     }
 
+    private func savedSession() throws -> Session {
+        let database = try #require(SQLiteStorage.shared)
+        let blob = try database.loadDeviceStore()
+        return try Session(serialized: try #require(blob))
+    }
+
     private func texts(_ w: World) -> [String] {
         let idx = w.store.contactIndex(forIdentity: w.aliceId)!
         return w.store.state.contacts[idx].log.filter { $0.kind != .system }.map(\.text)
@@ -119,5 +125,44 @@ struct ChatStoreSessionReplacementTests {
         let genuine = try w.alice.encryptSealed(peer: w.bobId, messageId: Data(repeating: 8, count: 16), plaintext: chat("still me"))
         w.store.handleSealedFrame(genuine, isAckFrame: false, via: w.client)
         #expect(texts(w).contains("still me"))
+    }
+
+    @Test("frames that cannot be replayed yet stay held, also in the snapshot")
+    func keepsUnreplayed() throws {
+        let w = try world()
+        for f in try unservedFrames(w, ["first", "second"]) { w.store.handleSealedFrame(f, isAckFrame: false, via: w.client) }
+        // After a restart the frames carry no relay and none is connected:
+        // the moment between saving the grant and replaying.
+        let restarted = ChatStore()
+        restarted.session = try savedSession()
+        restarted.state.contacts = w.store.state.contacts
+        restarted.acceptHeldSessionReplacement(forContactAt: 0)
+        #expect(restarted.hasHeldSessionReplacement(for: w.aliceId))
+        let again = try savedSession()
+        #expect(try !again.heldReplacements().isEmpty)
+    }
+
+    @Test("a frame refused again during the replay stays held")
+    func keepsRefused() throws {
+        let w = try world()
+        for f in try unservedFrames(w, ["first"]) + unservedFrames(w, ["other"]) {
+            w.store.handleSealedFrame(f, isAckFrame: false, via: w.client)
+        }
+        w.store.acceptHeldSessionReplacement(forContactAt: 0)
+        #expect(texts(w).contains("first"))
+        #expect(!texts(w).contains("other"))
+        #expect(w.store.hasHeldSessionReplacement(for: w.aliceId))
+    }
+
+    @Test("a held message is deleted only after it was sent")
+    func heldMessageSurvivesAFailedSend() throws {
+        let w = try world()
+        let database = try #require(SQLiteStorage.shared)
+        w.store.state.contacts[0].outboundTokenChain = HashChainToken.mintChain(length: 64)
+        let scope = w.store.state.contacts[0].id.heldScope
+        try database.appendHeldMessage(scope: scope, isGroup: false, text: "later")
+        // No relay is connected, so the send does not happen.
+        w.store.releaseHeldMessages(from: database)
+        #expect(try database.heldMessages(scope: scope).map(\.text) == ["later"])
     }
 }

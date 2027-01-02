@@ -91,7 +91,7 @@ struct AttachmentSealingEndToEndTests {
         try raw.write(to: piece)
         let result = r.feed(envelope: envelope(aid, 1, of: 2, total: a.count + b.count, bytes: b), fromPeer: peer)
         guard case .rejected(let reason) = result else { Issue.record("expected rejection, got \(result)"); return }
-        #expect(reason == .writeFailed)
+        #expect(reason == .storageFailed)
         #expect(try pieceURLs(namespace: namespace, aid: aid).isEmpty)
     }
 
@@ -107,7 +107,7 @@ struct AttachmentSealingEndToEndTests {
         try a.write(to: piece)
         let result = r.feed(envelope: envelope(aid, 1, of: 2, total: a.count + b.count, bytes: b), fromPeer: peer)
         guard case .rejected(let reason) = result else { Issue.record("expected rejection, got \(result)"); return }
-        #expect(reason == .writeFailed)
+        #expect(reason == .storageFailed)
     }
 
     @Test("the sender's own copy is sealed")

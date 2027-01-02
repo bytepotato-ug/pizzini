@@ -38,15 +38,7 @@ enum StorageMigration {
         // running it on every bootstrap is cheap and closes the
         // post-marker-pre-delete crash window forever.
         if try metaFlagPresent(storage: storage) {
-            // QA-DIAG (2026-05-14): the steady-state branch — must be
-            // what every launch after the first hits. If the in-app
-            // Diagnostics view shows the `RUNNING migration` line below
-            // on a launch where the user already has chat history, the
-            // migration is re-running and `migrateDeviceStore` is
-            // clobbering device_store with the frozen legacy Keychain
-            // blob — that rolls the libsignal ratchet back every launch.
             let line = "migration: meta flag present — steady state, device_store untouched"
-            Storage.qaDiag.append(line)
             pzLog("[pizzini.migration] QA-DIAG \(line)")
             deleteAllLegacySlots()
             return
@@ -56,13 +48,11 @@ enum StorageMigration {
         // every launch.
         guard hasLegacyContent() else {
             let line = "migration: no meta flag, no legacy content — fresh install, setting marker"
-            Storage.qaDiag.append(line)
             pzLog("[pizzini.migration] QA-DIAG \(line)")
             try setMetaFlag(storage: storage)
             return
         }
         let line = "migration: no meta flag + legacy content — RUNNING migration (migrateDeviceStore overwrites device_store)"
-        Storage.qaDiag.append(line)
         pzLog("[pizzini.migration] QA-DIAG \(line)")
         pzLog("[pizzini.migration] Keychain → SQLCipher migration starting")
 

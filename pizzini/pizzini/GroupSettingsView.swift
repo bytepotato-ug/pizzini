@@ -142,6 +142,7 @@ struct GroupSettingsView: View {
                 candidates: addCandidates,
                 onDismiss: { showAddMember = false },
             )
+            .screenCaptureShielded()
         }
         .sheet(isPresented: $showRenameSheet) {
             RenameGroupSheet(
@@ -156,6 +157,7 @@ struct GroupSettingsView: View {
                 },
                 onCancel: { showRenameSheet = false },
             )
+            .screenCaptureShielded()
         }
         // `.alert` instead of `.confirmationDialog` because the
         // dialog's iOS 26 popover-style presentation anchors to the

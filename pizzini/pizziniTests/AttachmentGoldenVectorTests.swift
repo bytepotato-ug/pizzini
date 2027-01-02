@@ -401,6 +401,7 @@ struct AttachmentGoldenVectorTests {
         case .duplicateChunk: "duplicateChunk"
         case .oversizedChunk: "oversizedChunk"
         case .writeFailed: "writeFailed"
+        case .storageFailed: "storageFailed"
         }
     }
 
