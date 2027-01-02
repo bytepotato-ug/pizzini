@@ -403,6 +403,7 @@
  "New phone and backups": "Новий телефон і резервні копії",
  "Next match": "Наступний збіг",
  "No contacts yet": "Контактів ще немає",
+ "No contacts yet.": "Контактів ще немає.",
  "No internet connection.": "Немає підключення до інтернету.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "URL журналу не налаштовано. Щоб увімкнути автоматичне завантаження, задайте TransparencyLogConfig.logURLString. Без цього бінарний файл цього ретранслятора неможливо перевірити.",
  "No matches": "Немає збігів",

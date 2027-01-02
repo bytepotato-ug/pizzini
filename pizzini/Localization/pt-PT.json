@@ -391,6 +391,7 @@
  "New phone and backups": "Telemóvel novo e cópias de segurança",
  "Next match": "Resultado seguinte",
  "No contacts yet": "Ainda sem contactos",
+ "No contacts yet.": "Ainda sem contactos.",
  "No internet connection.": "Sem ligação à internet.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Nenhum URL de registo configurado. Defina TransparencyLogConfig.logURLString para ativar a obtenção automática. Sem isso, o binário deste retransmissor não pode ser verificado.",
  "No matches": "Sem resultados",

@@ -391,6 +391,7 @@
  "New phone and backups": "Nieuwe telefoon en back-ups",
  "Next match": "Volgend resultaat",
  "No contacts yet": "Nog geen contacten",
+ "No contacts yet.": "Nog geen contacten.",
  "No internet connection.": "Geen internetverbinding.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Geen logboek-URL ingesteld. Stel TransparencyLogConfig.logURLString in om automatisch ophalen in te schakelen. Zonder dit kan de binary van deze relay niet worden geverifieerd.",
  "No matches": "Geen resultaten",

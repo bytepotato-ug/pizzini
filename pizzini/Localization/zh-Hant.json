@@ -385,6 +385,7 @@
  "New phone and backups": "新手機與備份",
  "Next match": "下一個符合的結果",
  "No contacts yet": "還沒有聯絡人",
+ "No contacts yet.": "還沒有聯絡人。",
  "No internet connection.": "沒有網際網路連線。",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "未設定日誌 URL。請設定 TransparencyLogConfig.logURLString 以啟用自動擷取。沒有它，就無法驗證這個中繼站的程式。",
  "No matches": "沒有符合的結果",

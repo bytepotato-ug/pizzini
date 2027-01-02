@@ -403,6 +403,7 @@
  "New phone and backups": "Nový telefón a zálohy",
  "Next match": "Ďalšia zhoda",
  "No contacts yet": "Zatiaľ žiadne kontakty",
+ "No contacts yet.": "Zatiaľ žiadne kontakty.",
  "No internet connection.": "Žiadne pripojenie k internetu.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Nie je nastavená adresa URL záznamu. Na zapnutie automatického načítania nastavte TransparencyLogConfig.logURLString. Bez nej sa binárny súbor tohto relé nedá overiť.",
  "No matches": "Žiadne zhody",

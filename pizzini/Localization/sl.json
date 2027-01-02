@@ -403,6 +403,7 @@
  "New phone and backups": "Nov telefon in varnostne kopije",
  "Next match": "Naslednji zadetek",
  "No contacts yet": "Še ni stikov",
+ "No contacts yet.": "Še ni stikov.",
  "No internet connection.": "Ni internetne povezave.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "URL dnevnika ni nastavljen. Za samodejni prenos nastavite TransparencyLogConfig.logURLString. Brez tega binarne datoteke tega posrednika ni mogoče preveriti.",
  "No matches": "Ni zadetkov",

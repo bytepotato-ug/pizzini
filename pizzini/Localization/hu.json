@@ -391,6 +391,7 @@
  "New phone and backups": "Új telefon és biztonsági mentések",
  "Next match": "Következő találat",
  "No contacts yet": "Még nincs névjegy",
+ "No contacts yet.": "Még nincs névjegy.",
  "No internet connection.": "Nincs internetkapcsolat.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Nincs napló-URL beállítva. Az automatikus lekéréshez állítsa be a TransparencyLogConfig.logURLString értéket. Enélkül ennek a relének a binárisa nem ellenőrizhető.",
  "No matches": "Nincs találat",

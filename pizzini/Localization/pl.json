@@ -403,6 +403,7 @@
  "New phone and backups": "Nowy telefon i kopie zapasowe",
  "Next match": "Następny wynik",
  "No contacts yet": "Brak kontaktów",
+ "No contacts yet.": "Brak kontaktów.",
  "No internet connection.": "Brak połączenia z internetem.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Nie skonfigurowano adresu URL dziennika. Ustaw TransparencyLogConfig.logURLString, aby włączyć automatyczne pobieranie. Bez tego pliku binarnego tego przekaźnika nie można zweryfikować.",
  "No matches": "Brak wyników",

@@ -394,6 +394,7 @@
  "New phone and backups": "Ny telefon og sikkerhedskopier",
  "Next match": "Næste resultat",
  "No contacts yet": "Ingen kontakter endnu",
+ "No contacts yet.": "Ingen kontakter endnu.",
  "No internet connection.": "Ingen internetforbindelse.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Ingen log-URL er konfigureret. Sæt TransparencyLogConfig.logURLString for at slå automatisk hentning til. Uden den kan dette relæs binærfil ikke bekræftes.",
  "No matches": "Ingen resultater",

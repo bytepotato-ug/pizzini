@@ -391,6 +391,7 @@
  "New phone and backups": "Nouveau téléphone et sauvegardes",
  "Next match": "Résultat suivant",
  "No contacts yet": "Aucun contact pour l’instant",
+ "No contacts yet.": "Aucun contact pour l’instant.",
  "No internet connection.": "Aucune connexion Internet.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Aucune URL de journal configurée. Définissez TransparencyLogConfig.logURLString pour activer la récupération automatique. Sans cela, le binaire de ce relais ne peut pas être vérifié.",
  "No matches": "Aucun résultat",

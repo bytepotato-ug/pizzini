@@ -394,6 +394,7 @@
  "New phone and backups": "Uusi puhelin ja varmuuskopiot",
  "Next match": "Seuraava osuma",
  "No contacts yet": "Ei vielä yhteystietoja",
+ "No contacts yet.": "Ei vielä yhteystietoja.",
  "No internet connection.": "Ei internetyhteyttä.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Lokin URL-osoitetta ei ole määritetty. Ota automaattinen haku käyttöön asettamalla TransparencyLogConfig.logURLString. Ilman sitä tämän välityspalvelimen binääriä ei voi vahvistaa.",
  "No matches": "Ei osumia",

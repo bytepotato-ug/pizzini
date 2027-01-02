@@ -408,6 +408,7 @@
  "New phone and backups": "Nový telefon a zálohy",
  "Next match": "Další shoda",
  "No contacts yet": "Zatím žádné kontakty",
+ "No contacts yet.": "Zatím žádné kontakty.",
  "No internet connection.": "Žádné připojení k internetu.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Není nastavena URL protokolu. Pro zapnutí automatického stahování nastavte TransparencyLogConfig.logURLString. Bez toho nelze binární soubor tohoto relaye ověřit.",
  "No matches": "Žádné shody",

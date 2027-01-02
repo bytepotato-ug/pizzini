@@ -385,6 +385,7 @@
  "New phone and backups": "新しい端末とバックアップ",
  "Next match": "次の一致",
  "No contacts yet": "連絡先はまだありません",
+ "No contacts yet.": "連絡先はまだありません。",
  "No internet connection.": "インターネットに接続されていません。",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "ログのURLが設定されていません。自動取得を有効にするには、TransparencyLogConfig.logURLStringを設定してください。設定しないと、このリレーのバイナリを確認できません。",
  "No matches": "一致なし",

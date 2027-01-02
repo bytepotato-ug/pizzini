@@ -385,6 +385,7 @@
  "New phone and backups": "새 휴대폰과 백업",
  "Next match": "다음 결과",
  "No contacts yet": "아직 연락처가 없어요",
+ "No contacts yet.": "아직 연락처가 없어요.",
  "No internet connection.": "인터넷에 연결되어 있지 않아요.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "로그 URL이 설정되어 있지 않아요. 자동 가져오기를 켜려면 TransparencyLogConfig.logURLString을 설정하세요. 설정하지 않으면 이 릴레이의 바이너리를 확인할 수 없어요.",
  "No matches": "검색 결과 없음",

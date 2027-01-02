@@ -391,6 +391,7 @@
  "New phone and backups": "Yeni telefon ve yedekler",
  "Next match": "Sonraki eşleşme",
  "No contacts yet": "Henüz kişi yok",
+ "No contacts yet.": "Henüz kişi yok.",
  "No internet connection.": "İnternet bağlantısı yok.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Kayıt URL’si yapılandırılmadı. Otomatik almayı etkinleştirmek için TransparencyLogConfig.logURLString ayarlayın. Bu olmadan bu aktarıcının ikili dosyası doğrulanamaz.",
  "No matches": "Eşleşme yok",

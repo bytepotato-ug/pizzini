@@ -397,6 +397,7 @@
  "New phone and backups": "Telefon nou și copii de rezervă",
  "Next match": "Potrivirea următoare",
  "No contacts yet": "Niciun contact încă",
+ "No contacts yet.": "Niciun contact încă.",
  "No internet connection.": "Nu există conexiune la internet.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Nu este configurat niciun URL de jurnal. Setați TransparencyLogConfig.logURLString pentru a activa descărcarea automată. Fără acesta, binarul acestui releu nu poate fi verificat.",
  "No matches": "Nicio potrivire",

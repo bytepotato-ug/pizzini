@@ -394,6 +394,7 @@
  "New phone and backups": "Νέο τηλέφωνο και αντίγραφα ασφαλείας",
  "Next match": "Επόμενο αποτέλεσμα",
  "No contacts yet": "Καμία επαφή ακόμη",
+ "No contacts yet.": "Καμία επαφή ακόμη.",
  "No internet connection.": "Δεν υπάρχει σύνδεση στο διαδίκτυο.",
  "No log URL configured. Set TransparencyLogConfig.logURLString to enable automatic fetching. Without it, this relay's binary cannot be verified.": "Δεν έχει ρυθμιστεί διεύθυνση URL αρχείου. Ορίστε το TransparencyLogConfig.logURLString για να ενεργοποιηθεί η αυτόματη λήψη. Χωρίς αυτό, το δυαδικό αρχείο αυτού του αναμεταδότη δεν μπορεί να επαληθευτεί.",
  "No matches": "Κανένα αποτέλεσμα",
