@@ -1066,154 +1066,6 @@
         }
       }
     },
-    "%@ • session: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • session: %@"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • relace: %@"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • session: %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • Sitzung: %@"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • συνεδρία: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sesión: %@"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • istunto: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • session : %@"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sesija: %@"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • munkamenet: %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sessione: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • セッション: %@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • 세션: %@"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • økt: %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sessie: %@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sesja: %@"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sessão: %@"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • sesiune: %@"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • relácia: %@"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • seja: %@"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • session: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • oturum: %@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • сеанс: %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • 工作階段：%@"
-          }
-        }
-      }
-    },
     "%@, %lld, including you. Double tap to remove your reaction." : {
       "comment" : "VoiceOver label of a reaction under a message that includes the user's own reaction. Placeholders: emoji, number of people",
       "localizations" : {
@@ -5812,155 +5664,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "（無法渲染 QR Code）"
-          }
-        }
-      }
-    },
-    "(no card)" : {
-      "comment" : "Value of the Peer ID row in Diagnostics when the identity card is not available yet",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(no card)"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(žádná karta)"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(intet kort)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(keine Karte)"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(καμία κάρτα)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(sin tarjeta)"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(ei korttia)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(aucune carte)"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(nema kartice)"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(nincs kártya)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(nessuna scheda)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(カードなし)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(카드 없음)"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(ingen kort)"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(geen kaart)"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(brak karty)"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(sem cartão)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(fără card)"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(žiadna karta)"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(ni kartice)"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(inget kort)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(kart yok)"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(немає картки)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（沒有名片）"
           }
         }
       }
@@ -26624,154 +26327,6 @@
         }
       }
     },
-    "Contacts (delivery-token chain)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contacts (delivery-token chain)"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakty (řetězec doručovacích tokenů)"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakter (leveringstokenkæde)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakte (Zustell-Token-Kette)"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Επαφές (αλυσίδα διακριτικών παράδοσης)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contactos (cadena de tokens de entrega)"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yhteystiedot (toimitustunnisteketju)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contacts (chaîne de jetons de remise)"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakti (lanac tokena za isporuku)"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Névjegyek (kézbesítési tokenlánc)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contatti (catena di token di consegna)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連絡先(配信トークンのチェーン)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "연락처(전달 토큰 체인)"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakter (leveringstoken-kjede)"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contacten (keten van bezorgtokens)"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakty (łańcuch tokenów dostarczenia)"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contactos (cadeia de tokens de entrega)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contacte (lanț de tokenuri de livrare)"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakty (reťazec doručovacích tokenov)"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stiki (veriga žetonov za dostavo)"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontakter (leveranstokenkedja)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kişiler (teslimat belirteci zinciri)"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Контакти (ланцюжок токенів доставки)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聯絡人（投遞權杖鏈）"
-          }
-        }
-      }
-    },
     "Contacts before groups" : {
       "localizations" : {
         "en" : {
@@ -29148,6 +28703,155 @@
         }
       }
     },
+    "Couldn't delete that. Storage is full or not working." : {
+      "comment" : "System line shown inside a chat when the user deleted a message or a chat but the app could not write the change to its database, so nothing was removed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't delete that. Storage is full or not working."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smazání se nezdařilo. Úložiště je plné nebo nefunguje."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke slette. Lageret er fyldt eller virker ikke."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen nicht möglich. Der Speicher ist voll oder funktioniert nicht."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η διαγραφή απέτυχε. Ο αποθηκευτικός χώρος είναι γεμάτος ή δεν λειτουργεί."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido eliminar. El almacenamiento está lleno o no funciona."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poistaminen ei onnistunut. Tallennustila on täynnä tai ei toimi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suppression impossible. Le stockage est plein ou ne fonctionne pas."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brisanje nije uspjelo. Pohrana je puna ili ne radi."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A törlés nem sikerült. A tárhely megtelt vagy nem működik."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile eliminare. Lo spazio di archiviazione è pieno o non funziona."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除できませんでした。ストレージがいっぱいか、正常に動作していません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "삭제할 수 없어요. 저장 공간이 가득 찼거나 작동하지 않아요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke slette. Lagringen er full eller virker ikke."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderen is niet gelukt. De opslag is vol of werkt niet."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się usunąć. Pamięć jest pełna lub nie działa."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível eliminar. O armazenamento está cheio ou não funciona."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ștergerea nu a reușit. Spațiul de stocare este plin sau nu funcționează."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vymazanie zlyhalo. Úložisko je plné alebo nefunguje."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brisanje ni uspelo. Shramba je polna ali ne deluje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det gick inte att radera. Lagringen är full eller fungerar inte."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silinemedi. Depolama dolu veya çalışmıyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося видалити. Сховище переповнене або не працює."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法刪除。儲存空間已滿或無法運作。"
+          }
+        }
+      }
+    },
     "Couldn't deliver — the recipient was offline too long" : {
       "localizations" : {
         "en" : {
@@ -31381,6 +31085,155 @@
         }
       }
     },
+    "Couldn't save a file from %@. Ask them to send it again." : {
+      "comment" : "System line shown inside a chat when an incoming file could not be written to this device. The placeholder is the name of the person who sent it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't save a file from %@. Ask them to send it again."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor od %@ se nepodařilo uložit. Požádejte o jeho opětovné odeslání."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil fra %@ kunne ikke gemmes. Bed om at få den sendt igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Datei von %@ konnte nicht gespeichert werden. Bitte darum, sie erneut zu senden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ένα αρχείο από %@ δεν μπόρεσε να αποθηκευτεί. Ζητήστε να σταλεί ξανά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar un archivo de %@. Pide que te lo envíen de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiedostoa lähettäjältä %@ ei voitu tallentaa. Pyydä lähettämään se uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer un fichier de %@. Demandez qu’il vous soit renvoyé."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datoteku od %@ nije bilo moguće spremiti. Zatražite da se ponovno pošalje."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nem sikerült menteni egy fájlt tőle: %@. Kérje meg, hogy küldje el újra."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile salvare un file di %@. Chiedi di inviarlo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@からのファイルを保存できませんでした。もう一度送ってもらってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@님이 보낸 파일을 저장할 수 없어요. 다시 보내 달라고 요청해 주세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil fra %@ kunne ikke lagres. Be om å få den sendt på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een bestand van %@ kon niet worden bewaard. Vraag om het opnieuw te sturen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zapisać pliku od %@. Poproś o ponowne wysłanie."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível guardar um ficheiro de %@. Peça que o enviem novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fișier de la %@ nu a putut fi salvat. Cereți să fie trimis din nou."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Súbor od %@ sa nepodarilo uložiť. Požiadajte o jeho opätovné odoslanie."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datoteke od %@ ni bilo mogoče shraniti. Prosite za ponovno pošiljanje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil från %@ kunde inte sparas. Be att få den skickad igen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tarafından gönderilen bir dosya kaydedilemedi. Yeniden göndermesini isteyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося зберегти файл від %@. Попросіть надіслати його ще раз."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存來自%@的檔案。請對方重新傳送。"
+          }
+        }
+      }
+    },
     "Couldn't save secure state at chunk %lld/%lld — attachment not sent. Send it again." : {
       "comment" : "System line shown inside a one-to-one chat conversation when the encrypted session state could not be saved during an attachment upload. Placeholders: chunk number, total chunks",
       "localizations" : {
@@ -32420,154 +32273,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法驗證你加入這個群組之前的群組歷史。該操作已被忽略。"
-          }
-        }
-      }
-    },
-    "Counts" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Counts"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Počty"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tællere"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zähler"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Μετρητές"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recuentos"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Määrät"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compteurs"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Brojači"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Számlálók"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conteggi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "件数"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "횟수"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antall"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aantallen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liczniki"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contagens"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contoare"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Počty"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Števci"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antal"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sayılar"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Лічильники"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "計數"
           }
         }
       }
@@ -39841,154 +39546,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "脅迫密碼不能與你真正的密碼相同。"
-          }
-        }
-      }
-    },
-    "Each SEND derives one token from this contact's outbound hash chain (peer-minted at pair time; sealed `chainSeedDelivery`). The badge shows tokens remaining; once it reaches 0 we auto-fetch a fresh chain via BUNDLE_REQUEST on the next send. \"none\" means the chain hasn't arrived yet." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Each SEND derives one token from this contact's outbound hash chain (peer-minted at pair time; sealed `chainSeedDelivery`). The badge shows tokens remaining; once it reaches 0 we auto-fetch a fresh chain via BUNDLE_REQUEST on the next send. \"none\" means the chain hasn't arrived yet."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Každé ODESLÁNÍ odvodí jeden token z odchozího hashovacího řetězce tohoto kontaktu (vytvořeného protějškem při párování; zapečetěný `chainSeedDelivery`). Odznak ukazuje zbývající tokeny; až klesne na 0, při dalším odeslání se automaticky stáhne nový řetězec přes BUNDLE_REQUEST. „žádné“ znamená, že řetězec zatím nedorazil."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hver AFSENDELSE udleder ét token fra denne kontakts udgående hashkæde (udstedt af modparten ved parringen, forseglet som `chainSeedDelivery`). Mærket viser, hvor mange tokens der er tilbage. Når det når 0, henter vi automatisk en ny kæde via BUNDLE_REQUEST ved næste afsendelse. »none« betyder, at kæden endnu ikke er ankommet."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jeder SENDEVORGANG leitet ein Token aus der ausgehenden Hash-Kette dieses Kontakts ab (beim Koppeln von der Gegenseite erzeugt, versiegelt als `chainSeedDelivery`). Der Zähler zeigt die verbleibenden Token. Sobald es 0 erreicht, holen wir beim nächsten Senden per BUNDLE_REQUEST automatisch eine frische Kette. „keine“ bedeutet, dass die Kette noch nicht angekommen ist."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Κάθε ΑΠΟΣΤΟΛΗ παράγει ένα διακριτικό από την εξερχόμενη αλυσίδα κατακερματισμού αυτής της επαφής (δημιουργείται από την άλλη πλευρά κατά τη σύζευξη· σφραγισμένο `chainSeedDelivery`). Το σήμα δείχνει τα εναπομείναντα διακριτικά· όταν φτάσει στο 0, λαμβάνεται αυτόματα νέα αλυσίδα μέσω BUNDLE_REQUEST στην επόμενη αποστολή. Το «κανένα» σημαίνει ότι η αλυσίδα δεν έχει φτάσει ακόμη."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada ENVÍO deriva un token de la cadena de hashes saliente de este contacto (generada por el otro extremo al emparejar; `chainSeedDelivery` sellado). La insignia muestra los tokens restantes; cuando llega a 0, en el siguiente envío se obtiene automáticamente una cadena nueva mediante BUNDLE_REQUEST. «ninguna» significa que la cadena aún no ha llegado."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jokainen LÄHETYS johtaa yhden tunnisteen tämän yhteystiedon lähtevästä tiivisteketjusta (vastapuolen luoma yhdistämishetkellä, sinetöity `chainSeedDelivery`). Merkki näyttää jäljellä olevat tunnisteet. Kun määrä saavuttaa nollan, noudamme seuraavalla lähetyksellä automaattisesti uuden ketjun BUNDLE_REQUEST-pyynnöllä. ”ei mitään” tarkoittaa, ettei ketju ole vielä saapunut."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chaque ENVOI dérive un jeton de la chaîne de hachage sortante de ce contact (créée par le pair lors de l’appairage ; `chainSeedDelivery` scellé). Le badge indique les jetons restants ; une fois à 0, nous récupérons automatiquement une nouvelle chaîne via BUNDLE_REQUEST à l’envoi suivant. « aucun » signifie que la chaîne n’est pas encore arrivée."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Svako SLANJE izvodi jedan token iz odlaznog hash lanca ovog kontakta (sugovornik ga izdaje pri povezivanju; zapečaćeni `chainSeedDelivery`). Značka prikazuje preostale tokene; kad dosegne 0, pri sljedećem slanju automatski se dohvaća novi lanac putem BUNDLE_REQUEST. „nema“ znači da lanac još nije stigao."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minden KÜLDÉS egy tokent származtat a névjegy kimenő hashláncából (a partner hozza létre a párosításkor; lezárt `chainSeedDelivery`). A jelvény a hátralévő tokeneket mutatja. Amikor eléri a 0-t, a következő küldésnél automatikusan új láncot kérünk le BUNDLE_REQUEST segítségével. A „none” azt jelenti, hogy a lánc még nem érkezett meg."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ogni INVIO ricava un token dalla catena di hash in uscita di questo contatto (emessa dall’altra parte al momento dell’abbinamento; `chainSeedDelivery` sigillato). Il badge mostra i token rimasti; quando arriva a 0, al prossimo invio recuperiamo automaticamente una nuova catena con BUNDLE_REQUEST. «nessuno» significa che la catena non è ancora arrivata."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信のたびに、この連絡先への送信方向のハッシュチェーン(ペアリング時に相手が生成。封印された`chainSeedDelivery`)から、トークンが1つ導かれます。バッジには残りのトークン数が表示されます。0になると、次の送信時にBUNDLE_REQUESTで新しいチェーンを自動的に取得します。「なし」は、チェーンがまだ届いていないことを意味します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "전송할 때마다 이 연락처의 발신 해시 체인에서 토큰 하나를 만들어요(페어링할 때 상대가 만들고 `chainSeedDelivery`로 봉인해서 보낸 체인이에요). 배지는 남은 토큰 수를 보여 줘요. 0이 되면 다음 전송 때 BUNDLE_REQUEST로 새 체인을 자동으로 가져와요. ‘없음’은 아직 체인이 도착하지 않았다는 뜻이에요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hver SEND utleder ett token fra denne kontaktens utgående hashkjede (laget av motparten da kontakten ble lagt til, forseglet `chainSeedDelivery`). Merket viser gjenstående tokens. Når det når 0, henter vi automatisk en ny kjede via BUNDLE_REQUEST ved neste sending. «ingen» betyr at kjeden ikke har kommet ennå."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elke VERZENDING leidt één token af uit de uitgaande hashketen van dit contact (door de ander gemaakt bij het koppelen, verzegeld als `chainSeedDelivery`). De badge toont de resterende tokens. Zodra het er 0 zijn, halen we bij de volgende verzending automatisch een nieuwe keten op via BUNDLE_REQUEST. ‘geen’ betekent dat de keten nog niet is aangekomen."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Każde WYSŁANIE wyprowadza jeden token z wychodzącego łańcucha skrótów tego kontaktu (wydanego przez drugą stronę przy parowaniu; zapieczętowany `chainSeedDelivery`). Plakietka pokazuje pozostałe tokeny; gdy dojdzie do 0, przy następnym wysłaniu automatycznie pobieramy nowy łańcuch przez BUNDLE_REQUEST. „brak” oznacza, że łańcuch jeszcze nie dotarł."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada ENVIO deriva um token da cadeia de hash de saída deste contacto (criada pelo par no momento do emparelhamento; `chainSeedDelivery` selado). O indicador mostra os tokens restantes; quando chega a 0, é obtida automaticamente uma cadeia nova através de BUNDLE_REQUEST no envio seguinte. «nenhuma» significa que a cadeia ainda não chegou."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fiecare TRIMITERE derivă un token din lanțul de hash de ieșire al acestui contact (emis de partener la asociere; `chainSeedDelivery` sigilat). Insigna arată tokenurile rămase; când ajunge la 0, preluăm automat un lanț nou prin BUNDLE_REQUEST la următoarea trimitere. „niciunul” înseamnă că lanțul nu a sosit încă."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Každé ODOSLANIE odvodí jeden token z odchádzajúceho hashovacieho reťazca tohto kontaktu (vytvoreného druhou stranou pri párovaní; zapečatený `chainSeedDelivery`). Odznak zobrazuje zostávajúce tokeny; keď klesne na 0, pri ďalšom odoslaní sa automaticky načíta nový reťazec cez BUNDLE_REQUEST. „none“ znamená, že reťazec ešte nedorazil."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vsak SEND izpelje en žeton iz odhodne verige zgoščanja tega stika (ustvari jo sogovornik ob povezavi; zapečaten `chainSeedDelivery`). Značka kaže preostale žetone; ko doseže 0, ob naslednjem pošiljanju samodejno prevzamemo novo verigo prek BUNDLE_REQUEST. „brez“ pomeni, da veriga še ni prispela."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Varje SÄNDNING härleder en token ur den här kontaktens utgående hashkedja (skapad av motparten vid ihopparningen, förseglad som `chainSeedDelivery`). Märket visar hur många tokens som återstår. När det når 0 hämtas automatiskt en ny kedja via BUNDLE_REQUEST vid nästa sändning. ”ingen” betyder att kedjan inte har kommit än."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Her GÖNDERİM, bu kişinin giden karma zincirinden bir belirteç türetir (eşleştirme sırasında karşı tarafça üretilir; mühürlü `chainSeedDelivery`). Rozet kalan belirteçleri gösterir. 0’a ulaştığında bir sonraki gönderimde BUNDLE_REQUEST ile otomatik olarak yeni bir zincir alınır. “none”, zincirin henüz gelmediği anlamına gelir."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Кожне НАДСИЛАННЯ виводить один токен із вихідного хеш-ланцюжка цього контакту (створеного співрозмовником під час додавання контакту; запечатаний `chainSeedDelivery`). Значок показує кількість токенів, що залишилися; коли їх стає 0, під час наступного надсилання автоматично завантажується новий ланцюжок через BUNDLE_REQUEST. «немає» означає, що ланцюжок ще не надійшов."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每次傳送都會從這位聯絡人的外送雜湊鏈衍生出一個權杖（由對方在配對時產生；密封的 `chainSeedDelivery`）。徽章顯示剩餘的權杖數量；降到 0 之後，下次傳送時會自動透過 BUNDLE_REQUEST 取得一條新的鏈。「無」表示這條鏈尚未抵達。"
           }
         }
       }
@@ -49951,154 +49508,6 @@
         }
       }
     },
-    "Groups (joined)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Groups (joined)"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skupiny (připojené)"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupper (medlem af)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gruppen (beigetreten)"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ομάδες (ως μέλος)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupos (unidos)"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ryhmät (mukana)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Groupes (rejoints)"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupe (pridružene)"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Csoportok (csatlakozott)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gruppi (di cui fai parte)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "グループ(参加中)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "그룹(참여 중)"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupper (medlem)"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Groepen (lid van)"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupy (dołączone)"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupos (em que entrou)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupuri (active)"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skupiny (pripojené)"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skupine (pridružene)"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grupper (anslutna)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gruplar (katılınan)"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Групи (приєднано)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "群組（已加入）"
-          }
-        }
-      }
-    },
     "Haptic on new messages" : {
       "localizations" : {
         "en" : {
@@ -50540,154 +49949,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "說明"
-          }
-        }
-      }
-    },
-    "Host" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hostitel"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vært"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Διακομιστής"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Isäntä"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hôte"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kiszolgáló"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホスト"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "호스트"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vert"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Host"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anfitrião"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gazdă"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hostiteľ"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gostitelj"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Värd"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ana bilgisayar"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Хост"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主機"
           }
         }
       }
@@ -55002,154 +54263,6 @@
         }
       }
     },
-    "Last %lld events captured this session. Lines with REJECTED, NO CONTACT, NO DELIVERY TOKEN, or DROPPED tell you why a group invitation didn't reach the other device." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last %lld events captured this session. Lines with REJECTED, NO CONTACT, NO DELIVERY TOKEN, or DROPPED tell you why a group invitation didn't reach the other device."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Poslední události zachycené v této relaci (počet: %lld). Řádky s REJECTED, NO CONTACT, NO DELIVERY TOKEN nebo DROPPED říkají, proč pozvánka do skupiny nedorazila na druhé zařízení."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De seneste %lld hændelser registreret i denne session. Linjer med REJECTED, NO CONTACT, NO DELIVERY TOKEN eller DROPPED fortæller, hvorfor en gruppeinvitation ikke nåede den anden enhed."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die letzten %lld Ereignisse dieser Sitzung wurden erfasst. Zeilen mit REJECTED, NO CONTACT, NO DELIVERY TOKEN oder DROPPED zeigen, warum eine Gruppeneinladung das andere Gerät nicht erreicht hat."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Τα τελευταία %lld συμβάντα που καταγράφηκαν σε αυτή τη συνεδρία. Οι γραμμές με REJECTED, NO CONTACT, NO DELIVERY TOKEN ή DROPPED εξηγούν γιατί μια πρόσκληση ομάδας δεν έφτασε στην άλλη συσκευή."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Últimos %lld eventos registrados en esta sesión. Las líneas con REJECTED, NO CONTACT, NO DELIVERY TOKEN o DROPPED indican por qué una invitación de grupo no llegó al otro dispositivo."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tässä istunnossa tallennetut viimeiset tapahtumat (%lld). Rivit, joilla on REJECTED, NO CONTACT, NO DELIVERY TOKEN tai DROPPED, kertovat, miksi ryhmäkutsu ei tavoittanut toista laitetta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les %lld derniers événements capturés durant cette session. Les lignes avec REJECTED, NO CONTACT, NO DELIVERY TOKEN ou DROPPED indiquent pourquoi une invitation de groupe n’a pas atteint l’autre appareil."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zadnjih %lld događaja zabilježenih u ovoj sesiji. Retci s REJECTED, NO CONTACT, NO DELIVERY TOKEN ili DROPPED govore zašto poziv u grupu nije stigao na drugi uređaj."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Az ebben a munkamenetben rögzített utolsó %lld esemény. A REJECTED, NO CONTACT, NO DELIVERY TOKEN vagy DROPPED szavakat tartalmazó sorok megmondják, miért nem jutott el egy csoportmeghívó a másik eszközre."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ultimi %lld eventi registrati in questa sessione. Le righe con REJECTED, NO CONTACT, NO DELIVERY TOKEN o DROPPED indicano perché un invito di gruppo non ha raggiunto l’altro dispositivo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このセッションで記録された直近%lld件のイベントです。REJECTED、NO CONTACT、NO DELIVERY TOKEN、DROPPEDを含む行は、グループへの招待がもう一方の端末に届かなかった理由を示します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이번 세션에 기록된 마지막 %lld개 이벤트예요. REJECTED, NO CONTACT, NO DELIVERY TOKEN, DROPPED가 있는 줄은 그룹 초대가 다른 기기에 닿지 않은 이유를 알려 줘요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De siste %lld hendelsene registrert i denne økten. Linjer med REJECTED, NO CONTACT, NO DELIVERY TOKEN eller DROPPED forteller hvorfor en gruppeinvitasjon ikke nådde den andre enheten."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De laatste %lld gebeurtenissen van deze sessie. Regels met REJECTED, NO CONTACT, NO DELIVERY TOKEN of DROPPED laten zien waarom een groepsuitnodiging het andere apparaat niet heeft bereikt."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zarejestrowane zdarzenia w tej sesji (ostatnie: %lld). Wiersze z REJECTED, NO CONTACT, NO DELIVERY TOKEN lub DROPPED mówią, dlaczego zaproszenie do grupy nie dotarło na drugie urządzenie."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Últimos %lld eventos registados nesta sessão. As linhas com REJECTED, NO CONTACT, NO DELIVERY TOKEN ou DROPPED indicam por que razão um convite de grupo não chegou ao outro dispositivo."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ultimele evenimente din această sesiune (maximum %lld). Liniile cu REJECTED, NO CONTACT, NO DELIVERY TOKEN sau DROPPED arată de ce o invitație în grup nu a ajuns pe celălalt dispozitiv."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Posledné udalosti zachytené v tejto relácii: %lld. Riadky s REJECTED, NO CONTACT, NO DELIVERY TOKEN alebo DROPPED hovoria, prečo pozvánka do skupiny nedorazila na druhé zariadenie."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V tej seji zajeti dogodki (zadnjih: %lld). Vrstice z REJECTED, NO CONTACT, NO DELIVERY TOKEN ali DROPPED povedo, zakaj povabilo v skupino ni prispelo na drugo napravo."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De senaste %lld händelserna som fångats under den här sessionen. Rader med REJECTED, NO CONTACT, NO DELIVERY TOKEN eller DROPPED visar varför en gruppinbjudan inte nådde den andra enheten."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu oturumda yakalanan son %lld olay. REJECTED, NO CONTACT, NO DELIVERY TOKEN veya DROPPED içeren satırlar, bir grup davetinin neden diğer cihaza ulaşmadığını söyler."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Останні події цього сеансу (кількість: %lld). Рядки з REJECTED, NO CONTACT, NO DELIVERY TOKEN чи DROPPED пояснюють, чому запрошення до групи не дійшло до іншого пристрою."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本次工作階段擷取到最近 %lld 個事件。含有 REJECTED、NO CONTACT、NO DELIVERY TOKEN 或 DROPPED 的行，會告訴你群組邀請為什麼沒有送到另一台裝置。"
-          }
-        }
-      }
-    },
     "Last backup" : {
       "comment" : "Row in Settings: when the last encrypted backup was made",
       "localizations" : {
@@ -58710,6 +57823,154 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訊息"
+          }
+        }
+      }
+    },
+    "Messages aren't being saved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages aren't being saved"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zprávy se neukládají"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beskeder bliver ikke gemt"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten werden nicht gespeichert"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα μηνύματα δεν αποθηκεύονται"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los mensajes no se están guardando"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viestejä ei tallenneta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les messages ne sont pas enregistrés"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poruke se ne spremaju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az üzenetek nem mentődnek"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I messaggi non vengono salvati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージが保存されていません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지가 저장되지 않고 있어요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldinger blir ikke lagret"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berichten worden niet bewaard"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiadomości nie są zapisywane"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As mensagens não estão a ser guardadas"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesajele nu se salvează"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Správy sa neukladajú"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sporočila se ne shranjujejo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meddelanden sparas inte"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesajlar kaydedilmiyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повідомлення не зберігаються"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訊息未儲存"
           }
         }
       }
@@ -62719,154 +61980,6 @@
         }
       }
     },
-    "No contacts yet." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No contacts yet."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zatím žádné kontakty."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ingen kontakter endnu."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch keine Kontakte."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Καμία επαφή ακόμη."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no hay contactos."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ei vielä yhteystietoja."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun contact pour l’instant."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Još nema kontakata."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Még nincs névjegy."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ancora nessun contatto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連絡先はまだありません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아직 연락처가 없어요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ingen kontakter ennå."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nog geen contacten."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Brak kontaktów."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ainda sem contactos."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niciun contact încă."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zatiaľ žiadne kontakty."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Še ni stikov."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inga kontakter än."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Henüz kişi yok."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Контактів ще немає."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒有聯絡人。"
-          }
-        }
-      }
-    },
     "No earlier purchase was found for this Apple Account." : {
       "comment" : "Unlock screen error: restore found nothing",
       "localizations" : {
@@ -63012,154 +62125,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "找不到這個 Apple 帳號先前的購買紀錄。"
-          }
-        }
-      }
-    },
-    "No events captured this session." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No events captured this session."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V této relaci nebyly zaznamenány žádné události."
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ingen hændelser registreret i denne session."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In dieser Sitzung wurden keine Ereignisse erfasst."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Δεν καταγράφηκαν συμβάντα σε αυτή τη συνεδρία."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se registró ningún evento en esta sesión."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tässä istunnossa ei ole tallennettu tapahtumia."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun événement capturé durant cette session."
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "U ovoj sesiji nema zabilježenih događaja."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ebben a munkamenetben nem rögzítettünk eseményt."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun evento registrato in questa sessione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このセッションで記録されたイベントはありません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이번 세션에 기록된 이벤트가 없어요."
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ingen hendelser registrert i denne økten."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In deze sessie zijn geen gebeurtenissen vastgelegd."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nie zarejestrowano zdarzeń w tej sesji."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhum evento registado nesta sessão."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niciun eveniment capturat în această sesiune."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V tejto relácii neboli zachytené žiadne udalosti."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V tej seji ni zajetih dogodkov."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inga händelser har fångats under den här sessionen."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu oturumda hiçbir olay kaydedilmedi."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "У цьому сеансі подій не зафіксовано."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這個工作階段沒有擷取到任何事件。"
           }
         }
       }
@@ -71636,302 +70601,6 @@
         }
       }
     },
-    "Peer ID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peer ID"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID protějšku"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peer-id"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peer-ID"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Αναγνωριστικό ομότιμου"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID del contacto"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vertaistunnus"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID du pair"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID sugovornika"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Partnerazonosító"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID peer"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ピアID"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "피어 ID"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Motpartens ID"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Peer-id"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID rozmówcy"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID do par"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID partener"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID účastníka"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID sogovornika"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Motpartens ID"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eş kimliği"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ID співрозмовника"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "對等 ID"
-          }
-        }
-      }
-    },
-    "Pending invitations" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pending invitations"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Čekající pozvánky"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ventende invitationer"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offene Einladungen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Εκκρεμείς προσκλήσεις"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invitaciones pendientes"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Odottavat kutsut"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invitations en attente"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pozivi na čekanju"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Függőben lévő meghívók"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inviti in sospeso"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保留中の招待"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대기 중인 초대"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ventende invitasjoner"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Openstaande uitnodigingen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oczekujące zaproszenia"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Convites pendentes"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invitații în așteptare"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Čakajúce pozvánky"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Čakajoča povabila"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Väntande inbjudningar"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bekleyen davetler"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запрошення, що очікують"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待處理的邀請"
-          }
-        }
-      }
-    },
     "Photo or video" : {
       "localizations" : {
         "en" : {
@@ -72824,6 +71493,155 @@
         }
       }
     },
+    "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead." : {
+      "comment" : "System line shown inside a one-to-one chat conversation when a photo, video or audio file is refused because its hidden information (location, time, device) cannot be removed | System line shown inside a group conversation when a photo, video or audio file is refused because its hidden information (location, time, device) cannot be removed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini can't remove hidden info from this kind of file, so it was not sent. Send a JPEG, PNG, MP4 or M4A instead."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z tohoto typu souboru Pizzini neumí odstranit skryté údaje, takže nebyl odeslán. Pošlete místo toho JPEG, PNG, MP4 nebo M4A."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan ikke fjerne skjulte oplysninger fra denne filtype, så filen blev ikke sendt. Send i stedet en JPEG, PNG, MP4 eller M4A."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kann aus dieser Dateiart keine versteckten Angaben entfernen, deshalb wurde die Datei nicht gesendet. Sende stattdessen JPEG, PNG, MP4 oder M4A."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini δεν μπορεί να αφαιρέσει κρυφές πληροφορίες από αυτόν τον τύπο αρχείου, γι’ αυτό δεν στάλθηκε. Στείλτε αντί αυτού JPEG, PNG, MP4 ή M4A."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini no puede quitar la información oculta de este tipo de archivo, así que no se ha enviado. Envía en su lugar un JPEG, PNG, MP4 o M4A."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ei voi poistaa piilotietoja tämäntyyppisestä tiedostosta, joten sitä ei lähetetty. Lähetä sen sijaan JPEG, PNG, MP4 tai M4A."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ne peut pas retirer les informations cachées de ce type de fichier, il n’a donc pas été envoyé. Envoyez plutôt un JPEG, PNG, MP4 ou M4A."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ne može ukloniti skrivene podatke iz ove vrste datoteke, pa nije poslana. Umjesto toga pošaljite JPEG, PNG, MP4 ili M4A."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini ebből a fájltípusból nem tudja eltávolítani a rejtett adatokat, ezért nem küldte el. Küldjön helyette JPEG, PNG, MP4 vagy M4A fájlt."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini non può rimuovere le informazioni nascoste da questo tipo di file, quindi non è stato inviato. Invia invece un file JPEG, PNG, MP4 o M4A."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この種類のファイルからは隠れた情報を削除できないため、送信しませんでした。代わりにJPEG、PNG、MP4、M4Aのいずれかを送ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 종류의 파일에서는 숨은 정보를 지울 수 없어서 보내지 않았어요. 대신 JPEG, PNG, MP4 또는 M4A를 보내 주세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan ikke fjerne skjult informasjon fra denne filtypen, så filen ble ikke sendt. Send heller en JPEG, PNG, MP4 eller M4A."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan geen verborgen gegevens uit dit soort bestand verwijderen, dus het is niet verstuurd. Stuur in plaats daarvan een JPEG, PNG, MP4 of M4A."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nie potrafi usunąć ukrytych danych z tego rodzaju pliku, więc nie został wysłany. Wyślij zamiast tego plik JPEG, PNG, MP4 lub M4A."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini não consegue remover informações ocultas deste tipo de ficheiro, por isso não foi enviado. Envie antes um JPEG, PNG, MP4 ou M4A."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nu poate elimina informațiile ascunse din acest tip de fișier, așa că nu a fost trimis. Trimiteți în schimb un JPEG, PNG, MP4 sau M4A."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z tohto typu súboru Pizzini nedokáže odstrániť skryté údaje, preto nebol odoslaný. Pošlite namiesto toho JPEG, PNG, MP4 alebo M4A."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini iz te vrste datoteke ne more odstraniti skritih podatkov, zato ni bila poslana. Namesto tega pošljite JPEG, PNG, MP4 ali M4A."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan inte ta bort dold information från den här filtypen, så filen skickades inte. Skicka en JPEG, PNG, MP4 eller M4A i stället."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini bu dosya türünden gizli bilgileri kaldıramıyor, bu yüzden dosya gönderilmedi. Bunun yerine JPEG, PNG, MP4 veya M4A gönderin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini не може вилучити приховані дані з файлу такого типу, тому його не надіслано. Натомість надішліть JPEG, PNG, MP4 або M4A."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 無法移除這類檔案中的隱藏資訊，因此未傳送。請改傳 JPEG、PNG、MP4 或 M4A。"
+          }
+        }
+      }
+    },
     "Pizzini can't unlock its database on this device." : {
       "comment" : "Error message on the startup failure screen when the encrypted local database cannot be opened on this device",
       "localizations" : {
@@ -72969,6 +71787,154 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pizzini 無法在這台裝置上解鎖它的資料庫。"
+          }
+        }
+      }
+    },
+    "Pizzini can't write to its storage. Free up some space. Messages received now may be lost if the app closes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini can't write to its storage. Free up some space. Messages received now may be lost if the app closes."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nemůže zapisovat do úložiště. Uvolněte místo. Zprávy přijaté nyní se po zavření aplikace mohou ztratit."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan ikke skrive til sit lager. Frigør plads. Beskeder, der modtages nu, kan gå tabt, hvis appen lukkes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kann nicht in seinen Speicher schreiben. Schaffe Platz. Was jetzt ankommt, kann beim Schließen der App verloren gehen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Pizzini δεν μπορεί να γράψει στον αποθηκευτικό του χώρο. Ελευθερώστε χώρο. Τα μηνύματα που λαμβάνονται τώρα μπορεί να χαθούν αν κλείσει η εφαρμογή."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini no puede escribir en su almacenamiento. Libera espacio. Los mensajes que recibas ahora pueden perderse si la app se cierra."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ei voi kirjoittaa tallennustilaansa. Vapauta tilaa. Nyt vastaanotetut viestit voivat kadota, jos appi sulkeutuu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ne peut pas écrire dans son stockage. Libérez de l’espace. Les messages reçus maintenant peuvent être perdus si l’app se ferme."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ne može pisati u svoju pohranu. Oslobodite prostor. Poruke primljene sada mogu se izgubiti ako se aplikacija zatvori."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Pizzini nem tud írni a tárhelyére. Szabadítson fel helyet. A most érkező üzenetek elveszhetnek, ha az alkalmazás bezárul."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini non riesce a scrivere nel suo spazio di archiviazione. Libera spazio. I messaggi ricevuti ora potrebbero andare persi se l’app si chiude."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizziniがストレージに書き込めません。空き容量を増やしてください。今受信したメッセージは、アプリが終了すると失われる可能性があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini가 저장 공간에 기록할 수 없어요. 공간을 확보해 주세요. 지금 받은 메시지는 앱이 종료되면 사라질 수 있어요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan ikke skrive til lagringen sin. Frigjør plass. Meldinger som mottas nå, kan gå tapt hvis appen lukkes."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan niet naar de opslag schrijven. Maak ruimte vrij. Berichten die nu binnenkomen kunnen verloren gaan als de app wordt gesloten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nie może zapisywać w swojej pamięci. Zwolnij miejsce. Wiadomości odebrane teraz mogą przepaść, jeśli aplikacja się zamknie."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pizzini não consegue escrever no armazenamento. Liberte espaço. As mensagens recebidas agora podem perder-se se a app fechar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nu poate scrie în spațiul de stocare. Eliberați spațiu. Mesajele primite acum se pot pierde dacă aplicația se închide."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini nemôže zapisovať do úložiska. Uvoľnite miesto. Správy prijaté teraz sa po zatvorení aplikácie môžu stratiť."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini ne more pisati v svojo shrambo. Sprostite prostor. Sporočila, prejeta zdaj, se lahko izgubijo, če se aplikacija zapre."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini kan inte skriva till sin lagring. Frigör utrymme. Meddelanden som tas emot nu kan gå förlorade om appen stängs."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini depolama alanına yazamıyor. Yer açın. Şimdi alınan mesajlar uygulama kapanırsa kaybolabilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini не може записувати у своє сховище. Звільніть місце. Повідомлення, отримані зараз, можуть зникнути, якщо програма закриється."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pizzini 無法寫入儲存空間。請清出一些空間。如果 App 關閉，現在收到的訊息可能會遺失。"
           }
         }
       }
@@ -81724,154 +80690,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在接收你的資料。請不要關閉 Pizzini。"
-          }
-        }
-      }
-    },
-    "Recent events (newest first)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recent events (newest first)"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Poslední události (nejnovější první)"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seneste hændelser (nyeste først)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Letzte Ereignisse (neueste zuerst)"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Πρόσφατα συμβάντα (τα νεότερα πρώτα)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eventos recientes (más recientes primero)"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viimeisimmät tapahtumat (uusin ensin)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Événements récents (les plus récents d’abord)"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nedavni događaji (najnoviji prvi)"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Legutóbbi események (legújabb elöl)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eventi recenti (i più recenti per primi)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近のイベント(新しい順)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "최근 이벤트(최신순)"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siste hendelser (nyeste først)"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recente gebeurtenissen (nieuwste eerst)"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ostatnie zdarzenia (od najnowszych)"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eventos recentes (os mais recentes primeiro)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Evenimente recente (cele mai noi primele)"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Posledné udalosti (od najnovších)"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nedavni dogodki (najnovejši najprej)"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Senaste händelser (nyaste först)"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Son olaylar (en yeniden başlayarak)"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Останні події (спочатку нові)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近的事件（由新到舊）"
           }
         }
       }
@@ -141526,155 +140344,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "失敗"
-          }
-        }
-      }
-    },
-    "failed: %@" : {
-      "comment" : "Value of the Connection row in Diagnostics after a failure. The placeholder is a technical error description",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "failed: %@"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "selhalo: %@"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mislykkedes: %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "fehlgeschlagen: %@"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "απέτυχε: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "fallido: %@"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "epäonnistui: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "échec : %@"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nije uspjelo: %@"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sikertelen: %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "non riuscito: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "失敗: %@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실패: %@"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mislyktes: %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mislukt: %@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "niepowodzenie: %@"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "falhou: %@"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "eșuat: %@"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "zlyhalo: %@"
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ni uspelo: %@"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "misslyckades: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "başarısız: %@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "помилка: %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "失敗：%@"
           }
         }
       }
