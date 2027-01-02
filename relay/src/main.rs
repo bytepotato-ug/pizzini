@@ -140,6 +140,7 @@ mod wake_limit;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -726,6 +727,33 @@ struct PushSenders {
     /// Upper bound of the random delay before a wake-up (`PUSH_JITTER_MAX` in
     /// production; tests set it to zero).
     jitter_max: Duration,
+    stats: Arc<PushStats>,
+}
+
+/// How often the same APNs key rejection is written to the log.
+const AUTH_LOG_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// What became of the wake-ups. Counts only, for the report line.
+#[derive(Default)]
+struct PushStats {
+    ok: AtomicU64,
+    removed: AtomicU64,
+    failed: AtomicU64,
+    auth_rejected: AtomicU64,
+    auth_logged: std::sync::Mutex<Option<Instant>>,
+}
+
+impl PushStats {
+    /// Count a rejected provider token and say whether it is time for a log line.
+    fn note_auth_rejected(&self, now: Instant) -> bool {
+        self.auth_rejected.fetch_add(1, Ordering::Relaxed);
+        let mut last = self.auth_logged.lock().unwrap_or_else(|e| e.into_inner());
+        let due = last.is_none_or(|at| now.saturating_duration_since(at) >= AUTH_LOG_INTERVAL);
+        if due {
+            *last = Some(now);
+        }
+        due
+    }
 }
 
 /// REGISTER_PUSH kind byte (docs/PROTOCOL.md 7.10a). The legacy layout has no
@@ -1304,7 +1332,7 @@ async fn main() -> std::io::Result<()> {
             Some(Arc::new(UnifiedPushClient::new()))
         }
     };
-    let senders = PushSenders { apns, unified, jitter_max: PUSH_JITTER_MAX };
+    let senders = PushSenders { apns, unified, jitter_max: PUSH_JITTER_MAX, stats: Arc::default() };
 
     let routes: Routes = Arc::new(Mutex::new(HashMap::new()));
     // Persistent push-token store. Built before the listener starts so
@@ -1519,7 +1547,7 @@ async fn main() -> std::io::Result<()> {
         }
     }
 
-    spawn_stats(conns.clone(), pending.clone(), chain_validators.clone(), device_auth.clone(), pq_pins.clone(), push_tokens.clone());
+    spawn_stats(conns.clone(), pending.clone(), chain_validators.clone(), device_auth.clone(), pq_pins.clone(), push_tokens.clone(), senders.stats.clone());
 
     // Graceful-shutdown signal. SIGINT (Ctrl-C) and SIGTERM (systemd
     // `systemctl stop`) both end the accept loop and let spawned
@@ -1760,6 +1788,7 @@ fn spawn_stats(
     device_auth: DeviceAuth,
     pq_pins: PqPins,
     push_tokens: PushTokens,
+    push: Arc<PushStats>,
 ) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(CONN_STATS_INTERVAL);
@@ -1788,6 +1817,10 @@ fn spawn_stats(
                 auth_evicted,
                 push_evicted,
                 push_refused,
+                push_ok: push.ok.load(Ordering::Relaxed),
+                push_removed: push.removed.load(Ordering::Relaxed),
+                push_failed: push.failed.load(Ordering::Relaxed),
+                push_auth_rejected: push.auth_rejected.load(Ordering::Relaxed),
                 accept_errors: accept_policy::accept_errors(),
             };
             println!("stats: {}", conns.stats.line(&stores));
@@ -4058,6 +4091,7 @@ async fn maybe_send_push(
         Duration::from_millis(if max_ms == 0 { 0 } else { rand::rng().random_range(0..=max_ms) })
     };
     let push_tokens = push_tokens.clone();
+    let stats = senders.stats.clone();
     let recipient_key = recipient.to_vec();
     tokio::spawn(async move {
         // Hold the admission guard for the whole task: on completion it
@@ -4065,14 +4099,36 @@ async fn maybe_send_push(
         // the in-flight set, reopening it for a future wake-up.
         let _admit = admit;
         tokio::time::sleep(jitter).await;
+        let count = |c: &AtomicU64| {
+            c.fetch_add(1, Ordering::Relaxed);
+        };
         match sender {
             Sender::Apns(client, token) => match client.send_wakeup(&token).await {
-                Ok(_) => dev_peer_log!("push: sent wake-up to {recipient_dbg}"),
-                Err(e) => dev_peer_elog!("push: failed for {recipient_dbg}: {e}"),
+                apns::ApnsOutcome::Delivered => {
+                    count(&stats.ok);
+                    dev_peer_log!("push: sent wake-up to {recipient_dbg}")
+                }
+                apns::ApnsOutcome::Gone => {
+                    let dropped = push_tokens.lock().await.remove_apns_if(&recipient_key, &token);
+                    if dropped {
+                        count(&stats.removed);
+                    }
+                    dev_peer_log!("push: token of {recipient_dbg} is gone (registration dropped: {dropped})");
+                }
+                apns::ApnsOutcome::AuthRejected(reason) => {
+                    if stats.note_auth_rejected(Instant::now()) {
+                        eprintln!("[pizzini-relay] apns auth rejected: {reason}");
+                    }
+                }
+                apns::ApnsOutcome::Failed(why) => {
+                    count(&stats.failed);
+                    dev_peer_elog!("push: failed for {recipient_dbg}: {why}")
+                }
             },
             // The endpoint URL is never logged, only the outcome class.
             Sender::Unified(client, endpoint) => match client.send_wakeup(&endpoint).await {
                 unified_push::WakeOutcome::Delivered => {
+                    count(&stats.ok);
                     dev_peer_log!("push: sent unified wake-up to {recipient_dbg}")
                 }
                 unified_push::WakeOutcome::Gone => {
@@ -4080,14 +4136,19 @@ async fn maybe_send_push(
                         .lock()
                         .await
                         .remove_unified_push_if(&recipient_key, &endpoint);
+                    if dropped {
+                        count(&stats.removed);
+                    }
                     dev_peer_log!(
                         "push: unified endpoint of {recipient_dbg} is gone (registration dropped: {dropped})"
                     );
                 }
                 unified_push::WakeOutcome::Refused(why) => {
+                    count(&stats.failed);
                     dev_peer_elog!("push: unified wake-up for {recipient_dbg} refused: {why}")
                 }
                 unified_push::WakeOutcome::Failed(why) => {
+                    count(&stats.failed);
                     dev_peer_elog!("push: unified wake-up for {recipient_dbg} failed: {why}")
                 }
             },

@@ -168,7 +168,7 @@ impl Harness {
             Arc::new(Mutex::new(device_auth_store::DeviceAuthStore::load_or_create(state_dir).unwrap()));
         let pq_pins: PqPins = Arc::new(Mutex::new(pq_pin_store::PqPinStore::in_memory()));
         let channel = Arc::new(ChannelConfig { keys: Vec::new(), require: false });
-        let senders = PushSenders { apns: None, unified: unified.map(Arc::new), jitter_max: Duration::ZERO };
+        let senders = PushSenders { apns: None, unified: unified.map(Arc::new), jitter_max: Duration::ZERO, stats: Arc::default() };
         let push_gate = PushGate::new(MAX_INFLIGHT_PUSH);
         let status = Arc::new(RelayStatus::capture().unwrap());
 
@@ -784,6 +784,7 @@ async fn gate_fixture(url: &str) -> (PushTokens, PushSenders, Arc<PushGate>, Vec
         apns: None,
         unified: Some(Arc::new(server.client(vec![]))),
         jitter_max: Duration::from_secs(3600),
+        stats: Arc::default(),
     };
     (push_tokens, senders, PushGate::new(MAX_INFLIGHT_PUSH), recipient, server, dir)
 }
@@ -886,7 +887,7 @@ async fn quick_fixture(
     let recipient = devices::store_key(&Who::new().id, 1);
     push_tokens.lock().await.insert_unified_push(recipient.clone(), url.clone()).unwrap();
     let senders =
-        PushSenders { apns: None, unified: Some(Arc::new(server.client(vec![]))), jitter_max: Duration::ZERO };
+        PushSenders { apns: None, unified: Some(Arc::new(server.client(vec![]))), jitter_max: Duration::ZERO, stats: Arc::default() };
     (push_tokens, senders, PushGate::with_buckets(MAX_INFLIGHT_PUSH, buckets), recipient, server, dir, url)
 }
 
@@ -1125,4 +1126,131 @@ async fn a_revoked_chain_neither_queues_nor_wakes_the_device() {
     ca.send(&send_frame(&b.id, &kept.token(1), b"from a contact")).await;
     ca.barrier().await;
     eventually(|| async { server.hits().len() == 1 }).await;
+}
+
+// ---------------------------------------------------------------------
+// APNs answers
+// ---------------------------------------------------------------------
+
+/// A local stand-in for one APNs environment: answers the requests with
+/// `answers` in turn (the last one repeats) and counts them.
+async fn apns_server(answers: Vec<(u16, &'static str, Option<u64>)>) -> (String, Arc<StdMutex<usize>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let hits = Arc::new(StdMutex::new(0));
+    let counted = hits.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else { return };
+            let (hits, answers) = (counted.clone(), answers.clone());
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                // One connection may carry several requests; one read each is
+                // enough for requests this small.
+                loop {
+                    match stream.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(_) => {}
+                    }
+                    let n = {
+                        let mut hits = hits.lock().unwrap();
+                        *hits += 1;
+                        *hits - 1
+                    };
+                    let (code, reason, retry_after) = answers[n.min(answers.len() - 1)];
+                    let body = if reason.is_empty() { String::new() } else { format!("{{\"reason\":\"{reason}\"}}") };
+                    let extra = retry_after.map_or(String::new(), |s| format!("retry-after: {s}\r\n"));
+                    let resp = format!("HTTP/1.1 {code} X\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    return;
+                }
+            });
+        }
+    });
+    (url, hits)
+}
+
+const OK: (u16, &str, Option<u64>) = (200, "", None);
+const BAD_TOKEN: (u16, &str, Option<u64>) = (400, "BadDeviceToken", None);
+
+async fn apns_wakeup(
+    mode: apns::ApnsEndpoint,
+    production: Vec<(u16, &'static str, Option<u64>)>,
+    sandbox: Vec<(u16, &'static str, Option<u64>)>,
+) -> (apns::ApnsOutcome, usize, usize) {
+    let (p, p_hits) = apns_server(production).await;
+    let (s, s_hits) = apns_server(sandbox).await;
+    let client = ApnsClient::for_tests(mode, p, s, vec![Duration::from_millis(5); 2]);
+    let out = client.send_wakeup(&[7; 32]).await;
+    let hits = (*p_hits.lock().unwrap(), *s_hits.lock().unwrap());
+    (out, hits.0, hits.1)
+}
+
+#[tokio::test]
+async fn apns_answers_are_told_apart() {
+    use apns::ApnsEndpoint::{Auto, Production};
+    use apns::ApnsOutcome::*;
+    assert_eq!(apns_wakeup(Auto, vec![OK], vec![OK]).await, (Delivered, 1, 0));
+    assert_eq!(apns_wakeup(Auto, vec![(410, "Unregistered", None)], vec![OK]).await, (Gone, 1, 0));
+    // A token is dead once both environments say it is not theirs.
+    assert_eq!(apns_wakeup(Auto, vec![BAD_TOKEN], vec![OK]).await, (Delivered, 1, 1));
+    assert_eq!(apns_wakeup(Auto, vec![BAD_TOKEN], vec![BAD_TOKEN]).await, (Gone, 1, 1));
+    // One environment alone cannot tell.
+    assert!(matches!(apns_wakeup(Production, vec![BAD_TOKEN], vec![OK]).await, (Failed(_), 1, 0)));
+    for status in [401, 403] {
+        let (out, p, _) = apns_wakeup(Auto, vec![(status, "InvalidProviderToken", None)], vec![OK]).await;
+        assert_eq!((out, p), (AuthRejected("InvalidProviderToken".into()), 1));
+    }
+    assert!(matches!(apns_wakeup(Auto, vec![(413, "PayloadTooLarge", None)], vec![OK]).await, (Failed(_), 1, 0)));
+    // Transient answers are tried three times at most.
+    for status in [429, 500, 503] {
+        assert_eq!(apns_wakeup(Auto, vec![(status, "Busy", None), OK], vec![OK]).await, (Delivered, 2, 0));
+        assert!(matches!(apns_wakeup(Auto, vec![(status, "Busy", None)], vec![OK]).await, (Failed(_), 3, 0)));
+    }
+}
+
+#[tokio::test]
+async fn apns_retry_after_is_waited_for_and_a_transport_failure_is_retried() {
+    let started = std::time::Instant::now();
+    let (out, hits, _) = apns_wakeup(apns::ApnsEndpoint::Production, vec![(429, "TooManyRequests", Some(1)), OK], vec![OK]).await;
+    assert_eq!((out, hits), (apns::ApnsOutcome::Delivered, 2));
+    assert!(started.elapsed() >= Duration::from_secs(1), "{:?}", started.elapsed());
+
+    let gone = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", gone.local_addr().unwrap());
+    drop(gone);
+    let client = ApnsClient::for_tests(apns::ApnsEndpoint::Production, url.clone(), url, vec![Duration::from_millis(5); 2]);
+    let apns::ApnsOutcome::Failed(why) = client.send_wakeup(&[7; 32]).await else { panic!("no server") };
+    assert!(!why.contains("0707"), "the device token must not be in the error: {why}");
+}
+
+/// A dead token loses its registration; one that was replaced in the meantime
+/// stays, and the outcomes are counted.
+#[tokio::test]
+async fn a_dead_apns_token_is_dropped_and_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let push_tokens: PushTokens = Arc::new(Mutex::new(PushTokenStore::load_or_create(dir.path()).unwrap()));
+    let recipient = devices::store_key(&Who::new().id, 1);
+    push_tokens.lock().await.insert(recipient.clone(), vec![7; 32]).unwrap();
+    assert!(!push_tokens.lock().await.remove_apns_if(&recipient, &[8; 32]), "a newer token stays");
+    let (p, _) = apns_server(vec![(410, "Unregistered", None)]).await;
+    let client = ApnsClient::for_tests(apns::ApnsEndpoint::Production, p.clone(), p, vec![]);
+    let stats = Arc::new(PushStats::default());
+    let senders = PushSenders { apns: Some(Arc::new(client)), unified: None, jitter_max: Duration::ZERO, stats: stats.clone() };
+    let gate = PushGate::new(8);
+    maybe_send_push(&recipient, &CHAIN_A, &push_tokens, &senders, &gate).await;
+    quiet(&gate).await;
+    assert_eq!(push_tokens.lock().await.len(), 0);
+    assert_eq!(stats.removed.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_rejected_apns_key_is_logged_once_an_hour() {
+    let stats = PushStats::default();
+    let t = std::time::Instant::now();
+    assert!(stats.note_auth_rejected(t));
+    assert!(!stats.note_auth_rejected(t + Duration::from_secs(59 * 60)));
+    assert!(stats.note_auth_rejected(t + Duration::from_secs(60 * 60)));
+    assert_eq!(stats.auth_rejected.load(Ordering::Relaxed), 3);
 }

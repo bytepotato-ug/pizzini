@@ -406,6 +406,18 @@ impl PushTokenStore {
         same
     }
 
+    /// Remove an APNs registration after APNs declared the token dead, but only
+    /// if it still holds that token: a device that registered a new one in the
+    /// meantime keeps it.
+    pub fn remove_apns_if(&mut self, peer_id: &[u8], token: &[u8]) -> bool {
+        let same = matches!(self.map.get(peer_id), Some(Entry { target: PushTarget::Apns(t), .. }) if t == token);
+        if same {
+            self.map.remove(peer_id);
+            self.dirty = true;
+        }
+        same
+    }
+
     /// Remove an entry for `peer_id` and persist. Returns `true` if
     /// an entry existed and was removed, `false` if the peer was
     /// already absent. Used by the DEREGISTER_PUSH frame so a
