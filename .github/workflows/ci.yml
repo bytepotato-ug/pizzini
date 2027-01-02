@@ -32,7 +32,7 @@ jobs:
       # resolves to and inject code into our macOS runner. Bump
       # deliberately, copying the SHA from the upstream release.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
       - name: Set up protoc
@@ -103,7 +103,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
       - name: Install cargo-audit
@@ -144,7 +144,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           # arti-client 0.48 needs Rust 1.92 or newer; this matches
           # rust-toolchain.toml.
@@ -221,7 +221,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           toolchain: "1.95.0"
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
@@ -285,7 +285,7 @@ jobs:
           sudo xcode-select -s "$x/Contents/Developer"
           xcodebuild -version
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@21dc36fb71dd22e3317045c0c31a3f4249868b17 # pinned revision; the Rust version is the toolchain input
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # pinned revision; the Rust version is the toolchain input
         with:
           # arti-client 0.48 needs Rust 1.92 or newer; matches rust-toolchain.toml.
           toolchain: "1.95.0"
